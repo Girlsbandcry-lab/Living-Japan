@@ -1513,7 +1513,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     } catch (error) { if (!dead && epoch === viewEpoch) onError(error); }
     finally { if (readingView === epoch) readingView = null; }
   }
-  function getView() { return { regionCode: code, center: [...center], scale, detail, mode, selectedId: selected?.id || null, outlineId: outline?.id || null, ...(outline?.livingArea ? {outlineKind: 'livingArea'} : {}) }; }
+  function getView() { return { regionCode: code, center: [...center], scale, detail, mode, selectedId: selected?.id || null, outlineId: outline?.id || null, ...(outline?.livingArea ? {outlineKind: 'livingArea', ...(livingFocusId !== outline.id ? {outlineFocusId:livingFocusId} : {})} : {}) }; }
   function changed(draw = true, delay = 100, eventTime = performance.now()) {
     if (!layoutActive) { refreshOnReturn = true; return; }
     hideCapitalPickList();
@@ -1829,14 +1829,21 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const ticket = ++locateEpoch;
       if (value.regionCode && (value.regionCode !== code || !map)) await setRegion(value.regionCode, ticket, true);
       if (dead || ticket !== locateEpoch) return;
-      const restored = value.outlineId && value.outlineKind !== 'livingArea' ? await catalog.adminBoundary?.(value.outlineId) : null;
+      let restored = null;
+      if (value.outlineId) {
+        restored = value.outlineKind === 'livingArea'
+          ? await catalog.livingAreaBoundary?.({id:value.outlineFocusId || value.outlineId}, {purpose:'display'})
+          : await catalog.adminBoundary?.(value.outlineId);
+      }
       if (dead || ticket !== locateEpoch) return;
       pendingFit = null;
       if (value.mode) mode = value.mode;
       if (Array.isArray(value.center)) center = [...value.center];
       if (Number.isFinite(value.scale) && value.scale > 0) scale = Math.min(maxScale(), value.scale);
       if (value.detail) detail = value.detail;
-      outline = restored || null; changed(true, null); await refresh();
+      outline = restored || null;
+      if (outline?.livingArea) livingFocusId = value.outlineFocusId || value.outlineId;
+      changed(true, null); await refresh();
     },
     destroy() { fontSet?.removeEventListener?.('loadingdone', onFontLoaded); endDragPreview(); cancelDeselect(); dead = true; ++regionEpoch; ++viewEpoch; observer?.disconnect(); if (frame != null) frameCancel(frame); if (pendingRefresh) clearTimeout(pendingRefresh); for (const args of handlers) canvas.removeEventListener(...args); canvas.remove(); pickLayer?.remove(); pickBackdrop?.remove(); breadcrumb?.remove(); pickLayer = null; pickBackdrop = null; pickState = null; breadcrumb = null; paths.clear(); overlayPaths.clear(); areaOutlines.clear(); areaParents.clear(); overlays = null; visible = []; viewportAnchors = []; contextAreas = []; capitalMarkers = []; capitalClusters = []; searchResults = []; searchHits = []; searchLayout = null; pendingSearchResults = null; map = null; } };
 }

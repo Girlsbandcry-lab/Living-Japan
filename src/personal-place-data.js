@@ -325,7 +325,9 @@ export function updateSparseSettings(previous = {}, before = {}, after = {}) {
   const merge = (target, a, b) => {
     for (const [key, value] of Object.entries(b || {})) {
       if (JSON.stringify(value) === JSON.stringify(a?.[key])) continue;
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if (target === result && (key === 'peerPlaceQuotas' || key === 'peerSceneOverrides')) {
+        target[key] = clone(value);
+      } else if (value && typeof value === 'object' && !Array.isArray(value)) {
         target[key] ||= {};
         merge(target[key], a?.[key], value);
       } else target[key] = clone(value);

@@ -316,8 +316,10 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
         summary.materialLibraryIncluded = true;
       }
       if (isObject(parsed.data.livingJapanSettings)) next.livingJapanSettings = mergeObject(next.livingJapanSettings, incoming.livingJapanSettings);
-      if (isObject(parsed.data.livingJapanSettings) && Object.hasOwn(parsed.data.livingJapanSettings, 'peerPlaceQuotas')) {
-        next.livingJapanSettings.peerPlaceQuotas = clone(incoming.livingJapanSettings.peerPlaceQuotas);
+      for (const key of ['peerPlaceQuotas', 'peerSceneOverrides', 'tnAutoRegional']) {
+        if (isObject(parsed.data.livingJapanSettings) && Object.hasOwn(parsed.data.livingJapanSettings, key)) {
+          next.livingJapanSettings[key] = clone(incoming.livingJapanSettings[key]);
+        }
       }
       if (isObject(parsed.data.livingJapanUIPreferences)) next.livingJapanUIPreferences = mergeObject(next.livingJapanUIPreferences, incoming.livingJapanUIPreferences);
       // LJ-BACKUP-UI-01: restore exported UI choices; older backups leave them untouched.

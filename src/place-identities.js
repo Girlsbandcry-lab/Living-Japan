@@ -5,11 +5,11 @@ import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayReprese
 import { presentStation } from './station-presentation.js';
 import { isRetiredLivingArea } from './living-area-retirement.js';
 import { regionBackgroundRelations } from './region-selections.js';
-import { applyPlaceEdit } from './place-edits.js';
+import { applyPlaceEdit, placeEditRecord } from './place-edits.js';
 import { hasPersonalPlaceWork } from './personal-place-data.js';
 import { isSpatialPlace } from './place-admin-context.js';
-import { createLivingAreaExpansion, usesDirectMemberScope } from './living-area-expansion.js';
-import { placeIntroduction } from './place-metadata.js';
+import { createLivingAreaExpansion } from './living-area-expansion.js';
+import { expandInternalPlaces, isBuilding, isFloorSection, isPlaceContainer, normalizePlaceExpansion } from './place-expansion-options.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from './place-favorites.js';
 import { mergePlaceExclusiveMaps } from './place-exclusive-entries.js';
 import { compactBrandKey, completePersonalMatchParents, guardPersonalActivationNames } from './place-surface-names.js';
@@ -204,27 +204,36 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
     }
     const eligible = row => isSpatialPlace(row, stable.adminNodes);
     const parents = row => (row?.related || []).filter(edge => edge.kind === 'within').map(edge => requestRows[edge.id]).filter(eligible);
-    const full = new Set(), visited = new Set();
-    const queue = [...directIds];
-    for (let cursor = 0; cursor < queue.length; cursor++) {
-      const id = queue[cursor];
-      if (visited.has(id)) continue;
-      visited.add(id);
+    const selectionSettings = engine.normalizeSettings?.(settings) || {
+      ...settings, masterEnabled: settings.masterEnabled !== false, layers: settings.layers || {}, groups: settings.groups || {},
+    };
+    const expansion = normalizePlaceExpansion(selectionSettings.placeExpansion);
+    const full = new Set();
+    async function retainFull(id) {
+      if (full.has(id)) return requestRows[id];
       const place = await requestPlace(id, stable);
-      if (!eligible(place)) continue;
+      if (!eligible(place)) return null;
       const related = (place.related || []).filter(edge => edge.kind !== 'contains' || !moved.has(edge.id));
       for (const [childId, edited] of moved) if (edited.related?.some(edge => edge.kind === 'within' && edge.id === place.id)) {
         related.push({ id: childId, kind: 'contains' });
       }
       const row = { ...place, related };
       requestRows[id] = requestRows[row.id] = row;
-      full.add(row.id);
-      for (const edge of related) if (edge.kind === 'within') queue.push(edge.id);
+      full.add(id); full.add(row.id);
+      return row;
+    }
+    const queue = [...directIds], visited = new Set();
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const id = queue[cursor];
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const row = await retainFull(id);
+      for (const edge of row?.related || []) if (edge.kind === 'within') queue.push(edge.id);
     }
 
     const members = new Map();
     async function retainMembers(owner, accept) {
-      if (!owner) return;
+      if (!owner) return [];
       if (!members.has(owner.id)) {
         const ids = unique((owner.related || []).filter(edge => edge.kind === 'contains').map(edge => edge.id));
         const fetchIds = ids.filter(id => !requestRows[id] && !moved.has(id));
@@ -233,10 +242,12 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
         const found = new Map(rows.filter(Boolean).map(row => [row.id, row]));
         members.set(owner.id, ids.map(id => requestRows[id] || moved.get(id) || found.get(id)).filter(eligible));
       }
-      for (const row of members.get(owner.id)) if (accept(row) && !requestRows[row.id]) requestRows[row.id] = { ...row };
+      const accepted = members.get(owner.id).filter(accept);
+      for (const row of accepted) if (!requestRows[row.id]) requestRows[row.id] = { ...row };
+      return accepted;
     }
     const ordinary = row => !row.livingAreaRole;
-    const small = row => row.livingAreaRole === 'small';
+    const anyMember = () => true;
     const large = row => row.livingAreaRole === 'large';
     for (const id of directIds) {
       const subject = requestRows[id];
@@ -250,10 +261,16 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
         if (large(row)) largeArea = row;
         else ancestors.push(...parents(row));
       }
-      if (usesDirectMemberScope(subject)) await retainMembers(subject, ordinary);
-      else if (!large(subject)) for (const parent of directParents) await retainMembers(parent, ordinary);
-      if (largeArea && !small(subject)) await retainMembers(largeArea, small);
-      if (largeArea && settings.expandPeerLivingAreas) {
+      if (expandInternalPlaces(subject, expansion) && expansion.memberLimit) {
+        const children = await retainMembers(subject, anyMember);
+        if (children.length && children.every(isFloorSection)) {
+          for (const floor of children) await retainMembers(await retainFull(floor.id), anyMember);
+        }
+      }
+      if (expansion.peers && expansion.peerLimit && (!isPlaceContainer(subject) || expansion.containerPeers && isBuilding(subject))) {
+        for (const parent of directParents) await retainMembers(parent, ordinary);
+      }
+      if (largeArea && selectionSettings.expandPeerLivingAreas && expansion.parentScope !== 'off') {
         const enclosing = parents(largeArea);
         if (enclosing.length) for (const parent of enclosing) await retainMembers(parent, large);
         else if (largeArea.adminNodeId) {
@@ -263,24 +280,14 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
         }
       }
     }
-    const selectionSettings = engine.normalizeSettings?.(settings) || {
-      ...settings, masterEnabled: settings.masterEnabled !== false, layers: settings.layers || {}, groups: settings.groups || {},
-    };
-    const plan = createLivingAreaExpansion(requestData, directIds, selectionSettings, {
-      peerPlaceSelectionCache, explicitAdministrativePlaceIds: explicitAdministrativePlace ? [explicitAdministrativePlace.id] : [],
-    });
-    const hidden = new Set(plan.hiddenPlaceIds || []);
     const intros = new Map();
-    // LJ-PEER-INTRODUCTIONS-20261129: the geographic peer record can omit an introduction carried by its light row.
-    for (const entry of plan.entries) {
-      if (!entry.showPlaceText) continue;
-      for (const row of [...(entry.peers || []), ...(entry.smallAreas || []), ...(entry.peerAreas || [])]) {
-        if ((!row.canonicalIndexOnly && !row.hasSummary) || row.hasSummary === false || full.has(row.id) || hidden.has(row.id) ||
-          Object.hasOwn(row, 'summary') || personalPlaceRecord(row, requestData, 'summary') || placeIntroduction(row, requestData)) continue;
-        const key = row.adminNodeId || row.regionCode;
-        if (!intros.has(key)) intros.set(key, { owner: { adminNodeId: row.adminNodeId, regionCode: row.regionCode }, selected: new Map() });
-        intros.get(key).selected.set(row.id, row);
-      }
+    for (const row of Object.values(requestRows)) {
+      if ((!row.canonicalIndexOnly && !row.hasSummary) || row.hasSummary === false || full.has(row.id) || Object.hasOwn(row, 'summary')) continue;
+      if (Object.hasOwn(placeEditRecord(row, requestData)?.fields || {}, 'summary') || personalPlaceRecord(row, requestData, 'summary') ||
+        placeIdentityIds(row).some(id => typeof requestData.placeMetadata?.entities?.[id]?.summary === 'string')) continue;
+      const key = row.adminNodeId || row.regionCode;
+      if (!intros.has(key)) intros.set(key, { owner: { adminNodeId: row.adminNodeId, regionCode: row.regionCode }, selected: new Map() });
+      intros.get(key).selected.set(row.id, row);
     }
     for (const { owner, selected } of intros.values()) {
       const details = catalog.requestPeerRows
@@ -291,7 +298,9 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
         if (row && detail.summary) row.summary = detail.summary;
       }
     }
-    return plan;
+    return createLivingAreaExpansion(requestData, directIds, selectionSettings, {
+      peerPlaceSelectionCache, explicitAdministrativePlaceIds: explicitAdministrativePlace ? [explicitAdministrativePlace.id] : [],
+    });
   }
   const prepare = async container => {
     personalContainer = container;

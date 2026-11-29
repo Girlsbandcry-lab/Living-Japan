@@ -4,10 +4,13 @@ import { localDayPeriods } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
 import { selectMaterialFragments, MATERIAL_ANY_REGION_ID, isPlaceBodyPackage } from '../material-library.js';
 import { createLivingAreaExpansion, renderLivingAreaExpansion, placeTextBlockReason } from '../living-area-expansion.js';
+import { normalizeTnAutoRegional, renderRegionalTn } from '../tn-auto-regional.js';
 import { MATERIAL_LAYER_LABELS } from '../material-catalog.js';
 import { formatPlaceReference, placeIntroduction, placeReferenceType } from '../place-metadata.js';
+import { normalizePlaceExpansion } from '../place-expansion-options.js';
 import { canonicalPlaceContext, placeDistrictContexts, placeIdentityIds, placeParentContexts } from '../place-identities.js';
 import { chooseRelatedIntroductions } from '../related-place-selection.js';
+import { normalizePeerScenes } from '../peer-quota-profiles.js';
 import { normalizePeerPlaceQuotas } from '../peer-place-selection.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from '../place-favorites.js';
 import { matchPlaceExclusiveEntry, mergePlaceExclusiveMaps, normalizePlaceExclusiveEntry, normalizePlaceExclusiveMap, PLACE_EXCLUSIVE_STORAGE_KEY } from '../place-exclusive-entries.js';
@@ -1349,8 +1352,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     var sourceSchemaVersion = Number.isFinite(Number(value.schemaVersion)) ? Number(value.schemaVersion) : 0;
     var migration = DATA.settingsMigration && DATA.settingsMigration.legacyV2 ? DATA.settingsMigration.legacyV2 : null;
     defaults.masterEnabled = typeof value.masterEnabled === 'boolean' ? value.masterEnabled : defaults.masterEnabled;
+    defaults.tnAutoRegional = normalizeTnAutoRegional(value.tnAutoRegional);
     defaults.expandPeerLivingAreas = value.expandPeerLivingAreas === true;
+    defaults.placeExpansion = normalizePlaceExpansion(value.placeExpansion);
     defaults.peerSelectionMode = value.peerSelectionMode === "redraw" ? "redraw" : "fixed";
+    Object.assign(defaults, normalizePeerScenes(value));
     defaults.peerPlaceQuotas = normalizePeerPlaceQuotas(value.peerPlaceQuotas);
     defaults.unfavoritedPlaceIds = normalizeFavoritePlaceIds(value.unfavoritedPlaceIds);
     defaults.favoritePlaceIds = effectiveFavoritePlaceIds({
@@ -4115,9 +4121,9 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
           var regionNames = [...new Set(activeContexts.filter(function (context) { return !isHiddenPlace(context.climateRegionId, hiddenPlaceIds, DATA); }).map(function (context) { return DATA.materialLibrary?.regions[context.climateRegionId]?.name; }).filter(Boolean))];
           var regionTitle = regionNames.join('、');
           if (!regionalBodies.has(regionTitle)) regionalBodies.set(regionTitle, []);
-          regionalBodies.get(regionTitle).push(item.body);
+          regionalBodies.get(regionTitle).push(item);
         });
-        layerBodies = [...regionalBodies].map(function (entry) { return (entry[0] ? '【' + entry[0] + '】\n' : '') + entry[1].join('\n\n'); });
+        layerBodies = [...regionalBodies].map(function (entry) { return (entry[0] ? '【' + entry[0] + '】\n' : '') + renderRegionalTn(entry[1], DATA.materialLibrary); });
       }
       if (layer === 'EX') {
         if (introductions.regions.length) layerBodies.push('所属地区：' + (introductions.regions.length === 1

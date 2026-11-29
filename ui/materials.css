@@ -163,3 +163,9 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-material-tools butt
 .lj-material-row.is-upstream-paused :is(.switch.on:after,.pkg10-switch.on:after){
   background:var(--warn)!important;
 }
+.lj-material-tools .lj-tn-mode,.lj-tn-group{display:inline-flex;align-items:center;gap:5px;color:var(--ink);font-size:12px}
+.lj-tn-mode select,.lj-tn-group select{max-width:100%;width:auto;min-height:26px;margin:0}
+.lj-tn-group{margin:6px 8px}
+.lj-tn-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));gap:2px 8px;padding:0 8px 8px}
+.lj-tn-choices label{display:flex;align-items:center;gap:6px;min-height:30px;color:var(--ink);font-size:13px;cursor:pointer}
+.lj-material-pages[hidden]{display:none!important}

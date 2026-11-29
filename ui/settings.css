@@ -274,3 +274,30 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-float-save
  .lj-map-point-row{gap:5px;min-height:38px}
  .lj-settings-live .lj-map-point-note{padding:6px 8px}
 }
+
+.lj-quota-tools,.lj-quota-batch,.lj-quota-tools label,.lj-quota-batch label{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
+.lj-quota-tools{gap:6px;margin-bottom:6px}
+.lj-quota-tools select,.lj-quota-tools button,.lj-quota-tools input,.lj-quota-batch input,.lj-quota-batch button,.lj-peer-quota-mode .lj-map-point-search>label select{height:30px}
+.lj-quota-tools label:last-child{margin-inline-start:auto}
+.lj-quota-tools input,.lj-quota-batch input{box-sizing:border-box;width:52px}
+.lj-quota-batch{justify-content:flex-end}
+.lj-quota-tools select,.lj-quota-tools input,.lj-quota-batch input,.lj-quota-dialog input{min-width:0;border:1px solid var(--control-line);border-radius:4px;color:var(--ink);background:var(--panel)}
+.lj-quota-batch .lj-button,.lj-quota-tools .lj-button,.lj-quota-dialog button{border:1px solid var(--control-line);border-radius:4px;background:var(--panel);color:var(--ink);white-space:nowrap;padding:0 8px;font-size:12.5px;cursor:pointer}
+.lj-quota-batch .lj-quota-quiet,.lj-quota-dialog .lj-quota-quiet{border:0;background:transparent;color:var(--muted);cursor:pointer}
+.lj-quota-dialog .lj-quota-delete{color:var(--origin,#ad4338);border-color:color-mix(in srgb,var(--origin,#ad4338) 38%,var(--line));background:transparent}
+body[data-theme="night"] .lj-quota-dialog .lj-quota-delete{color:#ffaca6}
+.lj-quota-dialog{box-sizing:border-box;width:min(420px,93vw);max-height:85vh;overflow:auto;padding:14px}
+.lj-quota-dialog header,.lj-quota-dialog form,.lj-quota-dialog section>div,.lj-quota-dialog label{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.lj-quota-dialog header{justify-content:space-between}
+.lj-quota-dialog h3{margin:0}.lj-quota-dialog section,.lj-quota-dialog form{padding:8px 0;border-bottom:1px solid var(--line)}
+.lj-quota-dialog section>div{margin-top:5px}.lj-quota-dialog button{min-height:var(--lj-action-size,28px)}
+.lj-quota-dialog button.primary{color:var(--accent);border-color:var(--accent);background:var(--soft);font-weight:650}
+.lj-peer-quota-control label{position:relative}
+.lj-peer-quota-control label.has-quota-edit::before{content:"";position:absolute;width:6px;height:6px;border-radius:50%;background:var(--copper,#b5582a);inset-inline-start:-11px;top:calc(50% - 3px)}
+.lj-expand-fields{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:5px 8px;min-width:0}
+.lj-expand-fields label{display:inline-flex;align-items:center;gap:4px;color:var(--ink);font-size:12px}
+.lj-expand-fields input[type="number"]{width:49px;box-sizing:border-box}
+.lj-expand-fields select,.lj-expand-fields input[type="number"]{max-width:100%;height:var(--lj-action-size,28px);min-width:0;border:1px solid var(--control-line);border-radius:4px;color:var(--ink);background:var(--panel)}
+.lj-expand-fields .lj-quota-quiet{border:0;background:transparent;color:var(--muted);cursor:pointer}
+body:not([data-layout="desktop"]) .lj-expand-fields{justify-content:flex-start}
+.lj-expansion-card>.set12-row,.lj-expansion-card>.set-row{padding-inline:10px}
