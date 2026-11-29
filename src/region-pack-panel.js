@@ -126,7 +126,7 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
     const recoverMetro = metro?.installed && metro.usable !== false && !metro.enabled;
     introTitle.textContent = ready ? '首都圈资料已准备好' : recoverMetro ? '启用首都圈资料' : '使用日本板块需下载首都圈资料';
     introText.textContent = ready ? '现在可以进入 Living Japan，查找地点并使用已下载资料。' : recoverMetro ? '资料已保存在本地，点击启用后即可开始使用。' : (state.catalog?.packages?.find(entry => entry.id === 'metro')?.coverage?.description || '下载当前已审收的首都圈资料，这里会显示实际进度。');
-    notice.textContent = !state.sourceUrl ? '地区下载源尚未配置，当前不能下载。已有公共下载与个人资料不会改变。' : refreshing ? '正在读取可下载版本…' : !state.loaded ? '地区安装记录尚未成功读取。' : !state.catalog ? '尚未取得下载目录，请重试检查版本。' : '';
+    notice.textContent = !state.sourceUrl ? '地区下载源尚未配置，当前不能下载。已有公共下载与个人资料不会改变。' : refreshing ? '正在读取可下载版本…' : !state.loaded ? '地区安装记录尚未成功读取。' : !state.catalog ? '点击「检查可下载版本」查看地区资料。' : '';
     if(busy && changingActive && operation?.phase === 'ready') notice.textContent = '资料已保存，正在载入地区资料…';
     if(operation?.cleanupError) notice.textContent = '资料状态已更新；部分旧下载文件暂未清理，下次下载或移除时会重试。';
     notice.hidden = !japan || !notice.textContent;
@@ -317,7 +317,7 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
       const card = cards.get(focusId);
       if (boards.length && (!options.focusId || required || !isJapanBoard())) boardSelect.focus?.();
       else { card?.root.scrollIntoView?.({ block: 'nearest' }); card?.root.focus(); }
-      if (state.updates?.checking) await refreshCatalog();
+      if (isJapanBoard() && (state.updates?.checking || (!options.required && !state.catalog))) await refreshCatalog();
     },
     destroy,
   };

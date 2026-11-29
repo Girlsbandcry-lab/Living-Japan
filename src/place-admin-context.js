@@ -68,6 +68,7 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
     // Rely on clean surface name + famous aliases + smart folding (e.g. 保土ケ谷区 / 保土ヶ谷区 -> 保土谷区, 帯広市 -> 带广市) without storing duplicate aliases!
     const aliases = [node.name, node.label, ...(node.searchAliases || []), ...(node.aliases || []),
       ...(data.placeNameAliases?.administrativeNames?.[node.name] || [])].filter(Boolean);
+    if ((node.kind === 'ward' || node.kind === 'special_ward') && String(node.name || '').endsWith('区') && node.name.length >= 3) aliases.push(node.name.slice(0,-1));
     const matchedSpans = aliases.flatMap(value => adminScanner.matchedRawSpans(value));
     for (const name of new Set([
       ...aliases.flatMap(value => [value, converter.toSimplified(value), converter.toTraditional(value)]).map(normalize),
@@ -100,6 +101,9 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
     return complete.filter(event => {
       const spans = nameSpans.filter(span => span.position <= event.position && span.end >= event.end);
       if (!spans.length || explicitPath(event,text)) return true;
+      const wholeNameOverlap = spans.every(span => span.position === event.position && span.end === event.end);
+      if (wholeNameOverlap && nameSpans.some(span => (span.end <= event.position || span.position >= event.end) &&
+        event.ids.includes(span.item?.adminNodeId) && !span.item?.chainBrand)) return true;
       const standalone = surfaceCandidates && spans.every(span => span.position === event.position && span.end === event.end)
         && (!event.position || /[\s：:，,。；;（(]/u.test(text[event.position-1]))
         && (event.end === text.length || /[\s，,。；;）)]/u.test(text[event.end]));
@@ -107,6 +111,22 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
       return standalone;
     });
   });
+  const travelBoundaries = entries.map((entry,index) => {
+    const text = normalize(entry.text);
+    const destinations = [...text.matchAll(/(?:离开了?[^。！？;；\n]{1,40}?|(?:随后|然后|接着|转而)(?:乘[^。！？;；\n]{0,12}?)?|(?:乘坐?|搭乘?)(?:地铁|电车|列车|公交|巴士|出租车|火车|新干线))(?:来到了?|到达|到了?|去了|抵达|前往|转到)/gu)];
+    const known = [...occurrenceLists[index], ...fullNameSpans.filter(span => span.entry === entry)];
+    return destinations.map(match => match.index + match[0].length).filter(start => known.some(hit => hit.position >= start)).at(-1) || 0;
+  });
+  function movedToIncompatiblePlace(index, entity) {
+    const start = travelBoundaries[index];
+    if (!start) return false;
+    const related = (a,b) => a.id === b.id || a.activationParentIds?.includes(b.id) || b.activationParentIds?.includes(a.id);
+    const destinations = fullNameSpans.filter(hit => hit.entry === entries[index] && hit.position >= start && hit.item);
+    if (destinations.some(hit => related(entity,hit.item))) return false;
+    const areas = occurrenceLists[index].filter(hit => hit.position >= start);
+    if (areas.some(hit => !hit.ids.some(id => pathFor(entity.adminNodeId).includes(id)))) return true;
+    return destinations.some(hit => !hit.item.isAdministrative && !hit.item.isNavigation);
+  }
   const advance = (context, event) => {
     let ids = event.ids;
     if (context?.ids.length === 1 && event.placeAdminIds?.has(context.ids[0]) && !ids.includes(context.ids[0])) return context;
@@ -150,6 +170,10 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
   }));
   return {
     isHardLocationBoundary: entry => hardBoundaries.has(entry),
+    sceneStart: index => travelBoundaries[index] || 0,
+    hasIncompatibleArea(index,id) {
+      return occurrenceLists[index].length && !ends[index]?.ids.some(area => pathFor(id).includes(area) || pathFor(area).includes(id));
+    },
     isAdministrativeFragment(entry, start, end) {
       return occurrenceLists[entries.indexOf(entry)]?.some(event =>
         event.position <= start && event.end >= end && (event.position < start || event.end > end));
@@ -185,6 +209,10 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
       if (!identities.has(entity)) identities.set(entity, placeAdministrativeIdentity(entity, data));
       const identity = identities.get(entity), index = entries.indexOf(entry);
       if (!identity) return { matched: false, reason: 'place_administration_missing', administrativeId: null };
+      if (position < travelBoundaries[index] && movedToIncompatiblePlace(index,entity) ||
+        travelBoundaries.slice(0,index).some((start,i) => start && movedToIncompatiblePlace(i,entity))) {
+        return {matched:false,reason:'newer_administrative_context',administrativeId:identity.id};
+      }
       const text = normalize(entry.text), pathIds = new Set(identity.path.map(node => node.id));
       const inside = match.triggerTier === 'full' ? (allOccurrenceLists[index] || []).filter(event => event.position >= position && event.end <= end) : [];
       const locatedLeaf = inside.find(event => {

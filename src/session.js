@@ -279,7 +279,16 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     notify('chat-changed');
   }
 
-  async function previewCurrent(settingsOverride) {
+  async function previewCurrent(settingsOverride, { calendarTrial } = {}) {
+    if (calendarTrial) {
+      const selectedSettings = engine.normalizeSettings(settingsOverride || settings);
+      const placeId = calendarTrial.placeId;
+      return engine.runEngine([{ is_user: false, mes: calendarTrial.text }], selectedSettings, {
+        requestType: 'preview', directPlaceIds: placeId ? [placeId] : [], textOverrides,
+        placeExclusiveEntries: store.read()?.[PLACE_EXCLUSIVE_STORAGE_KEY],
+        parentStationSelectionCache: {}, interestSelectionCache: {}, peerPlaceSelectionCache: {},
+      });
+    }
     // LJ-PREVIEW-SNAPSHOT-20261103: one chat input, and an obsolete trial cannot publish a record.
     const serial = ++previewSerial;
     const startedAt = now();

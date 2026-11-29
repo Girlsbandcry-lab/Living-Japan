@@ -9,6 +9,7 @@ import { canonicalPlaceContext, placeIdentityIds, placeStorageId } from '../src/
 import { completePlaceNames, usesSurfaceNames } from '../src/place-surface-names.js';
 import { metroEntityTitle } from '../src/metro-names.js';
 import { placeBodyTarget } from '../src/personal-place-data.js';
+import {placeReaderSections} from './place-reader-sections.js';
 import { interfaceMode } from './interface-mode.js';
 
 const MAX_BOUND_DISPLAY = 50;
@@ -39,43 +40,7 @@ export function createReader(ui) {
   }
 
   function proseStats(entity) {
-    if (!entity) return { hasProse: false, chars: 0, needsLazyLoad: false, packageIds: [] };
-    const pkgIds = packageIds(entity);
-    const current = engine(), data = current.data;
-    const storeData = ui.bridge.store.read();
-    const overrideMap = overrides().records || {};
-    let maxChars = 0;
-    let needsLazyLoad = false;
-    // LJ-MAP-PROSE-20261129: author body references carry the reader's original character count.
-    for (const id of pkgIds) {
-      const pkg = data.packages.find(p => p.id === id);
-      const ref = pkg.authorBodyRef;
-      const unloaded = pkg.body == null && (pkg.hasBody || ref?.hasText);
-      const variants = current.editableVariantsForPackage(pkg);
-      if (unloaded && !variants.length) needsLazyLoad = true;
-      for (const variant of variants) {
-        const override = overrideMap[variant.slotKey]?.body;
-        const body = String(override ?? variant.body ?? '');
-        if (body.trim()) {
-          maxChars = Math.max(maxChars, body.length);
-        } else if (override == null && unloaded) {
-          needsLazyLoad = true;
-          if (!variant.calendarSegmentId && ref?.hasText && Number.isSafeInteger(ref.length))
-            maxChars = Math.max(maxChars, ref.length);
-        }
-      }
-    }
-    if (!maxChars) {
-      const ids = placeIdentityIds(entity, data);
-      for (const pid of ids) {
-        for (const record of Object.values(storeData.placeBodyOverrides?.[pid] || {})) {
-          const body = String(record?.body || '');
-          if (body.trim()) maxChars = Math.max(maxChars, body.length);
-        }
-      }
-    }
-    const boundCount = Object.values(data.materialLibrary?.bindings || {}).filter(b => placeIdentityIds(entity, data).includes(b.entityId)).length;
-    return { hasProse: maxChars > 0 || needsLazyLoad, chars: maxChars, needsLazyLoad, boundCount, packageIds: pkgIds };
+    return ui.bridge.placeReadingIndex.stats(entity);
   }
 
   function boundPlacesForCategory(categoryId) {
@@ -403,6 +368,17 @@ export function createReader(ui) {
       const action = target.dataset.reader;
       rememberPosition();
       try {
+        if (action.startsWith('exclusive-') || action==='place-bindings') {
+          if (interfaceMode(ui)==='simple') return;
+          const owner=active, runtime=ui.bridge.session.runtime, entity=owner.entity;
+          if(action==='place-bindings')await ui.materialEditor.showPlace(entity,{stayInReader:true});
+          else if(action==='exclusive-toggle'){
+            const rows=proseStats(entity).entries.map(e=>e.id===target.dataset.entryId?{...e,enabled:e.enabled===false}:e);
+            await runtime.savePlaceExclusiveEntries(entity.id,rows);
+          } else await runtime.openPlaceExclusiveEditor(entity,action==='exclusive-edit'?target.dataset.entryId:null);
+          if(active===owner){await ui.refresh();render();}
+          return;
+        }
         if (action === 'parent') {
           const owner = active, request = ++openRequest;
           const parent = await ui.bridge.catalog.resolve(target.dataset.parentId, { regionCode: owner.entity.regionCode });
@@ -485,7 +461,16 @@ export function createReader(ui) {
       } catch (error) { ui.notify(error.message, 'error'); }
     });
 
-    overlay.addEventListener('toggle', event => {
+    overlay.addEventListener('toggle', async event => {
+      const details=event.target;
+      if(details.matches?.('[data-reading-fragment]') && details.open){
+        const id=details.dataset.readingFragment,owner=active;
+        try {
+          await ui.bridge.session.ensureBodies?.([id]);
+          if(active===owner && details.isConnected){const v=engine().editableVariantsForPackage(id)[0];details.querySelector('p').textContent=saved(v);}
+        }catch(error){ui.notify(error.message,'error');}
+        return;
+      }
       if (!event.target.matches?.('[data-reader-info]') || !active || !overlay?.contains(event.target)) return;
       active.infoOpen = event.target.open;
       if (active.infoOpen) {
@@ -703,7 +688,7 @@ export function createReader(ui) {
       `${placeReturn}` +
       `<div class="lj-reader-subbar"><div class="lj-reader-subbar-left">${modeSeg}${variantsSelect}</div><div class="lj-reader-subbar-right">${surfaceActions}</div></div>` +
       `${introDrawer}${boundDrawer}${conditionStrip}` +
-      `<div class="lj-reader-main">${mode === 'edit' && v && !simple ? `<textarea class="text-editor" aria-label="编辑修改稿" spellcheck="false" placeholder="在此输入正文内容…">${esc(buffer)}</textarea>` : (!actualBody && mode === 'read') ? `<article class="text-view is-empty-body" tabindex="0"><div class="lj-reader-empty-box"><strong>${esc(v ? '此空位尚未保存正文' : '此点位尚无独立正文')}</strong><p>${esc(simple ? '当前条目暂无独立正文，仅按分类开关或名称参与联动。' : '词条分类与点位正文均可保持为空；需要补充风貌描写时，可原地撰写保存。')}</p>${!simple ? '<button type="button" class="lj-button is-accent" data-reader="edit">✎ 立即撰写修改稿</button>' : ''}</div></article>` : `<article class="text-view" tabindex="0">${esc(text)}</article>`}</div>` +
+      `<div class="lj-reader-main">${hasPlaceIdentity && !docked && mode==='read' ? placeReaderSections(entity,proseStats(entity),String(actualBody||''),!simple) : mode === 'edit' && v && !simple ? `<textarea class="text-editor" aria-label="编辑修改稿" spellcheck="false" placeholder="在此输入正文内容…">${esc(buffer)}</textarea>` : (!actualBody && mode === 'read') ? `<article class="text-view is-empty-body" tabindex="0"><div class="lj-reader-empty-box"><strong>${esc(v ? '此空位尚未保存正文' : '此点位尚无独立正文')}</strong><p>${esc(simple ? '当前条目暂无独立正文，仅按分类开关或名称参与联动。' : '词条分类与点位正文均可保持为空；需要补充风貌描写时，可原地撰写保存。')}</p>${!simple ? '<button type="button" class="lj-button is-accent" data-reader="edit">✎ 立即撰写修改稿</button>' : ''}</div></article>` : `<article class="text-view" tabindex="0">${esc(text)}</article>`}</div>` +
       `${footerHTML}`;
 
     const position = positions.get((v?.slotKey || entity.id) + ':' + mode), node = mode === 'edit' && !simple ? $('textarea', overlay) : $('article', overlay);

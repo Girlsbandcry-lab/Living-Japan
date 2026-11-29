@@ -249,8 +249,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
       entry.openMenu();
     }
   }
-  void updates.check().catch(()=>{});
-  if(manager && isJapan()) void manager.refreshCatalog().catch(()=>{});
+  // Update checks start at the user's update controls or the explicitly opened download panel.
   return new Proxy({}, {get(_target,key){
     if(key==='open')return open;if(key==='openPackages')return openPackages;
     if(key==='contentFiles')return contentFiles;

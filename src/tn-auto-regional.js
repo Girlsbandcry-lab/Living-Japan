@@ -48,7 +48,7 @@ function sliceLabel(title, leaf) {
     .replace(/[（(](?:晴|阴|多云|降雨|降雪|小雨|大雨|已[经]?停雨|停雨|积雪|强风|风雪|雷雨|台风|雨雪|天气)[^（）()]*[）)]/gu, '').trim();
   if (!cleaned || cleaned === leaf) return '';
   const parts = cleaned.split(/[·・]/u).map(part => part.trim()).filter(Boolean);
-  if (parts[0] === leaf && parts[1]?.startsWith(leaf)) parts.shift();
+  if (parts[0] === leaf) parts.shift();
   return parts.join('·');
 }
 

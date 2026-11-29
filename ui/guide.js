@@ -15,7 +15,7 @@ const narrow = ui => ui.layout !== 'desktop';
 
 // LJ-DETAILED-GUIDE-20261103: ten live walkthroughs share safe entry actions and host/modal-aware highlighting.
 export const GUIDE_CHAPTERS = [
-  {id:'interface',label:'窗口与本轮速览'},{id:'map',label:'地图、搜索与路线'},
+  {id:'interface',label:'窗口与故事小日历'},{id:'map',label:'地图、搜索与路线'},
   {id:'locations',label:'地区、正文与收藏'},{id:'edit',label:'新增和编辑地点'},
   {id:'bindings',label:'地点挂接词条'},{id:'packages',label:'词条目录与正文'},
   {id:'conditions',label:'独立有效词与适用条件'},{id:'places',label:'常用、读取与地点设置'},
@@ -58,13 +58,13 @@ const groups = {
     step('map','[data-action="master-toggle"],.auto-scan7,#autoScanToggle',"提示注入",
       "想暂时停止自动给写作 AI 补资料时，用这个总开关。",
       "设置会记住。比如暂停以后，仍能在地图点「＋追加名称」，把选好的地名写进输入框。重新开启也会保留你原先给各类资料设的开关。"),
-    step('map','[data-story-peek-toggle]',"本轮环境速览",
-      "想先看看这一轮读到了哪天、几点、什么天气和地点，打开速览。",
-      "角标会说明当前看的是上一轮实际记录还是试算。点地点名可去地图定位；想知道某段词条为什么没用，要点下方入口去诊断看该条。"),
+    step('map','[data-story-peek-toggle]',"故事小日历",
+      "想看这一轮是哪天、几点、什么天气，或接下来有哪些活动，点顶栏的日历。",
+      "点日期、时段或天气可以试算另一种情况。点「退回聊天实况」即可回来。点地点名可以去地图定位。"),
     step('map','[data-story-peek-action="refresh"]',"试算当前聊天",
       "想先试一句还没发出的剧情，直接写在聊天框，再点这里。",
       "试算会读输入框里的草稿。输入框空着时，就用已发送的聊天。改过文字后可以再试一次，上一轮实际记录会保留。要看具体正文，用「去诊断详查」。",
-      {open:'story-peek',fallbackTarget:'[data-story-peek-toggle]',missingHint:'先打开顶栏的「本轮环境速览」。'}),
+      {open:'story-peek',fallbackTarget:'[data-story-peek-toggle]',missingHint:'先打开顶栏的「故事小日历」。'}),
     step('settings','[data-settings-common="layout"]',"选择适合屏幕的布局",
       "想同时看地图和右侧内容用横版，窗窄时用竖版或手机版。",
       "横版和竖版分别记住位置和大小。手机用自动适应的小屏布局，并为聊天输入框让出空间。切换时保留地点草稿，其他有未保存文字的页面会先询问。",
@@ -73,10 +73,10 @@ const groups = {
       "需要看到更多编辑按钮时，可以直接从顶栏换成作者模式。",
       "横版显示两个选择，窄屏可点当前模式来回切换。这里和常用设置保存的是同一个界面选择。比如改完稿想把编辑按钮收起来，切回用户即可。",
       {key:'top-mode'}),
-    step('map',"[data-story-peek-action=\"diagnostic\"]","速览 → 去诊断详查",
-      "速览只看到日期、天气和地点，想知道是哪篇文字或为什么没带上，就点这里。",
-      "会打开诊断，方便继续查资料、筛条件与读全文。速览是聊天附近的快速查看，诊断页能查看完整记录，不会把试算变成实际记录。",
-      {open:'story-peek',fallbackTarget:'[data-story-peek-toggle]',missingHint:'先打开顶栏的「本轮环境速览」。'}),
+    step('map',"[data-story-peek-action=\"diagnostic\"]","故事小日历 → 去诊断详查",
+      "想知道这轮带上了哪篇文字，或某篇为何没带上，点这里。",
+      "诊断可以查看完整记录、筛选条件和提示词全文。",
+      {open:'story-peek',fallbackTarget:'[data-story-peek-toggle]',missingHint:'先打开顶栏的「故事小日历」。'}),
   ],
   map:[
     step('map','[data-map-query]',"搜索地点名或分类",
@@ -105,7 +105,7 @@ const groups = {
       {fallbackTarget:'[data-map-query]'}),
     step('map','[data-lj-map="read"]',"查看正文／＋撰写正文",
       "想先读这处地点自己的正文，点「查看正文」；有字数时也能直接看长短。",
-      "这里显示当前实际上可读的文字。没有独立正文时，用户模式会显示「无独立正文」，作者模式可以去撰写。地点仍能用来定位、设路线及按条件取挂接资料，写下正文并保存后才会更改正文。",
+      "按钮会显示已有正文的字数和词条数量。只有通用词条的地点也可以打开。阅读窗里可以接着往下读专属词条和通用词条；三类都空时，作者模式可以撰写。",
       {...selectedMap,key:'read-body'}),
     step('map','[data-lj-map="locate-region"]',"去地区查看／去地区管理",
       "想收藏这处地点或查它的正文、上级和专属词条，从地图去地区。",
@@ -517,10 +517,10 @@ const groups = {
       "只想少带一种背景时，先找到对应词条通道。",
       "通道就是一大类资料。天气与四季管时令、气象；街区与户外管街景和户外环境；场馆与店铺管室内及设施；节庆与活动管活动背景。关闭一类会保存，重新开启后原来选中的子项照旧。",
       {tab:'common'}),
-    step('settings',"[data-settings-common=\"expandPeerLivingAreas\"]","同级其他大生活带介绍",
+    step('settings','[data-place-expansion="expandPeerLivingAreas"]',"顺带介绍相邻大片区",
       "写某个大片区时，想不想顺带看到附近同层大片区，可用这个开关。",
-      "开关处理地区树里并排的大生活片区的一句话。选定地点自己的正文仍有独立开关，邻店介绍数量另外在「地点设置」调。",
-      {tab:'common'}),
+      "在「周边与上下级地点展开」里勾选「含相邻大片区」，会带上同一层其他大片区的一句话介绍。附近店铺的数量可以单独调整。",
+      {tab:'favorites',open:'expansion',fallbackTarget:'[data-settings-card="expansion"] > summary'}),
     step('settings',["[data-map-point-search]","[data-map-point-all]"],"地点设置 · 地图显示的折叠分类",
       "地图上标记太密时，展开地图显示，再用分类搜索定位要整理的点。",
       "可按类别切换显隐，也可对当前分组统一操作。这个改动立即保存，只改变地图标记。比如暂时隐藏店铺类，地区清单仍能读这家店的资料。",
@@ -669,6 +669,7 @@ const openSelectors = {
   'material-add':'[data-material-action="add"]', 'category-form':'dialog[open] [data-choice="category"]', 'fragment-form':'dialog[open] [data-choice="fragment"]', 'region-form':'dialog[open] [data-choice="region"]',
   'bindings-add':'[data-pm-action="add"]', 'binding-preview':'[data-pm-action="preview"]',
   pick:'[data-place-edit="pick"]', quotas:'[data-place-category-mode="introductions"]',
+  expansion:'[data-settings-card="expansion"] > summary',
   'story-peek':'[data-story-peek-toggle]', 'reader-info':'[data-reader-info] > summary',
   'rail-editor':'[data-lj-map="edit-rail-lines"]',
 };
@@ -703,6 +704,7 @@ export async function openGuideStep(ui, entry, {document:doc=globalThis.document
   }
   if(!target||target.disabled||target.getAttribute?.('aria-disabled')==='true')return note(entry.missingHint||'请先打开讲解中所说的入口。');
   const info=target.closest('details');if(info)info.open=true;
+  if(action==='expansion')return true;
   target.click();return true;
 }
 function disabledGuideHint(target) {

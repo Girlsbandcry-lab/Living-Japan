@@ -1,5 +1,6 @@
 import { boardCoordinateLabel, sheetId } from '../src/board-coordinates.js';
-import { favoriteStarIcon } from '../src/favorite-star.js';
+import {readingAction} from '../src/place-reading.js';
+import { placeMarkIcon } from '../src/favorite-star.js';
 import { createMapRenderer } from '../src/map-renderer.js';
 import { createRelatedPanel } from './related-panel.js';
 import { createPlaceSummary } from './place-summary.js';
@@ -18,7 +19,7 @@ import { flashActionFeedback, pulseCue } from './dom.js';
 // LJ-EXT-MAP: frozen layout controls share real selection, map layers and v3.6 trip estimates.
 const MODES = [['schem', '示意'], ['map', '地图'], ['detail', '精细'], ['ultra', '超精细']];
 const MODE_HELP = { schem: '重点铁路、大地区与少量标志', map: '大地区与地理轮廓', detail: '大地区；放大查看精选地点和车站', ultra: '地区文字；近景展开分类场所' };
-const CAPITAL_MODE_HELP = { schem: '铁路怎样连接、哪里能换乘', map: '行政范围、大生活带与城市骨架', detail: '街区内生活带、场馆与重点地点', ultra: '具体选哪家店、哪个内部地点' };
+const CAPITAL_MODE_HELP = { schem: '铁路怎样连接、哪里能换乘', map: '行政范围、大片区与城市骨架', detail: '街区内生活带、场馆与重点地点', ultra: '具体选哪家店、哪个内部地点' };
 const TRAVEL = [['public_transit', '公共交通'], ['driving', '驾车'], ['walking', '步行'], ['bicycle', '自行车']];
 const MODE_IDS = { transit: 'public_transit', drive: 'driving', walk: 'walking', bike: 'bicycle', '公共交通': 'public_transit', '驾车': 'driving', '步行': 'walking', '自行车': 'bicycle' };
 const coordinates = point => Array.isArray(point) ? { longitude: point[0], latitude: point[1] } : point;
@@ -216,16 +217,9 @@ export function mountMap(ui, initialState = ui.state) {
   const summarize = createPlaceSummary(ui), summary = entity => summarize(entity).text;
   function proseButtonState(entity) {
     if (!entity) return { text: '查看正文', disabled: true, empty: false, write: false, title: '请先在地图或搜索列表中点选地点' };
-    const stats = ui.reader?.proseStats?.(entity);
-    const author = interfaceMode(ui) === 'author';
-    if (stats?.hasProse) {
-      const length = stats.chars > 0 ? ` (${stats.chars}字)` : '';
-      return { text: `查看正文${length}`, disabled: false, empty: false, write: false, title: `阅读「${entity.name}」独立正文${length}` };
-    }
-    if (author) {
-      return { text: '＋撰写正文', disabled: false, empty: true, write: true, title: `「${entity.name}」暂无独立正文，点击进入编辑页直接撰写` };
-    }
-    return { text: '无独立正文', disabled: true, empty: true, write: false, title: `「${entity.name}」暂无独立正文（仍可直接＋追加名称或设起终点）` };
+    const stats=bridge.placeReadingIndex.stats(entity);
+    const action=readingAction(stats,interfaceMode(ui)==='author');
+    return {...action,title:action.text+' · '+entity.name};
   }
   function syncProseButtons(entity) {
     const info = proseButtonState(entity);
@@ -357,14 +351,11 @@ export function mountMap(ui, initialState = ui.state) {
   }
   function syncPlaceMarks() {
     if (!map) return;
-    const settings=bridge.store.read(),favoritePlaceIds=effectiveFavoritePlaceIds(settings.livingJapanSettings,bridge.session?.engine?.data),bodyPlaceIds=new Set();
-    for(const item of ui.engine.data.packages || []) {
-      if(item?.placeId&&!item.materialFragmentId&&!item.materialAnchor&&(item.hasBody||String(item.body || '').trim()||item.authorBodyRef?.hasText))bodyPlaceIds.add(item.placeId);
-    }
-    for(const [placeId,branches] of Object.entries(settings.placeBodyOverrides || {})) {
-      if(Object.values(branches || {}).some(record=>typeof record?.body==='string'&&record.body.trim()))bodyPlaceIds.add(placeId);
-    }
-    map.setPlaceMarks?.({favoriteIds:favoritePlaceIds,bodyIds:[...bodyPlaceIds],placeEditRevision:catalog.placeEditRevision?.()});
+    const settings=bridge.store.read();
+    const favoritePlaceIds=effectiveFavoritePlaceIds(settings.livingJapanSettings,bridge.session.engine.data);
+    const readingIndex=bridge.placeReadingIndex;
+    map.setPlaceMarks?.({favoriteIds:favoritePlaceIds,bodyIds:readingIndex.bodyIds,hasContent:readingIndex.hasIndependentContent,placeEditRevision:catalog.placeEditRevision?.()});
+    map.setReadingFilter?.(local.readingFilter===true);
   }
   async function ensureMap() {
     if (mounting) return mounting;
@@ -682,7 +673,7 @@ export function mountMap(ui, initialState = ui.state) {
     $$('[data-map-title]').forEach(node => {
       node.classList.toggle('lj-title-favorite', Boolean(favorite));
       node.textContent = name;
-      if (favorite) node.insertAdjacentHTML('beforeend', favoriteStarIcon(true));
+      if(entity)node.insertAdjacentHTML('afterbegin', readingTypeTag(entity)+placeMarkIcon(favorite,bridge.placeReadingIndex.hasIndependentContent(entity)));
       node.classList.toggle('is-placeholder-title', !entity);
       node.title = entity ? `${name} · 双击追加名称` : '点击地图上的地点或输入关键词搜索';
     });
@@ -693,6 +684,10 @@ export function mountMap(ui, initialState = ui.state) {
     renderRelated(); renderRoute(); splitter?.refresh();
   }
   function renderControls() {
+    for (const controls of $$(desktop?'.zoom7':'.zoom')) {
+      if(!controls.querySelector('[data-reading-filter-host]')) controls.insertAdjacentHTML('beforeend','<span data-reading-filter-host><button type="button" data-lj-map="reading-filter" aria-pressed="false">只看有稿</button></span>');
+    }
+    $$(`[data-lj-map="reading-filter"]`).forEach(button=>button.setAttribute('aria-pressed',String(local.readingFilter===true)));
     const modeHelp = !board && ['metro','11','12','13','14'].includes(String(local.regionCode)) ? CAPITAL_MODE_HELP : MODE_HELP;
     const sel = current(), canQuickSave = Boolean(sel && !board && !isAdministrativeEndpoint(sel));
     $$('[data-map-mode]').forEach(node => { const active = node.dataset.mapMode === local.mode; node.classList.toggle('on', active); node.setAttribute('aria-pressed', String(active)); node.title = modeHelp[node.dataset.mapMode]; });
@@ -745,12 +740,18 @@ export function mountMap(ui, initialState = ui.state) {
     const regions = Object.entries(regionCounts).filter(([, count]) => count > 0).sort(([left], [right]) => left.localeCompare(right));
     return [`已搜到 ${found}`, ...regions.map(([code, count]) => `${code === '00' ? '其他' : (labels.get(code) || code).replace(/[都府县県]$/, '')}${count}`)].join(' · ');
   }
+  function readingTypeTag(entity) {
+    const type=entity?.displayType || entity?.type;
+    return type ? `<i class="lj-reading-type" title="${esc(type)}">${esc(type)}</i>` : '';
+  }
   function renderSearchRows(host, list, items, page, empty) {
     const key = `${searchEpoch}:${page}`;
     let rendered = renderedSearchRows.get(host);
     if (!rendered || rendered.key !== key) {
       list.innerHTML = ''; rendered = { key, rows: new Map(), empty: '' }; renderedSearchRows.set(host, rendered);
     }
+    const favoriteIds=effectiveFavoritePlaceIds(bridge.store.read().livingJapanSettings,ui.engine.data);
+    const indexOfReading=bridge.placeReadingIndex;
     const visibleIds = new Set(items.map(item => item.id));
     for (const [id,row] of rendered.rows) if (!visibleIds.has(id)) { row.remove();rendered.rows.delete(id); }
     if (!items.length) {
@@ -767,7 +768,9 @@ export function mountMap(ui, initialState = ui.state) {
       }
       if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
       const name = row.querySelector('b'), meta = row.querySelector('.lj-place-summary'), number = row.querySelector('.lj-search-number');
-      if (name.textContent !== item.name) name.textContent = item.name;
+      const mark=placeMarkIcon(isFavoritePlace(item.entity,favoriteIds,ui.engine.data),indexOfReading.hasIndependentContent(item.entity));
+      const title=readingTypeTag(item.entity)+mark+esc(item.name);
+      if (name.dataset.readingTitle!==title) { name.innerHTML=title; name.dataset.readingTitle=title; }
       if (meta.textContent !== item.metaText) meta.textContent = item.metaText;
       if (number.textContent !== String(index + 1)) number.textContent = String(index + 1);
       const pin = row.querySelector('[data-lj-map="locate"]');
@@ -1145,6 +1148,7 @@ export function mountMap(ui, initialState = ui.state) {
     const node = target.closest('[data-lj-map]'); if (!node) return;
     const cmd = node.dataset.ljMap;
     if(cmd==='edit-rail-lines'){if(interfaceMode(ui)==='simple')return;await openRailLineEditor({ui,service:await transitService(),afterSave:render});return;}
+    if(cmd==='reading-filter'){local.readingFilter=!local.readingFilter;map?.setReadingFilter?.(local.readingFilter);renderControls();return;}
     if (cmd === 'search-category') {
       invalidateSearch(); local.searchCategoryId = node.dataset.categoryId; local.query = node.dataset.categoryName;
       renderControls(); await search(); return;

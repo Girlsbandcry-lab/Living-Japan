@@ -1,5 +1,5 @@
 import { administrativePlaceGroupId } from '../src/living-area-expansion.js';
-import { favoriteStarIcon } from '../src/favorite-star.js';
+import { favoriteStarIcon, placeMarkIcon } from '../src/favorite-star.js';
 import { $, $$, esc, button } from './dom.js';
 import { createBrowseHistory } from '../src/browse-history.js';
 import { ancestorLinks } from './ancestor-links.js';
@@ -146,8 +146,6 @@ export function mountBrowser(ui) {
 
   function rowBadgesHTML(e, subject, isAdmin, stats) {
     const pills = [];
-    const meta = subject?.displayType || subject?.type || e.displayType || e.type || '地区';
-    pills.push(`<span class="lj-cat-tag">${esc(meta)}</span>`);
     if (isAdmin) {
       if (!e.browseOnly && (hasDraft(subject) || stats?.hasProse)) {
         pills.push(`<span class="lj-row-badge ${hasDraft(subject) ? 'is-draft' : 'is-prose'}">${hasDraft(subject) ? '备注已改' : '含备注'}</span>`);
@@ -208,8 +206,10 @@ export function mountBrowser(ui) {
     const rowFav = (!isAdmin || isFav) ? favoriteButton(subject, true) : '';
     const rowHid = isHid ? hiddenButton(subject) : '';
     const badges = rowBadgesHTML(e, subject, isAdmin, stats);
+    const mark=placeMarkIcon(isFav,stats?.hasProse || stats?.indepCount>0);
     const subHTML = subtitle ? `<span class="lj-meta${preview ? ' lj-place-summary' : ''}">${esc(subtitle)}</span>` : '';
-    return `<li class="lj-row ${e.id === selectedId ? 'selected' : ''}${isAdmin ? ' is-admin-row' : ''}" data-entity-row="${esc(e.id)}"><button class="lj-namebutton" ${action}="${esc(e.id)}" title="${esc((e.name || e.label) + (subtitle ? ' — ' + subtitle : ''))}"><span class="lj-row-head"><span class="lj-name">${esc(e.name || e.label)}</span>${badges}</span>${subHTML}</button>${rowFav}${rowHid}${children}</li>`;
+    const type=subject?.displayType || subject?.type || meta;
+    return `<li class="lj-row ${e.id === selectedId ? 'selected' : ''}${isAdmin ? ' is-admin-row' : ''}" data-entity-row="${esc(e.id)}"><button class="lj-namebutton" ${action}="${esc(e.id)}" title="${esc((e.name || e.label) + (subtitle ? ' — ' + subtitle : ''))}"><span class="lj-row-head"><span class="lj-cat-tag">${esc(type)}</span>${mark}<span class="lj-name">${esc(e.name || e.label)}</span>${badges}</span>${subHTML}</button>${rowFav}${rowHid}${children}</li>`;
   }
 
   const pathAttribute = ids => `data-path="${esc(JSON.stringify(ids))}"`;

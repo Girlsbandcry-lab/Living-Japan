@@ -1,6 +1,7 @@
 import { createSmartTextScanner, foldSmartKey } from '../smart-name-folding.js';
 import { createEventVenueIndex, matchSceneEventVenues } from '../event-venues.js';
-import { localDayPeriods } from '../material-conditions.js';
+import { storyDatesIn, storyTimeNodes } from '../story-time-nodes.js';
+import { hasTimePlanCue, localDayPeriods, windowReference } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
 import { selectMaterialFragments, MATERIAL_ANY_REGION_ID, isPlaceBodyPackage } from '../material-library.js';
 import { createLivingAreaExpansion, renderLivingAreaExpansion, placeTextBlockReason } from '../living-area-expansion.js';
@@ -481,10 +482,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         end: clockPattern.lastIndex
       });
     }
-    var wordPattern = /(?:凌晨|清晨|早晨|上午|中午|下午|傍晚|晚上|夜里|夜间)?\s*(\d{1,2})\s*(?:点|時)(半|[0-5]?\d分)?/g;
+    var wordPattern = /(?:凌晨|清晨|早晨|上午|中午|下午|傍晚|晚上|夜里|夜间)?\s*(\d{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*(?:点|時|时)(半|(?:[0-5]?\d|[零〇一二三四五六七八九十]{1,3})分)?/g;
     while ((match = wordPattern.exec(text)) !== null) {
-      var wordHour = Number(match[1]);
-      var wordMinute = match[2] === '半' ? 30 : Number((match[2] || '0').replace('分', ''));
+      const numeral = token => /^\d+$/.test(token) ? Number(token) : /^[零〇]$/.test(token) ? 0 : parseChineseNumber(token.replace('两','二'));
+      var wordHour = numeral(match[1]);
+      var wordMinute = match[2] === '半' ? 30 : numeral((match[2] || '0').replace('分',''));
       if (/下午|傍晚|晚上|夜里|夜间/.test(match[0]) && wordHour < 12) wordHour += 12;
       if (/中午/.test(match[0]) && wordHour < 11) wordHour += 12;
       if (wordHour >= 0 && wordHour <= 23 && wordMinute >= 0 && wordMinute <= 59) {
@@ -1283,7 +1285,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     entries.forEach(function (entry, index) {
       var text = normalizeText(entry.text);
       var candidate = !dateBoundary ? latestDateCandidate(text, true) : null;
-      var parsedWeekday = !state.weekday && !dateBoundary ? parseWeekdayState(text, candidate?.end) : null;
+      var parsedWeekday = !state.weekday && !dateBoundary ? parseWeekdayState(text, candidate ? (latestDateCandidate(text.slice(0,candidate.index), true)?.end || 0) : 0) : null;
       if (parsedWeekday) {
         state.weekday = parsedWeekday;
         sources.weekday = entry;
@@ -1299,6 +1301,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       }
       if (parsedWeather) { state.weather = parsedWeather; sources.weather = entry; }
     });
+    state.scannedWeekday = state.weekday;
     if (dateBoundary) {
       var {candidate, entry, index, text} = dateBoundary;
       var year = inheritedYear(index, text, candidate.end);
@@ -1319,12 +1322,15 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       }
       state.date = dateStateFromCandidate(candidate, year);
       if (state.date) sources.date = entry;
-      if (!state.weekday && Number.isInteger(state.date?.weekday)) {
+      if (Number.isInteger(state.date?.weekday)) {
         var weekday = state.date.weekday;
         state.weekday = { exact: weekday, weekdays: [weekday], label: WEEKDAY_NAMES_ZH[weekday], derivedFromDate: true, raw: state.date.raw };
         sources.weekday = entry;
       }
     }
+    state.effectiveWeekday = state.weekday?.exact ?? null;
+    state.weekdayCorrected = Number.isInteger(state.scannedWeekday?.exact) && Number.isInteger(state.date?.year) && Number.isInteger(state.date?.day) && state.scannedWeekday.exact !== state.effectiveWeekday;
+    state.hasProspectiveCue = hasTimePlanCue(entries.find(entry => entry.source === 'current_user')?.text);
     if (state.date && state.weekday) {
       state.date.weekdayDerived = state.weekday.derivedFromDate === true;
       if (Number.isInteger(state.weekday.exact)) state.date.weekday = state.weekday.exact;
@@ -1332,6 +1338,18 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       state.date.weekdays = state.weekday.weekdays.slice();
     }
     return { state: state, sources: sources, inspected: entries.slice() };
+  }
+
+  function plannedStoryTime(entries) {
+    const current = entries[0];
+    if (current?.source !== 'current_user') return null;
+    const marks = storyDatesIn(current.text);
+    if (marks.length < 2) return null;
+    const anchor = resolveTimeStateDetailed(entries.slice(1));
+    const nodes = storyTimeNodes(current.text,marks,anchor.state,parseTimeRangeState,parseWeatherState);
+    if (!nodes.length) return null;
+    for (const node of nodes) node.state.hasProspectiveCue = hasTimePlanCue(current.text);
+    return {anchor,nodes};
   }
 
   function resolveTimeState(entries) {
@@ -1978,9 +1996,10 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       if (cascade?.full && (!fullFound || cascade.full.end > fullFound.end)) fullFound = cascade.full;
       function spatialQualifier(match) {
         if (!match || !item.inputParentNames?.length) return false;
-        const before = normalizeText(entry.text).slice(0,match.index);
-        const separator = /(?:\s*(?:内的|里的|的|[›/])\s*|\s+)$/u.exec(before);
-        return Boolean(separator && item.inputParentNames.some(name => before.slice(0,separator.index).endsWith(name)));
+        const text = normalizeText(entry.text);
+        const before = text.slice(0,match.index).split(/(?:离开了?[^。！？;；\n]{0,40}?(?:到了|抵达|前往|转到)|随后去了|随后转到)/u).at(-1);
+        const after = text.slice(match.end).split(/(?:离开|随后去了|随后转到|转而前往)/u,1)[0];
+        return item.inputParentNames.some(name => before.includes(name) || after.includes(name));
       }
       if (item.inputContextOnlyNames?.length && item.inputParentNames?.length) {
         const condNames = usesSurfaceNames(item) ? expandSurfaceForms(item.inputContextOnlyNames) : item.inputContextOnlyNames;
@@ -2129,11 +2148,16 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
   function resolvePairedLocations(result, administrative) {
     var matches = result.matches;
     for (const match of matches) {
-      match.locationStrength = (match.triggerTier === 'full' || match.triggerTier === 'standard' || match.reason === 'composite_location')
+      match.locationStrength = (Boolean(match.cascadedChain) || match.triggerTier === 'full' || match.triggerTier === 'standard' || match.reason === 'composite_location')
         && !administrative.isAddressFragment(match.entry, match.position, match.triggerEnd) ? 2 : 1;
     }
-    const compareLocationPriority = (left, right) =>
-      right.locationStrength - left.locationStrength || compareMatchPriority(left, right);
+    const compareLocationPriority = (left, right) => {
+      if (left.entry === right.entry && left.item.id !== right.item.id) {
+        if (left.item.activationParentIds?.includes(right.item.id)) return -1;
+        if (right.item.activationParentIds?.includes(left.item.id)) return 1;
+      }
+      return right.locationStrength - left.locationStrength || compareMatchPriority(left, right);
+    };
     var eligible = matches.filter(function (match) {
       return !administrative.isAdministrativeFragment(match.entry, match.position, match.triggerEnd) && !matches.some(function (other) {
         return other !== match && other.entry === match.entry && other.triggerTier === 'full' &&
@@ -2471,6 +2495,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       if (!row) return 0;
       if (row.livingAreaRole === 'large') return 2;
       if (row.livingAreaRole === 'small') return 3;
+      if (row.kind === 'facility_section') return 5;
       if (['street', 'neighborhood', 'station', 'facility'].includes(row.kind)) {
         const ancs = ancestorSpaceIds(row);
         const insideFacility = row.kind === 'facility' && ancs.some(aid => {
@@ -2640,25 +2665,21 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
             if (matchedAdminId) {
               let pool = grp.byAdmin.get(matchedAdminId).slice();
               // 5) Gather coherent spatial container mentions in matchedAdminId (current entry + continuous older history)
-              const clauseEnd = (() => {
-                const rest = normTxt.slice(end);
-                const m = /[。！？!?\n]/u.exec(rest);
-                return m ? end + m.index : normTxt.length;
-              })();
               const rawMentions = [];
               // Same-entry mentions (either preceding `pos`, or enclosing qualifier in the same sentence/clause)
               for (const cm of containerMentionsByEntry[eIdx]) {
                 if (cm.adminNodeId !== matchedAdminId) continue;
                 if (cm.position <= pos && cm.end >= end) continue;
-                if (cm.end <= pos || cm.end <= clauseEnd) {
-                  const distChars = cm.end <= pos ? (pos - cm.end) : (cm.position - end + 1000);
+                if (cm.position >= prelimAdminMatcher.sceneStart(eIdx)) {
+                  const distChars = cm.end <= pos ? pos - cm.end : Math.max(0,cm.position - end);
                   rawMentions.push({ ...cm, recencyRank: 0, distChars });
                 }
               }
               // Older history entries (until any locationBoundary)
               for (let olderIdx = eIdx + 1; olderIdx < entryList.length; olderIdx++) {
                 const olderEntry = entryList[olderIdx];
-                if (olderEntry.hasPriorityTags && olderEntry.locationBoundary !== null && olderEntry.locationBoundary !== undefined) break;
+                if (prelimAdminMatcher.sceneStart(olderIdx-1) || prelimAdminMatcher.hasIncompatibleArea(olderIdx,matchedAdminId) ||
+                  olderEntry.hasPriorityTags && olderEntry.locationBoundary != null) break;
                 for (const cm of containerMentionsByEntry[olderIdx]) {
                   if (cm.adminNodeId === matchedAdminId) {
                     rawMentions.push({ ...cm, recencyRank: olderIdx - eIdx, distChars: Math.max(0, texts[olderIdx].length - cm.end) });
@@ -2666,7 +2687,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
                 }
               }
 
-              rawMentions.sort((a, b) => a.recencyRank - b.recencyRank || a.distChars - b.distChars || b.tier - a.tier);
+              rawMentions.sort((a, b) => a.recencyRank - b.recencyRank || b.tier - a.tier || a.distChars - b.distChars || a.id.localeCompare(b.id));
 
               // Build coherent container chain anchored on the most recent scene container
               const selectedByTier = new Map();
@@ -2775,7 +2796,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
                   item.cascadedDirectMatches.set(entry, registered);
                 }
                 const trailingQualifiers = rawMentions.filter(cm => cm.entryIndex === eIdx && usedContainerIds.has(cm.id)
-                  && cm.position >= end && /^\s*\(\s*$/u.test(normTxt.slice(end, cm.position)) && /^\s*\)/u.test(normTxt.slice(cm.end)));
+                  && cm.position >= end);
                 if (trailingQualifiers.length) {
                   if (!qualifiedContainersInEntry.has(eIdx)) qualifiedContainersInEntry.set(eIdx, new Set());
                   const qset = qualifiedContainersInEntry.get(eIdx);
@@ -2797,9 +2818,12 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       const qset = qualifiedContainersInEntry.get(selIdx);
       const currentWinner = result.matches[0];
       if (qset && qset.has(currentWinner.item.id)) {
-        const filteredTransient = transient.filter(t => !qset.has(t.id));
-        const retry = resolveNonTimeChannel(entryList, 'EX', storyState || null, filteredTransient);
-        if (retry.matches.length && retry.selectedEntry === result.selectedEntry) result = retry;
+        const children = directMatchesForEntry(result.selectedEntry,'EX',storyState || null,transient)
+          .filter(match => match.cascadedChain && qset.has(match.cascadedChain.containerId));
+        if (children.length) {
+          const child = resolvePairedLocations({...result,matches:children},prelimAdminMatcher);
+          if (child.matches.length) result = child;
+        }
       }
     }
 
@@ -3416,6 +3440,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     var directDetailsBeforeLinks = {};
     var parentStationAnchorIds = [];
     var restoredTimeState = null;
+    var timeNodes = [];
     var eventTimeState = null;
 
     function rememberRecognition(match) {
@@ -3479,9 +3504,18 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
           return Object.assign({}, entry, { text: maskedText, diagnosticText: entry.text });
         });
         var timeResult = resolveTimeStateDetailed(timeEntries);
+        if (options?.timeNodeState) timeResult = {...timeResult,state:options.timeNodeState};
+        else if (timeEntries[0]?.source === 'current_user') {
+          const timeline = plannedStoryTime(timeEntries);
+          if (timeline) {
+            timeNodes = timeline.nodes;
+            timeResult = timeline.anchor;
+            diagnostics.timeNodes = timeNodes.map(({label,state}) => ({label,date:state.date,weekday:state.effectiveWeekday,clockEndpoint:state.clockEndpoint}));
+          }
+        }
         state = timeResult.state;
         restoredTimeState = state;
-        if (DATA.usesOfficialJapanEvents) eventTimeState = eventCalendarState(timeResult, timeEntries);
+        if (DATA.usesOfficialJapanEvents) eventTimeState = options?.timeNodeState || (timeNodes.length ? eventCalendarState(timeResult,timeEntries.slice(1)) : eventCalendarState(timeResult, timeEntries));
         diagnostics.restoredStoryState = clone(state);
         var calendarSegment = findCalendarSegment(state.date);
         diagnostics.calendarSelection = calendarSegment ? {
@@ -3952,7 +3986,15 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       resolveBody: function (item) { return resolveEffectiveBody(item, restoredTimeState, textOverrides); },
       blockReason: placeAwareBlockReason, bodyPlan,
       activeExclusivePlaceIds: activeExclusivePlaceIds });
+    function runTimeNode(node) {
+      const context = options?.livingExpansion?.timeNodePlaces?.[node.key];
+      const messages = rawMessages.slice();
+      const last = messages.at(-1);
+      if (last && typeof last === 'object') messages[messages.length-1] = {...last,mes:node.text,content:node.text,text:node.text};
+      return runEngine(messages,settings,{...options,...context,timeNodeState:node.state});
+    }
     if (bodyPlan) {
+      for (const node of timeNodes) for (const id of runTimeNode(node).packageIds) bodyPlan.add(id);
       for (const item of focusedUnique) {
         if (item.authorBodyRef?.hasText && !item.textOverride?.custom && !hiddenOwnPackage(item)) bodyPlan.add(item.id);
       }
@@ -4047,7 +4089,25 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         var keyword = keywordSelected ? materialKeywordMatches.find(function (match) { return match.categoryId === item.categoryId; }) : null;
         return Object.assign(matchSummary({ ...keyword, item: item, reason: 'material_fragment', customText: override.custom, textSlotKey: override.slotKey, textCalendarSegmentId: override.calendarSegmentId, textBaseChanged: override.baseChanged }), { layer: item.layer });
       }));
-    var prompt = outputTextForScript(assemblePrompt(actualPackages, settings.wrapperMode, diagnostics.emittedNamedPlaceInterests, introductions, livingOutput, materialResult.diagnostics, settings.hiddenPlaceIds), settings);
+    const timeSections = [], addedPackages = [], included = new Set(actualPackages.map(item => item.id));
+    for (const node of timeNodes) {
+      const added = [], result = runTimeNode(node), record = diagnostics.timeNodes[timeNodes.indexOf(node)];
+      record.placeIds = options?.livingExpansion?.timeNodePlaces?.[node.key]?.directPlaceIds || [...directActivePlaceIdSet];
+      record.addedPackageIds = [];
+      for (const item of result.packages) {
+        if (included.has(item.id)) continue;
+        const fragment = DATA.materialLibrary?.fragments?.[item.materialFragmentId];
+        const exclusive = item.placeExclusive && (exclusiveMap[item.placeId] || []).find(row => 'LJ_PEX_' + item.placeId + '_' + row.id === item.id);
+        const conditions = fragment?.conditions || exclusive?.conditions;
+        const conditional = fragment?.calendar || Object.values(conditions || {}).some(v => Array.isArray(v) ? v.length : Boolean(v)) ||
+          (!fragment && item.layer === 'TN' && item.activation && item.matchMode !== 'link_only');
+        if (!conditional || !item.body?.trim()) continue;
+        included.add(item.id); added.push(item.body); addedPackages.push(item); record.addedPackageIds.push(item.id);
+      }
+      if (added.length) timeSections.push('【' + node.label + ' · 适用参考】\n' + added.join('\n\n'));
+    }
+    var prompt = outputTextForScript(assemblePrompt(actualPackages, settings.wrapperMode, diagnostics.emittedNamedPlaceInterests, introductions, livingOutput, materialResult.diagnostics, settings.hiddenPlaceIds,timeSections), settings);
+    actualPackages = actualPackages.concat(addedPackages);
     return {
       prompt: prompt,
       packages: actualPackages,
@@ -4060,11 +4120,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     return String(value).split(/\r?\n/).map(function (line) { return '> ' + line; }).join('\n');
   }
 
-  function assemblePrompt(packages, wrapperMode, interestNames, introductions, livingOutput, materialDiagnostics, hiddenPlaceIds) {
+  function assemblePrompt(packages, wrapperMode, interestNames, introductions, livingOutput, materialDiagnostics, hiddenPlaceIds, timeSections = []) {
     packages = packages || [];
     interestNames = interestNames || [];
     introductions = Object.assign({ own: [], parents: [], districts: [], regions: [] }, introductions);
-    if (!packages.length && !interestNames.length && !introductions.own.length && !introductions.parents.length && !introductions.districts.length && !introductions.regions.length && !livingOutput?.text) return '';
+    if (!packages.length && !interestNames.length && !introductions.own.length && !introductions.parents.length && !introductions.districts.length && !introductions.regions.length && !livingOutput?.text && !timeSections.length) return '';
     var wrapper = DATA.wrappers[wrapperMode] || DATA.wrappers.background;
     // [D133-WRAPPER-LAYOUT] 外围提示与实际背景资料分层，单包正文保持原样。
     var materialSections = DATA.layerOrder.map(function (layer) {
@@ -4140,6 +4200,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       var layerText = layerBodies.length ? '### ' + (MATERIAL_LAYER_LABELS[layer] || PROMPT_LAYER_LABELS[layer] || layer) + '\n' + layerBodies.join('\n\n') : '';
       return layer === 'EX' && livingOutput?.text ? [layerText, livingOutput.text].filter(Boolean).join('\n\n') : layerText;
     }).filter(Boolean);
+    materialSections.push(...timeSections);
     if (materialSections.length === 0) return '';
     return '<' + DATA.outputTag + '>\n\n'
       + markdownQuote(wrapper.top) + '\n\n'
@@ -4370,7 +4431,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         var entry = normalizePlaceExclusiveEntry(rawEntry, pid);
         if (!entry) return;
         var candidate = placeBlocker && entry.enabled === false ? { ...entry, enabled: true } : entry;
-        var res = matchPlaceExclusiveEntry(candidate, effectiveStoryState || {}, stayEntries);
+        var res = matchPlaceExclusiveEntry(candidate, effectiveStoryState || {}, stayEntries, { hasProspectiveCue: effectiveStoryState?.hasProspectiveCue });
         var hitSource = res.entry ? sourceSummary(res.entry) : (placeAnchorEntry ? sourceSummary(placeAnchorEntry) : null);
         var pkgId = 'LJ_PEX_' + pid + '_' + entry.id;
         if (res.matched && placeBlocker) {
@@ -4419,7 +4480,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
             placeName: placeName,
             layer: sceneChannel,
             displayName: entry.title,
-            body: entry.body.trim(),
+            body: (res.matchMode === 'lead_buffer' ? windowReference(entry.conditions) + '\n' : '') + entry.body.trim(),
             placeExclusive: true,
           });
           selected.push({
@@ -4428,6 +4489,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
             placeId: pid,
             channel: sceneChannel,
             title: entry.title,
+            matchMode:res.matchMode, overnightFromPreviousDay:res.overnightFromPreviousDay,
             trigger: res.trigger || null,
             source: hitSource
           });
@@ -4445,5 +4507,5 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     };
   }
 
-return { supportsPlaceExclusiveEntries: true, authorPlaceExclusiveEntriesFor, placeExclusiveEntriesFor, evaluatePlaceExclusiveEntries, data: DATA, normalizeText, normalizeTagList, extractCurrentUserSelection, extractCurrentUserText, extractTagBodiesDetailed, extractTagBodies, stripExcludedTags, maskTrafficDurationForTimeChannel, parseDateState, parseWeekdayState, parseTimeRangeState, parseTimeState, parseDaylightState, parseWeatherState, parsePlantState, parseHumidityState, findTriggerDetailed, dateWindowMatches, minuteWindowMatches, resolveLocationTimeFocusState, applyLocationTimeFocus, wrapLocationTimeFragments, stripLocationTimeFit, collectChannelEntries, resolveTimeStateDetailed, resolveTimeState, resolveNonTimeChannel, resolveCanonicalPlaceMatches, resolveCanonicalPlaceMatchDetailed, evaluateConditionRule, normalizeSettings, normalizeUIPreferences, normalizeTransitFavoritePlaces, emptyTextOverrides, normalizeTextOverrides, editableVariantsForPackage, resolveEffectiveBody, createOverrideRecord, serializeTextOverrides, parseTextOverrideImport, applyNamedPlaceInterests, getPlaceBodyRecords, getPlaceWalkingInterests, getStationAdministrativeRecord, getPlaceStationAdministrativeRecord, createLocationBrowserModel, getPlacePresentation, transitMapFavoritePlaces, assemblePrompt, outputTextForScript, requestGate, appendPlaceNameToChatInput, appendTrafficToChatInput, runEngine };
+return { supportsPlaceExclusiveEntries: true, plannedStoryTime, packageEnabled, authorPlaceExclusiveEntriesFor, placeExclusiveEntriesFor, evaluatePlaceExclusiveEntries, data: DATA, normalizeText, normalizeTagList, extractCurrentUserSelection, extractCurrentUserText, extractTagBodiesDetailed, extractTagBodies, stripExcludedTags, maskTrafficDurationForTimeChannel, parseDateState, parseWeekdayState, parseTimeRangeState, parseTimeState, parseDaylightState, parseWeatherState, parsePlantState, parseHumidityState, findTriggerDetailed, dateWindowMatches, minuteWindowMatches, resolveLocationTimeFocusState, applyLocationTimeFocus, wrapLocationTimeFragments, stripLocationTimeFit, collectChannelEntries, resolveTimeStateDetailed, resolveTimeState, resolveNonTimeChannel, resolveCanonicalPlaceMatches, resolveCanonicalPlaceMatchDetailed, evaluateConditionRule, normalizeSettings, normalizeUIPreferences, normalizeTransitFavoritePlaces, emptyTextOverrides, normalizeTextOverrides, editableVariantsForPackage, resolveEffectiveBody, createOverrideRecord, serializeTextOverrides, parseTextOverrideImport, applyNamedPlaceInterests, getPlaceBodyRecords, getPlaceWalkingInterests, getStationAdministrativeRecord, getPlaceStationAdministrativeRecord, createLocationBrowserModel, getPlacePresentation, transitMapFavoritePlaces, assemblePrompt, outputTextForScript, requestGate, appendPlaceNameToChatInput, appendTrafficToChatInput, runEngine };
 }
