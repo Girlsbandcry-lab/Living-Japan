@@ -26,6 +26,8 @@ import { normalizeSearchText as normalize, matchesSearchFields, matchesPreparedS
 import { applyPlaceEdit, normalizePlaceEdits, placeEditRecord, placeEditIdentityIds, placeEditPackageId } from './place-edits.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds, isFavoritePlace } from './place-favorites.js';
 import { personalPlaceSnapshots } from './personal-place-data.js';
+import { createWorkerReadMemory } from './worker-read-memory.js';
+import { packJsonBytes, packSha256 } from './region-pack-resources.js';
 
 // LJ-NATIONAL-01: source identities, official administration and sparse text slots.
 export function mapPointId(point) {
@@ -639,7 +641,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     clear() { for (const scope of searchJobs.keys()) cancelSearch(scope); for (const scope of viewportJobs.keys()) cancelViewport(scope); mapSearch?.clear(); textSearch?.clear(); lastViewport = null; canonical?.clear(); areaBoundaries.clear(); cache.clear(); pointCache.clear(); roadCache.clear(); roadsIndexPromise = null; facilityFiles.clear(); landOverviewPromise = null; overlayCache.clear(); overviewSummary = null; }, stats() { return { cachedRegions: [...cache.keys()], pendingRegions: [...pending.keys()], cachedPointBlocks: pointCache.size, cachedOverlayBlocks: overlayCache.size, cachedOverlayBytes: overlayBytes(), cachedOverlayViewBytes: overviewSummary?.bytes || 0, cachedOverviewBytes: overviewSummary?.value.level === 'overview' ? overviewSummary.bytes : 0 }; } };
 }
 
-function workerClient(index, baseUrl, stationNames, placeMetadata, packSnapshot, onSearchUpdate, onChunkError) {
+function workerClient(index, baseUrl, names, packSnapshot, onSearchUpdate, onChunkError) {
   const worker = new Worker(new URL('./national-worker.js', import.meta.url), { type: 'module', name: 'Living Japan 全国资料' });
   let sequence = 0; const pending = new Map();
   worker.onmessage = ({ data }) => {
@@ -653,7 +655,7 @@ function workerClient(index, baseUrl, stationNames, placeMetadata, packSnapshot,
   worker.onerror = event => { for (const p of pending.values()) p.reject(new Error(event.message || '全国资料工作线程发生错误')); pending.clear(); };
   const call = (method, ...args) => new Promise((resolve, reject) => { const id = ++sequence; pending.set(id, { resolve, reject }); worker.postMessage({ id, method, args }); });
   if (packSnapshot) packSnapshot = { files: packSnapshot.files, chunks: packSnapshot.chunks };
-  const ready = call('init', { index, baseUrl: String(baseUrl), stationNames, placeMetadata, packSnapshot, metroNames: currentMetroNames() });
+  const ready = call('init', { index, baseUrl: String(baseUrl), ...names, packSnapshot });
   return { ready, call: async (method, ...args) => { await ready; return call(method, ...args); }, destroy() { worker.terminate(); for (const p of pending.values()) p.reject(new Error('资料已关闭')); pending.clear(); } };
 }
 
@@ -662,6 +664,7 @@ function requestCache(entryLimit, rowLimit, countRows) {
   const entries = new Map();
   let rows = 0;
   return {
+    peek: key => entries.get(key),
     get(key) {
       const value = entries.get(key);
       if (value === undefined) return undefined;
@@ -687,7 +690,7 @@ function requestCache(entryLimit, rowLimit, countRows) {
   };
 }
 
-export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fetch, useWorker = true, packSnapshot, onChunkError } = {}) {
+export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fetch, useWorker = true, packSnapshot, onChunkError, programVersion } = {}) {
   const entities = new Map(), baselineIds = new Set(), regionViews = new Map(), loaded = new Map();
   const builtinEntities = new Map();
   // LJ-050: Keep readily reloadable catalog records bounded separately from pinned author and administrative rows.
@@ -812,6 +815,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   const unassigned = { id: unassignedId, name: '地区待确认', type: '待确认地区', kind: 'browse-unassigned', browseOnly: true, parentId: navigationRoot, regionCode: '00' };
   const hasUnassigned = () => authorByRegion.has('00') || Boolean([...personalPlaces.values()].some(entity => resolvedOldIds.has(entity.id) && personalParent(entity) === unassignedId) || (index?.canonicalPlaces ? index.canonicalPlaces.parts.some(part => part.regionCodes?.includes('00')) : index?.regions?.find(region => region.code === '00')?.pbfParts?.some(unassignedPart)));
   let index, admin, loading, remote, local, activeCode = '00';
+  let readMemory;
   const basePackages = new Map((baseData.packages || []).map(p => [p.id, p]));
   function personalParent(entity) {
     return [entity.adminNodeId, ...(entity.adminPath || []).slice().reverse()].find(id => admin?.nodes.has(id)) || unassignedId;
@@ -1065,13 +1069,25 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         for (const row of baseData.mapRegions) { remember(row); districts.set(row.id, row); }
       }
       const stationNames = buildStationNameRules(baseData);
-      if (useWorker && typeof Worker !== 'undefined' && (fetcher === globalThis.fetch || packSnapshot)) { remote = workerClient(index, String(baseUrl || new URL('../', import.meta.url).href), stationNames, baseData.placeMetadata, packSnapshot, publishSearchUpdate, onChunkError); await remote.ready; }
-      else local = createRegionService({ index, baseUrl, fetcher, stationNames, placeMetadata: baseData.placeMetadata, onSearchUpdate: publishSearchUpdate });
+      if (useWorker && typeof Worker !== 'undefined' && (fetcher === globalThis.fetch || packSnapshot)) {
+        const names = { stationNames, placeMetadata: baseData.placeMetadata, metroNames: currentMetroNames() };
+        remote = workerClient(index, String(baseUrl || new URL('../', import.meta.url).href), names, packSnapshot, publishSearchUpdate, onChunkError);
+        await remote.ready;
+        if (packSnapshot && programVersion) readMemory = createWorkerReadMemory(async () => {
+          const version = await programVersion();
+          return version && packSha256(packJsonBytes([version, packSnapshot.activePackIds, packSnapshot.manifests?.map(pack => [pack.id, pack.version]),
+            Object.keys(packSnapshot.chunks || {}).sort(), names]));
+        });
+      } else local = createRegionService({ index, baseUrl, fetcher, stationNames, placeMetadata: baseData.placeMetadata, onSearchUpdate: publishSearchUpdate });
       return index;
     })();
     try { return await loading; } catch (error) { index = null; loading = null; throw error; }
   }
   const run = async (method, ...args) => { await loadIndex(); return remote ? remote.call(method, ...args) : local[method](...args); };
+  const runRemembered = async (method, ...args) => {
+    await loadIndex();
+    return readMemory ? readMemory.through(method, args, () => remote.call(method, ...args)) : run(method, ...args);
+  };
   async function loadRegion(code) {
     await loadIndex(); code = regionKey(code); activeCode = code;
     if (!loaded.has(code)) loaded.set(code, run('loadRegion', code).catch(error => { loaded.delete(code); throw error; }));
@@ -1158,7 +1174,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     await loadIndex();
     const known = localEntity(id);
     if (known !== undefined) return known;
-    if (index.canonicalPlaces) return finishCanonicalRead(id, await run('canonicalResolve', id));
+    if (index.canonicalPlaces) return finishCanonicalRead(id, await runRemembered('canonicalResolve', id));
     const existing = entities.get(id) || personalPlaces.get(id);
     return existing || remember(await run('resolve', id, { regionCode: options.regionCode || activeCode, ...options }));
   }
@@ -1203,14 +1219,15 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   const requestPeers = requestCache(32, 6000, rows => rows.length);
   const viewportFacilityGroups = requestCache(128, 8000, group => 1 + group.members.length);
 
-  async function resolveRequestPlace(id) {
+  const readCanonical = id => runRemembered('canonicalResolve', id);
+  async function resolveRequestPlace(id, readRaw = readCanonical) {
     await loadIndex();
     if (admin.nodes.has(id) || navigation.has(id)) return null;
     if (withdrawnPlaces.has(id)) return withdrawnFallback(id);
     const builtin = originalEntity(id);
     let row = builtin && !builtin.canonicalIndexOnly ? builtin : requestDetails.get(id);
     if (!row) {
-      row = await run('canonicalResolve', id);
+      row = await readRaw(id);
       if (row) requestDetails.set(id, row);
     }
     const entity = row ? projectPersonal(row) : await resolveEntity(id);
@@ -1219,12 +1236,12 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (!['facility','station'].includes(parent?.kind)) return entity;
     return { ...entity, related:entity.related.map(edge=>edge.kind==='within' && edge.id===parent.id ? {...edge,membershipKind:'facility_member'} : edge) };
   }
-  async function requestPeerRows(ids, owner, { includeSummaries = false } = {}) {
+  async function requestPeerRows(ids, owner, { includeSummaries = false } = {}, read = run) {
     const key = JSON.stringify([owner.id, owner.adminNodeId, owner.regionCode, ids, includeSummaries]);
     let rows = requestPeers.get(key);
     if (!rows) {
       const method = includeSummaries ? 'canonicalResolveLights' : 'canonicalPeerRows';
-      rows = await run(method, ids.filter(id => !withdrawnPlaces.has(id)), { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode });
+      rows = await read(method, ids.filter(id => !withdrawnPlaces.has(id)), { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode });
       requestPeers.set(key, rows);
     }
     const found = new Map(rows.map(row => [row.id, authorRows.get(row.id)?.row || projectPersonal(row)]));
@@ -1235,13 +1252,13 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   // already loaded for the view, then names the members without the building's complete row. That holds for an
   // unedited indexed row only, and only while the directory has as many members as the building counts; every other
   // building is read whole.
-  async function directoryFacilityMembers(id, owner) {
+  async function directoryFacilityMembers(id, owner, read) {
     if (owner?.id !== id || owner.kind !== 'facility' || !owner.adminNodeId || !owner.canonicalIndexOnly || owner.personalEdited || owner.userCreated) return null;
     await loadIndex();
     if (withdrawnPlaces.has(id) || authorRows.has(id) || admin.nodes.has(id) || navigation.has(id)) return null;
     const builtin = originalEntity(id);
     if (builtin && !builtin.canonicalIndexOnly) return null;
-    const ids = await run('canonicalFacilityMemberIds', id, { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode });
+    const ids = await read('canonicalFacilityMemberIds', id, { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode });
     if (!ids || !editedParents.size) return ids;
     return [...new Set([...ids.filter(child => !editedParents.has(child)), ...(personalChildren.get(id) || [])])];
   }
@@ -1263,16 +1280,17 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       (owner.id === id || owner.favoriteStationSections?.some(section => section.place.id === id));
     const markContainer = row => row && (favoriteContainers.get(row.id) === 'facility' || stationOwner && row.id === id)
       ? { ...row, capitalFavoriteContainer: true } : row;
-    const listed = await directoryFacilityMembers(id, options.owner);
+    const read = owner?.capitalFavoriteContainer === true ? runRemembered : run;
+    const listed = await directoryFacilityMembers(id, owner, read);
     const parent = markContainer(listed ? options.owner : await resolveRequestPlace(id));
     if (parent?.kind !== 'facility' && !(stationOwner && parent?.kind === 'station')) return { parent, members: [], memberIds: [] };
     const ids = listed || [...new Set((parent.related || []).filter(edge => edge.kind === 'contains' && edge.membershipKind === 'facility_member' && edge.id).map(edge => edge.id))];
-    const peers = ids.length ? await requestPeerRows(ids, parent) : [];
+    const peers = ids.length ? await requestPeerRows(ids, parent, {}, read) : [];
     const missing = peers.filter(row => row?.canonicalIndexOnly && !row.coordinates);
     let positioned = peers;
     if (missing.length) {
       // District peer rows omit geometry; the parent's district directory points at the light rows that carry it, in one worker request.
-      const resolved = await run('canonicalResolveLights', missing.map(row => row.id), { adminNodeId: parent.adminNodeId, regionCode: parent.regionCode });
+      const resolved = await read('canonicalResolveLights', missing.map(row => row.id), { adminNodeId: parent.adminNodeId, regionCode: parent.regionCode });
       const coordinates = new Map(resolved.map(row => [row.id, remember(row)?.coordinates]).filter(([, point]) => point));
       positioned = peers.map(row => row?.canonicalIndexOnly && !row.coordinates && coordinates.has(row.id) ? { ...row, coordinates: coordinates.get(row.id) } : row);
     }
@@ -1300,22 +1318,56 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         if (!stationSections.has(ringId)) stationSections.set(ringId, new Map());
         stationSections.get(ringId).set(place.id, place);
       }
+      const needsParent = (edge, id) => edge.kind === 'within' && edge.membershipKind === 'facility_member' && edge.id && edge.id !== id && !containers.has(edge.id);
+      // LJ-FAVORITE-PARENT-PREFETCH-20261130: prefetch raw replies by generation, then apply edits, aliases and station membership in queue order.
+      function prefetch(generation) {
+        const pending = new Map();
+        const skip = id => !admin || admin.nodes.has(id) || navigation.has(id) || withdrawnPlaces.has(id);
+        const peek = id => {
+          const builtin = builtinEntities.get(id) || rawBuiltinEntities.get(id);
+          return builtin && !builtin.canonicalIndexOnly ? builtin : requestDetails.peek(id);
+        };
+        function start(id) {
+          if (pending.has(id)) return;
+          const reply = readCanonical(id);
+          // An alias can make a speculative read unnecessary. The first actual reader still receives its failure.
+          reply.catch(() => {});
+          pending.set(id, reply);
+        }
+        for (const id of generation) {
+          if (visited.has(id) || skip(id)) continue;
+          const row = peek(id);
+          if (!row) { start(id); continue; }
+          let projected;
+          try { projected = projectPersonal(row); } catch { continue; }
+          for (const edge of projected?.related || []) {
+            if (needsParent(edge, id) && !skip(edge.id) && !peek(edge.id)) start(edge.id);
+          }
+        }
+        return id => {
+          const reply = pending.get(id);
+          pending.delete(id);
+          return reply || readCanonical(id);
+        };
+      }
       while (queue.length) {
-        const id = queue.shift();
-        if (visited.has(id)) continue;
-        visited.add(id);
-        let row = null;
-        try { row = await resolveRequestPlace(id); } catch { continue; }
-        recordStationSection(row);
-        for (const edge of row?.related || []) {
-          if (edge.kind !== 'within' || edge.membershipKind !== 'facility_member' || !edge.id || edge.id === id || containers.has(edge.id)) continue;
-          let parent = null;
-          try { parent = await resolveRequestPlace(edge.id); } catch { continue; }
-          if (parent?.kind !== 'facility' && parent?.kind !== 'station') continue;
-          containers.set(parent.id, parent.kind);
-          recordStationSection(parent);
-          // A station represents its own contents. Only a favorite on the station itself reaches a building above it.
-          if (parent.kind === 'facility') queue.push(parent.id);
+        const generation = queue.splice(0), readRaw = prefetch(generation);
+        for (const id of generation) {
+          if (visited.has(id)) continue;
+          visited.add(id);
+          let row;
+          try { row = await resolveRequestPlace(id, readRaw); } catch { continue; }
+          recordStationSection(row);
+          for (const edge of row?.related || []) {
+            if (!needsParent(edge, id)) continue;
+            let parent;
+            try { parent = await resolveRequestPlace(edge.id, readRaw); } catch { continue; }
+            if (parent?.kind !== 'facility' && parent?.kind !== 'station') continue;
+            containers.set(parent.id, parent.kind);
+            recordStationSection(parent);
+            // A station represents its own contents. Only a favorite on the station itself reaches a building above it.
+            if (parent.kind === 'facility') queue.push(parent.id);
+          }
         }
       }
       return { containers, stationSections };
@@ -1641,7 +1693,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const resolved = await resolveEntity(id);
       return originalEntity(resolved?.id) || null;
     },
-    resolve: resolveEntity, resolveLight, resolveRequestPlace, requestPeerRows, requestFacilityGroup, requestFacilityGroups, requestPeerAreaRows, searchMapStations,
+    resolve: resolveEntity, resolveLight, resolveRequestPlace: id => resolveRequestPlace(id), requestPeerRows, requestFacilityGroup, requestFacilityGroups, requestPeerAreaRows, searchMapStations,
     placeEditRevision:()=>editSignature,
     requestCacheStats: () => ({ details: requestDetails.stats(), peers: requestPeers.stats() }),
     resolveLights: async ids => (await Promise.all(ids.map(resolveLight))).filter(Boolean),

@@ -13,7 +13,7 @@ import { createSharedMaterials } from './shared-materials.js';
 import { readThemePreference } from './ui-preferences.js';
 
 // LJ-EXT-COMPOSITION: assemble independent data, storage, session and approved UI modules.
-export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
+export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, programVersion, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
   const context = suppliedContext || globalThis.SillyTavern?.getContext?.();
   if (!context) throw new Error('请在 SillyTavern 中启用扩展，或打开独立预览入口');
   const started = performance.now();
@@ -56,7 +56,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   });
   const regionRows = () => externalBoard ? Object.values(baseline.data.boardFolderRegions || {}) : undefined;
   if (terms) { await terms.load(); baseline.data.sharedMaterials = terms.registration(undefined, regionRows()); }
-  if (packSnapshot) { baseline.data.regionPackageMode = true; baseline.engine = createBaselineEngine(baseline.data); }
+  if (packSnapshot) baseline.data.regionPackageMode = true;
   const store = suppliedStore || createUserStore({
     transport: createSillyTavernTransport({ context, fetcher: fetch }),
     boardId:board?.mapId || board?.id || 'japan',mapId:board?.mapId || board?.id || 'japan',
@@ -66,14 +66,15 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const entry = suppliedEntry || createFloatingEntry({store, open: () => open()});
   entry.setWrapperChoices?.(baseline.data.wrappers, baseline.data.defaultSettings?.wrapperMode);
   const button = entry.button;
-  const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, onChunkError:packages?.manager?.reportChunkError });
+  const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, programVersion, onChunkError:packages?.manager?.reportChunkError });
   if (composed && !externalBoard) catalog.setAuthorPlaces(composed.places,composed.withdrawnIds);
   const prepareUserData = externalBoard ? catalog.prepare : await createCanonicalContextPreparer({ data: baseline.data, catalog, index: await catalog.loadIndex(), baseUrl, fetcher, packSnapshot });
-  if (prepareUserData) { await prepareUserData(store.read()); baseline.engine = createBaselineEngine(baseline.data); }
+  if (prepareUserData) await prepareUserData(store.read());
   const listeners = new Set();
   const emit = () => listeners.forEach(fn => fn());
   const unsubscribeInterface = interfacePreferences?.subscribe?.(emit);
-  if (terms) baseline.engine = createBaselineEngine(baseline.data);
+  // Compiled once, after the pack mode, shared materials and the save's place contexts are all in the data.
+  baseline.engine = createBaselineEngine(baseline.data);
   const session = createSession({ engine: baseline.engine, store, context: () => suppliedContext || globalThis.SillyTavern.getContext(), onChange: emit, prepareUserData, textResources: baseline.textResources,
     ensureSharedBodies: terms ? ids => terms.ensureBodies(ids, baseline.data) : undefined });
   await session.start();

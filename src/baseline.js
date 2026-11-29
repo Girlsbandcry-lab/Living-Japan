@@ -112,7 +112,7 @@ export async function loadBaseline(baseUrl, { fetcher = globalThis.fetch.bind(gl
     return fields;
   })().catch(error => { transitPromise = null; throw error; });
   return {
-    engine: createBaselineEngine(data), data, textResources,
+    data, textResources,
     transitTime: { async load() { const [module, fields] = await Promise.all([import('./legacy/transit-time.js'), loadData()]); return { ...module.default, data: fields }; } }
   };
 }

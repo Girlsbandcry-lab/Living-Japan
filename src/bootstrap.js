@@ -3,6 +3,9 @@ import { createFloatingEntry } from './floating-entry.js';
 import { createFloatingMapPreferences } from './ui-preferences.js';
 import { registerHostEntries } from './host-entries.js';
 import { createRegionPackManager, createPackResourceFetcher } from './region-pack-manager.js';
+import { packJsonBytes, packSha256 } from './region-pack-resources.js';
+import { createCompositionMemory } from './composition-memory.js';
+import { currentMetroNames } from './metro-names.js';
 import { composeRegionIndex, createRuntimeFetcher, createBoardRegionIndex, createBoardResourceFetcher } from './region-pack-runtime.js';
 import { createRegionPackPanel } from './region-pack-panel.js';
 import { createUpdateManager } from './updates.js';
@@ -18,6 +21,10 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
   if(!context) throw new Error('请在 SillyTavern 中启用扩展，或打开独立预览入口');
   const root = new URL('./',baseUrl);
   const transportFor = filename => createSillyTavernTransport({context,fetcher:fetch,filename});
+  const compositions = createCompositionMemory();
+  let programVersion;
+  const readProgramVersion = () => programVersion ||= fetch(new URL('manifest.json',root),{cache:'no-store'})
+    .then(response=>response.ok ? response.json() : null).then(manifest=>manifest?.version).catch(()=>{ programVersion=null; });
   const profiles = createBoardProfiles({definitions:BOARD_DEFINITIONS,transportFor});
   const library = createMapContentLibrary({transportFor,loadBundledPlaces,knownBoards:BOARD_DEFINITIONS.map(b=>b.id),onActiveChange:applyAuthorChange,validatePlacement,placementKey:placementRuntimeKey,copyWithPublicBase:copyFromPublicBoard,readHighWater:async id=>{
     if(id===JAPAN_BOARD_ID)return core?.nationalManifest?.identityScheme?.highWater;
@@ -98,11 +105,20 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     const pair=selection || await library.resolveSelection(file.mapId,index,{ runtime:true });
     const board=await loadBoardDefinition(pair.baseBoardId || file.mapId,root);
     if(board.id===JAPAN_BOARD_ID && manager && !manager.getState().loaded)await manager.load();
+    const placed={...board,mapId:file.mapId,work:pair.work,mapFile:pair.mapFile,mapWithdrawals:pair.withdrawnIds || []};
+    // LJ-COMPOSITION-MEMORY-20261129: the Japanese list is derived only from the program, the selected files, the installed packs
+    // and the names installed on this thread when the composing catalog starts (none before the first mount).
+    const version=board.id===JAPAN_BOARD_ID && manager ? await readProgramVersion() : null;
+    const identity=version ? await packSha256(packJsonBytes([version,core.version,file.mapId,pair.work,pair.mapFile,placed.mapWithdrawals,
+      placementRuntimeKey({baseBoardId:board.id}),currentMetroNames()])) : null;
+    const remembered=identity && await compositions.read(file.mapId,identity);
+    if(remembered)return {board:placed,content:remembered,...pair};
     const {fetcher,snapshot}=buildFetcher(board);
     const baseData=board.id===JAPAN_BOARD_ID ? await (await fetcher(new URL('data/runtime/runtime.json',root))).json() : {};
     const {resolveMapContent}=await import('./map-place-composition.js');
-    const resolved=await resolveMapContent({...board,mapId:file.mapId,work:pair.work,mapFile:pair.mapFile,mapWithdrawals:pair.withdrawnIds || []},
-      {baseData,baseUrl:root,fetcher,packSnapshot:snapshot});
+    const resolved=await resolveMapContent(placed,{baseData,baseUrl:root,fetcher,packSnapshot:snapshot});
+    // Stored before the caller receives the rows it may go on to edit.
+    if(identity)await compositions.write(file.mapId,identity,resolved.content);
     return {...resolved,...pair};
   }
   async function copyFromPublicBoard(args){
@@ -129,7 +145,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     const officialJapan = isJapan() && board.mapId===JAPAN_BOARD_ID;
     workspace = await mount({baseUrl:root,context,store:active.store,board,entry,fetcher,readAuthorBody:library.readAuthorBody,sharedMaterialTransportFor:transportFor,interfacePreferences:mapPreferences,localWorks:contentFiles,
       usesOfficialJapanEvents:officialJapan,usesOfficialJapanVenues:officialJapan,
-      packSnapshot:snapshot,packages:manager?packages:undefined,metroNames:names,updates,resolvedContent:waitingForMetro?undefined:resolvedContent});
+      packSnapshot:snapshot,programVersion:readProgramVersion,packages:manager?packages:undefined,metroNames:names,updates,resolvedContent:waitingForMetro?undefined:resolvedContent});
     entry.setError?.(null);
   }
   function bind(profile) {
