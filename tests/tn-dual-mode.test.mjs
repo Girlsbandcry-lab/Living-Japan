@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { createBaselineEngine } from '../src/baseline.js';
 import { selectMaterialFragments } from '../src/material-library.js';
-import { regionalTnIds, tnLeafChoices } from '../src/tn-auto-regional.js';
+import { regionalTnIds, renderRegionalTn, tnLeafChoices } from '../src/tn-auto-regional.js';
 import { createUserStore } from '../src/storage.js';
 
 const runtime = JSON.parse(await readFile(new URL('../data/empty-runtime.json', import.meta.url), 'utf8'));
@@ -71,9 +71,14 @@ test('the final prompt groups TN within its region, keeps complementary slices a
   const diagnostics = { contexts: [{ entityId: 'park', climateRegionId: 'metro' }],
     selected: items.map(item => ({ packageId: item.id, entityId: 'park', regional: true })) };
   const result = engine.assemblePrompt(items, 'background', [], {}, { text: '【公园】\n园内泥土。', placedPackageIds: ['e'] }, diagnostics);
-  assert.match(result, /【首都圈】\n【天光与夜色】\n月下。\n\n【草木景致】\n樱花·盛开期：花开。\n\n樱花·落花期：花落。/u);
+  assert.match(result, /【首都圈】\n【天光与夜色】\n月下。\n\n【草木景致】\n盛开期：花开。\n\n落花期：花落。/u);
   assert.doesNotMatch(result, /泛白昼|午夜标题|降雨与停雨|4月上旬|【街面与地面】/u);
   assert.equal(result.split('园内泥土。').length - 1, 1);
+  const leaf = '进出室内时的衣着调整', categoryId = 'tn.clothing.indoor';
+  const parts = ['冬季进入暖气室内与车厢时的衣着调整','走回寒风中'].map(title => pkg(title, categoryId, leaf + '·' + title, '示例正文'));
+  const text = renderRegionalTn(parts, { categories: { [categoryId]: { name: leaf } } });
+  assert.match(text, /冬季进入暖气室内与车厢时的衣着调整：示例正文/u);
+  assert.ok(!text.includes(leaf + '·'));
 });
 
 test('backup imports the selected mode and replaces any previous custom selection', async () => {

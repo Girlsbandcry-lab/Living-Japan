@@ -1,0 +1,179 @@
+import { esc } from './dom.js';
+import { materialCalendarPhase } from '../src/material-leaf-import.js';
+import { evaluateConditionWindow } from '../src/material-conditions.js';
+import { listPlaceExclusiveEntries } from '../src/place-exclusive-entries.js';
+
+// LJ-R2-STORY-CALENDAR: the calendar's trial belongs only to its visible window.
+const WEEK = ['周日','周一','周二','周三','周四','周五','周六'];
+const PERIODS = [['清晨','06:00'],['正午','12:00'],['傍晚','18:00'],['深夜','23:00'],['凌晨','02:00']];
+const COMMON_YEAR = 2001;
+const pad = n => String(n).padStart(2,'0');
+const key = d => `${d.year || ''}-${d.month}-${d.day}`;
+function utc(d){
+  const date=new Date(0), year=d.year || COMMON_YEAR;
+  // Years beyond Date's range keep the same weekday and leap-year pattern every 400 years.
+  date.setUTCFullYear(year<=270000?year:2000+year%400,d.month-1,d.day || 1);
+  return date;
+}
+const clock = minutes => ({minutes,hour:Math.floor(minutes/60),minute:minutes%60});
+const stamp = text => {const [h,m]=text.split(':').map(Number);return clock(h*60+m);};
+export function shiftCalendarDate(date, days=0, months=0) {
+  const value=utc(date);
+  const baseYear=value.getUTCFullYear();
+  if(months){value.setUTCDate(1);value.setUTCMonth(value.getUTCMonth()+months);}
+  value.setUTCDate(value.getUTCDate()+days);
+  return {year:date.year?date.year+value.getUTCFullYear()-baseYear:null,month:value.getUTCMonth()+1,day:value.getUTCDate()};
+}
+export function calendarMonth(year,month,weekdayShift=0){
+  const first={year,month,day:1}, offset=(utc(first).getUTCDay()+weekdayShift+6)%7;
+  const days=shiftCalendarDate(first,-1,1).day;
+  return {offset,days:Array.from({length:days},(_,i)=>({...first,day:i+1}))};
+}
+function weekdayShift(state){
+  const day=state.date;
+  return !day?.year && day?.day && Number.isInteger(state.weekday?.exact)
+    ? (state.weekday.exact-utc(day).getUTCDay()+7)%7 : 0;
+}
+function datedState(date, base, at, shift){
+  const weekday=(utc(date).getUTCDay()+shift)%7;
+  return {...base,date:{...date,precision:'day',monthPart:Math.min(2,Math.floor((date.day-1)/10))},
+    weekday:{exact:weekday,weekdays:[weekday],label:WEEK[weekday]},effectiveWeekday:weekday,
+    clockEndpoint:at};
+}
+const periodic = entry => entry.enabled!==false && !entry.withdrawn && entry.body?.trim() &&
+  ['months','monthParts','weekdays','startDate','endDate','startTime','endTime'].some(key=>entry.conditions?.[key]?.length);
+
+export function calendarForecast({month,anchor,story={},events=[],entries=[],calendarSegments=[]}){
+  const shift=weekdayShift(story),grid=calendarMonth(month.year,month.month,shift),dots=new Set(),list=[];
+  const dates=new Map(grid.days.map(d=>[key(d),d]));
+  const upcoming=anchor?.day?Array.from({length:8},(_,i)=>shiftCalendarDate(anchor,i)):[];
+  for(const d of upcoming)dates.set(key(d),d);
+  const byDay=new Map();
+  const locals=entries.filter(periodic);
+  for(const [id,day] of dates){
+    const state=datedState(day,story,clock(720),shift),rows=[];
+    for(const f of events){
+      if(f.eventPreview?.requiresYear&&!day.year)continue;
+      // A day in the calendar includes the evening as well as the morning.
+      const phase=materialCalendarPhase(f.dateWindow,state,calendarSegments,f.title,Boolean(f.eventPreview));
+      if(!phase || phase.stage==='after')continue;
+      if(phase.stage!=='before' && !evaluateConditionWindow(f.dayConditions,state,{leadMinutes:0}).matched)continue;
+      rows.push({id:f.id,title:f.title,location:f.location,kind:phase.stage==='before'?'节前预告':'节庆活动'});
+    }
+    for(const entry of locals){
+      const c=entry.conditions, when=c.startTime?stamp(c.startTime):clock(720);
+      if(evaluateConditionWindow(c,{...state,clockEndpoint:when},{leadMinutes:0}).matched)
+        rows.push({id:entry.id,title:entry.title,kind:'本地点活动'});
+    }
+    if(rows.length)dots.add(id);
+    byDay.set(id,rows);
+  }
+  const scheduled=new Map();
+  for(const date of upcoming){
+    for(const item of byDay.get(key(date)) || []){
+      const id=JSON.stringify([item.kind,item.title,item.location]);
+      const existing=scheduled.get(id);
+      if(existing){if(key(existing.dates.at(-1))!==key(date))existing.dates.push(date);continue;}
+      const row={...item,date,dates:[date]};
+      list.push(row);scheduled.set(id,row);
+    }
+  }
+  return {grid,dots,list};
+}
+
+export function enabledCalendarEvents(engine,settings){
+  const library=engine.data.materialLibrary;
+  if(!library||settings.masterEnabled===false||settings.layers?.EV===false)return [];
+  const rows=[];
+  for(const item of engine.data.packages){
+    if(item.layer!=='EV'||!item.materialFragmentId||!engine.packageEnabled(item,settings))continue;
+    const f=library.fragments[item.materialFragmentId];
+    if(!f?.calendar?.start||f.pendingCondition)continue;
+    const {dayPart,timeWindows,...dateWindow}=f.calendar;
+    const {startTime,endTime,...dayConditions}=f.conditions || {};
+    const location=f.eventPreview?.placeNames?.[0] || library.regions?.[f.regionId]?.name || (f.regionId==='@any'?'不限地域':'');
+    rows.push({id:f.id,title:f.title,location,eventPreview:f.eventPreview,dateWindow,dayConditions});
+  }
+  return rows;
+}
+
+export function createStoryCalendar(ui,weatherLabels,redraw){
+  let trial=null, result=null, page=null, serial=0, cache=null;
+  const reset=()=>{serial++;trial=result=page=cache=null;};
+  let live={},activePlace=null;
+  function current(){return trial || {date:live.date || {},clockEndpoint:live.clockEndpoint || live.timeRange?.endPoint,weather:live.weather};}
+  function month(){return page || {year:current().date?.year || null,month:current().date?.month || new Date().getMonth()+1,day:1};}
+  function entries(){return activePlace?listPlaceExclusiveEntries(ui,activePlace):[];}
+  function correction(state){
+    return state.weekdayCorrected ? `<p class="lj-cal-note" data-calendar-correction>文内字面：${esc(WEEK[state.scannedWeekday?.exact])} → 实际采用：${esc(WEEK[state.effectiveWeekday])}（${esc(state.date?.year)}公历）</p>` : '';
+  }
+  function overnight(state,local,diag){
+    const conditions=local.filter(periodic).map(x=>x.conditions);
+    for(const row of diag?.materialPipeline?.selected || []){
+      const f=ui.engine.data.materialLibrary?.fragments?.[row.id];if(f?.conditions)conditions.push(f.conditions);
+    }
+    const w=state.effectiveWeekday ?? state.weekday?.exact;
+    const recorded=[...(diag?.materialPipeline?.selected || []),...(diag?.placeExclusiveEntries?.selected || [])].some(row=>row.overnightFromPreviousDay);
+    const matchesPrevious=c=>{if(!(c.startTime>c.endTime))return false;const match=evaluateConditionWindow(c,state,{leadMinutes:0});return match.matched&&match.overnightFromPreviousDay;};
+    if(!Number.isInteger(w)||!state.clockEndpoint||!(recorded||conditions.some(matchesPrevious)))return '';
+    const at=state.clockEndpoint;
+    return `<p class="lj-cal-note" data-calendar-overnight>${WEEK[w]} ${pad(at.hour)}:${pad(at.minute)} · 夜场归属前夜${WEEK[(w+6)%7]}</p>`;
+  }
+  function markup(state,settings,diag){
+    live=state || {};activePlace=ui.state.selected || null;
+    const now=current(), d=now.date || {}, visibleMonth=month(), active=trial?{...live,...trial,weekdayCorrected:false,weekday:null,...datedState(trial.date,{},trial.clockEndpoint,weekdayShift(live))}:live;
+    const local=entries(), textLocal=JSON.stringify(local.map(v=>[v.id,v.title,v.enabled,v.conditions,Boolean(v.body?.trim())]));
+    const signature=JSON.stringify([visibleMonth,d.year,d.month,d.day,now.weather?.type,weekdayShift(active),textLocal]);
+    const saved=ui.bridge.store.read(),context=ui.engine.data.materialLibrary;
+    if(!cache||cache.signature!==signature||cache.library!==context||cache.settings!==saved.livingJapanSettings){
+      const events=enabledCalendarEvents(ui.engine,settings);
+      cache={signature,library:context,settings:saved.livingJapanSettings,value:calendarForecast({month:visibleMonth,anchor:d,story:active,events,entries:settings.masterEnabled===false?[]:local,calendarSegments:ui.engine.data.calendarSegments})};
+    }
+    const {grid,dots,list}=cache.value;
+    const label=visibleMonth.year?`${visibleMonth.year}年${visibleMonth.month}月`:`${visibleMonth.month}月`;
+    const days=grid.days.map(date=>`<button type="button" data-cal-day="${date.day}" aria-label="${date.month}月${date.day}日${dots.has(key(date))?'，有活动':''}" aria-pressed="${date.day===d.day&&date.month===d.month&&date.year==d.year}" class="${dots.has(key(date))?'has-event':''}">${date.day}</button>`).join('');
+    const when=now.clockEndpoint, hour=when?`${pad(when.hour)}:${pad(when.minute)}`:'';
+    const controls=PERIODS.map(([word,time])=>`<button type="button" class="lj-button" data-cal-time="${time}" aria-pressed="${time===hour}">${word}${time==='23:00'||time==='02:00'?' '+time:''}</button>`).join('');
+    const weatherOptions=Object.entries(weatherLabels).map(([id,name])=>`<option value="${id}" ${now.weather?.type===id?'selected':''}>${esc(name)}</option>`).join('');
+    const weekdays=['一','二','三','四','五','六','日'].map(t=>`<span>${t}</span>`).join('');
+    const rows=list.map(row=>{
+      const labels=row.dates.map(date=>`${date.month}/${date.day}`);
+      const consecutive=row.dates.every((date,i)=>!i||key(shiftCalendarDate(row.dates[i-1],1))===key(date));
+      const shown=labels.length>1&&consecutive?`${labels[0]}–${labels.at(-1)}`:labels.join('、');
+      return `<div><time>${shown}</time><span>${esc(row.title)}${row.location?`<small>（${esc(row.location)}）</small>`:''}</span><small>${row.kind}</small></div>`;
+    }).join('');
+    const empty=d.day?'这几天没有已启用的活动':'尚未读到故事日期，点选日期可试算';
+    const computed=result?.prompt?.trim();
+    const trialPreview=result?`<details class="lj-cal-output"><summary class="lj-cal-trial-info">这次试算带出 ${result.packageIds.length} 项资料 · 查看内容</summary><pre>${esc(computed || '这次没有资料输出。')}</pre></details>`:'<p class="lj-cal-trial-info">正在试算…</p>';
+    return `<section class="lj-calendar" aria-label="故事小日历">
+      ${correction(active)}${settings.masterEnabled===false?'':overnight(active,local,trial?result?.diagnostics:diag)}
+      <div class="lj-cal-controls"><div aria-label="试算时段">${controls}</div><label>天气<select data-cal-weather><option value="">未指定</option>${weatherOptions}</select></label></div>
+      <div class="lj-cal-month"><button type="button" class="lj-button" data-cal-month="-1" aria-label="上个月">‹</button><strong>${label}</strong>${visibleMonth.year?'':'<small>平年日历基准</small>'}<button type="button" class="lj-button" data-cal-month="1" aria-label="下个月">›</button></div>
+      <div class="lj-cal-grid"><div class="lj-cal-week">${weekdays}</div>${'<i></i>'.repeat(grid.offset)}${days}</div>
+      <div class="lj-cal-forecast"><strong>当日及未来 7 天</strong>${activePlace?.name?`<small>本地点：${esc(activePlace.name)}</small>`:''}</div>
+      <div class="lj-cal-list" tabindex="0" aria-label="近期活动预告">${rows || `<p>${empty}</p>`}</div>
+      ${trial?trialPreview:''}</section>`;
+  }
+  async function choose({day,time,weather}){
+    const previous=current(), visible=month();
+    const date=day?{...visible,day:Number(day)}:previous.date?.day?previous.date:{...visible,day:1};
+    const at=time?stamp(time):previous.clockEndpoint || clock(720);
+    const weatherId=weather===undefined?previous.weather?.type:weather;
+    trial={date,clockEndpoint:at,weather:weatherId?{type:weatherId}:null};
+    result=null;page=null;
+    const token=++serial;
+    const place=activePlace,placeName=place?[...(place.adminPath||[]).filter(v=>typeof v==='string'),place.name].filter(Boolean).join(' '):'';
+    const weatherText=weatherId==='not_raining'?'雨停了':weatherLabels[weatherId] || '';
+    const text=`${date.year?date.year+'年':''}${date.month}月${date.day}日 ${pad(at.hour)}:${pad(at.minute)} ${weatherText} ${placeName}`;
+    redraw();
+    const next=await ui.bridge.session.preview(undefined,{calendarTrial:{text,placeId:place?.id}});
+    if(token===serial){result=next;redraw();}
+  }
+  async function action(target){
+    if(target.hasAttribute('data-cal-return')){reset();redraw();return true;}
+    if(target.dataset.calMonth){page=shiftCalendarDate(month(),0,Number(target.dataset.calMonth));redraw();return true;}
+    if(target.dataset.calDay||target.dataset.calTime){await choose({day:target.dataset.calDay,time:target.dataset.calTime});return true;}
+    return false;
+  }
+  return {get trial(){return trial;},get result(){return result;},reset,markup,action,changeWeather:value=>choose({weather:value})};
+}

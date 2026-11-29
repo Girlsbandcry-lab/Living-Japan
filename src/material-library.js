@@ -93,7 +93,7 @@ export function inferClimateRegion(entity = {}, library, data = null) {
   return [...MATERIAL_REGIONS].reverse().find(region => (region.prefectureCodes || []).map(String).map(x => x.padStart(2, '0')).includes(code))?.id || null;
 }
 
-import { clock,monthDay,validateConditions,weekdayMatches } from './material-conditions.js';
+import { evaluateConditionWindow,windowReference,validateConditions } from './material-conditions.js';
 
 
 export function boardMaterialRegistrations(data, personal) {
@@ -354,39 +354,6 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
   return data;
 }
 
-function conditionsMatch(c = {}, state = {}) {
-  if (c.months?.length && (!state.date || !c.months.includes(state.date.month))) return false;
-  if (c.weekdays?.length && !weekdayMatches(c.weekdays, state)) return false;
-  if (c.monthParts?.length) {
-    const date = state.date, part = date?.day ? (date.day <= 10 ? 0 : date.day <= 20 ? 1 : 2) : date?.monthPart;
-    if (!Number.isInteger(part) || !c.monthParts.includes(part)) return false;
-  }
-  const inRange = (value, start, end) => start <= end ? value >= start && value <= end : value >= start || value <= end;
-  if (c.startDate) {
-    if (!state.date?.month) return false;
-    const s = monthDay(c.startDate), e = monthDay(c.endDate);
-    if (s === null || e === null) return false;
-    if (state.date.day) {
-      if (!inRange(state.date.month * 100 + state.date.day, s, e)) return false;
-    } else if (Number.isInteger(state.date.monthPart) && state.date.monthPart >= 0 && state.date.monthPart <= 2) {
-      const m = state.date.month, d1 = [1, 11, 21][state.date.monthPart];
-      const d2 = [10, 20, new Date(Date.UTC(state.date.year || 2000, m, 0)).getUTCDate()][state.date.monthPart];
-      let hit = false;
-      for (let d = d1; d <= d2; d++) { if (inRange(m * 100 + d, s, e)) { hit = true; break; } }
-      if (!hit) return false;
-    } else {
-      const m = state.date.month, lastD = new Date(Date.UTC(state.date.year || 2000, m, 0)).getUTCDate();
-      for (let d = 1; d <= lastD; d++) { if (!inRange(m * 100 + d, s, e)) return false; }
-    }
-  }
-  if (c.startTime) {
-    const time = state.clockEndpoint;
-    const minutes = time && (time.minutes ?? time.hour * 60 + time.minute);
-    if (minutes === null || minutes === undefined || !inRange(minutes, clock(c.startTime), clock(c.endTime))) return false;
-  }
-  if (c.weatherTypes?.length && !c.weatherTypes.includes(state.weather?.type)) return false;
-  return true;
-}
 
 const selectionIndexes = new WeakMap();
 function selectionIndex(data, library) {
@@ -491,15 +458,16 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const blocker = blockReason(item) || ((attached && (context.canonical ? links.some(b => b.enabled === false) : !links.some(b => b.enabled !== false))) ? 'binding_off' : null);
       if (localEvent && !fragment.dateTrigger && phase?.stage === 'after') continue;
       const advanceNotice = phase?.daysUntil > 0 || planning;
+      const conditionState = category.layer === 'EV' && keyword && !state?.weather?.type && fragment.conditions?.weatherTypes?.includes('clear')
+        ? { ...(state || {}), weather:{type:'clear'} } : state || {};
+      const window = advanceNotice ? {matched:true} : evaluateConditionWindow(fragment.conditions, conditionState, {
+        allowPartialDate: true, leadMinutes: category.layer === 'EV' ? 0 : 90,
+        hasProspectiveCue: category.layer !== 'EV' && Boolean(storyState?.hasProspectiveCue),
+      });
       const reason = fragment.pendingCondition ? 'pending_condition' : !regionMatches ? 'region_mismatch' :
-        (localEvent && plan && !planning || fragment.calendar && !phase || !advanceNotice && !conditionsMatch(
-          fragment.conditions,
-          category.layer === 'EV' && keyword && !state?.weather?.type && fragment.conditions?.weatherTypes?.includes('clear')
-            ? { ...(state || {}), weather: { type: 'clear' } }
-            : (state || {})
-        )) ? 'time_or_weather_mismatch' : null;
+        (localEvent && plan && !planning || fragment.calendar && !phase || !window.matched) ? 'time_or_weather_mismatch' : null;
       const evidence = { id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,
-        attached, regional, keyword, calendar, ...(keyword ? { trigger: keywordMatch.trigger, source: keywordMatch.source } : {}),
+        attached, regional, keyword, calendar, matchMode: window.matchMode, overnightFromPreviousDay: window.overnightFromPreviousDay, ...(keyword ? { trigger: keywordMatch.trigger, source: keywordMatch.source } : {}),
         ...(regionMatchNote ? { regionMatchNote } : {}), universal: isUniversalMaterial(fragment),
         allowed: !blocker, blocker, conditionsMatched: !reason, reason: reason || blocker };
       diagnostics.evaluated.push(evidence);
@@ -526,7 +494,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const effective = ownBodies.get(fragment.id) || resolveBody(item);
       if (bodyPlan && item.sharedBodyRef?.hasText && !effective.custom) { bodyPlan.add(item.id); continue; }
       if (!effective.body?.trim()) { evidence.reason = 'empty_body'; diagnostics.skipped.push({ id: fragment.id, entityId: context.entityId, reason: evidence.reason }); continue; }
-      let body = effective.body;
+      let body = evidence.matchMode === 'lead_buffer' ? windowReference(fragment.conditions) + '\n' + effective.body : effective.body;
       if (phase?.stage === 'planning') {
         body = '【会期参考 · ' + fragment.title + '】' + fragment.eventPreview.planning.note + '\n' + body;
       } else if (phase?.daysUntil > 0) {
@@ -552,7 +520,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       if (!picked.has(item.id)) picked.set(item.id, { ...item, body, materialFragmentId: fragment.id,
         ...(effective.custom ? { textOverride: { custom: true, slotKey: effective.slotKey, calendarSegmentId: effective.calendarSegmentId, baseChanged: effective.baseChanged } } : {}) });
       diagnostics.selected.push({ id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,
-        attached: evidence.attached, regional: evidence.regional, keyword: evidence.keyword, calendar:evidence.calendar, ...(evidence.regionMatchNote ? { regionMatchNote: evidence.regionMatchNote } : {}), ...(phase?.label ? {phase:phase.label} : {}), bindingIds: links.filter(b => b.enabled !== false).map(b => b.id) });
+        attached: evidence.attached, regional: evidence.regional, keyword: evidence.keyword, calendar:evidence.calendar, matchMode:evidence.matchMode, overnightFromPreviousDay:evidence.overnightFromPreviousDay, ...(evidence.regionMatchNote ? { regionMatchNote: evidence.regionMatchNote } : {}), ...(phase?.label ? {phase:phase.label} : {}), bindingIds: links.filter(b => b.enabled !== false).map(b => b.id) });
     }
   }
   function legacyAllowed(item) {

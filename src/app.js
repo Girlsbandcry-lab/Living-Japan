@@ -11,6 +11,7 @@ import { createWorkflowTourHost } from './workflow-tour.js';
 import { usesSurfaceNames } from './place-surface-names.js';
 import { createSharedMaterials } from './shared-materials.js';
 import { readThemePreference } from './ui-preferences.js';
+import { createPlaceReadingLookup } from './place-reading.js';
 
 // LJ-LAYOUT-KEEPALIVE-20261130: the two documents stay attached; only the visible one follows the workspace.
 export function createLayoutFrames(shell, baseUrl) {
@@ -107,9 +108,9 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   baseline.engine = createBaselineEngine(baseline.data);
   const session = createSession({ engine: baseline.engine, store, context: () => suppliedContext || globalThis.SillyTavern.getContext(), onChange: emit, prepareUserData, textResources: baseline.textResources,
     ensureSharedBodies: terms ? ids => terms.ensureBodies(ids, baseline.data) : undefined });
+  const readPlaceIndex=createPlaceReadingLookup(session,store,()=>viewRevision);
   await session.start();
   const updates = suppliedUpdates || createUpdateManager({ context, extensionName: String(baseUrl).split('/').filter(Boolean).at(-1) || 'Living-Japan' });
-  if (!suppliedUpdates) void updates.check().catch(()=>{});
   let shell = null, shellViewport = null, shellScroll = null, frame = null, activeLayout = null, sizeDrag = null;
   let layoutFrames, warmTimer, layoutSaveTimer, layoutChange;
   const initialPreferences = store.read();
@@ -365,6 +366,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const bridge = {
     baseline, session, store, catalog, board, updates, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks,
     get viewRevision() { return viewRevision; },
+    get placeReadingIndex() { return readPlaceIndex(); },
     layoutReady(win) { if (frame?.contentWindow === win && !shell.hidden) warmOtherLayout(true); },
     sharedMaterials: terms ? { list:terms.list, receive:terms.receive, previousFragments:terms.previousFragments, async adopt(key,version) {
       await terms.adopt(key,version, fixed => createBaselineEngine({...baseline.data,sharedMaterials:fixed},store.read()), regionRows());
@@ -420,7 +422,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     destroy() { clearTimeout(warmTimer); workflowTour?.destroy(); layoutFrames?.destroy(); session.stop(); catalog.destroy?.(); document.removeEventListener('click',outsideClick); unsubscribeStore(); unsubscribeInterface?.(); inputObserver?.disconnect(); window.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('scroll',sizeFrame); shellViewport?.remove(); if(!suppliedEntry)entry.destroy(); listeners.clear(); },
   };
   globalThis.LivingJapanBridge = bridge;
-  const outsideClick=event=>{if(!workflowTour?.isOpen()&&shell&&!shell.hidden&&!pinned&&!shellViewport.contains(event.target)&&!entry.control?.contains(event.target)&&!button.contains(event.target)&&!event.target.closest?.('[data-lj-region-panel],[data-lj-guide],#living-japan-workflow-tour'))void close();};
+  const outsideClick=event=>{if(!workflowTour?.isOpen()&&shell&&!shell.hidden&&!pinned&&!shellViewport.contains(event.target)&&!entry.control?.contains(event.target)&&!button.contains(event.target)&&!event.target.closest?.('[data-lj-region-panel],[data-lj-guide],[data-lj-exclusive-modal],#living-japan-workflow-tour'))void close();};
   document.addEventListener('click',outsideClick);
   const unsubscribeStore=store.subscribe(data => {
     pinned=isPinned(data); syncShellTheme(data);

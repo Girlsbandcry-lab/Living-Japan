@@ -9,16 +9,17 @@ const css = await readFile(new URL('ui/runtime.css', extension), 'utf8');
 let path = [], marks = [], wideLabels = true;
 const states = [];
 const ctx = {
+  globalAlpha:1,
   beginPath() { path = []; },
   moveTo(x, y) { path.push({ x, y }); },
   lineTo(x, y) { path.push({ x, y }); },
   closePath() {},
   arc(x, y, radius) { path.push({ x, y, radius }); },
-  fill() { marks.push({ action: 'fill', color: this.fillStyle, path: path.slice() }); },
+  fill() { marks.push({ action: 'fill', color: this.fillStyle, alpha:this.globalAlpha, path: path.slice() }); },
   stroke() { marks.push({ action: 'stroke', color: this.strokeStyle, width: this.lineWidth, join: this.lineJoin, path: path.slice() }); },
   measureText(text) { return { width: wideLabels ? 900 : text.length * 12 }; },
   save() {
-    states.push({ fillStyle: this.fillStyle, strokeStyle: this.strokeStyle, lineWidth: this.lineWidth, lineJoin: this.lineJoin });
+    states.push({ globalAlpha:this.globalAlpha, fillStyle: this.fillStyle, strokeStyle: this.strokeStyle, lineWidth: this.lineWidth, lineJoin: this.lineJoin });
   },
   restore() { Object.assign(this, states.pop()); },
   setTransform() {}, clearRect() {}, fillRect() {}, setLineDash() {}, strokeText() {}, fillText() {},
@@ -77,29 +78,22 @@ function verifyFoot(commands, theme, entity, arcRadius, kind, label) {
   assert.ok(outline?.width > 0 && outline.width <= 1.2 && outline.join === 'round', label + ' 金星应有统一圆角细边');
   const midpoint = star.path.reduce((sum, p) => ({ x: sum.x + p.x / 10, y: sum.y + p.y / 10 }), { x: 0, y: 0 });
   const size = distance(star.path[0], midpoint);
-  assert.ok(midpoint.x > center.x && midpoint.y < center.y, label + ' 星心应在右上');
+  assert.ok(midpoint.x < center.x && midpoint.y > center.y, label + ' 星心应在左下');
   assert.ok(distance(midpoint, center) - outline.width / 2 > actualRim, label + ' 星心应在圈外');
-  const leftRoot = star.path[5], tip = star.path[6], rightRoot = star.path[7];
+  const leftRoot = star.path[1], tip = star.path[2], rightRoot = star.path[3];
   const root = { x: (leftRoot.x + rightRoot.x) / 2, y: (leftRoot.y + rightRoot.y) / 2 };
   const rootDistance = distance(root, center);
   const rootGap = rootDistance - actualRim;
-  assert.ok(Math.abs(rootGap) < 0.1, label + ' 左下星脚的根应骑在外圈，实测间距 ' + rootGap.toFixed(3));
+  assert.ok(Math.abs(rootGap) < 0.1, label + ' 右上星脚的根应骑在外圈，实测间距 ' + rootGap.toFixed(3));
   const normalX = (root.x - center.x) / rootDistance, normalY = (root.y - center.y) / rootDistance;
   const depth = actualRim - ((tip.x - center.x) * normalX + (tip.y - center.y) * normalY);
-  assert.ok(Math.abs(depth / size - 0.644) < 0.04, label + ' 左下星尖应压入约0.64倍星半径，实测 ' + (depth / size).toFixed(3));
+  assert.ok(Math.abs(depth / size - 0.644) < 0.04, label + ' 右上星尖应压入约0.64倍星半径，实测 ' + (depth / size).toFixed(3));
   const insidePoints = star.path.map((point, index) => distance(point, center) < actualRim - 0.02 ? index : null).filter(index => index !== null);
-  assert.deepEqual(insidePoints, [6], label + ' 只允许左下外尖入圈，其余外尖与内凹点皆在圈外');
+  assert.deepEqual(insidePoints, [2], label + ' 只允许右上外尖入圈，其余外尖与内凹点皆在圈外');
   for (const [i, point] of star.path.entries()) {
-    if (i === 5 || i === 6) continue;
+    if (i === 1 || i === 2) continue;
     const next = star.path[(i + 1) % star.path.length];
     assert.ok(distanceToSegment(center, point, next) > actualRim - 0.02, label + ' 另八边的轮廓中心线须在外圈外');
-  }
-  if ([5, 9.5, 15.5].includes(arcRadius)) {
-    const coreRadius = Math.max(...commands.filter(mark => mark.action === 'fill' && mark.path.length === 1 &&
-      distance(mark.path[0], center) < 0.01 && mark.path[0].radius < arcRadius).map(mark => mark.path[0].radius));
-    assert.ok(Number.isFinite(coreRadius), label + ' 应仍有圆环内的图形');
-    const starClearance = Math.min(...star.path.map((point, i) => distanceToSegment(center, point, star.path[(i + 1) % star.path.length]))) - outline.width / 2;
-    assert.ok(starClearance > coreRadius, label + ' 金星描边应避开正文圈内的中心图形');
   }
   cases.push({ label, stroke: outline.color, rim: actualRim, starRadius: +size.toFixed(3), rootGap: +rootGap.toFixed(3), tipDepth: +depth.toFixed(3), tipDepthRatio: +(depth / size).toFixed(3) });
   return size;
@@ -136,16 +130,17 @@ try {
   renderer.setPlaceMarks({ favoriteIds: favorited, bodyIds: favorited });
   await renderer.setView(view);
   commands = paint();
-  verifyFoot(commands, 'day', garden, 5, 'stroke', '日间带正文的小点墨色圈');
-  verifyFoot(commands, 'day', station, 9.5, 'stroke', '日间车站正文圈');
+  verifyFoot(commands, 'day', garden, 2, 'fill', '日间有稿小点单挂点');
+  assert.ok(commands.some(m=>m.action==='fill' && m.path.length===5 && m.color==='#347c76'),'组合勋章同时绘制书签');
+  verifyFoot(commands, 'day', station, 6.5, 'stroke', '日间有稿车站原圈');
 
   wideLabels = false;
   await renderer.setView(view);
-  const large = verifyFoot(paint(), 'day', garden, 15.5, 'stroke', '日间大标正文双圈');
+  const large = verifyFoot(paint(), 'day', garden, 11, 'stroke', '日间有稿大标保留原圆');
   assert.ok(large / dot >= 1.35, '大小标记仍应有明显尺寸分档');
   renderer.syncSelection(garden);
   commands = paint();
-  verifyFoot(commands, 'day', garden, 15.5, 'stroke', '日间选中大标和正文圈');
+  verifyFoot(commands, 'day', garden, 13, 'stroke', '日间选中大标保留选择圈');
   assert.ok(commands.some(mark => mark.action === 'stroke' && mark.color === capitalMapPalette('day').accent && mark.path[0]?.radius === 13));
 
   renderer.setTheme('night');
@@ -161,7 +156,13 @@ try {
   await renderer.setView(view);
   commands = paint();
   assert.equal(commands.filter(mark => mark.action === 'fill' && mark.color === capitalMapPalette('night').favoriteFill && mark.path.length === 10).length, 0, '取消收藏应去掉星标');
-  assert.ok(commands.some(mark => mark.action === 'stroke' && mark.path.length === 1 && mark.path[0].radius === 9.5), '取消收藏仍画车站正文圈');
+  assert.ok(commands.some(m=>m.action==='fill' && m.path.length===5 && m.color==='#85d1ca'),'夜间仅书签');
+  assert.ok(!commands.some(m=>m.action==='stroke' && m.path.length===1 && m.path[0].radius===9.5),'正文额外外圈已取消');
+  renderer.setReadingFilter(true);commands=paint();
+  assert.ok(commands.some(m=>m.action==='fill' && m.alpha===.24 && m.path.some(p=>p.radius>0)),'普通点仍绘制且淡到 24%');
+  assert.ok(commands.some(m=>m.action==='fill' && m.color==='#85d1ca' && m.alpha===1),'有稿点保留清晰书签');
+  renderer.setReadingFilter(false);commands=paint();
+  assert.ok(!commands.some(m=>m.action==='fill' && m.alpha===.24 && m.path.some(p=>p.radius>0)),'关闭筛选恢复普通点');
   checkThemePalette();
   console.log(JSON.stringify({ renderer: 'national-map', cases, cancelFavorite: true, overlayThemeMatch: true }, null, 2));
 } finally {

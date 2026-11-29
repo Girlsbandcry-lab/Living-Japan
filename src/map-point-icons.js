@@ -1084,7 +1084,7 @@ const RAW_V3_ICONS = {
     ]
   },
   "ex_large_belt": {
-    "label": "EX01 行政与广域大生活带",
+    "label": "行政范围与大片区",
     "prefix": "带",
     "tone": "#1B5C9E",
     "paint": "stroke",
@@ -1285,7 +1285,7 @@ const RAW_V3_ICONS = {
     ]
   },
   "ex_small_belt": {
-    "label": "EX01 小生活带(圈/带/周边)",
+    "label": "周边街圈",
     "prefix": "带",
     "tone": "#2563EB",
     "paint": "stroke",

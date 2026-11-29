@@ -8,6 +8,7 @@ import { regionBackgroundRelations } from './region-selections.js';
 import { applyPlaceEdit, placeEditRecord } from './place-edits.js';
 import { hasPersonalPlaceWork } from './personal-place-data.js';
 import { isSpatialPlace } from './place-admin-context.js';
+import { storyDatesIn } from './story-time-nodes.js';
 import { createLivingAreaExpansion } from './living-area-expansion.js';
 import { expandInternalPlaces, isBuilding, isFloorSection, isPlaceContainer, normalizePlaceExpansion } from './place-expansion-options.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from './place-favorites.js';
@@ -339,16 +340,16 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
   prepare.nameSurfaceVersion = index.canonicalPlaces?.nameSurfaceVersion;
   const contextBrands = new Set((index.canonicalPlaces?.contextBrandNames || []).map(compactBrandKey));
   prepare.browseNode = id => catalog.browseNode(id);
-  if (overture) prepare.prepareRequest = async (messages, settings, { engine, requestType = 'normal', peerPlaceSelectionCache = {} } = {}) => {
+  if (overture) prepare.prepareRequest = async (messages, settings, { engine, requestType = 'normal', peerPlaceSelectionCache = {}, timeNode = false } = {}) => {
     const before = revision;
     if (settings.masterEnabled === false) return { directPlaceIds: [], changed: false,
       placeMatchDiagnostics: { directPlaceIds: [], matches: [], stopReason: 'master_disabled' } };
     const entries = engine.collectChannelEntries(messages, 'EX', settings.historyDepth, requestType, settings);
     const recalled = await catalog.activationCandidates(entries.map(entry => entry.text));
     const candidates = await completePersonalMatchParents(guardPersonalActivationNames(recalled,contextBrands),catalog);
-    let storyState = null;
+    let storyState = null, timeEntries;
     if (candidates.some(row => row.dateConditionalTriggers?.length)) {
-      const timeEntries = engine.collectChannelEntries(messages, 'TN', settings.historyDepth, requestType, settings)
+      timeEntries = engine.collectChannelEntries(messages, 'TN', settings.historyDepth, requestType, settings)
         .map(entry => ({ ...entry, text: engine.maskTrafficDurationForTimeChannel(entry.text) }));
       storyState = engine.resolveTimeStateDetailed(timeEntries).state;
     }
@@ -399,6 +400,21 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       placeMatchDiagnostics.stayDirectLocations = stayDirectLocations;
     }
     const livingExpansion = await prepareLivingRequest(directPlaceIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace);
+    const current = !timeNode && entries[0]?.source === 'current_user' ? messages[entries[0].messageIndex] : null;
+    if (current && storyDatesIn(String(current.mes ?? current.content ?? current.text ?? ''),2).length === 2) {
+      timeEntries ||= engine.collectChannelEntries(messages,'TN',settings.historyDepth,requestType,settings);
+      const timeline = engine.plannedStoryTime?.(timeEntries);
+      if (timeline) {
+        livingExpansion.timeNodePlaces = {};
+        for (const node of timeline.nodes) {
+          const messagesForNode = messages.slice(), last = messagesForNode.at(-1);
+          if (!last || typeof last !== 'object') continue;
+          messagesForNode[messagesForNode.length-1] = {...last,mes:node.text,content:node.text,text:node.text};
+          const result = await prepare.prepareRequest(messagesForNode,settings,{engine,requestType,peerPlaceSelectionCache,timeNode:true});
+          livingExpansion.timeNodePlaces[node.key] = {directPlaceIds:result.directPlaceIds,placeMatchDiagnostics:result.placeMatchDiagnostics,livingExpansion:result.livingExpansion};
+        }
+      }
+    }
     if (!directPlaceIds.length && admin) {
       livingExpansion.materialContexts.push({ entity: admin, climateOnly: true });
     }

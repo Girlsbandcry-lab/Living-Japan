@@ -12,7 +12,7 @@ function installMemoryDatabase(t) {
     transaction(_table, mode) {
       const contents = new Map(records);
       const store = {
-        getAll(_query, count) { return { result: structuredClone([...contents.values()].slice(0, count)) }; },
+        getAll(_query, count) { return { result: structuredClone([...contents.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value).slice(0, count)) }; },
         clear() { contents.clear(); },
         put(value) {
           const key = keyPath.map(field => value[field]);
@@ -100,5 +100,36 @@ test('concurrent new answers crossing the entry limit all reach their callers', 
   const results = await Promise.all(ids.map(id => place(memory, id, async () => id)));
   assert.deepEqual(results, ids);
   await database.nextWrite();
-  assert.equal(database.records().length, 1);
+  assert.equal(database.records().length, 6000);
+  assert.deepEqual(database.records().map(row => row.value), ids.slice(1));
+  const restored = createWorkerReadMemory(async () => 'first');
+  assert.equal(await place(restored, '1', unexpectedRead), '1');
+  assert.equal(await place(restored, '6000', unexpectedRead), '6000');
+  await place(restored, '0', async () => 'new');
+  await database.nextWrite();
+  assert.equal(database.records().length, 6000);
+  assert.ok(!database.records().some(row => row.value === '1'));
+});
+
+test('hiding the document or leaving the page flushes answers before the debounce', async t => {
+  const db = installMemoryDatabase(t);
+  const doc = new EventTarget(), page = new EventTarget();
+  doc.hidden = true;
+  t.mock.method(globalThis, 'setTimeout', () => 1234);
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: page });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+  t.after(() => {
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow); else delete globalThis.window;
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument); else delete globalThis.document;
+  });
+  const memory = createWorkerReadMemory(async () => 'first');
+  for (const [target, event] of [[doc, 'visibilitychange'], [page, 'pagehide']]) {
+    await place(memory, event, async () => event);
+    const committed = db.nextWrite();
+    target.dispatchEvent(new Event(event));
+    await committed;
+    assert.ok(db.records().some(row => row.value === event));
+  }
 });

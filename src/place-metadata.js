@@ -71,7 +71,7 @@ export function placeReferenceType(row) {
   return referenceTypeLabels.get(specific) || referenceTypeLabels.get(row.materialTypeId) ||
     referenceTypeLabels.get(row.typeId) || row.displayType?.trim() || row.type?.trim() ||
     referenceTypeLabels.get(row.categoryCode) ||
-    (row.livingAreaRole === 'small' ? '小生活带' : row.livingAreaRole === 'large' ? '大生活带' : '地点');
+    (row.livingAreaRole === 'small' ? '周边街圈' : row.livingAreaRole === 'large' ? '大片区' : '地点');
 }
 
 export function formatPlaceReference(row, introduction) {

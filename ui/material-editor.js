@@ -594,9 +594,9 @@ export function createMaterialEditor(ui) {
     }
   }
 
-  async function showPlace(entity) {
+  async function showPlace(entity,{stayInReader=false}={}) {
     if (!isAuthor()) return;
-    if (ui.placeEditor && entity && !entity.materialFragmentId) return ui.placeEditor.open(entity, { tab: 'bindings' });
+    if (!stayInReader && ui.placeEditor && entity && !entity.materialFragmentId) return ui.placeEditor.open(entity, { tab: 'bindings' });
     if (!entity || !library() || !(await allowed())) return;
     const id = entityKey(entity);
     let selected = '', climateRegionId = pointRegion(entity) || '';

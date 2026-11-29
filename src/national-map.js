@@ -9,7 +9,7 @@ import { deduplicateMapPoints, sameMapPoint } from './map-point-dedup.js';
 import { mapLevelPolicy, mapPointRole, mapRolePriority, capitalRailLevel, capitalRailVisible, capitalRailWidth, capitalPointPriority, capitalAnchorVisible, capitalEmphasizedVisible, capitalStationLineCount, capitalStationLabelVisible, capitalClusterThreshold, capitalZoomBand, CAPITAL_ZOOM_BANDS, CAPITAL_MAX_SCALE, CAPITAL_AREA_SUFFIX } from './map-levels.js';
 import { isLivingArea, livingAreaMapVisible, navigationCoordinates } from './living-area-map.js';
 import { isHiddenPlace } from './place-hidden.js';
-import { favoriteStarPoints, favoriteStarInnerRadius } from './favorite-star.js';
+import { favoriteStarPoints, favoriteStarInnerRadius, bookmarkPoints, placeMarkIcon } from './favorite-star.js';
 
 const categoryColors = Object.fromEntries([
   [['食', '面', '摊'], '#b85c28'],
@@ -125,16 +125,16 @@ function roundedBox(ctx, left, top, right, bottom, radius = 5) {
 // LJ-MAP-FAVORITE-GOLD-20261129
 const starFootRoot = favoriteStarInnerRadius * Math.cos(Math.PI / 5);
 
-function paintStar(ctx, x, y, radius, strokeWidth, palette) {
+function paintMarkShape(ctx, x, y, radius, strokeWidth, palette, shape, fill) {
   ctx.save();
   ctx.beginPath();
-  favoriteStarPoints.forEach(([dx, dy], index) => {
+  shape.forEach(([dx, dy], index) => {
     const px = x + dx * radius, py = y + dy * radius;
     if (index === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   });
   ctx.closePath();
-  ctx.fillStyle = palette.favoriteFill;
+  ctx.fillStyle = fill;
   ctx.fill();
   ctx.strokeStyle = palette.favoriteStroke;
   ctx.lineWidth = strokeWidth;
@@ -235,7 +235,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const areaParent = (id, shown) => shown.find(area => area.id === id) || (catalog.resolveLight ? areaRecord(areaParents, id, () => catalog.resolveLight(id)) : null);
   const identityHas = (set, entity) => entity && [entity.id, entity.legacyPlaceId, ...(entity.sourceIds || []), ...(entity.allSourceIds || [])].some(id => id && set.has(id));
   const favoriteOf = entity => identityHas(favoritePlaceIds, entity);
-  const bodyOf = entity => identityHas(bodyPlaceIds, entity);
+  let readingFilter=false, hasContent=null;
+  const bodyOf = entity => identityHas(bodyPlaceIds, entity) || (entity?.exclusiveEntries?.length && hasContent?.(entity));
+  const opacityOf = (entity,active=false) => readingFilter && entity && !active && entity.id!==selected?.id && !route.some(end=>end?.id===entity.id) && !leadingOf(entity) && ['ordinary','featured','station'].includes(roleOf(entity)) ? .24 : 1;
   const emphasizedOf = entity => favoriteOf(entity) || bodyOf(entity);
   const starOf = entity => favoriteOf(entity) || facilityStars.has(entity?.id);
   const leadingOf = entity => starOf(entity) || bodyOf(entity);
@@ -439,6 +441,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const priority=active ? isSelected ? -2 : -1 : capital ? capitalPointPriority(entity,mode) : undefined;
     const radius = markerRadius(role, active, policy)+(capital&&entity.interchange&&!active?1.5:0);
     if (radius > 0) markerRects.push({ id: entity.id, priority, left: x - radius, right: x + radius, top: y - radius, bottom: y + radius });
+    ctx.save();ctx.globalAlpha=opacityOf(entity,active);
     ctx.fillStyle = color || (active ? palette.selected : role === 'featured' ? '#e4572e' : role === 'station' || role === 'region' ? palette.station : palette.point);
     if (role === 'featured' || mode === 'ultra' && role === 'ordinary') {
       // LJ-FEATURED-PICTOGRAMS-20261031: curated landmarks retain their real category drawing, including selection.
@@ -459,6 +462,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (role === 'station' && !active) { ctx.fillStyle = palette.halo; ctx.fill(); ctx.strokeStyle = palette.station; ctx.lineWidth = 1.5; ctx.stroke(); }
       else { ctx.fill(); ctx.strokeStyle = palette.halo; ctx.lineWidth = 2; ctx.stroke(); }
     }
+    if(!capital && radius>0 && (starOf(entity)||bodyOf(entity))){
+      const pal=capitalMapPalette(theme),bx=x-radius*.86,by=y+radius*.65,r=Math.min(5,3+radius*.15),fav=starOf(entity);
+      if(fav)paintMarkShape(ctx,bx,by,r,.9,pal,favoriteStarPoints,pal.favoriteFill);
+      if(bodyOf(entity))paintMarkShape(ctx,bx+(fav ? .66:0)*r,by+(fav ? .64:0)*r,r*(fav ? .69:1),.9,pal,bookmarkPoints,theme==='night'?'#85d1ca':'#347c76');
+    }
     if (label || active) {
       const livingArea = entity.livingAreaRole === 'large';
       const fontSize = livingArea ? 16 : capital && entity.mapPriority==='smallArea' ? 13 : active ? 13 : role === 'region' ? 16 : policy.close ? role === 'ordinary' ? 14 : 15 : role === 'ordinary' ? 11 : role === 'station' ? 12 : 13;
@@ -470,13 +478,14 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       for (const [left, baseline] of positions) {
       const labelRect = { entity, left: left - 4, right: left + textWidth + 4, top: role === 'region' ? baseline - 14 : baseline - Math.max(12, fontSize - 3), bottom: baseline + (role === 'region' ? 13 : 11) };
       labelCandidates.push({ key: entity.id, entity, active, rect: labelRect, priority: priority ?? (livingArea ? 6 : active ? isSelected ? -2 : -1 : ({ region: 0, featured: 1, station: 2, ordinary: 3 })[role]), rank: capital ? -(entity.childCount || 0) : role === 'region' ? (anchorOf(entity) || entity).displayPriority ?? 1000 : 0, draw() {
-        ctx.font = font;
+        ctx.save();ctx.globalAlpha=opacityOf(entity,active);ctx.font = font;
         if (active && role !== 'region') { ctx.fillStyle = palette.selectedSurface; ctx.fillRect(left - 4, baseline - 10, textWidth + 8, 21); }
         else { ctx.strokeStyle = palette.halo; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeText(text, left, baseline + 5); }
-        ctx.fillStyle = active ? palette.selectedText : role === 'featured' ? theme === 'night' ? '#ff8a65' : '#b8401f' : palette.text; ctx.fillText(text, left, baseline + 5);
+        ctx.fillStyle = active ? palette.selectedText : role === 'featured' ? theme === 'night' ? '#ff8a65' : '#b8401f' : palette.text; ctx.fillText(text, left, baseline + 5);ctx.restore();
       } });
       }
     }
+    ctx.restore();
   }
   function hideCapitalPickList() {
     ++pickToken; pickState = null;
@@ -545,29 +554,36 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const expand = (rect, padding) => ({ ...rect, left: rect.left - padding, top: rect.top - padding, right: rect.right + padding, bottom: rect.bottom + padding });
     const intersects = (left, right) => left.left < right.right && left.right > right.left && left.top < right.bottom && left.bottom > right.top;
     function favoriteBadge(entity, x, y, radius, rim) {
-      if (!starOf(entity)) return null;
+      const favorite=starOf(entity), content=bodyOf(entity);
+      if (!favorite && !content) return null;
       const starRadius = Math.min(5.3, 3 + radius * 0.175);
       const stroke = starRadius < 4.5 ? 0.85 : 1;
       const reach = starRadius + stroke / 2;
-      // LJ-FAVORITE-RIM-20261129: the base of the lower-left arm is tangent to the outer ring.
-      const [tipX, tipY] = favoriteStarPoints[6];
+      // LJ-FAVORITE-RIM-20261129: the upper-right arm meets the rim from the marker’s lower left.
+      const [tipX, tipY] = favoriteStarPoints[2];
       const distance = rim + starRadius * starFootRoot;
       const badgeX = x - tipX * distance, badgeY = y - tipY * distance;
-      return { x: badgeX, y: badgeY, radius: starRadius, stroke, reach, left: badgeX - reach, right: badgeX + reach, top: badgeY - reach, bottom: badgeY + reach };
+      const extra=favorite && content ? starRadius*.4 : 0;
+      return {favorite,content,x:badgeX,y:badgeY,radius:starRadius,stroke,reach:reach+extra,left:badgeX-reach,right:badgeX+reach+extra,top:badgeY-reach,bottom:badgeY+reach+extra};
     }
     const square = (x, y, radius) => ({ left: x - radius, top: y - radius, right: x + radius, bottom: y + radius });
     const badgeBounds = (x, y, radius, badge) => {
       const rect = square(x, y, radius);
       if (badge) {
+        rect.left = Math.min(rect.left, badge.left); rect.bottom=Math.max(rect.bottom,badge.bottom);
         rect.right = Math.max(rect.right, badge.right);
         rect.top = Math.min(rect.top, badge.top);
       }
       return rect;
     };
-    const iconBadge = (entity, x, y, radius, selected) => favoriteBadge(entity, x, y, radius, radius + (bodyOf(entity) ? 5 : selected ? 3 : radius >= 11 ? 0.825 : 0.725));
-    const ringBadge = (entity, x, y, radius, selected) => favoriteBadge(entity, x, y, radius, radius + (bodyOf(entity) ? 3.5 : selected ? 1 : 0.75));
-    const dotBadge = (entity, x, y, radius) => favoriteBadge(entity, x, y, radius, bodyOf(entity) ? 5.5 : radius);
-    const paintBadge = badge => { if (badge) paintStar(ctx, badge.x, badge.y, badge.radius, badge.stroke, pal); };
+    const iconBadge = (entity, x, y, radius, selected) => favoriteBadge(entity, x, y, radius, radius + (selected ? 3 : radius >= 11 ? 0.825 : 0.725));
+    const ringBadge = (entity, x, y, radius, selected) => favoriteBadge(entity, x, y, radius, radius + (selected ? 1 : 0.75));
+    const dotBadge = (entity, x, y, radius) => favoriteBadge(entity, x, y, radius, radius);
+    const paintBadge = b => {
+      if(!b)return;
+      if(b.favorite)paintMarkShape(ctx,b.x,b.y,b.radius,b.stroke,pal,favoriteStarPoints,pal.favoriteFill);
+      if(b.content)paintMarkShape(ctx,b.x+(b.favorite ? .66:0)*b.radius,b.y+(b.favorite ? .64:0)*b.radius,b.radius*(b.favorite ? .69:1),b.stroke,pal,bookmarkPoints,theme==='night'?'#85d1ca':'#347c76');
+    };
     function addLabel(entity, text, x, y, options = {}, target = baseLabels) {
       const fs = options.fontSize || 11, weight = options.weight || 400, spacing = options.spacing || 0, radius = options.radius || 0;
       ctx.font = weight + ' ' + fs + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
@@ -589,7 +605,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       return false;
     }
-    function decorationRadius(entity, radius, selected) { return radius + (bodyOf(entity) ? 4 : 0) + (selected ? 3 : 0); }
+    function decorationRadius(entity, radius, selected) { return radius + (selected ? 3 : 0); }
     function addNamedIcon(entity, x, y, options, icons, labels, marker) {
       const radius = options.radius, hitRadius = decorationRadius(entity, radius, options.selected);
       const badge = iconBadge(entity, x, y, radius, options.selected);
@@ -603,7 +619,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     // A favorite or body place that stays a plain dot carries its star or ring around the dot, and so does a building
     // that stands in for a saved member; the hit target and the space kept clear both cover that decoration.
-    const dotReach = (entity, radius) => Math.max(radius + 2, bodyOf(entity) ? 6 : 0);
+    const dotReach = (entity, radius) => radius + 2;
     function addDot(entity, x, y, radius, target, color, members) {
       const dot = { entity, members, x, y, radius, color: color || capitalCategoryColor(capitalGroup(entity), pal) }; target.push(dot);
       const reach = members ? radius + 2 : dotReach(entity, radius);
@@ -875,12 +891,12 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     capitalMarkers = fixedMarkers.concat(ordinaryMarkers);
     for (const label of areaWatermarks) {
-      ctx.save(); ctx.globalAlpha = label.alpha; ctx.font = label.weight + ' ' + label.fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+      ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = label.weight + ' ' + label.fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
       ctx.fillStyle = label.color; paintSpacedText(ctx, label.text, label.x, label.y, label.spacing); ctx.restore();
     }
     capitalClusters = ordinaryClusters;
     for (const dot of [...baseDots, ...ordinaryDots]) {
-      ctx.globalAlpha = dot.texture ? 0.45 : 1; ctx.fillStyle = dot.color || capitalCategoryColor(capitalGroup(dot.entity), pal);
+      ctx.globalAlpha = (dot.texture ? .45 : 1)*opacityOf(dot.entity); ctx.fillStyle = dot.color || capitalCategoryColor(capitalGroup(dot.entity), pal);
       if (dot.stacked) { ctx.beginPath(); ctx.arc(dot.x + 2, dot.y + 1, dot.radius, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(dot.x - 2, dot.y - 1, dot.radius, 0, Math.PI * 2); ctx.fill(); }
       ctx.beginPath(); ctx.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2); ctx.fill();
     }
@@ -888,16 +904,12 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const iconIds = new Set([...baseIcons, ...ordinaryIcons].map(icon => icon.entity.id));
     for (const dot of [...baseDots, ...ordinaryDots]) {
       if (dot.stacked || dot.texture || !dot.entity || iconIds.has(dot.entity.id)) continue;
-      if (bodyOf(dot.entity)) {
-        ctx.beginPath(); ctx.arc(dot.x, dot.y, 5, 0, Math.PI * 2);
-        ctx.strokeStyle = pal.land; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = pal.ink; ctx.lineWidth = 1; ctx.stroke();
-      }
       paintBadge(dotBadge(dot.entity, dot.x, dot.y, dot.radius));
     }
     const paintRing = ring => {
+      ctx.save();ctx.globalAlpha=opacityOf(ring.entity,ring.selected);
       ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2); ctx.fillStyle = pal.land; ctx.fill(); ctx.strokeStyle = ring.selected ? pal.accent : pal.ink; ctx.lineWidth = ring.selected ? 2 : 1.5; ctx.stroke();
-      if (bodyOf(ring.entity)) { ctx.beginPath(); ctx.arc(ring.x, ring.y, ring.radius + 3, 0, Math.PI * 2); ctx.strokeStyle = pal.ink; ctx.lineWidth = 1; ctx.stroke(); }
-      paintBadge(ring.badge);
+      paintBadge(ring.badge);ctx.restore();
     };
     for (const ring of baseRings) paintRing(ring);
     for (const chip of ordinaryChips) {
@@ -906,16 +918,16 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       ctx.font = '700 10px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = pal.clusterBorder || pal.ink; ctx.fillText(chip.members.length + '处', chip.x, chip.y + 0.5);
     }
     const paintIcon = icon => {
+      ctx.save();ctx.globalAlpha=opacityOf(icon.entity,icon.selected);
       const color = icon.color || capitalCategoryColor(capitalGroup(icon.entity), pal);
       ctx.beginPath(); ctx.arc(icon.x, icon.y, icon.radius, 0, Math.PI * 2);
       ctx.fillStyle = pal.land; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = icon.radius >= 11 ? 1.65 : 1.45; ctx.stroke();
       drawMapPointIcon(ctx, mapPointIconId(icon.entity), icon.x, icon.y, icon.radius * 2, color);
-      if (bodyOf(icon.entity)) { ctx.beginPath(); ctx.arc(icon.x, icon.y, icon.radius + 3, 0, Math.PI * 2); ctx.strokeStyle = pal.ink; ctx.lineWidth = 1; ctx.stroke(); ctx.beginPath(); ctx.arc(icon.x, icon.y, icon.radius + 4.5, 0, Math.PI * 2); ctx.stroke(); }
       if (icon.selected) { ctx.beginPath(); ctx.arc(icon.x, icon.y, icon.radius + 2, 0, Math.PI * 2); ctx.strokeStyle = pal.accent; ctx.lineWidth = 2; ctx.stroke(); }
-      paintBadge(icon.badge);
+      paintBadge(icon.badge);ctx.restore();
     };
     const paintLabel = label => {
-      ctx.save(); ctx.globalAlpha = label.alpha; ctx.font = label.weight + ' ' + label.fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = label.weight + ' ' + label.fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       if (label.badge) { roundedBox(ctx, label.rect.left - 4, label.rect.top - 1, label.rect.right + 4, label.rect.bottom + 1, 4); ctx.fillStyle = label.badge; ctx.fill(); }
       else if (label.selected) { roundedBox(ctx, label.rect.left - 4, label.rect.top - 2, label.rect.right + 4, label.rect.bottom + 2, 4); ctx.fillStyle = pal.land; ctx.fill(); ctx.strokeStyle = pal.accent; ctx.lineWidth = 1.5; ctx.stroke(); }
       else if (!label.watermark) { ctx.strokeStyle = pal.land; ctx.lineWidth = 3; ctx.lineJoin = 'round'; paintSpacedText(ctx, label.text, label.x, label.y, label.spacing, 'left', true); }
@@ -1010,33 +1022,15 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const row = element('div', 'lj-map-pick-row'); row.dataset.id = entity.id; row.setAttribute('role', 'listitem');
       const choose = button('lj-map-pick-choice', '', () => { hideCapitalPickList(); selectLocal(entity); }, 'entity-' + entity.id);
       choose.title = name; choose.setAttribute('aria-label', [name, typeName, favoriteOf(entity) ? '收藏' : '', bodyOf(entity) ? '正文' : ''].filter(Boolean).join('，'));
-      // A saved place shows its star where the other rows show their type icon; the type stays in the line below the name.
-      const favorite = favoriteOf(entity);
-      const icon = favorite ? container.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg') : element('canvas', 'lj-map-pick-icon');
-      icon.setAttribute('aria-hidden', 'true');
-      if (favorite) {
-        icon.setAttribute('class', 'lj-map-pick-icon lj-map-pick-favorite');
-        icon.setAttribute('viewBox', '-1.4 -1.4 2.8 2.8');
-        const polygon = container.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-        polygon.setAttribute('points', favoriteStarPoints.map(point => point.join(',')).join(' '));
-        icon.appendChild(polygon);
-      } else {
-        icon.width = 24; icon.height = 24;
-        const iconContext = icon.getContext?.('2d');
-        if (iconContext) drawMapPointIcon(iconContext, mapPointIconId(entity), 12, 12, 18, capitalCategoryColor(capitalGroup(entity), palette));
-      }
+      const icon=element('canvas','lj-map-pick-icon');icon.setAttribute('aria-hidden','true');icon.width=icon.height=24;
+      const iconContext=icon.getContext?.('2d');if(iconContext)drawMapPointIcon(iconContext,mapPointIconId(entity),12,12,18,capitalCategoryColor(capitalGroup(entity),palette));
       choose.appendChild(icon);
-      const copy = element('span', 'lj-map-pick-copy');
-      copy.appendChild(element('span', 'lj-map-pick-name', name));
-      const locHint = state.kind === 'generic' ? (entity.areaName || entity.adminNodes?.at?.(-1)?.name || entity.adminPath?.at?.(-1) || '') : '';
-      const meta = element('span', 'lj-map-pick-meta', typeName + (locHint && locHint !== name ? ' · ' + locHint : ''));
-      if (!favoriteOf(entity) && facilityHasFavorite(entity)) meta.textContent += ' · 含收藏';
-      copy.appendChild(meta); choose.appendChild(copy);
-      if (bodyOf(entity)) {
-        const badge = element('span', 'lj-map-pick-body', '正文');
-        badge.title = '含独立正文';
-        choose.appendChild(badge);
-      }
+      const copy=element('span','lj-map-pick-copy'),nameLine=element('span','lj-map-pick-name',name);
+      nameLine.insertAdjacentHTML('afterbegin',placeMarkIcon(favoriteOf(entity),bodyOf(entity)));copy.appendChild(nameLine);
+      const locHint=state.kind==='generic'?(entity.areaName||entity.adminNodes?.at?.(-1)?.name||entity.adminPath?.at?.(-1)||''):'';
+      const meta=element('span','lj-map-pick-meta',typeName+(locHint&&locHint!==name?' · '+locHint:''));
+      if(!favoriteOf(entity)&&facilityHasFavorite(entity))meta.textContent+=' · 含收藏';
+      copy.appendChild(meta);choose.appendChild(copy);
       row.appendChild(choose);
       const nested = facilityGroups.get(entity.id), canDrill = entity.kind === 'facility' && (nested === undefined || nested?.members.length);
       const nestedCount = nested?.members.length || Number(entity.childCount || 0);
@@ -1783,7 +1777,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   return { setRegion,
     setPersonalRailways(rows){if(rows===personalRailways)return;personalRailways=rows;applyRailways();paths.clear();schedule();},
     setHiddenPlaces(ids,data={}){hiddenIds=ids||[];hiddenData=data;endDragPreview();schedule();},
-    setPlaceMarks({ favoriteIds = [], bodyIds = [], placeEditRevision } = {}) {
+    setPlaceMarks({ favoriteIds = [], bodyIds = [], hasContent:effectiveContent, placeEditRevision } = {}) {
+      hasContent=effectiveContent;
       const nextFavorites = new Set(favoriteIds), nextBodies = new Set(bodyIds);
       const same = (a, b) => a.size === b.size && [...a].every(id => b.has(id));
       const edited=placeEditRevision!==lastPlaceEditRevision;
@@ -1805,6 +1800,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     locate, syncSelection, releaseLivingFocus, setMode, setPointVisibility, setSearchResults, fitSearchResults,
     getSearchBounds: () => geographicView() ? bounds(viewportHeight) : null,
     hasAnchor: entity => isLivingArea(entity) ? Boolean(project(navigationCoordinates(entity)) || catalog.hasLivingAreaBoundaryPart?.(entity)) : Boolean(xy(entity)),
+    setReadingFilter(value){if(readingFilter!==value){readingFilter=value;schedule();}},
     setTheme(value) { const next = value === 'night' ? 'night' : 'day'; if (next === theme) return; theme = next; palette = map?.capitalRailVersion === 1 ? capitalMapPalette(next) : mapPalette(next); schedule(); },
     setRoute(origin, destination, estimate = null) { route = [origin, destination]; routeEstimate = estimate; schedule(); }, zoom, fit,
     setDetail(value) { const names = { 0: 'overview', 1: 'standard', 2: 'fine', 3: 'detailed' }; detail = names[value] || (['overview', 'standard', 'fine', 'detailed'].includes(value) ? value : 'standard'); changed(); },

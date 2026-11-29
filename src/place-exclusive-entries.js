@@ -1,6 +1,6 @@
 import { placeStorageId } from './place-identities.js';
 import { isPlaceNumber } from './place-numbers.js';
-import { clock, monthDay, validateConditions, formatWeekdaysLabel, normalizeWeekdays, weekdayMatches, WEEKDAY_ORDER, WEEKDAY_SHORT_LABELS } from './material-conditions.js';
+import { evaluateConditionWindow, validateConditions, formatWeekdaysLabel, normalizeWeekdays, WEEKDAY_ORDER, WEEKDAY_SHORT_LABELS } from './material-conditions.js';
 import { createSmartTextScanner } from './smart-name-folding.js';
 
 // LJ-PLACE-EXCLUSIVE-ENTRIES-HOOK-V1
@@ -320,102 +320,15 @@ export async function handlePlaceExclusiveAction(ui, buttonNode, entity) {
 }
 
 
-function statedWeekdays({ weekday, date } = {}) {
-  const exactWeekday = weekday?.exact ?? (Number.isInteger(weekday) ? weekday : null);
-  return weekday?.weekdays?.length ? weekday.weekdays
-    : Number.isInteger(exactWeekday) ? [exactWeekday]
-    : date?.weekdays?.length ? date.weekdays
-    : [date?.weekday].filter(Number.isInteger);
-}
-
-function preciseWeekdayInRange({ year, month, day }, storyState) {
-  const candidates = statedWeekdays(storyState);
-  const precision = storyState.date?.precision;
-  if (candidates.length < 2 || (precision && precision !== 'day') ||
-      !Number.isInteger(year) || year < 1 || !Number.isInteger(month) || !Number.isInteger(day)) return null;
-  const exact = new Date(0);
-  exact.setUTCFullYear(year, month - 1, day);
-  if (exact.getUTCFullYear() !== year || exact.getUTCMonth() + 1 !== month || exact.getUTCDate() !== day) return null;
-  const weekday = exact.getUTCDay();
-  return candidates.includes(weekday) ? weekday : null;
-}
-
-function previousCalendarDates({ year, month, day, monthPart }, storyState) {
-  if (!Number.isInteger(month) || month < 1 || month > 12) return [];
-  const knownYear = Number.isInteger(year) && year > 0;
-  const knownDay = Number.isInteger(day);
-  const days = [];
-  const weekdays = statedWeekdays(storyState);
-  for (const candidateYear of knownYear ? [year] : [2000, 2001]) {
-    const cursor = new Date(0);
-    cursor.setUTCFullYear(candidateYear, month, 0);
-    const monthEnd = cursor.getUTCDate();
-    const first = knownDay ? day : [1, 11, 21][monthPart] ?? 1;
-    const last = knownDay ? day : [10, 20, monthEnd][monthPart] ?? monthEnd;
-    for (let current = Math.max(first, 1); current <= Math.min(last, monthEnd); current++) {
-      cursor.setUTCFullYear(candidateYear, month - 1, current);
-      if (knownYear && !knownDay && weekdays.length && !weekdays.includes(cursor.getUTCDay())) continue;
-      cursor.setUTCDate(current - 1);
-      const previousDay = cursor.getUTCDate();
-      days.push({ month: cursor.getUTCMonth() + 1, day: previousDay, monthPart: previousDay <= 10 ? 0 : previousDay <= 20 ? 1 : 2 });
-    }
-  }
-  return days;
-}
-
-export function matchPlaceExclusiveEntry(entry, storyState = {}, messageTexts = []) {
+export function matchPlaceExclusiveEntry(entry, storyState = {}, messageTexts = [], options = {}) {
   if (!entry || entry.enabled === false) return { matched: false, reason: 'disabled' };
   const body = String(entry.body || '').trim();
   if (!body) return { matched: false, reason: 'empty_body' };
   const c = entry.conditions || {};
   try { validateConditions(c); } catch { return { matched: false, reason: 'invalid_condition' }; }
 
-  const sMin = clock(c.startTime), eMin = clock(c.endTime);
-  const curMin = Number.isFinite(storyState?.clockEndpoint?.minutes) ? storyState.clockEndpoint.minutes
-    : Number.isFinite(storyState?.time?.minutes) ? storyState.time.minutes
-    : Number.isFinite(storyState?.minutes) ? storyState.minutes
-    : (Number.isInteger(storyState?.hour) ? storyState.hour * 60 + Number(storyState.minute || 0) : null);
-  // LJ-PLACE-OVERNIGHT-20261129: this window's early hours belong to its previous evening.
-  const crossesMidnight = sMin !== null && eMin !== null && sMin > eMin;
-  const earlyHours = crossesMidnight && Number.isFinite(curMin) && curMin <= eMin;
-  const day = Number(storyState?.date?.day ?? storyState?.day);
-  const currentDate = {
-    year: Number(storyState?.date?.year ?? storyState?.year),
-    month: Number(storyState?.date?.month ?? storyState?.month),
-    day,
-    monthPart: Number.isInteger(day) ? (day <= 10 ? 0 : day <= 20 ? 1 : 2) : Number(storyState?.date?.monthPart ?? storyState?.monthPart),
-  };
-  const dates = earlyHours && (c.months?.length || c.monthParts?.length || c.startDate)
-    ? previousCalendarDates(currentDate, storyState || {}) : [currentDate];
-  if (c.months?.length && (!dates.length || !dates.every(date => c.months.includes(date.month)))) {
-    return { matched: false, reason: 'month_mismatch' };
-  }
-  if (c.monthParts?.length && (!dates.length || !dates.every(date => c.monthParts.includes(date.monthPart)))) {
-    return { matched: false, reason: 'month_part_mismatch' };
-  }
-  const weekdays = earlyHours ? c.weekdays?.map(day => (day + 1) % 7) : c.weekdays;
-  if (weekdays?.length) {
-    const preciseWeekday = crossesMidnight ? preciseWeekdayInRange(currentDate, storyState || {}) : null;
-    const weekdayEvidence = preciseWeekday === null ? storyState : { weekday: preciseWeekday };
-    if (!weekdayMatches(weekdays, weekdayEvidence)) return { matched: false, reason: 'weekday_mismatch' };
-  }
-  if (c.startDate && c.endDate) {
-    const sOrd = monthDay(c.startDate), eOrd = monthDay(c.endDate);
-    const matches = dates.length && dates.every(date => {
-      if (!Number.isInteger(date.month) || !Number.isInteger(date.day)) return false;
-      const curOrd = date.month * 100 + date.day;
-      return sOrd <= eOrd ? curOrd >= sOrd && curOrd <= eOrd : curOrd >= sOrd || curOrd <= eOrd;
-    });
-    if (!matches) return { matched: false, reason: 'date_window_mismatch' };
-  }
-  if (sMin !== null && eMin !== null) {
-    const matches = Number.isFinite(curMin) && (sMin <= eMin ? curMin >= sMin && curMin <= eMin : curMin >= sMin || earlyHours);
-    if (!matches) return { matched: false, reason: 'time_window_mismatch' };
-  }
-  if (Array.isArray(c.weatherTypes) && c.weatherTypes.length) {
-    const curW = String(storyState?.weather?.type ?? storyState?.weather?.id ?? storyState?.weatherType ?? storyState?.weather ?? '').trim();
-    if (!curW || !c.weatherTypes.includes(curW)) return { matched: false, reason: 'weather_mismatch' };
-  }
+  const window = evaluateConditionWindow(c, storyState, options);
+  if (!window.matched) return window;
   if (Array.isArray(entry.activationKeywords) && entry.activationKeywords.length) {
     const records = (messageTexts || []).map(item =>
       typeof item === 'string' ? { text: item, entry: null } : { text: String(item?.text ?? ''), entry: item }
@@ -423,11 +336,11 @@ export function matchPlaceExclusiveEntry(entry, storyState = {}, messageTexts = 
     for (const rec of records) {
       const scanner = createSmartTextScanner([rec.text]);
       const hit = entry.activationKeywords.find(kw => kw && scanner.hasMatch(kw));
-      if (hit) return { matched: true, trigger: hit, entry: rec.entry };
+      if (hit) return { ...window, trigger: hit, entry: rec.entry };
     }
     return { matched: false, reason: 'keyword_mismatch' };
   }
-  return { matched: true, trigger: null, entry: null };
+  return { ...window, trigger: null, entry: null };
 }
 
 const openEditors = new WeakMap();

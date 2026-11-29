@@ -1,3 +1,4 @@
+import {placeMarkIcon} from './favorite-star.js';
 import { sheetId, positionOnSheet, coordinatesInSheet } from './board-coordinates.js';
 import { createBoardVectorLayer } from './board-vector-layer.js';
 import { createModernBoardLayer, isModernBoardSheet } from './board-modern-layer.js';
@@ -65,6 +66,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   function schedule() {
     if (layoutActive && !frameId) frameId = win.requestAnimationFrame(() => { frameId = 0; render(); });
   }
+  let favoriteMarks=new Set(), contentMarks=new Set(), readingFilter=false, hasContent=null;
   function markers() {
     pins = []; marks.replaceChildren();
     const all = new Map([...catalog.mapPlaces(),...results,...(selected?[selected]:[])].map(e=>[e.id,e]));
@@ -76,6 +78,9 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
       const node = doc.createElement('button'), active = entity.id === selected?.id || entity.id === '@pick';
       node.type='button'; node.className='lj-board-marker'; node.title=node.ariaLabel=entity.name;
       Object.assign(node.style,{position:'absolute',transform:'translate(-50%,-50%)',height:active?'15px':'11px',width:active?'15px':'11px',padding:'0',minWidth:'0',border:'2px solid white',borderRadius:'50%',background:active?'#bb442b':'#23695b',boxShadow:'0 0 0 1px #304b4a',pointerEvents:picking?'none':'auto'});
+      const favorite=favoriteMarks.has(entity.id), content=contentMarks.has(entity.id)||(entity.exclusiveEntries?.length && hasContent?.(entity));
+      node.style.opacity=readingFilter && !active && !favorite && !content ? '.24':'1';
+      node.innerHTML=placeMarkIcon(favorite,content);
       node.onclick = () => onSelect?.(entity); node.ondblclick = () => onAppend?.(entity);
       pins.push({node,xy}); marks.append(node);
     }
@@ -181,6 +186,8 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   show(sheetId(sheet));
   return {
     getView:view,
+    setPlaceMarks({favoriteIds,bodyIds,hasContent:effectiveContent}){favoriteMarks=new Set(favoriteIds);contentMarks=new Set(bodyIds);hasContent=effectiveContent;markers();},
+    setReadingFilter(value){if(readingFilter!==value){readingFilter=value;markers();}},
     suspendLayout(){layoutActive=false;resize.disconnect();win.cancelAnimationFrame(frameId);frameId=0;},
     activateLayout(){layoutActive=true;resize.observe(surface);resize.observe(layer);if(interactionViewport)resize.observe(interactionViewport);schedule();},
     setView(v) {
