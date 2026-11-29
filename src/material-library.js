@@ -2,6 +2,7 @@ import { completePlaceNames, normalizeSurfacePlaceEntity, surfaceActivationNames
 import { isSharedMaterialId } from './material-identifiers.js';
 import { isPlaceNumber } from './place-numbers.js';
 import { BUILTIN_MATERIAL_CATEGORIES, LEGACY_TN_CATEGORY_REDIRECTS, MATERIAL_LAYER_LABELS, MATERIAL_REGIONS, defaultMaterialConditions } from './material-catalog.js';
+import { regionalTnIds, tnLeafChoices } from './tn-auto-regional.js';
 import { BUILTIN_METRO_TN_FRAGMENTS } from './builtin-metro-tn-materials.js';
 import { VENUE_MATERIAL_CATEGORIES } from './venue-material-catalog.js';
 import { LEGACY_CATEGORY_REDIRECTS } from './place-taxonomy-v3.js';
@@ -391,16 +392,16 @@ const selectionIndexes = new WeakMap();
 function selectionIndex(data, library) {
   if (selectionIndexes.has(data)) return selectionIndexes.get(data);
   const byCategory = new Map(), regional = [], dated = [];
-  const automatic = new Set(Object.values(library.categories).filter(c => c.layer === 'TN'
-    && categoryPath(library, c.id).some(p => p.autoRegional)).map(c => c.id));
+  const tnChoices = tnLeafChoices(library);
+  const tnIds = new Set(tnChoices.map(choice => choice.id));
   for (const f of Object.values(library.fragments)) {
     if (!byCategory.has(f.categoryId)) byCategory.set(f.categoryId, []);
     byCategory.get(f.categoryId).push(f);
-    if (automatic.has(f.categoryId)) regional.push(f);
+    if (tnIds.has(f.categoryId)) regional.push(f);
     if (f.dateTrigger || f.eventPreview?.placeNames?.length) dated.push(f);
   }
   const packages = new Map(data.packages.filter(item => item.materialFragmentId).map(item => [item.materialFragmentId, item]));
-  const result = {byCategory, regional, dated, packages};
+  const result = {byCategory, regional, dated, packages, tnChoices};
   selectionIndexes.set(data, result);
   return result;
 }
@@ -443,6 +444,8 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
   const index = selectionIndex(data, library), packagesByFragment = index.packages, ownBodies = new Map();
     const dateContexts = (storyState?.date || storyState?.weekday) && index.dated.length
     ? (fallbackRegionContexts.length ? fallbackRegionContexts : [{entityId:null,climateRegionId:null}]).map(c => ({...c,dateOnly:true})) : [];
+  const allowedTn = regionalTnIds(index.tnChoices, settings.tnAutoRegional);
+  const regionalFragments = index.regional.filter(fragment => allowedTn.has(fragment.categoryId));
   const picked = new Map();
   for (const context of [...diagnostics.contexts, ...keywordContexts, ...dateContexts]) {
     if (context.climateOnly && !context.keywordOnly && !context.dateOnly && !hasStorySignal) continue;
@@ -461,7 +464,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     const ids = context.keywordOnly ? [...keywordsByCategory.keys()] : bindings.map(b => b.categoryId);
     const fragments = context.dateOnly ? index.dated : new Set([
       ...ids.flatMap(id => index.byCategory.get(id) || []),
-      ...(!context.keywordOnly && !context.attachedOnly ? index.regional : []),
+      ...(!context.keywordOnly && !context.attachedOnly ? regionalFragments : []),
     ]);
     for (const fragment of fragments) {
       const category = library.categories[fragment.categoryId];
@@ -474,7 +477,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const localEvent = context.dateOnly && eventVenueIds?.has(fragment.id);
       const regionMatches = localEvent || fragment.regionId === MATERIAL_ANY_REGION_ID || regionIds.includes(fragment.regionId) || regionUnspecified;
       const calendar = Boolean(context.dateOnly && (fragment.dateTrigger || localEvent));
-      const regional = !context.dateOnly && !context.keywordOnly && !attached && !context.attachedOnly && category.layer === 'TN' && categoryPath(library, category.id).some(c => c.autoRegional === true);
+      const regional = !context.dateOnly && !context.keywordOnly && !attached && !context.attachedOnly && category.layer === 'TN' && allowedTn.has(category.id);
       if (!attached && !regional && !keyword && !calendar) continue;
       if (context.dateOnly && fragment.eventPreview?.requiresYear && !storyState?.date?.year) continue;
       const item = packagesByFragment.get(fragment.id);

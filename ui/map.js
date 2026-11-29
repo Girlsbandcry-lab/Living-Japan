@@ -405,10 +405,10 @@ export function mountMap(ui, initialState = ui.state) {
       await map.setPointVisibility(bridge.store.read().extensionUi?.mapPointVisibility);
       map.setHiddenPlaces(bridge.store.read().livingJapanSettings?.hiddenPlaceIds,ui.engine.data);
       syncPlaceMarks();
+      map.syncSelection(current());
       if (savedView) await map.setView({ ...savedView, regionCode: savedView.regionCode || local.regionCode, mode: savedView.mode || savedMode });
       else { map.setMode(savedMode, true); await map.setRegion(local.regionCode); }
       map.setRoute(state.routeOrigin, state.routeDestination);
-      map.syncSelection(current());
       mapReady = true;
       const availability=catalog.availability?.(savedView?.regionCode || local.regionCode);
       if(availability?.available===false) { const note=document.createElement('aside'); note.className='lj-package-map-empty';note.innerHTML='<strong>此地区资料尚未载入</strong><p>载入地区资料后，可显示地图、搜索地点与阅读内置正文。</p><button class="lj-button primary">下载／载入地区资料</button>'; note.querySelector('button').onclick=()=>bridge.openPackages({focusId:availability.packageId||'metro',required:bridge.packages?.required});packageNotice = note; (interactionViewport && !local.full ? interactionViewport : surface).append(note); }
@@ -1303,7 +1303,10 @@ export function mountMap(ui, initialState = ui.state) {
     if (!map) return;
     const saved = state.mapView;
     await map.activateLayout?.();
-    if (layoutActive && saved && JSON.stringify(saved) !== JSON.stringify(map.getView())) await map.setView(saved);
+    if (layoutActive && saved && JSON.stringify(saved) !== JSON.stringify(map.getView())) {
+      map.syncSelection(current());
+      await map.setView(saved);
+    }
   }
   async function prewarm() { await ensureMap(); map?.paintLayout?.(); }
   function useLiveState() {

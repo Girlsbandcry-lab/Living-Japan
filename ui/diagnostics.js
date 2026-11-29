@@ -54,7 +54,7 @@ export function materialDiagnosticRows(diagnostic = {}) {
 }
 
 // LJ-DIAGNOSTICS-BATCH5-VISUAL-HIERARCHY: semantic stripes, 4-tile reading dashboard, layer badges, trigger chips & closed-loop jumps.
-export function mountDiagnostics(ui) {
+export function mountDiagnostics(ui,{renderInitially=true}={}) {
   const { session, catalog } = ui.bridge, esc = ui.esc;
   const desktop = ui.layout === 'desktop';
   const page = desktop ? document.getElementById('ljDiagnosticsPage') : document.querySelector('[data-page-root="diagnostic"]');
@@ -587,7 +587,7 @@ export function mountDiagnostics(ui) {
   queryHost.addEventListener('compositionstart', event => { if (event.target.matches('[data-lj-diag-query]')) composing = true; });
   queryHost.addEventListener('compositionend', event => { if (!event.target.matches('[data-lj-diag-query]')) return; composing = false; queryChanged(event); });
   queryHost.addEventListener('input', queryChanged);
-  render();
+  if (renderInitially) render();
 
   return {
     render,

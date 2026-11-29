@@ -278,8 +278,11 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
 
 let warmedMap;
 const hostFrame = window.frameElement;
+const secondaryLayout = Boolean(hostFrame?.hidden || hostFrame?.dataset.warmPrepared);
 const nextLayoutSignal = () => new Promise(resolve=>window.addEventListener('living-japan-layout-active',resolve,{once:true}));
 if (hostFrame?.hidden) {
+  // A display:none document does not request its map labels' fonts until it first becomes visible.
+  if (document.fonts) void Promise.allSettled(['400 12px "LJ Sans"','700 12px "LJ Sans"','700 12px "LJ Serif"'].map(font=>document.fonts.load(font)));
   while (hostFrame.hidden && !hostFrame.dataset.warming) await nextLayoutSignal();
   if (hostFrame.hidden && hostFrame.dataset.warming) {
     const saved = bridge.state;
@@ -307,7 +310,10 @@ const unmountWindowDrags=layout==='mobile'?[]:$$('.top7,.top').map(header=>{
   grip.innerHTML='<svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/><circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/><circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/></svg>';
   header.prepend(grip);return bridge.mountWindowDrag(header);
 });
-modules.region=mountBrowser(ui);modules.package=mountMaterials(ui);modules.settings=mountSettings(ui);modules.diagnostic=mountDiagnostics(ui);modules.map=warmedMap || mountMap(ui);
+modules.region=mountBrowser(ui);modules.package=mountMaterials(ui);
+modules.settings=mountSettings(ui,{renderInitially:!secondaryLayout});
+modules.diagnostic=mountDiagnostics(ui,{renderInitially:!secondaryLayout});
+modules.map=warmedMap || mountMap(ui);
 ui.guide=mountGuide(ui,{settings:modules.settings});
 
 const PEEK_WEATHER = {

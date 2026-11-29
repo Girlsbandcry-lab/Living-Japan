@@ -1,7 +1,10 @@
 import { MAP_POINT_CATEGORIES, MAP_POINT_GROUPS, normalizeMapPointVisibility } from '../src/map-point-categories.js';
 import { METRO_POINT_CATEGORIES, METRO_POINT_GROUPS, normalizeMetroPointVisibility } from '../src/metro-point-categories.js';
 import { MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
-import { DEFAULT_PEER_PLACE_QUOTA, normalizePeerPlaceQuotas, PEER_PLACE_CATEGORIES, PEER_PLACE_GROUPS } from '../src/peer-place-selection.js';
+import { configuredQuota, peerScenes, quotaDifferences, sceneQuota } from '../src/peer-quota-profiles.js';
+import { placeExpansionCard } from './place-expansion-settings.js';
+import { mountQuotaActions, quotaGroupControls, quotaSceneControls } from './peer-quota-controls.js';
+import { PEER_PLACE_CATEGORIES, PEER_PLACE_GROUPS } from '../src/peer-place-selection.js';
 import { GUIDE_CHAPTERS } from './guide.js';
 import { readThemePreference } from '../src/ui-preferences.js';
 import { WORKFLOW_CHAPTER_OPTIONS } from './workflow-chapters.js';
@@ -108,7 +111,7 @@ async function backupReview(preview, ui) {
 }
 
 // LJ-SETTINGS-BATCH4-UNIFIED: instant switches + single unified bottom sticky save bar + split map-icon & peer-quota fold cards.
-export function mountSettings(ui) {
+export function mountSettings(ui,{renderInitially=true}={}) {
   const { store, session, catalog, updates } = ui.bridge;
   const esc = ui.esc;
   const desktop = ui.layout === 'desktop';
@@ -149,6 +152,7 @@ export function mountSettings(ui) {
   const quotaCard = makeBrowserState(PEER_PLACE_SCOPES, savedCategoryView.quotaScope || savedCategoryView.scope, savedCategoryView.quotaGroups || savedCategoryView.groups);
   const cardOpen = {
     map: savedCategoryView.mapOpen !== false,
+    expansion: savedCategoryView.expansionOpen === true,
     quotas: savedCategoryView.quotasOpen ?? (savedCategoryView.mode === 'introductions'),
   };
 
@@ -243,7 +247,6 @@ export function mountSettings(ui) {
       row('提示注入', toggle('masterEnabled', value.masterEnabled, '提示注入'), '控制自动读取；手动追加地点名称与路线独立。', true) +
       row('跳过用户输入', toggle('skipUserLocationInput', value.skipUserLocationInput === true, '跳过用户输入'), '开启后只读取回看范围内的 AI 回复。', true) +
       row('具名地点正文', toggle('namedPlaceBodiesEnabled', value.namedPlaceBodiesEnabled, '具名地点正文'), '', true) +
-      row('同级其他大生活带介绍', toggle('expandPeerLivingAreas', value.expandPeerLivingAreas, '展开同级其他大生活带介绍'), '开启后附带其他同级大片区的一句话介绍。', true) +
       row('详细诊断', toggle('diagnostics', value.diagnostics, '详细诊断'), '', true);
     const channelRows = CHANNELS.map(([key, name]) => desktop
       ? `<div class="set12-row"><div class="set12-copy"><strong><i class="lj-layer-chip" data-layer="${key}">${esc(LAYER_SHORT[key] || key)}</i>${esc(name)}</strong></div><div class="set12-control">${toggle(`layer:${key}`, value.layers[key], name)}</div></div>`
@@ -253,11 +256,11 @@ export function mountSettings(ui) {
   }
 
   const mapPointVisibility = value => ({ ...normalizeMapPointVisibility(value), ...normalizeMetroPointVisibility(value) });
-  const peerQuotas = () => normalizePeerPlaceQuotas(settings().peerPlaceQuotas);
   const persistCategoryView = () => store.update(draft => {
     draft.extensionUi ||= {};
     draft.extensionUi.placeCategoryView = {
       mapOpen: cardOpen.map,
+      expansionOpen: cardOpen.expansion,
       quotasOpen: cardOpen.quotas,
       mapScope: mapCard.scope,
       mapGroups: { ...mapCard.groups },
@@ -279,17 +282,17 @@ export function mountSettings(ui) {
     const scope = scopes.find(s => s.id === state.scope) || scopes[0];
     const current = scope.groups.find(g => g.id === state.groups[scope.id]) || scope.groups[0];
     const query = state.query.trim().toLowerCase();
-    const quotas = isQuota ? peerQuotas() : null;
+    const quotas = isQuota ? settings() : null;
     const count = item => item.categoryIds.filter(id => visibility[id]).length;
     const groupCount = item => isQuota ? `${item.categoryIds.length} 类` : `${count(item)} / ${item.categoryIds.length}`;
     const items = query ? directory.all.filter(item => item.key.includes(query)) : directory.groups.get(current);
     const prefix = isQuota ? 'quota' : 'map';
-    const quotaControl = item => `<div class="lj-peer-quota-control"><label><input type="number" min="0" step="1" inputmode="numeric" data-peer-place-quota="${esc(item.id)}" value="${esc(quotaDrafts.has(item.id) ? quotaDrafts.get(item.id) : quotas[item.id] ?? DEFAULT_PEER_PLACE_QUOTA)}" aria-label="${esc(item.label)}同级介绍数量"${quotaErrors.has(item.id) ? ' aria-invalid="true"' : ''}><span>个</span></label>${quotaErrors.has(item.id) ? '<small role="alert">填 0 或正整数</small>' : ''}</div>`;
+    const quotaControl = item => `<div class="lj-peer-quota-control"><label class="${Number(quotaDrafts.get(item.id) ?? configuredQuota(quotas,item.id)) !== sceneQuota(quotas,item.id) ? 'has-quota-edit' : ''}"><input type="number" min="0" step="1" inputmode="numeric" data-peer-place-quota="${esc(item.id)}" value="${esc(quotaDrafts.has(item.id) ? quotaDrafts.get(item.id) : configuredQuota(quotas,item.id))}" aria-label="${esc(item.label)}附近名额"${quotaErrors.has(item.id) ? ' aria-invalid="true"' : ''}><span>个</span></label>${quotaErrors.has(item.id) ? '<small role="alert">填 0 或正整数</small>' : ''}</div>`;
 
     return `<div class="lj-map-point-tabs" aria-label="地点大类">${scopes.map(item => `<button type="button" data-cat-card="${prefix}" data-map-point-select-scope="${item.id}" aria-pressed="${item.id === scope.id}">${esc(item.label)}</button>`).join('')}</div>` +
       `<div class="lj-map-point-browser${query ? ' searching' : ''}"><nav class="lj-map-point-groups" aria-label="分类组" data-cat-scroll="${prefix}:groups"><span>选择分类</span>${scope.groups.map(item => `<button type="button" data-cat-card="${prefix}" data-map-point-select-group="${item.id}" aria-pressed="${item.id === current.id}"><span>${esc(item.label)}</span><small>${groupCount(item)}</small></button>`).join('')}</nav>` +
       `<div class="lj-map-point-content"><div class="lj-map-point-select"><label>分类组</label><select data-cat-card="${prefix}" data-map-point-group-select>${scope.groups.map(item => `<option value="${item.id}"${item.id === current.id ? ' selected' : ''}>${esc(item.label)}　${groupCount(item)}</option>`).join('')}</select></div>` +
-      `<div class="lj-map-point-heading"><div><strong>${esc(query ? `“${state.query.trim()}”的匹配结果` : current.label)}</strong><small>${query ? `共 ${items.length} 类` : isQuota ? `${current.categoryIds.length} 类 · 0＝不附带同级介绍` : `已显示 ${count(current)} / ${current.categoryIds.length} 类`}</small></div>${isQuota ? `<div class="lj-peer-quota-legend"><small>默认每类上限 ${DEFAULT_PEER_PLACE_QUOTA} 个</small></div>` : query ? '' : `<div class="lj-map-point-actions">${mapPointButton('本组显示', `data-map-point-toggle-group="${current.id}" data-map-point-value="show"`)}${mapPointButton('本组隐藏', `data-map-point-toggle-group="${current.id}" data-map-point-value="hide"`)}</div>`}</div>` +
+      `<div class="lj-map-point-heading"><div><strong>${esc(query ? `“${state.query.trim()}”的匹配结果` : current.label)}</strong><small>${query ? `共 ${items.length} 类` : isQuota ? `${current.categoryIds.length} 类 · 0＝不附带同级介绍` : `已显示 ${count(current)} / ${current.categoryIds.length} 类`}</small></div>${isQuota ? (query ? '' : quotaGroupControls(current,quotas,esc)) : query ? '' : `<div class="lj-map-point-actions">${mapPointButton('本组显示', `data-map-point-toggle-group="${current.id}" data-map-point-value="show"`)}${mapPointButton('本组隐藏', `data-map-point-toggle-group="${current.id}" data-map-point-value="hide"`)}</div>`}</div>` +
       `<div class="lj-map-point-results" data-cat-scroll="${prefix}:categories" tabindex="0"><div class="lj-map-point-grid">${items.length ? items.map(item => `<div class="lj-map-point-row"><span>${esc(item.label)}${isQuota && metroParentIds.has(item.id) ? '<small>仅管未归入子类的地点</small>' : ''}${query ? `<small>${esc(item.path)}</small>` : ''}</span>${isQuota ? quotaControl(item) : `<button type="button" class="${switchClass(visibility[item.id])}" data-map-point-category="${item.id}" aria-label="在地图显示${esc(item.label)}" aria-pressed="${visibility[item.id]}"></button>`}</div>`).join('') : '<p class="lj-map-point-empty">没有找到相应分类，换个关键词试试。</p>'}</div></div></div></div>`;
   }
 
@@ -305,13 +308,15 @@ export function mountSettings(ui) {
 
   function peerQuotaCardHtml(value) {
     const visibility = mapPointVisibility(value);
-    const peerMode = settings().peerSelectionMode === 'redraw' ? 'redraw' : 'fixed';
+    const config = settings();
+    const peerMode = config.peerSelectionMode;
+    const scene = peerScenes.find(([id])=>id===config.peerQuotaScene)?.[1] || config.peerQuotaProfiles.find(p=>p.id===config.peerQuotaScene)?.name;
     return `<details class="lj-settings-fold-card" data-settings-card="quotas" ${cardOpen.quotas ? 'open' : ''}>` +
-      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>同级地点附带介绍配额</strong><small>控制注入提示词时每类顺带附上的邻店数量（与地图显示无关）</small></span><span class="lj-fold-badge">${peerMode === 'redraw' ? '每轮重抽' : '固定名单'} · 默认 ${DEFAULT_PEER_PLACE_QUOTA} 个</span></summary>` +
-      `<div class="lj-map-point-settings lj-peer-quota-mode" data-cat-panel="quotas">` +
-      `<div class="lj-map-point-search"><label class="lj-quota-mode-inline">邻店抽取<select data-settings-common="peerSelectionMode"><option value="fixed" ${peerMode !== 'redraw' ? 'selected' : ''}>固定名单</option><option value="redraw" ${peerMode === 'redraw' ? 'selected' : ''}>每轮重新抽</option></select></label><input type="search" data-cat-card="quotas" data-quota-card-search value="${esc(quotaCard.query)}" placeholder="搜索要调整配额的地点分类" autocomplete="off">${mapPointButton('清空', `data-cat-card="quotas" data-map-point-clear-search${quotaCard.query ? '' : ' hidden'}`)}</div>` +
+      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>附近店铺分类名额</strong><small>选择写作场景，调整各类附近店铺出现的数量</small></span><span class="lj-fold-badge">${esc(scene)} · ${peerMode === 'redraw' ? '每轮重抽' : '固定名单'}</span></summary>` +
+      `<div class="lj-map-point-settings lj-peer-quota-mode" data-cat-panel="quotas">` + quotaSceneControls(config,esc) +
+      `<div class="lj-map-point-search"><label class="lj-quota-mode-inline">抽取方式<select data-settings-common="peerSelectionMode"><option value="fixed" ${peerMode !== 'redraw' ? 'selected' : ''}>固定名单</option><option value="redraw" ${peerMode === 'redraw' ? 'selected' : ''}>每轮重新抽</option></select></label><input type="search" data-cat-card="quotas" data-quota-card-search value="${esc(quotaCard.query)}" placeholder="搜索要调整名额的地点分类" autocomplete="off">${mapPointButton('清空', `data-cat-card="quotas" data-map-point-clear-search${quotaCard.query ? '' : ' hidden'}`)}</div>` +
       `<div data-cat-browser="quotas">${renderCategoryBrowser('quotas', visibility)}</div>` +
-      `<p class="lj-map-point-note">收藏地点优先入选，普通地点随机补足；修改配额数字后也可通过底部保存条一并保存。</p>` +
+      `<p class="lj-map-point-note">收藏的地点优先。暖铜色圆点表示这项名额与当前方案不同。</p>` +
       `</div></details>`;
   }
 
@@ -389,7 +394,7 @@ export function mountSettings(ui) {
 
   function placesHtml() {
     const rawVis = store.read().extensionUi?.mapPointVisibility;
-    return favoritesHtml() + mapIconCardHtml(rawVis) + peerQuotaCardHtml(rawVis);
+    return favoritesHtml() + placeExpansionCard(settings(), row, cardOpen.expansion) + peerQuotaCardHtml(rawVis) + mapIconCardHtml(rawVis);
   }
 
   function backupHtml() {
@@ -518,6 +523,11 @@ export function mountSettings(ui) {
   async function saving(operation, success) {
     if (busy) return false;
     rememberScroll();
+    const beforeScroll = scroller().scrollTop;
+    const oldFocus = document.activeElement;
+    const attrs = content.contains(oldFocus) ? [...oldFocus.attributes].filter(a=>a.name.startsWith('data-')) : [];
+    const focusSelector = attrs.length && oldFocus.tagName + attrs.map(a=>'['+a.name+'="'+CSS.escape(a.value)+'"]').join('');
+    const retainedValue = oldFocus.hasAttribute('data-quota-group') ? oldFocus.value : null;
     busy = true;
     syncSaveBar();
     let persisted = false;
@@ -527,8 +537,37 @@ export function mountSettings(ui) {
       message(persisted ? `${success}；刷新显示失败：${detail}` : detail, 'error');
       return persisted;
     }
-    finally { busy = false; render(true); }
+    finally {
+      busy = false;
+      const restoreFocus = oldFocus === document.activeElement || document.activeElement === document.body;
+      render(true);
+      scroller().scrollTop = beforeScroll;
+      if (focusSelector && restoreFocus) {
+        const field = content.querySelector(focusSelector);
+        if (field && retainedValue!==null) field.value=retainedValue;
+        field?.focus({preventScroll:true});
+      }
+    }
   }
+
+  mountQuotaActions({content,settings,groups:PEER_PLACE_GROUPS,esc,notify:message,
+    async save(change,notice) {
+      if (busy) return false;
+      const edits = validateQuotas();
+      if (!edits) return false;
+      return saving(async ()=>{
+        const current=settings();
+        const withDrafts={...current,peerPlaceQuotas:quotaDifferences(current,edits)};
+        await session.runtime.saveSettings(change(withDrafts));
+        quotaDrafts.clear();quotaErrors.clear();
+      },notice);
+    },
+  });
+  content.addEventListener('keydown',event=>{
+    if(event.key==='Enter' && event.target.hasAttribute('data-peer-place-quota')) {
+      event.preventDefault();void commitPeerQuota(event.target.dataset.peerPlaceQuota);
+    }
+  });
 
   function validateReading() {
     // LJ-046: a cleared field stays invalid and cannot silently save as zero.
@@ -596,7 +635,7 @@ export function mountSettings(ui) {
         const labels = [needReading && '读取设置', needQuota && '同级介绍数量'].filter(Boolean);
         let nextSettings = { ...store.read().livingJapanSettings };
         if (needReading) nextSettings = { ...nextSettings, ...clone(reading) };
-        if (needQuota) nextSettings.peerPlaceQuotas = { ...normalizePeerPlaceQuotas(nextSettings.peerPlaceQuotas), ...quotaPatch };
+        if (needQuota) nextSettings.peerPlaceQuotas = quotaDifferences(settings(),quotaPatch);
         try {
           await session.runtime.saveSettings(nextSettings);
           readingDirty = false;
@@ -642,7 +681,8 @@ export function mountSettings(ui) {
       quotaErrors.add(id); render(true); message('介绍数量请填写 0 或正整数；当前输入已保留', 'error'); return false;
     }
     return saving(async () => {
-      await session.runtime.saveSettings({ ...settings(), peerPlaceQuotas: { ...peerQuotas(), [id]: value } });
+      const current = settings();
+      await session.runtime.saveSettings({ ...current, peerPlaceQuotas: quotaDifferences(current,{[id]:value}) });
       if (quotaDrafts.get(id)?.trim() === raw) { quotaDrafts.delete(id); quotaErrors.delete(id); }
     }, '同级介绍数量已保存');
   }
@@ -698,7 +738,7 @@ export function mountSettings(ui) {
     const card = event.target.dataset?.catCard;
     if (!card) return;
     composingCategory = false;
-    const state = card === 'quotas' ? quotaCard : mapCard;
+    const state = ['quotas','quota'].includes(card) ? quotaCard : mapCard;
     state.query = event.target.value;
     refreshCategoryPanel(card);
   });
@@ -715,13 +755,14 @@ export function mountSettings(ui) {
     const input = event.target;
     if (input.hasAttribute('data-peer-place-quota')) {
       quotaDrafts.set(input.dataset.peerPlaceQuota, input.value);
+      input.closest('label')?.classList.toggle('has-quota-edit',input.value !== '' && input.valueAsNumber !== sceneQuota(settings(),input.dataset.peerPlaceQuota));
       quotaErrors.delete(input.dataset.peerPlaceQuota);
       syncSaveBar();
       return;
     }
     if (input.dataset?.catCard && input.type === 'search') {
       const card = input.dataset.catCard;
-      const state = card === 'quotas' ? quotaCard : mapCard;
+      const state = ['quotas','quota'].includes(card) ? quotaCard : mapCard;
       if (!composingCategory && !event.isComposing && input.value !== state.query) {
         state.query = input.value;
         refreshCategoryPanel(card);
@@ -762,10 +803,24 @@ export function mountSettings(ui) {
 
   content.addEventListener('change', async event => {
     const input = event.target;
-    if (input.hasAttribute('data-peer-place-quota')) { await commitPeerQuota(input.dataset.peerPlaceQuota); return; }
+    if (input.hasAttribute('data-place-expansion')) {
+      const key = input.dataset.placeExpansion;
+      const value = input.type === 'checkbox' ? input.checked : input.type === 'number' ? input.valueAsNumber : input.value;
+      if (input.type === 'number' && !(Number.isSafeInteger(value) && value >= 0)) {
+        message('请填写 0 或正整数','error');input.value=settings().placeExpansion[key];return;
+      }
+      await saving(async ()=>{
+        const current=settings();
+        if(key==='expandPeerLivingAreas') current.expandPeerLivingAreas=value;
+        else current.placeExpansion={...current.placeExpansion,[key]:value};
+        await session.runtime.saveSettings(current);
+      },'地点设置已即时生效');
+      return;
+    }
+    if (input.hasAttribute('data-peer-place-quota')) return;
     if (input.hasAttribute('data-map-point-group-select')) {
       const card = input.dataset.catCard || 'map';
-      const state = card === 'quotas' ? quotaCard : mapCard;
+      const state = ['quotas','quota'].includes(card) ? quotaCard : mapCard;
       state.groups[state.scope] = input.value;
       refreshCategoryPanel(card);
       try { await persistCategoryView(); } catch (error) { message(error.message, 'error'); }
@@ -783,6 +838,7 @@ export function mountSettings(ui) {
   });
 
   async function handleActionClick(event) {
+    if (event.target.closest('[data-expansion-preview]')) { await ui.returnToDiagnosticPreview(); return; }
     const summaryMode = event.target.closest('summary[data-place-category-mode]');
     if (summaryMode) {
       // Native <details> handles toggling; if opened programmatically by tour while already open, keep it open!
@@ -912,6 +968,6 @@ export function mountSettings(ui) {
     closeUpdateLog();
   }
   document.defaultView?.addEventListener('unload', destroy, { once: true });
-  render();
+  if (renderInitially) render();
   return { render, requestLeave, openTab, destroy, hasUnsaved, activateLayout, suspendLayout };
 }
