@@ -1,0 +1,399 @@
+import { isPlaceNumber } from './place-numbers.js';
+import { getIdentityOverride, sanitizeIdentity } from './place-identity-overrides.js';
+import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayRepresentative } from './place-display-representatives.js';
+// LJ-CANONICAL-USER-IDENTITY-20261030: source identities share runtime lookup while personal records keep their original keys.
+import { presentStation } from './station-presentation.js';
+import { isRetiredLivingArea } from './living-area-retirement.js';
+import { regionBackgroundRelations } from './region-selections.js';
+import { applyPlaceEdit } from './place-edits.js';
+import { hasPersonalPlaceWork } from './personal-place-data.js';
+import { isSpatialPlace } from './place-admin-context.js';
+import { createLivingAreaExpansion, usesDirectMemberScope } from './living-area-expansion.js';
+import { placeIntroduction } from './place-metadata.js';
+import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from './place-favorites.js';
+import { mergePlaceExclusiveMaps } from './place-exclusive-entries.js';
+import { compactBrandKey, completePersonalMatchParents, guardPersonalActivationNames } from './place-surface-names.js';
+const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value))];
+const ownIds = entity => unique([entity?.legacyPlaceId, entity?.id, ...(entity?.sourceIds || []), ...(entity?.allSourceIds || [])]);
+
+export function canonicalPlaceContext(entity, data = {}) {
+  if (isRetiredLivingArea(entity)) return null;
+  const index = data.canonicalPlaceContexts;
+  if (!index) return null;
+  const recordId = typeof entity === 'string' ? entity : entity?.id;
+  if (isPlaceNumber(recordId)) return index.rows?.[recordId] || null;
+  for (const id of typeof entity === 'string' ? [entity] : ownIds(entity)) {
+    const target = getIdentityOverride(id)?.id || displayRepresentativeId(id);
+    const row = index.rows?.[index.aliases?.[target] || target];
+    if (row) return row;
+  }
+  return null;
+}
+
+export function placeIdentityIds(entity) {
+  const id = typeof entity === 'string' ? entity : entity?.id;
+  return isPlaceNumber(id) ? [id] : [];
+}
+
+export function placeStorageId(entity) {
+  return isPlaceNumber(entity?.id) ? entity.id : null;
+}
+
+export function personalPlaceRecord(entity, data = {}, field) {
+  for (const id of placeIdentityIds(entity, data)) {
+    const row = data.materialLibrary?.places?.[id];
+    if (row && (field === undefined || Object.hasOwn(row, field))) return row;
+  }
+  return null;
+}
+
+export function placeParentContexts(entity, data = {}) {
+  if (!entity) return [];
+  const source = canonicalPlaceContext(entity, data) || entity, result = new Map();
+  for (const edge of source.related || []) {
+    if (edge.kind !== 'within') continue;
+    const parent = canonicalPlaceContext(edge.id, data);
+    if (parent && parent.id !== source.id) result.set(parent.id, { ...parent, relationKind: 'within' });
+  }
+  const nodes = new Map([...(data.adminNodes || []), ...Object.values(data.canonicalPlaceContexts?.adminNodes || {}), ...(source.adminNodes || [])].map(node => [node.id, node]));
+  for (const id of source.adminPath || []) {
+    const node = nodes.get(typeof id === 'string' ? id : id.id);
+    if (!node || node.kind === 'country' || node.id === 'admin:jp' || node.id === source.id) continue;
+    result.set(node.id, { ...node, name: node.name || node.label || node.nameJa, type: '行政区', relationKind: 'administrative_parent' });
+  }
+  return [...result.values()];
+}
+
+export function placeDistrictContexts(entity, data = {}) {
+  if (!entity) return [];
+  const regions = new Map((data.mapRegions || []).map(row => [displayRepresentativeId(row.id), row]));
+  const relations = regionBackgroundRelations(data.mapRegions), own = new Set(placeIdentityIds(entity, data).map(displayRepresentativeId)), result = new Map();
+  for (const id of own) for (const districtId of relations.get(id) || []) {
+    if (own.has(districtId) || result.has(districtId)) continue;
+    const region = regions.get(districtId);
+    result.set(districtId, { ...region, ...canonicalPlaceContext(districtId, data), name: region.name, relationKind: 'district_context' });
+  }
+  return [...result.values()];
+}
+
+export function placeBindingGroups(entity, data = {}) {
+  const ids = new Set(placeIdentityIds(entity, data));
+  const bindings = Object.values(data.materialLibrary?.bindings || {}).filter(binding => ids.has(binding.entityId));
+  if (!canonicalPlaceContext(entity, data) && !entity.canonicalPlace) return bindings.map(binding => ({ ...binding, bindingIds: [binding.id] }));
+  const groups = new Map();
+  for (const binding of bindings) {
+    if (!groups.has(binding.categoryId)) groups.set(binding.categoryId, { ...binding, enabled: true, bindingIds: [] });
+    const group = groups.get(binding.categoryId);
+    group.bindingIds.push(binding.id);
+    if (binding.enabled === false) group.enabled = false;
+  }
+  return [...groups.values()];
+}
+
+export async function createCanonicalContextPreparer({ data, catalog, index, baseUrl, fetcher = globalThis.fetch }) {
+  if (!index.canonicalPlaces) return undefined;
+  const overture = index.runtimeSource?.kind === 'overture';
+  const contexts = { aliases: {}, rows: {}, adminNodes: Object.fromEntries((index.adminNodes || []).map(node => [node.id, node])) }, resolved = new Set(), expanded = new Set(), baselineIds = new Set();
+  let revision = 0;
+  let personalContainer = {};
+  const register = source => {
+    if (!source?.id || isRetiredLivingArea(source) || isSecondaryDisplayPoint(source)) return null;
+    source = sanitizeIdentity(augmentDisplayRepresentative(source));
+    source = presentStation(source, data);
+    if (!contexts.rows[source.id] || contexts.rows[source.id].canonicalIndexOnly && !source.canonicalIndexOnly) {
+      const keys = ['id', 'name', 'nameSurfaceVersion', 'originalName', 'originalNeedsContext', 'surfaceNeedsContext', 'searchAliases', 'activationAliases', 'activationParentIds', 'parentId', 'activationName', 'conditionalTriggers', 'displayType', 'legacyPlaceId', 'aliases', 'fullNames', 'chainBrand', 'chainBrandAliases', 'chainNameSource', 'chainSearchOnlyNames', 'packageIds', 'type', 'subtype', 'typePathIds', 'categoryCode', 'kind', 'regionCode', 'adminNodeId', 'adminPath', 'adminNodes', 'coordinates', 'xy', 'bodyStatus', 'summary', 'hasSummary', 'officialRail', 'livingAreaRole', 'displayAnchorCoordinates', 'livingAreaBounds', 'livingAreaAnchorSource', 'materialTypeId'];
+      const row = Object.fromEntries(keys.filter(key => source[key] !== undefined).map(key => [key, source[key]]));
+      if (source.isAdministrative) row.isAdministrative = true;
+      if (source.isNavigation) row.isNavigation = true;
+      if (source.personalPlace) row.personalPlace = true;
+      row.sourceIds = ownIds(source); row.canonicalPlace = true;
+      if (source.canonicalIndexOnly) row.canonicalIndexOnly = true;
+      row.related = (source.related || []).filter(edge => !isRetiredLivingArea(edge)).map(edge => ({ id: edge.id, ...(edge.kind ? { kind: edge.kind } : {}), ...(edge.membershipKind ? { membershipKind: edge.membershipKind } : {}), ...(edge.evidence !== undefined ? { evidence: edge.evidence } : {}), ...(Number.isFinite(edge.order) ? { order: edge.order } : {}), ...(Number.isFinite(edge.distanceMeters) ? { distanceMeters: edge.distanceMeters } : {}) }));
+      contexts.rows[row.id] = row; revision++;
+    }
+    const row = contexts.rows[source.id];
+    for (const id of ownIds(source)) if (contexts.aliases[id] !== row.id) { contexts.aliases[id] = row.id; revision++; }
+    return row;
+  };
+  if (index.runtimeSource?.kind !== 'overture' && (data.runtimeTextManifest?.contextsPath || index.canonicalPlaces.baselineContextPath)) {
+    const response = await fetcher(new URL(data.runtimeTextManifest?.contextsPath || 'data/national/' + index.canonicalPlaces.baselineContextPath, baseUrl));
+    if (!response.ok) throw new Error('地点身份对照读取失败：' + response.status);
+    const payload = await response.json();
+    for (const row of Array.isArray(payload.rows) ? payload.rows : Object.values(payload.rows || {})) {
+      register(row);
+      // LJ-BASELINE-CONTEXT-ANCHORS-20261030: nearby snapshots expand when users later register them.
+      if (row.packageIds?.length) baselineIds.add(row.id);
+    }
+    for (const [id, target] of Object.entries(payload.aliases || {})) if (!isRetiredLivingArea(id) && !isSecondaryDisplayPoint(id) && !getIdentityOverride(id) && contexts.rows[target]) {
+      contexts.aliases[id] = target;
+      contexts.rows[target].sourceIds = unique([...contexts.rows[target].sourceIds, id]);
+    }
+  }
+  if (index.runtimeSource?.kind !== 'overture') for (const row of data.mapRegions || []) register(row);
+  data.canonicalPlaceContexts = contexts;
+  async function resolve(id) {
+    if (isRetiredLivingArea(id)) return null;
+    id = getIdentityOverride(id)?.id || displayRepresentativeId(id);
+    const known = contexts.rows[contexts.aliases[id] || id];
+    if (known && !known.canonicalIndexOnly) return known;
+    if (resolved.has(id)) return null;
+    const entity = await catalog.resolveBuiltin?.(id) || await catalog.resolve(id);
+    resolved.add(id);
+    return entity?.canonicalPlace ? register(entity) : null;
+  }
+  async function prepareSavedAncestors(ids) {
+    const visited = new Set(), queue = [...ids];
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const id = queue[cursor];
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const row = applyPlaceEdit(await resolve(id), personalContainer);
+      if (row) for (const edge of row.related || []) if (edge.kind === 'within') queue.push(edge.id);
+    }
+  }
+
+  async function requestPlace(id, stable) {
+    if (Object.hasOwn(stable.adminNodes, id)) return null;
+    const known = stable.rows[id];
+    if (known && !known.canonicalIndexOnly) return known;
+    return catalog.resolveRequestPlace ? await catalog.resolveRequestPlace(id)
+      : applyPlaceEdit(await catalog.resolveBuiltin?.(id) || await catalog.resolve(id), personalContainer);
+  }
+
+  // LJ-STREET-AREA-SUFFIX: keep a winning street's administrative pair and use its real enclosing living area.
+  async function applyStreetRange(matchResult, engine) {
+    const match = matchResult.matches?.[0];
+    if (!match?.streetRange) return matchResult;
+    const stable = engine.data?.canonicalPlaceContexts || contexts;
+    const administrativeId = match.administrativePair.id;
+    const within = row => (row.related || []).filter(edge => edge.kind === 'within').map(edge => edge.id);
+    const seen = new Set([match.id]);
+    const street = await requestPlace(match.id, stable);
+    let next = street ? within(street) : [], firstLarge = [];
+    while (next.length) {
+      const ids = unique(next).filter(id => !seen.has(id));
+      ids.forEach(id => seen.add(id));
+      const rows = (await Promise.all(ids.map(id => requestPlace(id, stable))))
+        .filter(row => isSpatialPlace(row, stable.adminNodes) && row.adminNodeId === administrativeId);
+      const small = rows.filter(row => row.livingAreaRole === 'small');
+      if (small.length) return streetRangeResult(matchResult, match, small.length === 1 ? small[0] : null);
+      if (!firstLarge.length) firstLarge = rows.filter(row => row.livingAreaRole === 'large');
+      next = rows.filter(row => row.livingAreaRole !== 'large').flatMap(within);
+    }
+    return streetRangeResult(matchResult, match, firstLarge.length === 1 ? firstLarge[0] : null);
+  }
+
+  function streetRangeResult(result, match, owner) {
+    if (!owner) return { ...result, directPlaceIds: [], matches: [],
+      stopReason: 'street_range_without_living_area', unresolvedStreetRange: match.streetRange };
+    return { ...result, directPlaceIds: [owner.id], matches: [{ ...match, id: owner.id, displayName: owner.name, reason: 'street_range' }] };
+  }
+
+  // LJ-MACRO-PEER-20261119: request context never enters the persistent editing graph.
+  async function prepareLivingRequest(directIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace = null) {
+    const compiled = engine.data || data, stable = compiled.canonicalPlaceContexts || contexts;
+    const requestRows = Object.create(null);
+    if (explicitAdministrativePlace) requestRows[explicitAdministrativePlace.id] = explicitAdministrativePlace;
+    const requestData = { ...compiled, canonicalPlaceContexts: { ...stable, rows: requestRows } };
+    const editRows = { ...compiled.placeEdits?.overrides, ...compiled.placeEdits?.created };
+    const moved = new Map();
+    for (const [id, patch] of Object.entries(editRows)) {
+      const row = stable.rows[id];
+      if (!row || !Object.hasOwn(patch, 'parentId')) continue;
+      moved.set(id, row);
+    }
+    const eligible = row => isSpatialPlace(row, stable.adminNodes);
+    const parents = row => (row?.related || []).filter(edge => edge.kind === 'within').map(edge => requestRows[edge.id]).filter(eligible);
+    const full = new Set(), visited = new Set();
+    const queue = [...directIds];
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const id = queue[cursor];
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const place = await requestPlace(id, stable);
+      if (!eligible(place)) continue;
+      const related = (place.related || []).filter(edge => edge.kind !== 'contains' || !moved.has(edge.id));
+      for (const [childId, edited] of moved) if (edited.related?.some(edge => edge.kind === 'within' && edge.id === place.id)) {
+        related.push({ id: childId, kind: 'contains' });
+      }
+      const row = { ...place, related };
+      requestRows[id] = requestRows[row.id] = row;
+      full.add(row.id);
+      for (const edge of related) if (edge.kind === 'within') queue.push(edge.id);
+    }
+
+    const members = new Map();
+    async function retainMembers(owner, accept) {
+      if (!owner) return;
+      if (!members.has(owner.id)) {
+        const ids = unique((owner.related || []).filter(edge => edge.kind === 'contains').map(edge => edge.id));
+        const fetchIds = ids.filter(id => !requestRows[id] && !moved.has(id));
+        const rows = !fetchIds.length ? [] : catalog.requestPeerRows ? await catalog.requestPeerRows(fetchIds, owner)
+          : catalog.resolveLights ? await catalog.resolveLights(fetchIds) : await Promise.all(fetchIds.map(id => catalog.resolveLight?.(id) || catalog.resolve(id)));
+        const found = new Map(rows.filter(Boolean).map(row => [row.id, row]));
+        members.set(owner.id, ids.map(id => requestRows[id] || moved.get(id) || found.get(id)).filter(eligible));
+      }
+      for (const row of members.get(owner.id)) if (accept(row) && !requestRows[row.id]) requestRows[row.id] = { ...row };
+    }
+    const ordinary = row => !row.livingAreaRole;
+    const small = row => row.livingAreaRole === 'small';
+    const large = row => row.livingAreaRole === 'large';
+    for (const id of directIds) {
+      const subject = requestRows[id];
+      if (!subject) continue;
+      const directParents = parents(subject), ancestors = [...directParents], seen = new Set([subject.id]);
+      let largeArea = large(subject) ? subject : null;
+      for (let cursor = 0; !largeArea && cursor < ancestors.length; cursor++) {
+        const row = ancestors[cursor];
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        if (large(row)) largeArea = row;
+        else ancestors.push(...parents(row));
+      }
+      if (usesDirectMemberScope(subject)) await retainMembers(subject, ordinary);
+      else if (!large(subject)) for (const parent of directParents) await retainMembers(parent, ordinary);
+      if (largeArea && !small(subject)) await retainMembers(largeArea, small);
+      if (largeArea && settings.expandPeerLivingAreas) {
+        const enclosing = parents(largeArea);
+        if (enclosing.length) for (const parent of enclosing) await retainMembers(parent, large);
+        else if (largeArea.adminNodeId) {
+          const areas = catalog.requestPeerAreaRows ? await catalog.requestPeerAreaRows(largeArea)
+            : await catalog.browseChildren(largeArea.adminNodeId, { limit: Number.MAX_SAFE_INTEGER });
+          for (const row of areas) if (large(row) && !requestRows[row.id]) requestRows[row.id] = { ...row };
+        }
+      }
+    }
+    const selectionSettings = engine.normalizeSettings?.(settings) || {
+      ...settings, masterEnabled: settings.masterEnabled !== false, layers: settings.layers || {}, groups: settings.groups || {},
+    };
+    const plan = createLivingAreaExpansion(requestData, directIds, selectionSettings, {
+      peerPlaceSelectionCache, explicitAdministrativePlaceIds: explicitAdministrativePlace ? [explicitAdministrativePlace.id] : [],
+    });
+    const hidden = new Set(plan.hiddenPlaceIds || []);
+    const intros = new Map();
+    // LJ-PEER-INTRODUCTIONS-20261129: the geographic peer record can omit an introduction carried by its light row.
+    for (const entry of plan.entries) {
+      if (!entry.showPlaceText) continue;
+      for (const row of [...(entry.peers || []), ...(entry.smallAreas || []), ...(entry.peerAreas || [])]) {
+        if ((!row.canonicalIndexOnly && !row.hasSummary) || row.hasSummary === false || full.has(row.id) || hidden.has(row.id) ||
+          Object.hasOwn(row, 'summary') || personalPlaceRecord(row, requestData, 'summary') || placeIntroduction(row, requestData)) continue;
+        const key = row.adminNodeId || row.regionCode;
+        if (!intros.has(key)) intros.set(key, { owner: { adminNodeId: row.adminNodeId, regionCode: row.regionCode }, selected: new Map() });
+        intros.get(key).selected.set(row.id, row);
+      }
+    }
+    for (const { owner, selected } of intros.values()) {
+      const details = catalog.requestPeerRows
+        ? await catalog.requestPeerRows([...selected.keys()], owner, { includeSummaries: true })
+        : await Promise.all([...selected.keys()].map(id => catalog.resolveRequestPlace ? catalog.resolveRequestPlace(id) : catalog.resolve(id)));
+      for (const detail of details) {
+        const row = selected.get(detail?.id);
+        if (row && detail.summary) row.summary = detail.summary;
+      }
+    }
+    return plan;
+  }
+  const prepare = async container => {
+    personalContainer = container;
+    catalog.setPersonalPlaces?.(container);
+    for(const [id,row]of Object.entries(contexts.rows))if(row.personalPlace&&!hasPersonalPlaceWork(container,id)){delete contexts.rows[id];resolved.delete(id);expanded.delete(id);revision++;}
+    const before = revision, library = container.materialLibrary || {};
+    const edits = container.placeEdits || {};
+    const ids = unique([...Object.keys(container.personalPlaces || {}),...Object.keys(container.placeBodyOverrides || {}),...Object.values(container.customSlots || {}).map(slot => slot.entityId), ...Object.keys(library.places || {}), ...Object.values(library.bindings || {}).map(binding => binding.entityId),
+      ...Object.keys(edits.overrides || {}), ...Object.keys(edits.created || {}), ...Object.values({ ...edits.overrides, ...edits.created }).map(row => row.parentId)]);
+    if (overture) {
+      await prepareSavedAncestors(ids);
+      return revision !== before;
+    }
+    for (const id of ids) {
+      const row = await resolve(id);
+      if (!row || expanded.has(row.id)) continue;
+      if (baselineIds.has(row.id)) {
+        for (const edge of row.related) await resolve(edge.id);
+      } else {
+        const parents = row.related.filter(edge => edge.kind === 'within');
+        for (const edge of parents) await resolve(edge.id);
+        const targets = await catalog.related(row, { limit: 8, radiusMeters: 800 });
+        row.related = [...parents, ...targets.filter(target => !parents.some(edge => edge.id === target.id)).map(target => {
+          register(target);
+          return { id: target.id, kind: target.relationKind || 'related', ...(target.relationEvidence !== undefined ? { evidence: target.relationEvidence } : {}), ...(Number.isFinite(target.sourceSelectionOrder) ? { order: target.sourceSelectionOrder } : {}), ...(Number.isFinite(target.distanceMeters) ? { distanceMeters: target.distanceMeters } : {}) };
+        })];
+        revision++;
+      }
+      expanded.add(row.id);
+    }
+    return revision !== before;
+  };
+  prepare.resolve = id => catalog.resolve(id);
+  prepare.resolveBuiltin = id => catalog.resolveBuiltin?.(id);
+  prepare.officialPlaceHighWater = index.identityScheme?.highWater;
+  prepare.nameSurfaceVersion = index.canonicalPlaces?.nameSurfaceVersion;
+  const contextBrands = new Set((index.canonicalPlaces?.contextBrandNames || []).map(compactBrandKey));
+  prepare.browseNode = id => catalog.browseNode(id);
+  if (overture) prepare.prepareRequest = async (messages, settings, { engine, requestType = 'normal', peerPlaceSelectionCache = {} } = {}) => {
+    const before = revision;
+    if (settings.masterEnabled === false) return { directPlaceIds: [], changed: false,
+      placeMatchDiagnostics: { directPlaceIds: [], matches: [], stopReason: 'master_disabled' } };
+    const entries = engine.collectChannelEntries(messages, 'EX', settings.historyDepth, requestType, settings);
+    const recalled = await catalog.activationCandidates(entries.map(entry => entry.text));
+    const candidates = await completePersonalMatchParents(guardPersonalActivationNames(recalled,contextBrands),catalog);
+    let storyState = null;
+    if (candidates.some(row => row.dateConditionalTriggers?.length)) {
+      const timeEntries = engine.collectChannelEntries(messages, 'TN', settings.historyDepth, requestType, settings)
+        .map(entry => ({ ...entry, text: engine.maskTrafficDurationForTimeChannel(entry.text) }));
+      storyState = engine.resolveTimeStateDetailed(timeEntries).state;
+    }
+    // LJ-PLACE-MATCH-REQUEST-20261101 + LJ-CHAIN-CONTAINER-CASCADE-V3: pass unique-body & favorite signals into cascading place resolution.
+    const favoritePlaceIds = effectiveFavoritePlaceIds(settings, engine?.data);
+    const authoredBodyPlaceIds = new Set();
+    for (const [pid, branches] of Object.entries(personalContainer?.placeBodyOverrides || {})) {
+      if (Object.values(branches || {}).some(rec => typeof rec?.body === 'string' && rec.body.trim())) authoredBodyPlaceIds.add(pid);
+    }
+    const mergedExclusive = mergePlaceExclusiveMaps(
+      engine?.data?.authorPlaceExclusiveEntries || engine?.data?.placeExclusiveEntries || {},
+      personalContainer?.placeExclusiveEntries || {}
+    );
+    for (const [pid, list] of Object.entries(mergedExclusive)) {
+      const arr = Array.isArray(list) ? list : Object.values(list || {});
+      if (arr.some(item => item && item.enabled !== false && typeof item.body === 'string' && item.body.trim())) authoredBodyPlaceIds.add(pid);
+    }
+    for (const item of engine.data?.packages || []) {
+      if (item?.placeId && !item.materialFragmentId && !item.materialAnchor && ['EX', 'IN'].includes(item.layer)) authoredBodyPlaceIds.add(item.placeId);
+    }
+    for (const row of candidates) {
+      if (row?.id && row.bodyStatus && row.bodyStatus !== 'empty') authoredBodyPlaceIds.add(row.id);
+    }
+    const matchOptions = { favoritePlaceIds, authoredBodyPlaceIds: [...authoredBodyPlaceIds], adminNodes: contexts.adminNodes };
+    const matchDiagnostics = engine.resolveCanonicalPlaceMatchDetailed
+      ? engine.resolveCanonicalPlaceMatchDetailed(entries, candidates, storyState, matchOptions)
+      : { directPlaceIds: engine.resolveCanonicalPlaceMatches(entries, candidates), matches: [] };
+    const placeMatchDiagnostics = await applyStreetRange(matchDiagnostics, engine);
+    const admin = placeMatchDiagnostics.activeAdministrativeContext;
+    const explicitAdministrativePlace = !placeMatchDiagnostics.directPlaceIds.length && admin && authoredBodyPlaceIds.has(admin.id) ? admin : null;
+    if (explicitAdministrativePlace) {
+      const selectedEntry = entries.find(entry => entry.historyIndex === admin.evidence?.historyIndex && entry.source === admin.evidence?.source);
+      placeMatchDiagnostics.directPlaceIds = [admin.id];
+      placeMatchDiagnostics.selectedEntry = selectedEntry ? { source: selectedEntry.source, historyIndex: selectedEntry.historyIndex, messageIndex: selectedEntry.messageIndex } : null;
+    }
+    const directPlaceIds = unique(placeMatchDiagnostics.directPlaceIds);
+    // LJ-030: use the same canonical resolver on each relevant older floor, with the context available at that point.
+    if (directPlaceIds.some(id => mergedExclusive[id]?.some(entry => entry.enabled !== false && entry.activationKeywords?.length))) {
+      const stayDirectLocations = [];
+      for (let index = 0; index < entries.length; index++) {
+        const entry = entries[index];
+        if (!entry.text.trim()) continue;
+        const floor = index === 0 ? placeMatchDiagnostics : await applyStreetRange(
+          engine.resolveCanonicalPlaceMatchDetailed(entries.slice(index), candidates, storyState, matchOptions), engine);
+        if (floor.selectedEntry?.messageIndex !== entry.messageIndex || !floor.directPlaceIds.length) continue;
+        stayDirectLocations.push({ messageIndex: entry.messageIndex, placeIds: floor.directPlaceIds });
+      }
+      placeMatchDiagnostics.stayDirectLocations = stayDirectLocations;
+    }
+    const livingExpansion = await prepareLivingRequest(directPlaceIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace);
+    if (!directPlaceIds.length && admin) {
+      livingExpansion.materialContexts.push({ entity: admin, climateOnly: true });
+    }
+    return { directPlaceIds, placeMatchDiagnostics, livingExpansion, changed: revision !== before };
+  };
+  return prepare;
+}

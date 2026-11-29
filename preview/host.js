@@ -1,0 +1,107 @@
+// This file stands in for the host. All Living-Japan/ modules run unmodified.
+const nativeFetch = window.fetch.bind(window);
+const localEdits = new Map();
+const json = value => Response.json(value);
+const noFile = () => new Response(null, {status:404});
+const root = new URL('./', location.href);
+window.fetch = async (input, options = {}) => {
+  const url = new URL(input instanceof Request ? input.url : input, location.href);
+  const path = url.pathname;
+  if (url.origin !== location.origin) return new Response(null,{status:503});
+  if (path.startsWith('/user/files/')) {
+    const name = decodeURIComponent(path.slice('/user/files/'.length));
+    if (localEdits.has(name)) {
+      const bytes = localEdits.get(name);
+      return bytes === null ? noFile() : new Response(bytes, {headers:{'Content-Type':name.endsWith('.gz')?'application/gzip':'application/json'}});
+    }
+    return nativeFetch(input,options);
+  }
+  if (path === '/api/files/upload') {
+    const {name,data} = JSON.parse(options.body);
+    const bytes = Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+    localEdits.set(name,bytes);
+    return json({path:'user/files/'+name});
+  }
+  if (path === '/api/files/delete') {
+    const {path:filePath} = JSON.parse(options.body);
+    localEdits.set(filePath.split('/').pop(),null);
+    return json({});
+  }
+  if (path === '/api/extensions/discover') return json([{name:'third-party/Living-Japan',type:'local'}]);
+  if (path === '/api/extensions/version') return json({isUpToDate:true});
+  if (path.startsWith('/api/')) return new Response(null,{status:501});
+  return nativeFetch(input,options);
+};
+document.getElementById('extensions_settings').addEventListener('click',event=>{
+  const header=event.target.closest('.inline-drawer-toggle');
+  if(header)header.closest('.inline-drawer').classList.toggle('open');
+});
+const listeners = new Map(), macros = new Map();
+const eventTypes = Object.fromEntries(['APP_READY','GENERATION_AFTER_COMMANDS','MESSAGE_SENT','GENERATE_AFTER_DATA','GENERATION_ENDED','GENERATION_STOPPED','CHAT_CHANGED'].map(k=>[k,k]));
+const eventSource = {
+  on(k,fn){if(!listeners.has(k))listeners.set(k,new Set());listeners.get(k).add(fn);},
+  off(k,fn){listeners.get(k)?.delete(fn);},
+  removeListener(k,fn){this.off(k,fn);},
+  async emit(k,...args){for(const fn of listeners.get(k)||[]) await fn(...args);}
+};
+const context = {
+  chat:[],eventTypes,event_types:eventTypes,eventSource,extensionSettings:{},
+  getRequestHeaders:()=>({'Content-Type':'application/json'}),
+  registerMacro:(name,fn)=>macros.set(name,fn),unregisterMacro:name=>macros.delete(name),
+  saveSettingsDebounced(){},stopGeneration(){}
+};
+globalThis.SillyTavern={getContext:()=>context};
+const status = document.getElementById('previewStatus'), box = document.getElementById('send_textarea'), simulate = document.getElementById('simulate');
+async function runTurn(bridge,messages) {
+  const latest=messages.at(-1);
+  if(!latest?.is_user) throw Error('最后一条测试消息需为用户发言');
+  context.chat=structuredClone(messages.slice(0,-1));
+  await eventSource.emit(eventTypes.GENERATION_AFTER_COMMANDS,'normal',{},false);
+  context.chat.push(structuredClone(latest));
+  await eventSource.emit(eventTypes.MESSAGE_SENT,context.chat.length-1);
+  const prompt=macros.get(bridge.engine.data.macroName)();
+  await eventSource.emit(eventTypes.GENERATE_AFTER_DATA,{prompt},false);
+  await eventSource.emit(eventTypes.GENERATION_ENDED);
+  return bridge.session.runtime.getLastActualInjection();
+}
+try {
+  await import('/Living-Japan/index.js');
+  const bridge=await globalThis.LivingJapanReady;
+  await eventSource.emit(eventTypes.APP_READY);
+  const requested = location.pathname.match(/^\/(desktop|portrait|mobile)\.html$/)?.[1];
+  if (requested) {
+    if (!(await bridge.setLayout(requested))) throw Error('指定布局未能打开');
+    await bridge.open();
+  }
+  async function checkData() {
+    const snapshot = bridge.packManager.getRuntimeSnapshot();
+    const manifest = snapshot.manifests.find(item => item.id === 'metro');
+    const parts = manifest?.nationalManifestFragment.canonicalPlaces.parts;
+    const count = parts?.reduce((total, part) => total + part.count, 0);
+    const activePacks = snapshot.activePackIds;
+    const blockCount = Object.keys(snapshot.chunks).length;
+    // LJ-002: match the official data contract used by the preview server.
+    if (manifest?.version !== 'SDQ20261126.3' || count !== 536034 || activePacks.length !== 10 || blockCount !== 939)
+      throw Error('扩展没有载入完整的十个地区包');
+    const part = parts.find(item => item.path.startsWith('canonical/rows/11101/'));
+    const data = await bridge.packManager.readResource('data/national/' + part.path);
+    if (!data.ok) throw Error('扩展未能读取埼玉市西区的正式地点');
+    const { rows } = await new Response(data.body.pipeThrough(new DecompressionStream('gzip'))).json();
+    if (rows.length !== part.count) throw Error('埼玉市西区的地点数量不符');
+    return { version: manifest.version, places:count, installedBlocks:blockCount, activePacks,
+      probe:{ path:part.path, rows:rows.length, firstPlace:{ id:rows[0].id, name:rows[0].name } } };
+  }
+  window.LivingJapanPreview = { checkData };
+  const result = await checkData();
+  status.textContent = '已载入 ' + result.activePacks.length + ' 个地区包，共 ' + result.places.toLocaleString('zh-CN') + ' 个正式地点和结构对象。浏览器已读出埼玉市西区的一组 ' + result.probe.rows + ' 条记录。';
+  simulate.disabled = false;
+  simulate.onclick = async () => {
+    if (!box.value.trim()) return;
+    simulate.disabled = true;
+    try {
+      const record = await runTurn(bridge,[{is_user:true,is_system:false,mes:box.value}]);
+      status.textContent = '这轮诊断已完成，命中 ' + record.packageIds.length + ' 条。';
+    } catch (error) { status.textContent = error.message; }
+    finally { simulate.disabled = false; }
+  };
+} catch (error) { status.textContent = '启动失败：' + error.message; console.error(error); }

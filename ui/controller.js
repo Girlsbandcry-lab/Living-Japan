@@ -1,0 +1,520 @@
+import { $, $$, esc, ask, status, applyTheme, flashActionFeedback, pulseCue } from './dom.js';
+import { createReader } from './reader.js';
+import { mountBrowser } from './browse.js';
+import { mountMaterials } from './materials.js';
+import { mountSettings } from './settings.js';
+import { mountDiagnostics } from './diagnostics.js';
+import { mountMap } from './map.js';
+import { mountGuide } from './guide.js';
+import { createMaterialEditor } from './material-editor.js';
+import { injectionName, qualifiedInjectionName, prepareInjectionPlace } from '../src/injection-names.js';
+import { mountUpdateIndicator } from './update-indicator.js';
+import { createPlaceEditor } from './place-editor.js';
+import { createPlaceMaterialNavigation } from './place-material-navigation.js';
+import { createContextReturn } from './context-return.js';
+import { isHiddenPlace, hiddenPlaceId } from '../src/place-hidden.js';
+import { readThemePreference } from '../src/ui-preferences.js';
+import { interfaceMode, showInterfaceMode, changeInterfaceMode } from './interface-mode.js';
+
+// LJ-EXT-VIEW: the approved three layouts share the same live state and operations.
+const bridge=parent.LivingJapanBridge, layout=document.body.dataset.layout;
+const pageIds={map:'ljMapPage',region:'ljLocationsPage',package:'ljPackagesPage',diagnostic:'ljDiagnosticsPage',settings:'ljSettingsPage'};
+const pageLabels={'地图':'map','地点':'region','地区':'region','资料':'package','词条':'package','检查':'diagnostic','诊断':'diagnostic'};
+const layoutButton='button[title^="切换横版"],button[title="切换到横版"]';
+// LJ-PLACE-READER-RETURN-20261119: resume the originating reader and scrolling context after a place edit.
+const readerScrollTargets = {
+  map: '#mapFeed,.related-list7,[data-dock-related],[data-map-search-list]',
+  diagnostic: '#check11Content,#diagScroll,[data-lj-diag-list]',
+  region: '#loc10List,.region-list-scroll',
+  package: '#pkg10List,.package-scroll'
+};
+// LJ-PAGE-NAV-SELECTION-20261102: all layouts expose the same current-page state, independent of hover and focus.
+function renderPageNavigation(page){
+  for(const button of $$('.nav7 button,.top .nav [data-go]')){
+    const active=(button.dataset.go||pageLabels[button.textContent.trim()])===page;
+    button.classList.toggle('on',active);button.classList.toggle('active',active);
+    if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+  }
+  for(const button of $$('#settingsButton,.tools7 button[title="设置"]')){
+    const active=page==='settings';
+    button.classList.toggle('on',active);button.classList.toggle('active',active);
+    if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+  }
+}
+
+function mountHeaderControls() {
+  if (layout === 'desktop') {
+    for (const tools of $$('.top7 .tools7')) {
+      if (tools.querySelector('.lj-mode-seg')) continue;
+      const scan = tools.querySelector('.auto-scan7');
+      let anchor = scan;
+      if (scan) {
+        const cap = document.createElement('div');
+        cap.className = 'lj-scan-capsule';
+        scan.before(cap);
+        cap.append(scan);
+        const peek = document.createElement('button');
+        peek.type = 'button';
+        peek.className = 'lj-story-peek-btn';
+        peek.dataset.storyPeekToggle = 'true';
+        peek.setAttribute('aria-expanded', 'false');
+        peek.title = '本轮环境速览：查看识别的日期、时刻、天气与命中地点';
+        peek.setAttribute('aria-label', '打开本轮环境速览');
+        peek.textContent = '速览 ▾';
+        cap.append(peek);
+        anchor = cap;
+      }
+      const seg = document.createElement('div');
+      seg.className = 'lj-mode-seg';
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', '界面模式');
+      seg.innerHTML =
+        '<button type="button" data-mode-switch="simple" title="用户模式：隐藏建库与编辑入口，清爽游玩">用户</button>' +
+        '<button type="button" data-mode-switch="author" title="作者模式：完整显示新建、编辑与挂接入口">作者</button>';
+      if (anchor) anchor.after(seg);
+      else tools.prepend(seg);
+    }
+  } else {
+    for (const win of $$('.top .win')) {
+      if (win.querySelector('[data-mode-cycle]')) continue;
+      const cap = document.createElement('div');
+      cap.className = 'lj-scan-capsule is-narrow';
+
+      const scan = document.createElement('button');
+      scan.type = 'button';
+      scan.id = 'autoScanToggle';
+      scan.className = 'lj-top-scan-pill';
+      scan.dataset.action = 'master-toggle';
+      scan.title = '切换自动提示注入（不影响手动追加与路线）';
+      scan.setAttribute('aria-label', '切换自动提示注入');
+      scan.innerHTML = '<i aria-hidden="true"></i><span>注</span>';
+
+      const peek = document.createElement('button');
+      peek.type = 'button';
+      peek.className = 'lj-story-peek-btn is-narrow';
+      peek.dataset.storyPeekToggle = 'true';
+      peek.setAttribute('aria-expanded', 'false');
+      peek.title = '本轮环境速览：查看识别的日期、时刻、天气与命中地点';
+      peek.setAttribute('aria-label', '打开本轮环境速览');
+      peek.textContent = '▾';
+
+      cap.append(scan, peek);
+
+      const cycle = document.createElement('button');
+      cycle.type = 'button';
+      cycle.className = 'lj-mode-cycle';
+      cycle.dataset.modeCycle = 'true';
+      cycle.textContent = '作者';
+      win.prepend(cap, cycle);
+    }
+  }
+}
+
+let modules={}, refreshing=false, selectionRequest=0, readerRequest=0;
+const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
+  get engine(){return bridge.session.engine;},
+  getEntityForPackage(id){
+    const p=ui.engine.data.packages.find(x=>x.id===id);if(!p)return null;
+    if(p.materialFragmentId)return {id:`fragment:${p.materialFragmentId}`,name:p.displayName,packageIds:[id],materialFragmentId:p.materialFragmentId,type:ui.engine.data.materialLibrary?.fragments[p.materialFragmentId]?.ownBody?'词条正文':'词条片段',adminPath:[],adminNodes:[]};
+    const known=bridge.catalog.get(p.placeId);if(known)return known;
+    const custom=Object.values(bridge.store.read().customSlots).find(s=>'LJ_USER_'+encodeURIComponent(s.id)===id);
+    return {id:custom?.entityId||p.placeId||`package:${id}`,legacyPlaceId:p.placeId,name:custom?.name||p.displayName,packageIds:[id],adminPath:custom?.adminPath||[],adminNodes:custom?.adminNodes||[],coordinates:custom?.coordinates||null,regionCode:custom?.regionCode||null,type:custom?.type||p.channel||'词条'};
+  },
+  async returnToDiagnosticPreview(){
+    if(!(await ui.showPage('diagnostic')))return false;
+    await modules.diagnostic?.refreshPreviewOnReturn?.();
+    return true;
+  },
+  async showPage(page,{ keepPlaceDraft = false, fromTopNav = false, settingsTab } = {}){
+    page=({locations:'region',packages:'package',check:'diagnostic'})[page]||page;
+    if(!pageIds[page])return false;
+    if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor()))return false;
+    if(!(await ui.reader.leave()))return false;
+    if(page!==ui.state.page&&!keepPlaceDraft&&ui.state.placeEditor&&!(await ui.placeEditor.requestLeave()))return false;
+    if(ui.state.page==='settings'&&page!=='settings'&&modules.settings.requestLeave&&!(await modules.settings.requestLeave()))return false;
+    if(fromTopNav){
+      ui.clearContextReturn?.();
+      if(page!=='package'&&ui.state.placeMaterialReturn)delete ui.state.placeMaterialReturn;
+    }
+    closeStoryPeek();
+    ui.reader.suspend();
+    if(ui.state.page==='map'&&page!=='map')modules.map?.focusIntent();
+    ui.placeEditor?.suspend();ui.state.page=page;
+    if(layout==='desktop')for(const [key,id]of Object.entries(pageIds))$('#'+id).hidden=key!==page;
+    else{$$('[data-page-root]').forEach(n=>{const active=n.dataset.pageRoot===page;n.hidden=!active;n.classList.toggle('active',active);});$$('[data-go]').forEach(n=>n.classList.toggle('active',n.dataset.go===page));}
+    renderPageNavigation(page);
+    ui.renderContextReturn?.();
+    if(page==='settings'&&settingsTab)modules.settings.openTab(settingsTab);
+    else await modules[page]?.render?.();
+    if(page==='diagnostic')modules.diagnostic?.onShow?.();
+    modules.map?.renderBrandControl();ui.placeEditor?.render();
+    ui.renderContextReturn?.();
+    return true;
+  },
+  readerReturnContext(entity,packageId,view){
+    const page=ui.state.page, selector=readerScrollTargets[page];
+    const rowSelector = page==='diagnostic' && packageId ? `[data-lj-diag-package="${CSS.escape(packageId)}"]`
+      : page==='region' ? `[data-entity-row="${CSS.escape(entity.id)}"]` : null;
+    const row = rowSelector && $(rowSelector);
+    return { page, entity, packageId, view, scroll: selector ? $$(selector).map(node=>[node.scrollLeft,node.scrollTop]) : [],
+      ...(row ? {rowSelector,rowTop:row.getBoundingClientRect().top} : {}) };
+  },
+  async restorePlaceReader(context,{id,removed=false}={}){
+    if(!(await ui.showPage(context.page)))return false;
+    if(!removed){
+      const entity=id?await bridge.catalog.resolve(id,{regionCode:context.entity.regionCode||ui.state.regionCode})||context.entity:context.entity;
+      if(!(await ui.reader.open(entity,context.packageId,false,context.view)))return false;
+    }
+    const selector=readerScrollTargets[context.page];
+    if(selector){
+      const containers=$$(selector);
+      containers.forEach((node,index)=>{const position=context.scroll[index];if(position)[node.scrollLeft,node.scrollTop]=position;});
+      const row=context.rowSelector && $(context.rowSelector);
+      const owner=row && containers.findLast(node=>node.contains(row) && node.scrollHeight>node.clientHeight);
+      if(owner)owner.scrollTop+=row.getBoundingClientRect().top-context.rowTop;
+    }
+    return true;
+  },
+  async locateMaterial(entity,packageId,editing=false){
+    const sourcePage=ui.state.page;
+    const origin=ui.reader.returnContext(), view=origin?.view || ui.reader.viewState();
+    if(editing)view.mode='edit';
+    let opened=false;
+    try {
+      if(!(await modules.package.locate(packageId)))return false;
+      if(sourcePage&&sourcePage!=='package'){
+        ui.pushContextReturn?.({
+          sourcePage,
+          activeOnPage:'package',
+          label:sourcePage==='diagnostic'?'← 返回诊断并重跑预览':`← 返回${sourcePage==='map'?'地图':'地区'}：${entity?.name||''}`,
+          note:sourcePage==='diagnostic'?'调整词条开关或修改稿后一键复验':'跨页查看词条',
+          onReturn:async()=>sourcePage==='diagnostic'?ui.returnToDiagnosticPreview():ui.showPage(sourcePage),
+        });
+      }
+      opened=await ui.reader.open(entity,packageId,editing,view);return opened;
+    } finally { if(!opened&&origin&&!ui.reader.isOpen())await ui.restorePlaceReader(origin); }
+  },
+  async locateMaterialNode(id,options){
+    const sourcePage=ui.state.page;
+    const ok=await modules.package.locate(id,options);
+    if(ok&&sourcePage&&sourcePage!=='package'){
+      ui.pushContextReturn?.({
+        sourcePage,
+        activeOnPage:'package',
+        label:sourcePage==='diagnostic'?'← 返回诊断并重跑预览':`← 返回${sourcePage==='map'?'地图':'地区'}`,
+        note:sourcePage==='diagnostic'?'开启词条或父分支开关后一键返回复验':'跨页定位词条',
+        onReturn:async()=>sourcePage==='diagnostic'?ui.returnToDiagnosticPreview():ui.showPage(sourcePage),
+      });
+    }
+    return ok;
+  },
+  // LJ-READER-REGION-20261119: leave the selected place list in the foreground.
+  async locateRegion(entity,options={}){
+    if(!entity)return false;
+    const sourcePage=ui.state.page;
+    const located=await bridge.catalog.resolve(entity.id,{regionCode:entity.regionCode||ui.state.regionCode})||entity;
+    const origin=ui.reader.returnContext();
+    let found=false;
+    try {
+      found=await modules.region.locate(located,{...options,openPage:true});
+      if(found&&sourcePage&&sourcePage!=='region'){
+        ui.pushContextReturn?.({
+          sourcePage,
+          activeOnPage:'region',
+          label:sourcePage==='diagnostic'?'← 返回诊断并重跑预览':`← 返回${sourcePage==='map'?'地图':'词条'}：${located?.name||located?.label||''}`,
+          note:sourcePage==='diagnostic'?'修改地点或开关后一键复验':'原页状态已保留',
+          onReturn:async()=>sourcePage==='diagnostic'?ui.returnToDiagnosticPreview():ui.showPage(sourcePage),
+        });
+      }
+      return found;
+    }
+    finally { if(!found&&origin&&!ui.reader.isOpen())await ui.restorePlaceReader(origin); }
+  },
+  async openSettings(tab='reading',channel){
+    const sourcePage=ui.state.page;
+    if(ui.state.page!=='settings'&&!(await ui.showPage('settings')))return false;
+    modules.settings.openTab(tab,channel);
+    if(sourcePage&&sourcePage!=='settings'){
+      ui.pushContextReturn?.({
+        sourcePage,
+        activeOnPage:'settings',
+        label:sourcePage==='diagnostic'?'← 返回诊断并重跑预览':`← 返回${({map:'地图',region:'地区',package:'词条'})[sourcePage]||'上一页'}`,
+        note:sourcePage==='diagnostic'?'保存通道设置后自动重跑当前预览':tab==='favorites'?'设好常用地点后一键回图':'设置修改保存后可原路返回',
+        onReturn:async()=>sourcePage==='diagnostic'?ui.returnToDiagnosticPreview():ui.showPage(sourcePage),
+      });
+    }
+    return true;
+  },
+  async selectEntity(entity,options={},mapFocusTicket){
+    const ticket=++selectionRequest;if(!entity)return;
+    const focusTicket=mapFocusTicket??modules.map?.focusIntent(entity.id);
+    if(options.showMap&&!(await ui.showPage('map')))return;
+    if(entity.canonicalIndexOnly)entity=await bridge.catalog.resolve(entity.id,{regionCode:entity.regionCode})||entity;
+    await bridge.session.ensureSummaries?.([entity]);
+    if(ticket!==selectionRequest||modules.map&&!modules.map.focusCurrent(focusTicket))return;
+    ui.state.selected=entity;ui.state.selectedId=entity.id;await modules.map?.select?.(entity,{...options,focusTicket});
+  },
+  async openReader(entity,packageId,editing=false){const ticket=++readerRequest;if(!entity&&packageId)entity=ui.getEntityForPackage(packageId);if(entity?.canonicalIndexOnly)entity=await bridge.catalog.resolve(entity.id,{regionCode:entity.regionCode})||entity;if(ticket!==readerRequest)return false;return entity?ui.reader.open(entity,packageId,editing):false;},
+  async append(entity, triggerNode = null){
+    try { entity=await prepareInjectionPlace(entity,bridge.catalog); }
+    catch(error) { ui.notify(error.message || '地点上级读取失败','error'); return; }
+    const name=injectionName(entity,ui.engine.data);if(!name)return;
+    const label=qualifiedInjectionName(entity,ui.engine.data,name),result=bridge.append(label,entity);
+    const message=label===name&&entity?.type!=='行政区'?'名称已追加，未附带行政区':'名称已追加到输入框';
+    if(result?.ok && triggerNode){
+      const compact=triggerNode.classList.contains('lj-hud-pill')||Boolean(triggerNode.closest('.lj-inline-search-actions,.lj-related-actions,.map-search-actions7'));
+      flashActionFeedback(triggerNode, compact ? '✓ 已加' : '✓ 已追加');
+    }
+    ui.notify(result?.ok?message:result?.error||'没有找到聊天输入框',result?.ok?'':'error');return result;
+  },
+  async beginPositionPick(position){await modules.map.beginPositionPick(position);},
+  async locateSavedPlace(id){const entity=await bridge.catalog.resolve(id,{regionCode:ui.state.regionCode});if(!entity)return;if(!(await ui.showPage('region')))return;await modules.region.locate(entity);},
+  async setPlaceHidden(entity,value){await bridge.store.update(data=>{data.livingJapanSettings||={};const ids=data.livingJapanSettings.hiddenPlaceIds||[];data.livingJapanSettings.hiddenPlaceIds=value?[...new Set([...ids,hiddenPlaceId(entity,ui.engine.data)])]:ids.filter(id=>!isHiddenPlace(entity,[id],ui.engine.data));});await ui.refresh();},
+  async refresh(){if(refreshing)return;refreshing=true;try{await bridge.session.refresh();renderTools();await modules[ui.state.page]?.render?.();ui.placeEditor?.render();ui.renderContextReturn?.();}finally{refreshing=false;}},
+};
+
+mountHeaderControls();
+Object.assign(ui,createPlaceMaterialNavigation(ui));
+Object.assign(ui,createContextReturn(ui));
+ui.reader=createReader(ui);
+ui.materialEditor=createMaterialEditor(ui);
+ui.placeEditor=createPlaceEditor(ui);
+// LJ-APPROVED-WINDOW-CLOSE-20261030: connect the confirmed narrow × control to the real leave-aware close.
+for(const button of $$('.top .win button[aria-label="关闭说明"]')){button.dataset.windowClose='true';button.title='关闭';button.setAttribute('aria-label','关闭');}
+// LJ-WINDOW-GRIP-20261102: reserve a visible drag target on every movable page header.
+const unmountWindowDrags=layout==='mobile'?[]:$$('.top7,.top').map(header=>{
+  const grip=document.createElement('span');grip.dataset.windowGrip='true';grip.title='按住此处拖动窗口';grip.setAttribute('aria-label',grip.title);
+  grip.innerHTML='<svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/><circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/><circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/></svg>';
+  header.prepend(grip);return bridge.mountWindowDrag(header);
+});
+modules.region=mountBrowser(ui);modules.package=mountMaterials(ui);modules.settings=mountSettings(ui);modules.diagnostic=mountDiagnostics(ui);modules.map=mountMap(ui);
+ui.guide=mountGuide(ui,{settings:modules.settings});
+ui.updateIndicator=mountUpdateIndicator(ui);
+
+const PEEK_WEATHER = {
+  clear: '晴朗', cloudy: '阴天／多云', rain: '下雨', light_rain: '小雨', steady_rain: '持续降雨',
+  heavy_rain: '大雨／雷雨', light_snow: '小雪', heavy_snow: '大雪', snow: '降雪', snow_cover: '积雪',
+  strong_wind: '强风', typhoon: '台风', typhoon_approach: '台风前夕', post_typhoon: '台风过后', not_raining: '雨停',
+};
+const PEEK_STOP_REASONS = {
+  administrative_context_missing: '未读到对应行政区。可在同一句补区名，前后不限。',
+  administrative_context_ambiguous: '行政区同名。可补上所属城市。',
+  administrative_context_mismatch: '行政区与地点不符',
+  newer_administrative_context: '新区阻断前文地点',
+  place_administration_missing: '地点未登记归属区',
+  ambiguous_named_place: '同区有多个同名地点。请补上更完整的名称。',
+};
+let storyPeekNode = null, storyPeekBusy = false, storyPeekAnchor = null;
+function isStoryPeekOpen() { return Boolean(storyPeekNode && !storyPeekNode.hidden); }
+function syncStoryPeekButtons() {
+  const open = isStoryPeekOpen();
+  for (const btn of $$('[data-story-peek-toggle]')) {
+    btn.setAttribute('aria-expanded', String(open));
+    btn.classList.toggle('on', open);
+  }
+}
+function positionStoryPeek(anchorBtn = storyPeekAnchor) {
+  if (!storyPeekNode || storyPeekNode.hidden) return;
+  const target = (anchorBtn && anchorBtn.isConnected ? anchorBtn : document.querySelector('[data-story-peek-toggle]'));
+  const cap = target?.closest('.lj-scan-capsule') || target;
+  const rect = cap?.getBoundingClientRect?.();
+  if (!rect || (!rect.width && !rect.height)) return;
+  const popWidth = Math.min(336, window.innerWidth - 16);
+  storyPeekNode.style.width = popWidth + 'px';
+  storyPeekNode.style.maxHeight = Math.max(40, window.innerHeight - 16) + 'px';
+  const left = Math.max(8, Math.min(Math.round(rect.left), window.innerWidth - popWidth - 8));
+  const top = Math.max(8, Math.min(Math.round(rect.bottom + 5), window.innerHeight - storyPeekNode.offsetHeight - 8));
+  storyPeekNode.style.left = `${left}px`;
+  storyPeekNode.style.right = 'auto';
+  storyPeekNode.style.top = `${top}px`;
+}
+function closeStoryPeek() {
+  if (!storyPeekNode || storyPeekNode.hidden) return;
+  storyPeekNode.hidden = true;
+  syncStoryPeekButtons();
+}
+function renderStoryPeek() {
+  if (!isStoryPeekOpen()) return;
+  const settings = ui.engine.normalizeSettings(bridge.store.read().livingJapanSettings);
+  const masterOn = settings.masterEnabled !== false;
+  const previewRec = bridge.session.runtime.getLastPreview();
+  const actualRec = bridge.session.runtime.getLastActualInjection();
+  const rec = previewRec && (!actualRec || (previewRec.completedAt || 0) >= (actualRec.completedAt || 0)) ? previewRec : (actualRec || previewRec);
+  const isPreview = rec && rec === previewRec;
+  const diag = rec?.diagnostics || {};
+  const state = diag.restoredStoryState ?? diag.channels?.TN?.state;
+  const date = state?.date, wk = state?.weekday;
+  const baseDateText = date?.month ? [date.year ? `${date.year}年` : '', `${date.month}月`, date.day ? `${date.day}日` : ['上旬', '中旬', '下旬'][date.monthPart] || ''].join('') : '';
+  const dateText = baseDateText && wk?.label ? `${baseDateText}（${wk.label}）` : (baseDateText || wk?.label || '');
+  const fmtClock = pt => Number.isInteger(pt?.hour) && Number.isInteger(pt?.minute) ? `${String(pt.hour).padStart(2, '0')}:${String(pt.minute).padStart(2, '0')}` : '';
+  const endClock = fmtClock(state?.clockEndpoint ?? state?.timeRange?.endPoint);
+  const startClock = fmtClock(state?.timeRange?.start);
+  const timeText = startClock && endClock ? `${startClock}–${endClock}` : endClock;
+  const w = state?.weather;
+  const weatherText = PEEK_WEATHER[w?.type] || w?.trigger || (w?.type ? '已识别天气' : '');
+  const match = diag.placeMatch;
+  const ids = [...new Set(match?.directPlaceIds ?? diag.livingAreaExpansion?.directPlaceIds ?? [])];
+  const contexts = ui.engine.data.canonicalPlaceContexts || {};
+  const places = ids.map(id => {
+    const ev = match?.matches?.find(r => r.id === id);
+    const name = ev?.displayName || contexts.rows?.[contexts.aliases?.[id] || id]?.name || bridge.catalog.get?.(id)?.name || id;
+    return { id, name };
+  });
+  const adminClimateName = !places.length && masterOn && match?.activeAdministrativeContext?.name ? match.activeAdministrativeContext.name : '';
+  const placeFallback = !masterOn ? '自动注入已暂停' : !rec ? '点下方试算读取聊天' : PEEK_STOP_REASONS[match?.stopReason] || '未命中具体地点';
+  const count = rec?.packageIds?.length || 0;
+  const trialLabel = diag.previewInput === 'draft' ? '草稿试算' : '聊天试算';
+  const badgeText = !masterOn ? '注入暂停' : storyPeekBusy ? '试算中…' : !rec ? '待试算' : isPreview ? `${trialLabel} · ${count}项` : `上轮实际 · ${count}项`;
+  const badgeClass = !masterOn ? 'is-warn' : count > 0 ? 'is-ok' : 'is-muted';
+
+  const cell = (label, val) => `<div class="lj-peek-cell${val ? '' : ' is-empty'}"><dt>${label}</dt><dd>${(label === '故事日期' && wk?.label && baseDateText ? esc(baseDateText) + '<span class="lj-weekday-pill">（' + esc(wk.label) + '）</span>' : esc(val || (!masterOn ? '已暂停' : '未读到')))}</dd></div>`;
+  const placeHtml = places.length
+    ? places.map(p => `<button type="button" class="lj-peek-place-link" data-story-peek-place="${esc(p.id)}" title="在地图上定位「${esc(p.name)}」">📍 ${esc(p.name)}</button>`).join('')
+    : adminClimateName
+      ? `<span title="没有匹配到具体地点，按已读到的行政区匹配天气与四季地域">🧭 已读到 ${esc(adminClimateName)}（气候地域）</span>`
+      : `<span class="is-muted">${esc(placeFallback)}</span>`;
+
+  storyPeekNode.innerHTML =
+    `<header class="lj-peek-head"><strong>本轮环境速览</strong><span class="lj-peek-badge ${badgeClass}">${esc(badgeText)}</span><button type="button" class="lj-peek-close" data-story-peek-action="close" aria-label="关闭速览">×</button></header>` +
+    `<dl class="lj-peek-grid">${cell('故事日期', dateText)}${cell('当前时刻', timeText)}${cell('天气状态', weatherText)}<div class="lj-peek-cell is-place${places.length || adminClimateName ? '' : ' is-empty'}"><dt>命中地点</dt><dd>${placeHtml}</dd></div></dl>` +
+    `<footer class="lj-peek-foot"><button type="button" class="lj-button" data-story-peek-action="refresh" ${storyPeekBusy ? 'disabled' : ''}>${storyPeekBusy ? '正在试算…' : '↻ 试算当前聊天'}</button><button type="button" class="lj-button is-accent" data-story-peek-action="diagnostic">去诊断详查 ›</button></footer>`;
+  positionStoryPeek();
+}
+async function refreshStoryPeek(silent = false) {
+  if (storyPeekBusy) return;
+  storyPeekBusy = true;
+  renderStoryPeek();
+  try {
+    await bridge.session.preview();
+    if (!silent) ui.notify('已重算环境速览');
+  } catch (err) {
+    if (!silent) ui.notify(err.message || String(err), 'error');
+  } finally {
+    storyPeekBusy = false;
+    renderStoryPeek();
+  }
+}
+async function toggleStoryPeek(triggerBtn = null) {
+  if (!storyPeekNode) {
+    storyPeekNode = document.createElement('aside');
+    storyPeekNode.className = 'lj-story-peek-pop';
+    storyPeekNode.dataset.storyPeekPopover = 'true';
+    storyPeekNode.setAttribute('aria-label', '本轮环境速览');
+    storyPeekNode.hidden = true;
+    document.body.append(storyPeekNode);
+    window.addEventListener('resize', () => positionStoryPeek());
+  }
+  if (!storyPeekNode.hidden) {
+    closeStoryPeek();
+    return;
+  }
+  storyPeekAnchor = triggerBtn || storyPeekAnchor;
+  storyPeekNode.hidden = false;
+  syncStoryPeekButtons();
+  positionStoryPeek(storyPeekAnchor);
+  renderStoryPeek();
+  if (!bridge.session.runtime.getLastPreview() && !bridge.session.runtime.getLastActualInjection()) {
+    void refreshStoryPeek(true);
+  }
+}
+
+function renderTools(){
+  showInterfaceMode(ui);
+  const data=bridge.store.read(),settings=ui.engine.normalizeSettings(data.livingJapanSettings),prefs=data.extensionUi||{};
+  applyTheme(readThemePreference(data));
+  for(const n of $$('.auto-scan7,#autoScanToggle,[data-action="master-toggle"]')){n.setAttribute('aria-pressed',String(settings.masterEnabled!==false));n.classList.toggle('on',settings.masterEnabled!==false);}
+  const pinned=(prefs.pinned??data.livingJapanUIPreferences?.panelPinned)!==false;
+  for(const n of $$('#lockButton,.tools7 button[title^="锁定界面"]')){n.setAttribute('aria-pressed',String(pinned));n.classList.toggle('active',pinned);n.classList.toggle('on',pinned);}
+  renderStoryPeek();
+}
+async function savePreference(key,value){await bridge.store.update(data=>{data.extensionUi={...data.extensionUi,[key]:value};return data;});renderTools();}
+document.addEventListener('pointerdown',event=>{
+  if(isStoryPeekOpen() && !event.target.closest('[data-story-peek-popover],[data-story-peek-toggle]')) closeStoryPeek();
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && isStoryPeekOpen()) { event.preventDefault(); closeStoryPeek(); }
+});
+document.addEventListener('click',async event=>{
+  const n=event.target.closest('button');if(!n)return;
+  try{
+    if(n.dataset.storyPeekToggle){await toggleStoryPeek(n);return;}
+    if(n.dataset.storyPeekAction){
+      const act=n.dataset.storyPeekAction;
+      if(act==='close')closeStoryPeek();
+      else if(act==='refresh')await refreshStoryPeek(false);
+      else if(act==='diagnostic'){closeStoryPeek();await ui.showPage('diagnostic',{fromTopNav:true});}
+      return;
+    }
+    if(n.dataset.storyPeekPlace){
+      const pid=n.dataset.storyPeekPlace;
+      closeStoryPeek();
+      const entity=bridge.catalog.get?.(pid)||await bridge.catalog.resolve?.(pid,{regionCode:ui.state.regionCode});
+      if(entity)await ui.selectEntity(entity,{showMap:true,locate:true});
+      return;
+    }
+    if(n.dataset.modeSwitch||n.dataset.modeCycle){
+      const next=n.dataset.modeSwitch||(interfaceMode(ui)==='author'?'simple':'author');
+      if(next!==interfaceMode(ui)&&await changeInterfaceMode(ui,next,()=>modules.settings.requestLeave?modules.settings.requestLeave():true)){
+        ui.notify(next==='simple'?'已切换为用户模式（隐藏工程编辑项）':'已切换为作者模式（显示全部编辑项）');
+      }
+      return;
+    }
+    if(n.dataset.regionPackage){await bridge.openPackages({focusId:n.dataset.regionPackage});return;}
+    if(n.dataset.go&&n.dataset.go!=='fullmap'){await ui.showPage(n.dataset.go,{fromTopNav:Boolean(n.closest('.top,.top7'))});return;}
+    if(n.closest('.nav7')){const page=pageLabels[n.textContent.trim()];if(page)await ui.showPage(page,{fromTopNav:true});return;}
+    const title=n.getAttribute('title')||'';
+    if(n.id==='settingsButton'||(n.closest('.tools7')&&title==='设置'))await ui.showPage('settings',{fromTopNav:true});
+    if(n.id==='themeButton'||title.startsWith('切换明暗')){const current=document.body.dataset.theme;await savePreference('theme',current==='night'?'day':'night');}
+    if(n.id==='lockButton'||title.startsWith('锁定界面')){const data=bridge.store.read();await savePreference('pinned',(data.extensionUi?.pinned??data.livingJapanUIPreferences?.panelPinned)===false);}
+    if(n.dataset.windowClose||title==='关闭')await bridge.close();
+    if(title.startsWith('切换横版'))await bridge.setLayout(layout==='desktop'?'portrait':'desktop');
+    if(title==='切换到横版')await bridge.setLayout('desktop');
+    if(n.matches('.auto-scan7,#autoScanToggle,[data-action="master-toggle"]')){const settings=ui.engine.normalizeSettings(bridge.store.read().livingJapanSettings);settings.masterEnabled=!settings.masterEnabled;await bridge.session.runtime.saveSettings(settings);ui.notify(settings.masterEnabled?'自动提示注入已开启':'自动提示注入已暂停');renderTools();pulseCue(n.closest('.lj-scan-capsule')||n);}
+  }catch(error){ui.notify(error.message,'error');}
+});
+document.addEventListener('living-japan-settings-tab',event=>{ui.openSettings(event.detail?.tab||event.detail||'reading',event.detail?.channel).catch(error=>ui.notify(error.message,'error'));});
+const unsubscribe=bridge.subscribe(()=>{renderTools();if(['diagnostic','map'].includes(ui.state.page))modules[ui.state.page]?.render?.();});
+
+let disposed=false;
+function dispose(){
+  if(disposed)return;
+  disposed=true;
+  unsubscribe();
+  unmountWindowDrags.forEach(unmount=>unmount());
+  ui.guide.destroy();
+  ui.updateIndicator.destroy();
+  modules.settings.destroy?.();
+  modules.map?.destroy?.();
+}
+
+globalThis.LivingJapanView={
+  ui,modules,dispose,
+  async leave(){
+    if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor()))return false;
+    if(!(await ui.reader.close())||!(await ui.placeEditor.requestLeave()))return false;
+    return modules.settings.requestLeave?modules.settings.requestLeave():true;
+  },
+  async prepareLayoutChange(){
+    const active=document.activeElement;
+    const focus=active?.matches(layoutButton)?'header':active?.matches('[data-settings-common="layout"]')?'settings':null;
+    if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor()))return false;
+    if(!(await ui.reader.close()))return false;
+    if(modules.settings.requestLeave&&!(await modules.settings.requestLeave()))return false;
+    const settingsTab=ui.state.page==='settings'?document.querySelector('[data-lj-settings-tab][aria-pressed="true"]')?.dataset.ljSettingsTab:null;
+    ui.state.layoutResume={settingsTab,focus};
+    ui.placeEditor.suspend();
+    return true;
+  },
+};
+window.addEventListener('pagehide',event=>{if(!event.persisted)dispose();});
+try{
+  const resume=ui.state.layoutResume;
+  delete ui.state.layoutResume;
+  renderTools();
+  await ui.showPage(ui.state.page||'map',{settingsTab:resume?.settingsTab});
+  $('#ljLoading').remove();
+  if(resume?.focus&&parent.document.activeElement===window.frameElement){
+    const selector=resume.focus==='header'?layoutButton:'[data-settings-common="layout"][aria-pressed="true"]';
+    $$(selector).find(node=>!node.disabled&&node.getClientRects().length)?.focus({preventScroll:true});
+  }
+}catch(error){$('#ljLoading').textContent=`资料读取失败：${error.message}`;console.error(error);}

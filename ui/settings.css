@@ -1,0 +1,276 @@
+#set12Content.lj-settings-live{overflow:hidden;display:flex;flex-direction:column;min-height:0;background:var(--paper)}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live{background:var(--paper)}
+.lj-settings-live .set12-boundary>label,.lj-settings-live .lj-settings-boundary>label{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0;color:var(--muted);font-size:12px}
+.lj-settings-live .lj-settings-boundary .input,.lj-settings-live .settings-channel .input{width:100%;min-width:0;color:var(--ink);background:var(--panel)}
+.lj-settings-live .lj-settings-channel>b{grid-row:1/3;display:inline-flex;align-items:center;gap:5px}.lj-settings-live .lj-settings-channel>label{grid-column:2;display:flex;flex-direction:column;gap:3px;min-width:0;color:var(--muted);font-size:12px}
+.lj-settings-live .lj-settings-group-status{margin:0 12px 6px;color:var(--muted);font-size:12px;line-height:1.45}.lj-settings-live [data-settings-dirty].dirty,.lj-settings-live .error{color:var(--warn)}
+.lj-settings-live .lj-favorite-actions{justify-content:flex-start;flex-wrap:wrap;margin:4px 0 0;gap:5px}
+.lj-settings-live ul{padding-left:20px;overflow-wrap:anywhere}
+#diagReport .lj-setting-group{padding:10px}
+
+/* Elevated Settings Card Visual Hierarchy (Tinted Header + 3.5px Left Accent Bar) */
+body[data-layout="desktop"] #ljSettingsPage .set12-scroll{padding:10px 14px 18px}
+body[data-layout="desktop"] #ljSettingsPage .set12-group{
+  margin:0 0 12px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--panel);
+  box-shadow:0 1px 3px rgba(15,32,43,.045);
+  overflow:hidden;
+}
+body[data-layout="desktop"] #ljSettingsPage .set12-grouphead{
+  min-height:35px;
+  padding:6px 12px;
+  background:color-mix(in srgb,var(--surface-alt) 82%,var(--panel));
+  border-left:3.5px solid var(--accent);
+  border-bottom:1px solid var(--line);
+}
+body[data-layout="desktop"] #ljSettingsPage .set12-grouphead h3{font-size:14px;font-weight:700;letter-spacing:.01em}
+body[data-layout="desktop"] #ljSettingsPage .set12-savekind{
+  padding:1px 7px;
+  border-radius:99px;
+  background:var(--panel);
+  border:1px solid color-mix(in srgb,var(--line) 80%,transparent);
+  font-size:11px;
+  color:var(--muted);
+}
+body[data-layout="desktop"] #ljSettingsPage .set12-row{min-height:42px;padding:6px 12px;gap:14px}
+body[data-layout="desktop"] #ljSettingsPage .set12-row:nth-of-type(even){background:color-mix(in srgb,var(--surface-alt) 28%,transparent)}
+body[data-layout="desktop"] #ljSettingsPage .set12-copy strong{display:inline-flex;align-items:center;gap:6px}
+body[data-layout="desktop"] #ljSettingsPage .set12-control :is(input[type="text"],input[type="number"],select),.set12-channel input{height:30px;font-size:12.5px}
+
+/* 4 Reading Channel Sub-Cards with Layer Accent Bars & Semantic Priority/Exclude Pills */
+body[data-layout="desktop"] #ljSettingsPage .set12-channelgrid{gap:9px;padding:10px 12px}
+body[data-layout="desktop"] #ljSettingsPage .set12-channel{
+  padding:9px 12px;
+  border:1px solid var(--line);
+  border-radius:6px;
+  background:color-mix(in srgb,var(--surface-alt) 35%,var(--panel));
+  border-top:2.5px solid var(--accent);
+}
+.lj-channel-setting-card[data-layer="TN"]{border-top-color:#2f6678!important}
+.lj-channel-setting-card[data-layer="EX"]{border-top-color:#356b4f!important}
+.lj-channel-setting-card[data-layer="IN"]{border-top-color:#8b5a2b!important}
+.lj-channel-setting-card[data-layer="EV"]{border-top-color:#84415b!important}
+body[data-layout="desktop"] #ljSettingsPage .set12-channel h4{margin:0 0 6px;font-size:13px;display:flex;align-items:center;gap:6px}
+body[data-layout="desktop"] #ljSettingsPage .set12-channel label{margin-top:6px;display:flex;flex-direction:column;gap:3px}
+.lj-setting-tag-label{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted)}
+
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live.has-float-savebar{padding-bottom:64px!important}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live .set-group{
+  margin:0 0 11px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--panel);
+  box-shadow:0 1px 3px rgba(15,32,43,.045);
+  overflow:hidden;
+}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live .set-group>h3{
+  padding:7px 10px;
+  font-size:14px;
+  font-weight:700;
+  background:color-mix(in srgb,var(--surface-alt) 82%,var(--panel));
+  border-left:3.5px solid var(--accent);
+  border-bottom:1px solid var(--line);
+}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live .set-row{padding:7px 10px}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live .set-row>.set-label>b{display:inline-flex;align-items:center;gap:5px}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live .input{min-height:30px;padding:4px 8px;font-size:12.5px}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live .lj-channel-setting-card{
+  margin-top:7px;
+  padding:7px 9px;
+  border:1px solid var(--line);
+  border-top:2.5px solid var(--accent);
+  border-radius:6px;
+  background:color-mix(in srgb,var(--surface-alt) 38%,var(--panel));
+}
+body[data-layout="mobile"] .lj-settings-live .mobile-reading-channel>b{display:inline-flex;align-items:center;gap:5px;margin-bottom:4px}
+
+/* Compact 4-Slot Favorite Places with Numbered Pills */
+.lj-fav-num{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:24px;
+  height:22px;
+  border-radius:4px;
+  background:var(--soft);
+  border:1px solid color-mix(in srgb,var(--accent) 38%,var(--line));
+  color:var(--accent);
+  font-size:11.5px;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  flex:none;
+}
+.set12-favorite.set12-favorite-compact{
+  display:grid;
+  grid-template-columns:28px minmax(110px,.75fr) minmax(160px,1.35fr) auto;
+  align-items:center;
+  gap:8px;
+  padding:7px 12px;
+  border-top:1px solid var(--line);
+}
+.set12-favorite.set12-favorite-compact input{height:30px;font-size:12.5px;padding:0 8px}
+.lj-favorite-inline-btns{display:flex;align-items:center;gap:5px;flex:none}
+.lj-narrow-fav-row{padding:7px 0;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+.lj-narrow-fav-row:first-of-type{border-top:0;padding-top:3px}
+.lj-narrow-fav-row .v-favorite-setting{display:grid;grid-template-columns:26px minmax(92px,.78fr) minmax(0,1.22fr);align-items:center;gap:5px;margin-bottom:4px}
+.lj-fav-slot-hint{font-size:11.5px;color:var(--muted);white-space:nowrap;padding:0 5px;border-radius:99px}
+.lj-fav-slot-hint.is-ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--ok) 35%,var(--line));font-weight:650}
+
+/* Unified Bottom Sticky Floating Save Bar (Desktop + Portrait + Mobile) */
+.lj-settings-float-savebar{
+  flex:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-height:46px;
+  padding:6px 14px;
+  background:color-mix(in srgb,var(--warn-soft) 52%,var(--panel));
+  border-top:1px solid color-mix(in srgb,var(--warn) 48%,var(--control-line));
+  box-shadow:0 -4px 14px rgba(15,32,43,.09);
+  z-index:16;
+  box-sizing:border-box;
+}
+.lj-settings-float-savebar[hidden]{display:none!important}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-float-savebar{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  padding:6px 10px;
+}
+.lj-settings-savebar-msg{
+  flex:1;
+  min-width:0;
+  font-size:12.5px;
+  font-weight:650;
+  color:var(--warn);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.lj-settings-savebar-btns{display:flex;align-items:center;gap:6px;flex:none}
+.lj-settings-savebar-btns button{min-height:var(--lj-action-size,28px)!important;padding:0 10px!important;font-size:12.5px!important}
+
+/* Independent Collapsible Cards for Map Icons vs Peer Place Quotas */
+.lj-settings-fold-card{
+  margin:0 0 11px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--panel);
+  box-shadow:0 1px 3px rgba(15,32,43,.045);
+  overflow:hidden;
+}
+.lj-settings-fold-card:last-child{margin-bottom:0}
+.lj-settings-fold-summary{
+  list-style:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:8px 12px;
+  background:color-mix(in srgb,var(--surface-alt) 82%,var(--panel));
+  border-left:3.5px solid var(--accent);
+  cursor:pointer;
+  user-select:none;
+}
+.lj-settings-fold-summary::-webkit-details-marker{display:none}
+.lj-settings-fold-summary::after{
+  content:"▾";
+  flex:none;
+  color:var(--accent);
+  font-size:13px;
+  line-height:1;
+}
+.lj-settings-fold-card[open]>.lj-settings-fold-summary{border-bottom:1px solid var(--line)}
+.lj-settings-fold-card[open]>.lj-settings-fold-summary::after{content:"▴"}
+.lj-settings-fold-summary:hover{background:var(--hover)}
+.lj-fold-title{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.lj-fold-title strong{font-size:14px;color:var(--ink);line-height:1.35}
+.lj-fold-title small{font-size:11.5px;color:var(--muted);line-height:1.35}
+.lj-fold-badge{
+  flex:none;
+  padding:2px 7px;
+  border-radius:99px;
+  border:1px solid color-mix(in srgb,var(--accent) 38%,var(--line));
+  background:var(--soft);
+  color:var(--accent);
+  font-size:11.5px;
+  font-weight:600;
+  white-space:nowrap;
+}
+.lj-quota-mode-inline{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--muted);font-size:12px}
+.lj-quota-mode-inline select{height:30px;padding:0 6px;border:1px solid var(--control-line);border-radius:4px;background:var(--panel);color:var(--ink);font-size:12px}
+
+/* Category Browser Inside Split Fold Cards */
+.lj-map-point-settings{container-type:inline-size;min-width:0;color:var(--ink);background:var(--panel)}
+.lj-peer-quota-mode .lj-map-point-heading{align-items:flex-start}
+.lj-peer-quota-mode .lj-map-point-heading>div:first-child{flex:1 1 140px}
+.lj-peer-quota-legend{flex:0 1 150px;text-align:right;line-height:1.45}
+.lj-map-point-heading .lj-peer-quota-legend small{margin-top:0}
+.lj-peer-quota-control{flex:none;max-width:104px}
+.lj-peer-quota-control label{display:flex;align-items:center;justify-content:flex-end;gap:5px;color:var(--muted);font-size:12px}
+.lj-settings-live .lj-peer-quota-control input{width:56px;min-width:0;height:28px;padding:2px 6px;border:1px solid var(--control-line);border-radius:4px;background:var(--panel);color:var(--ink);font:inherit;font-size:12.5px;font-variant-numeric:tabular-nums;text-align:center}
+.lj-peer-quota-control input[aria-invalid="true"]{border-color:var(--warn)}
+.lj-peer-quota-control small{color:var(--warn);font-size:11px;line-height:1.35;text-align:right}
+.lj-map-point-actions{display:flex;align-items:center;gap:5px;flex:none}
+.lj-settings-live .lj-map-point-actions button,.lj-settings-live [data-map-point-clear-search]{min-height:var(--lj-action-size,28px);padding:3px 8px;font-size:var(--lj-action-font,12.5px);line-height:1.25;white-space:nowrap}
+.lj-map-point-search{display:flex;align-items:center;gap:7px;padding:7px 12px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.lj-settings-live .lj-map-point-search input[type="search"]{flex:1 1 150px;min-width:120px;height:30px;padding:0 8px;border:1px solid var(--control-line);border-radius:4px;background:var(--panel);color:var(--ink);font:inherit;font-size:12.5px}
+.lj-map-point-tabs{display:flex;gap:2px;padding:0 10px;background:var(--surface-alt,var(--paper));border-top:1px solid var(--line)}
+.lj-settings-live .lj-map-point-tabs button{flex:none;min-height:30px;line-height:1.3;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:4px 10px;color:var(--muted);font-size:12.5px}
+.lj-settings-live .lj-map-point-tabs button[aria-pressed="true"]{border-bottom-color:var(--accent);color:var(--accent);font-weight:650}
+.lj-map-point-browser{display:grid;grid-template-columns:196px minmax(0,1fr);height:clamp(210px,36vh,280px);border-top:1px solid var(--line)}
+.lj-map-point-groups{overflow:auto;scrollbar-width:thin;background:var(--surface-alt,var(--paper));border-right:1px solid var(--line);padding:6px}
+.lj-map-point-groups>span{display:block;padding:0 8px 4px;color:var(--muted);font-size:11px}
+.lj-settings-live .lj-map-point-groups button{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:32px;margin:0 0 2px;border:0;border-radius:4px;background:transparent;padding:5px 8px;text-align:left;font-size:12.5px;line-height:1.3;color:var(--ink)}
+.lj-settings-live .lj-map-point-groups button[aria-pressed="true"]{background:var(--soft);color:var(--accent);font-weight:650}
+.lj-map-point-groups small{color:var(--muted);font-size:11px;white-space:nowrap;font-weight:400}
+.lj-map-point-content{display:flex;flex-direction:column;min-width:0;min-height:0}
+.lj-map-point-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:46px;padding:6px 12px;border-bottom:1px solid var(--line)}
+.lj-map-point-heading>div:first-child{min-width:0;overflow-wrap:anywhere}
+.lj-map-point-heading strong{font-size:13px;line-height:1.4}
+.lj-map-point-heading small{display:block;margin-top:2px;font-size:11px;color:var(--muted)}
+.lj-map-point-results{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:2px 12px 6px}
+.lj-map-point-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;align-content:start}
+.lj-map-point-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:38px;padding:5px 0;border-bottom:1px solid var(--line);font-size:12px}
+.lj-map-point-row>span{min-width:0;overflow-wrap:anywhere;line-height:1.4}
+.lj-map-point-row small{display:block;margin-top:1px;color:var(--muted);font-size:11px}
+.lj-map-point-row>button{flex:none}
+.lj-map-point-row:hover,.lj-settings-live .lj-map-point-tabs button:hover,.lj-settings-live .lj-map-point-groups button:hover{background:var(--hover)}
+.lj-settings-live .lj-map-point-note{margin:0;padding:7px 12px;border-top:1px solid var(--line);background:var(--surface-alt,var(--paper));color:var(--muted);font-size:11px;line-height:1.5}
+.lj-map-point-select{display:none}
+.lj-settings-live .lj-map-point-empty{grid-column:1/-1;margin:0;padding:24px 0;color:var(--muted);font-size:12.5px;text-align:center}
+.lj-map-point-browser.searching{grid-template-columns:minmax(0,1fr)}
+.lj-map-point-browser.searching .lj-map-point-groups,.lj-map-point-browser.searching .lj-map-point-select{display:none}
+.lj-map-point-browser.searching .lj-map-point-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.lj-settings-live .lj-map-point-settings [hidden]{display:none!important}
+.lj-map-point-settings button:focus-visible,.lj-map-point-settings input:focus-visible,.lj-map-point-settings select:focus-visible,.lj-map-point-results:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@container (max-width:650px){
+ .lj-map-point-browser{grid-template-columns:160px minmax(0,1fr)}
+ .lj-map-point-grid{grid-template-columns:minmax(0,1fr)}
+ .lj-map-point-browser.searching .lj-map-point-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .lj-map-point-heading{flex-wrap:wrap;align-items:flex-start;gap:6px}
+ .lj-map-point-heading .lj-map-point-actions{margin-left:auto}
+}
+@container (max-width:440px){
+ .lj-settings-live .lj-peer-quota-control input{height:30px;width:58px;font-size:13px}
+ .lj-peer-quota-mode .lj-map-point-grid,.lj-peer-quota-mode .lj-map-point-browser.searching .lj-map-point-grid{grid-template-columns:minmax(0,1fr)}
+ .lj-map-point-search{padding:6px 8px;gap:5px}
+ .lj-map-point-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 3px}
+ .lj-settings-live .lj-map-point-tabs button{min-width:0;padding:4px 3px}
+ .lj-map-point-browser{display:block;height:clamp(220px,38vh,280px)}
+ .lj-map-point-groups{display:none}
+ .lj-map-point-content{height:100%}
+ .lj-map-point-select{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--line);font-size:12px}
+ .lj-map-point-select label{white-space:nowrap;color:var(--muted)}
+ .lj-settings-live .lj-map-point-select select{flex:1;min-width:0;width:auto;height:30px;padding:0 6px;border:1px solid var(--control-line);border-radius:4px;background:var(--panel);color:var(--ink);font:inherit}
+ .lj-map-point-heading{align-items:center;min-height:42px;padding:6px 8px}
+ .lj-map-point-heading strong{font-size:12.5px}
+ .lj-map-point-results{padding:0 8px 6px}
+ .lj-map-point-grid,.lj-map-point-browser.searching .lj-map-point-grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
+ .lj-map-point-row{gap:5px;min-height:38px}
+ .lj-settings-live .lj-map-point-note{padding:6px 8px}
+}
