@@ -22,6 +22,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
   const root = new URL('./',baseUrl);
   const transportFor = filename => createSillyTavernTransport({context,fetcher:fetch,filename});
   const compositions = createCompositionMemory();
+  let startupThread = { parked: null, active: null };
   let programVersion;
   const readProgramVersion = () => programVersion ||= fetch(new URL('manifest.json',root),{cache:'no-store'})
     .then(response=>response.ok ? response.json() : null).then(manifest=>manifest?.version).catch(()=>{ programVersion=null; });
@@ -116,7 +117,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     const {fetcher,snapshot}=buildFetcher(board);
     const baseData=board.id===JAPAN_BOARD_ID ? await (await fetcher(new URL('data/runtime/runtime.json',root))).json() : {};
     const {resolveMapContent}=await import('./map-place-composition.js');
-    const resolved=await resolveMapContent(placed,{baseData,baseUrl:root,fetcher,packSnapshot:snapshot});
+    const resolved=await resolveMapContent(placed,{baseData,baseUrl:root,fetcher,packSnapshot:snapshot,startupThread});
     // Stored before the caller receives the rows it may go on to edit.
     if(identity)await compositions.write(file.mapId,identity,resolved.content);
     return {...resolved,...pair};
@@ -145,7 +146,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     const officialJapan = isJapan() && board.mapId===JAPAN_BOARD_ID;
     workspace = await mount({baseUrl:root,context,store:active.store,board,entry,fetcher,readAuthorBody:library.readAuthorBody,sharedMaterialTransportFor:transportFor,interfacePreferences:mapPreferences,localWorks:contentFiles,
       usesOfficialJapanEvents:officialJapan,usesOfficialJapanVenues:officialJapan,
-      packSnapshot:snapshot,programVersion:readProgramVersion,packages:manager?packages:undefined,metroNames:names,updates,resolvedContent:waitingForMetro?undefined:resolvedContent});
+      packSnapshot:snapshot,startupThread,programVersion:readProgramVersion,packages:manager?packages:undefined,metroNames:names,updates,resolvedContent:waitingForMetro?undefined:resolvedContent});
     entry.setError?.(null);
   }
   function bind(profile) {
@@ -233,7 +234,13 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     updates=createUpdateManager({context,extensionName:root.pathname.split('/').filter(Boolean).at(-1)||'Living-Japan',version:core?.version});
     return buildWorkspace();
   })();
-  try {await ready;} catch(error) {panel?.destroy(); unregister(); workspace?.destroy(); entry.destroy(); launcherStore.destroy(); throw error;}
+  try {await ready;} catch(error) {
+    startupThread.active?.terminate();
+    panel?.destroy(); unregister(); workspace?.destroy(); entry.destroy(); launcherStore.destroy(); throw error;
+  } finally {
+    startupThread.parked?.terminate();
+    startupThread = null;
+  }
   if (unavailableBoardId) {
     const notice = '上次选中的自定义地图（' + unavailableBoardId + '）当前未安装，已为您切回默认主地图。';
     if (typeof globalThis.toastr?.info === 'function') globalThis.toastr.info(notice);

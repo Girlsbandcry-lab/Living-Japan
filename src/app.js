@@ -12,8 +12,37 @@ import { usesSurfaceNames } from './place-surface-names.js';
 import { createSharedMaterials } from './shared-materials.js';
 import { readThemePreference } from './ui-preferences.js';
 
+// LJ-LAYOUT-KEEPALIVE-20261130: the two documents stay attached; only the visible one follows the workspace.
+export function createLayoutFrames(shell, baseUrl) {
+  const frames = new Map();
+  let current;
+  function discard(node) {
+    node.contentWindow?.LivingJapanView?.dispose?.();
+    frames.delete(node.dataset.layout);
+    node.remove();
+  }
+  function preload(mode) {
+    if (frames.has(mode)) return frames.get(mode);
+    if (frames.size >= 2) discard([...frames.values()].find(node => node !== current));
+    const node = shell.ownerDocument.createElement('iframe');
+    node.title = 'Living Japan 工作区'; node.dataset.layout = mode; node.hidden = true;
+    node.src = new URL(`ui/${mode}.html`, baseUrl).href;
+    frames.set(mode, node); shell.append(node);
+    return node;
+  }
+  return {
+    has: mode => frames.has(mode), preload,
+    select(mode) {
+      if (current && current.dataset.layout !== mode) { current.contentWindow?.LivingJapanView?.suspendLayout(); current.hidden = true; }
+      current = preload(mode); current.hidden = false;
+      return current;
+    },
+    destroy() { for (const node of frames.values()) discard(node); current = null; },
+  };
+}
+
 // LJ-EXT-COMPOSITION: assemble independent data, storage, session and approved UI modules.
-export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, programVersion, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
+export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, startupThread, programVersion, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
   const context = suppliedContext || globalThis.SillyTavern?.getContext?.();
   if (!context) throw new Error('请在 SillyTavern 中启用扩展，或打开独立预览入口');
   const started = performance.now();
@@ -66,12 +95,13 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const entry = suppliedEntry || createFloatingEntry({store, open: () => open()});
   entry.setWrapperChoices?.(baseline.data.wrappers, baseline.data.defaultSettings?.wrapperMode);
   const button = entry.button;
-  const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, programVersion, onChunkError:packages?.manager?.reportChunkError });
+  const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, startupThread, programVersion, onChunkError:packages?.manager?.reportChunkError });
   if (composed && !externalBoard) catalog.setAuthorPlaces(composed.places,composed.withdrawnIds);
   const prepareUserData = externalBoard ? catalog.prepare : await createCanonicalContextPreparer({ data: baseline.data, catalog, index: await catalog.loadIndex(), baseUrl, fetcher, packSnapshot });
   if (prepareUserData) await prepareUserData(store.read());
   const listeners = new Set();
-  const emit = () => listeners.forEach(fn => fn());
+  let viewRevision = 0, layoutWrite;
+  const emit = () => { ++viewRevision; listeners.forEach(fn => fn()); };
   const unsubscribeInterface = interfacePreferences?.subscribe?.(emit);
   // Compiled once, after the pack mode, shared materials and the save's place contexts are all in the data.
   baseline.engine = createBaselineEngine(baseline.data);
@@ -81,6 +111,9 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const updates = suppliedUpdates || createUpdateManager({ context, extensionName: String(baseUrl).split('/').filter(Boolean).at(-1) || 'Living-Japan' });
   if (!suppliedUpdates) void updates.check().catch(()=>{});
   let shell = null, shellViewport = null, shellScroll = null, frame = null, activeLayout = null, sizeDrag = null;
+  let layoutFrames, warmTimer, layoutSaveTimer, layoutChange;
+  const initialPreferences = store.read();
+  let themePreference = readThemePreference(initialPreferences);
   const resizeHandles = [];
   let inputObserver = null;
   // LJ-WINDOW-GEOMETRY-20261102: each layout restores one saved geometry inside the visible outer-frame bounds.
@@ -90,7 +123,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     if (saved && ('horizontal' in saved || 'vertical' in saved)) return { horizontal: saved.horizontal || null, vertical: saved.vertical || null };
     return { horizontal: null, vertical: null, ...(saved ? { [preferences.panelLayoutMode === 'vertical' ? 'vertical' : 'horizontal']: saved } : {}) };
   }
-  const geometries = geometrySlots(store.read().livingJapanUIPreferences);
+  const geometries = geometrySlots(initialPreferences.livingJapanUIPreferences);
   let geometrySave = Promise.resolve();
   function currentGeometry() {
     return { x: parseFloat(shellViewport.style.left), y: parseFloat(shellViewport.style.top), width: parseFloat(shell.style.width), height: parseFloat(shell.style.height) };
@@ -114,14 +147,14 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     sizeFrame();
     geometries[key] = currentGeometry();
   }
-  let requestedLayout = store.read().extensionUi?.layout || 'auto';
+  let requestedLayout = initialPreferences.extensionUi?.layout || 'auto';
   let previewLayoutOverride = false, mobileRest = null, mobileFocusRest = null, mobileKeyboard = false;
   const isPhone = () => {
     const shortSide = Math.min(window.screen?.width || Infinity, window.screen?.height || Infinity);
     return shortSide <= 600 && (window.navigator?.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)').matches);
   };
   const isPinned=data=>(data.extensionUi?.pinned??data.livingJapanUIPreferences?.panelPinned)!==false;
-  let pinned=isPinned(store.read());
+  let pinned=isPinned(initialPreferences);
   const state = { regionCode: externalBoard ? board.id : 'metro', selectedId: null, routeOrigin: null, routeDestination: null, travelMode: 'public_transit', page: 'map', history: [] };
   // LJ-PREVIEW-WINDOW-01: explicit layouts and one in-frame close control share a bounded shell.
   function layout() {
@@ -263,47 +296,76 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
       for (const id of ['send_textarea', 'preview-input']) { const input = document.getElementById(id); if (input) inputObserver.observe(input); }
     }
   }
-  function syncShellTheme(data = store.read()) {
+  function syncShellTheme(data) {
+    if (data) themePreference = readThemePreference(data);
     if (!shellViewport || !shell) return;
-    const pref = readThemePreference(data);
+    const pref = themePreference;
     const night = pref === 'night' || (pref === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
     shellViewport.dataset.theme = shell.dataset.theme = night ? 'night' : 'day';
   }
-  function disposeFrame() {
-    frame?.contentWindow?.LivingJapanView?.dispose?.();
+  function warmOtherLayout(prepareMap = false) {
+    clearTimeout(warmTimer);
+    if (isPhone() || shell?.hidden || !['desktop','portrait'].includes(activeLayout)) return;
+    const next = activeLayout === 'desktop' ? 'portrait' : 'desktop';
+    if (prepareMap && state.page === 'map' && !state.placeEditor && !workflowDemo) {
+      const node = layoutFrames.preload(next);
+      if (node.contentWindow?.LivingJapanView || node.dataset.warmPrepared) return;
+      const width = window.visualViewport?.width || window.innerWidth, height = window.visualViewport?.height || window.innerHeight;
+      const ratio = next === 'portrait' ? .5 : 8 / 5, minimum = next === 'portrait' ? 640 : 600;
+      const fitted = Math.max(minimum, Math.min(height - 8, (width - 8) / ratio));
+      const h = Math.max(minimum, Math.min(geometries[geometryKey(next)]?.height || fitted, fitted));
+      const w = h * ratio - 2, innerH = h - 2;
+      const scale = next === 'portrait' ? Math.min(1, w / 430, innerH / 860) : 1;
+      const canvasWidth = next === 'portrait' ? Math.min(w, innerH / 2) / scale : w;
+      Object.assign(node.style,{width:`${canvasWidth}px`,height:`${next === 'portrait' ? canvasWidth * 2 : innerH}px`});
+      node.dataset.warming = node.dataset.warmPrepared = 'true';
+      node.contentWindow?.dispatchEvent(new Event('living-japan-layout-active'));
+    } else if (!layoutFrames.has(next)) warmTimer = setTimeout(() => layoutFrames.preload(next), 50);
   }
-  function renderFrame() {
+  function renderFrame(resume) {
     const next = layout();
-    if (activeLayout !== next) disposeFrame();
+    const switching = activeLayout !== next;
+    frame = layoutFrames.select(next);
+    delete frame.dataset.warming;
+    activeLayout = next;
     shell.dataset.layout = shellViewport.dataset.layout = next;
     syncShellTheme();
     sizeFrame();
-    if (activeLayout === next) return;
-    activeLayout = next;
-    shellScroll.scrollTop = shellScroll.scrollLeft = 0;
-    frame.src = new URL(`ui/${next}.html`, baseUrl).href;
+    if (switching) shellScroll.scrollTop = shellScroll.scrollLeft = 0;
+    const view = frame.contentWindow?.LivingJapanView;
+    if (resume?.focus) frame.focus({preventScroll:true});
+    if (view) void view.activateLayout(resume);
+    else {
+      frame.layoutResume = resume;
+      frame.contentWindow?.dispatchEvent(new Event('living-japan-layout-active'));
+    }
+    warmOtherLayout();
   }
   async function close() {
     const view = frame?.contentWindow?.LivingJapanView;
     if (view?.leave && !(await view.leave())) return;
     await geometrySave;
     view?.ui?.guide?.close();
+    clearTimeout(warmTimer);
+    view?.suspendLayout();
     if (shell) shell.hidden = shellViewport.hidden = true;
     entry.setOpen?.(false);
   }
   async function open() {
     if (!shell) {
       shell = document.createElement('section'); shell.id = 'living-japan-shell'; shell.setAttribute('aria-label', 'Living Japan');
+      layoutFrames = createLayoutFrames(shell, baseUrl);
       shellViewport = document.createElement('div'); shellViewport.id = 'living-japan-viewport';
       shellScroll = document.createElement('div'); shellScroll.id = 'living-japan-scroll';
-      frame = document.createElement('iframe'); frame.title = 'Living Japan 工作区';
-      shell.append(frame); shellScroll.append(shell); shellViewport.append(shellScroll); document.body.append(shellViewport); mountSizeControl();
+      shellScroll.append(shell); shellViewport.append(shellScroll); document.body.append(shellViewport); mountSizeControl();
     }
     shell.hidden = shellViewport.hidden = false; renderFrame(); entry.setOpen?.(true);
   }
   const workflowTour = workflowDemo ? null : createWorkflowTourHost({ baseUrl, store, layout });
   const bridge = {
     baseline, session, store, catalog, board, updates, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks,
+    get viewRevision() { return viewRevision; },
+    layoutReady(win) { if (frame?.contentWindow === win && !shell.hidden) warmOtherLayout(true); },
     sharedMaterials: terms ? { list:terms.list, receive:terms.receive, previousFragments:terms.previousFragments, async adopt(key,version) {
       await terms.adopt(key,version, fixed => createBaselineEngine({...baseline.data,sharedMaterials:fixed},store.read()), regionRows());
       baseline.data.sharedMaterials = terms.registration(undefined, regionRows());
@@ -321,13 +383,26 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
       if (!['auto', 'desktop', 'portrait', 'mobile'].includes(value)) return false;
       const preview = Boolean(document.getElementById('previewStatus'));
       if (isPhone() && !preview) return value === 'auto' || value === 'mobile';
-      const view = frame?.contentWindow?.LivingJapanView;
-      const prepareLayout = view?.prepareLayoutChange || view?.leave;
-      if (prepareLayout && !(await prepareLayout.call(view))) return false;
-      await geometrySave;
-      await store.update(data => { data.extensionUi = { ...data.extensionUi, layout: value }; return data; });
-      requestedLayout = value; previewLayoutOverride = preview && value !== 'auto'; if (shell) renderFrame();
-      return true;
+      const change = async () => {
+        if (value === requestedLayout) return true;
+        const view = frame?.contentWindow?.LivingJapanView;
+        const resume = await (view?.prepareLayoutChange() ?? true);
+        if (!resume) return false;
+        requestedLayout = value; previewLayoutOverride = preview && value !== 'auto';
+        if (shell) renderFrame(resume);
+        clearTimeout(layoutSaveTimer);
+        layoutSaveTimer = setTimeout(() => {
+          void store.update(data => { layoutWrite = {revision:data.revision + 1, value}; data.extensionUi = { ...data.extensionUi, layout: value }; }).catch(error => {
+            layoutWrite = null;
+            const active = frame?.contentWindow?.LivingJapanView;
+            if (active) active.ui.notify('窗口布局未保存：' + error.message, 'error'); else entry.setError?.(error);
+          });
+        }, 180);
+        return true;
+      };
+      const operation = layoutChange ? layoutChange.then(change, change) : change();
+      layoutChange = operation;
+      try { return await operation; } finally { if (layoutChange === operation) layoutChange = null; }
     },
     append(name,entity) {
       const settings=session.engine.normalizeSettings(store.read().livingJapanSettings);
@@ -342,12 +417,16 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     open, close, mountWindowDrag,
     guideHost: { document, openQuickMenu: () => entry.openMenu?.() },
     metrics: { startupMs: Math.round(performance.now() - started), baselineRelease: baseline.data.releaseId },
-    destroy() { workflowTour?.destroy(); disposeFrame(); session.stop(); catalog.destroy?.(); document.removeEventListener('click',outsideClick); unsubscribeStore(); unsubscribeInterface?.(); inputObserver?.disconnect(); window.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('scroll',sizeFrame); shellViewport?.remove(); if(!suppliedEntry)entry.destroy(); listeners.clear(); },
+    destroy() { clearTimeout(warmTimer); workflowTour?.destroy(); layoutFrames?.destroy(); session.stop(); catalog.destroy?.(); document.removeEventListener('click',outsideClick); unsubscribeStore(); unsubscribeInterface?.(); inputObserver?.disconnect(); window.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('scroll',sizeFrame); shellViewport?.remove(); if(!suppliedEntry)entry.destroy(); listeners.clear(); },
   };
   globalThis.LivingJapanBridge = bridge;
   const outsideClick=event=>{if(!workflowTour?.isOpen()&&shell&&!shell.hidden&&!pinned&&!shellViewport.contains(event.target)&&!entry.control?.contains(event.target)&&!button.contains(event.target)&&!event.target.closest?.('[data-lj-region-panel],[data-lj-guide],#living-japan-workflow-tour'))void close();};
   document.addEventListener('click',outsideClick);
-  const unsubscribeStore=store.subscribe(data => { pinned=isPinned(data); syncShellTheme(data); emit(); });
+  const unsubscribeStore=store.subscribe(data => {
+    pinned=isPinned(data); syncShellTheme(data);
+    if (layoutWrite && layoutWrite.revision === data.revision && layoutWrite.value === data.extensionUi?.layout) { layoutWrite = null; return; }
+    emit();
+  });
   if (workflowTour && !externalBoard) void workflowTour.offer().catch(error => entry.setError?.(error));
   return bridge;
 }

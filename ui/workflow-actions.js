@@ -87,7 +87,7 @@ export const WORKFLOW_ACTIONS = Object.freeze(['host.chat','host.quickMenu','hos
 export function createWorkflowDriver({bridge,getView,hostDocument,context,showIllustration=()=>{}}) {
   let lastNewId=null,lastMaterial='wood';
   let preparedPositionForStep=null;
-  const view=()=>getView(),ui=()=>view().ui,doc=()=>view().uiDocument||view().ui?.document||hostDocument.querySelector('#living-japan-shell iframe').contentDocument;
+  const view=()=>getView(),ui=()=>view().ui,doc=()=>view().uiDocument||view().ui?.document||hostDocument.querySelector('#living-japan-shell iframe:not([hidden])').contentDocument;
   const find=(selector,owner=doc())=>[...owner.querySelectorAll(selector)].find(workflowElementRendered);
   const target=async(selector,owner=doc())=>waitForWorkflow(()=>find(selector,owner),'找不到 '+selector);
   async function reachable(selector,owner=doc()){

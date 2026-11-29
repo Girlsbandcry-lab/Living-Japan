@@ -71,6 +71,7 @@ body:not(.show-demo-chat) #workflowChat { display: none; }
 #living-japan-viewport[data-layout=portrait] #living-japan-shell { max-width: 460px !important; }
 #living-japan-viewport[data-layout=mobile] #living-japan-shell { max-width: 450px !important; }
 #living-japan-shell > iframe { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; transform: none !important; border: 0 !important; }
+#living-japan-shell > iframe[hidden] { display: none !important; }
 #living-japan-shell [data-resize-edge] { display: none !important; }
 #living-japan-floating-control { bottom: calc(var(--workflow-chat) + var(--workflow-shelf) + 12px) !important; right: 12px !important; }
 #workflowIllustration { position: fixed; inset: var(--workflow-top) 0 var(--workflow-chat); z-index: 40000; overflow: auto; padding: clamp(16px, 4vw, 50px); background: var(--canvas); }

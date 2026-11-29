@@ -1,4 +1,5 @@
 import { boardCoordinateLabel, sheetId } from '../src/board-coordinates.js';
+import { favoriteStarIcon } from '../src/favorite-star.js';
 import { createMapRenderer } from '../src/map-renderer.js';
 import { createRelatedPanel } from './related-panel.js';
 import { createPlaceSummary } from './place-summary.js';
@@ -57,7 +58,7 @@ export function nextEndpoints(origin, destination, kind, entity) {
 }
 
 // LJ-ROUTE-ENDPOINT-REFRESH-20261103: latest catalog endpoints and their actual navigation inputs own the route cache.
-export function createRouteRefresh({ state, getLatest, loadService, prepareEndpoint, networkVersion=()=>'', onChange }) {
+export function createRouteRefresh({ state: initialState, getState=()=>initialState, getLatest, loadService, prepareEndpoint, networkVersion=()=>'', onChange }) {
   let key=null,epoch=0,dead=false,result={estimates:{},selectedEndpoints:null,status:''};
   const input=entity=>{
     if(!entity)return null;
@@ -69,6 +70,7 @@ export function createRouteRefresh({ state, getLatest, loadService, prepareEndpo
   const publish=value=>{result=value;onChange(result);};
   async function refresh() {
     if(dead)return result;
+    const state=getState();
     const latest=entity=>entity?(getLatest(entity)||entity):null;
     const origin=state.routeOrigin=latest(state.routeOrigin),destination=state.routeDestination=latest(state.routeDestination);
     const nextKey=JSON.stringify([input(origin),input(destination),networkVersion()]);
@@ -157,11 +159,13 @@ export function livingAreaFitFrame(surface, spanX, spanY, width, height) {
   return best;
 }
 
-export function mountMap(ui) {
-  const { bridge, state, esc } = ui, { catalog } = bridge, desktop = ui.layout === 'desktop';
+export function mountMap(ui, initialState = ui.state) {
+  let state = initialState;
+  const { bridge, esc } = ui, { catalog } = bridge, desktop = ui.layout === 'desktop';
+  const viewportScope = state === ui.state ? 'map-viewport' : 'map-viewport-' + ui.layout;
   const $ = selector => document.querySelector(selector), $$ = selector => [...document.querySelectorAll(selector)];
   const board = bridge.board?.id && bridge.board.id !== 'japan' ? bridge.board : null;
-  const local = state.mapUi ||= { mode: 'detail', full: false, details: true, query: '', history: [] };
+  let local = state.mapUi ||= { mode: 'detail', full: false, details: true, query: '', history: [] };
   local.panelCollapsed ??= !(state.selected || state.selectedId);
   local.mode ||= 'detail'; local.history ||= []; local.stash ||= []; local.menu = ''; state.regionCode ||= 'metro';
   local.regionCode ||= state.mapView?.regionCode || state.regionCode;
@@ -169,6 +173,7 @@ export function mountMap(ui) {
   let sideRailButton, idleRailButton, fullRailButton;
   let map, mounting, dead = false, focusRequest = 0, timer = null, searchEpoch = 0, searchPageRequest = 0, composingInput = null, transitPromise, estimates = {}, routeStatus = '', selectedEndpoints = null;
   let regionRequest = 0, regionLoading = null;
+  let layoutActive = true, mapReady = false;
   const endpointRequests = { origin:0, destination:0 };
   let searchState = { query: '', queryId: null, result: null, progress: null, busy: false, paging: false, counts: {} };
   const entities = new Map(), renderedSearchRows = new WeakMap(), hosts = desktop ? [$('.map7')] : [$('#mapCanvas'), $('#fullMapCanvas')];
@@ -366,7 +371,17 @@ export function mountMap(ui) {
     mounting = (async () => {
       const savedView = state.mapView, savedMode = local.mode;
       map = createMapRenderer(surface, {
-        board, baseUrl:bridge.baseUrl, catalog, interactionViewport,
+        board, baseUrl:bridge.baseUrl, catalog, interactionViewport, viewportScope,
+        preparationSize() {
+          const node=window.frameElement;
+          if (!node?.hidden || !node.dataset.warming) return null;
+          const style=getComputedStyle(document.body);
+          const top=(parseFloat(style.getPropertyValue('--lj-topbar-h'))||0)+(parseFloat(style.getPropertyValue('--lj-return-h'))||0);
+          const width=parseFloat(node.style.width)-(parseFloat(getComputedStyle(surface).right)||0);
+          const height=parseFloat(node.style.height)-top;
+          const viewportHeight=interactionViewport && !local.full ? local.splitHeights?.[ui.layout] || Math.min(319,height*.45) : height;
+          return {width,height,viewportHeight};
+        },
         getLivingAreaFrame: (...args) => livingAreaFitFrame(interactionViewport && !local.full ? interactionViewport : surface, ...args),
         onSelect(entity) {
           if (state.placeEditor?.picker) return;
@@ -380,6 +395,7 @@ export function mountMap(ui) {
         onPickPosition: position => previewPosition(position, false),
         onError: error => ui.notify(error.message || String(error), 'error'),
         onViewChange(view) {
+          if (!layoutActive) return;
           state.mapView = view;
           local.regionCode = view.regionCode;
           local.mode = view.mode;
@@ -393,6 +409,7 @@ export function mountMap(ui) {
       else { map.setMode(savedMode, true); await map.setRegion(local.regionCode); }
       map.setRoute(state.routeOrigin, state.routeDestination);
       map.syncSelection(current());
+      mapReady = true;
       const availability=catalog.availability?.(savedView?.regionCode || local.regionCode);
       if(availability?.available===false) { const note=document.createElement('aside'); note.className='lj-package-map-empty';note.innerHTML='<strong>此地区资料尚未载入</strong><p>载入地区资料后，可显示地图、搜索地点与阅读内置正文。</p><button class="lj-button primary">下载／载入地区资料</button>'; note.querySelector('button').onclick=()=>bridge.openPackages({focusId:availability.packageId||'metro',required:bridge.packages?.required});packageNotice = note; (interactionViewport && !local.full ? interactionViewport : surface).append(note); }
     })().catch(error => { map?.destroy(); map = null; mounting = null; throw error; });
@@ -418,7 +435,7 @@ export function mountMap(ui) {
     })().catch(error=>{if(railKey===version)transitPromise=null;throw error;});
     return transitPromise;
   }
-  const routeRefresh=createRouteRefresh({state,getLatest:entity=>remember(catalog.get(entity.id)||entity),loadService:transitService,networkVersion:()=>railKey,
+  const routeRefresh=createRouteRefresh({getState:()=>state,getLatest:entity=>remember(catalog.get(entity.id)||entity),loadService:transitService,networkVersion:()=>railKey,
     prepareEndpoint:entity=>resolveRouteEntity(entity,catalog),
     onChange(result){estimates=result.estimates;selectedEndpoints=result.selectedEndpoints;routeStatus=result.status;renderRoute();}});
   const refreshRoute=()=>routeRefresh.refresh();
@@ -634,12 +651,6 @@ export function mountMap(ui) {
     parentSelection.select(entity, JSON.stringify([catalog.relatedDisplayRevision(), entity && parentContext(entity)]));
     const name = entity?.name || '未选地点', meta = placePathMarkup(entity), preview = summarize(entity, { selected: true });
     const favorite = entity && isFavoritePlace(entity, effectiveFavoritePlaceIds(bridge.store.read().livingJapanSettings, ui.engine.data), ui.engine.data);
-    $$('[data-map-title]').forEach(node => {
-      node.classList.toggle('lj-title-favorite', Boolean(favorite));
-      node.textContent = name;
-      node.classList.toggle('is-placeholder-title', !entity);
-      node.title = entity ? `${name} · 双击追加名称` : '点击地图上的地点或输入关键词搜索';
-    });
     if (desktop) {
       updatePath($('.side7 .eyebrow7'), meta); $('.side7 .eyebrow7').hidden = false; $('.side7 .sub7').textContent = preview.text; $('.side7 .sub7').hidden = !preview.text.trim(); $('.side7 .sub7').title = '';
       const compactCard = $('#mapCompact7');
@@ -668,6 +679,13 @@ export function mountMap(ui) {
       $('#dockToggle').textContent = local.details ? '收起目录 ▾' : '展开目录 ▴';
       $('#dockToggle').setAttribute('aria-expanded', String(local.details));
     }
+    $$('[data-map-title]').forEach(node => {
+      node.classList.toggle('lj-title-favorite', Boolean(favorite));
+      node.textContent = name;
+      if (favorite) node.insertAdjacentHTML('beforeend', favoriteStarIcon(true));
+      node.classList.toggle('is-placeholder-title', !entity);
+      node.title = entity ? `${name} · 双击追加名称` : '点击地图上的地点或输入关键词搜索';
+    });
     $$('[data-lj-map="locate"],[data-lj-map="append"],[data-lj-map="locate-region"]').filter(node => !node.dataset.mapEntity).forEach(node => node.disabled = !entity);
     const regionLabel = interfaceMode(ui) === 'simple' ? '去地区查看' : '去地区管理';
     $$('[data-lj-map="locate-region"]').forEach(node => { if (node.textContent !== regionLabel) node.textContent = regionLabel; });
@@ -1255,6 +1273,7 @@ export function mountMap(ui) {
   document.defaultView?.addEventListener('blur', leaveMapWindow);
   async function render() {
     renderControls(); renderSelection(); applyFullMap(); await ensureMap();
+    if (!layoutActive || dead) return;
     if(!board){
       const {lineEdits}=syncRailInputs(),version=railKey;
       const rows=Object.keys(lineEdits).length?(await transitService()).railModel.editedRailways:null;
@@ -1271,5 +1290,26 @@ export function mountMap(ui) {
     if (local.query.trim() && searchState.query !== local.query.trim() && timer === null && !composingInput) await search(); else renderSearch();
     await refreshRoute();
   }
-  return { render, select, locate, focusIntent, focusCurrent, setRegion, setFullMap, renderBrandControl, beginPositionPick, previewPosition, destroy() { touchEvents.abort(); focusIntent(); dead = true; invalidateSearch(); composingInput = null; splitter?.destroy(); parentSelection.destroy(); relatedSelection.destroy(); routeRefresh.destroy(); if (map) state.mapView = map.getView(); map?.destroy(); document.defaultView?.removeEventListener('blur', leaveMapWindow); document.removeEventListener('click', handleClick); document.removeEventListener('dblclick', doubleClick); document.removeEventListener('change', pageChange); document.removeEventListener('keydown', pageKeyDown); } };
+  function suspendLayout() {
+    if (!layoutActive) return;
+    if (mapReady) state.mapView = map.getView();
+    layoutActive = false; ++focusRequest; ++regionRequest;
+    map?.suspendLayout?.();
+    if (timer !== null || searchState.busy || searchState.paging) invalidateSearch();
+  }
+  async function activateLayout() {
+    if (layoutActive) return;
+    layoutActive = true;
+    if (!map) return;
+    const saved = state.mapView;
+    await map.activateLayout?.();
+    if (layoutActive && saved && JSON.stringify(saved) !== JSON.stringify(map.getView())) await map.setView(saved);
+  }
+  async function prewarm() { await ensureMap(); map?.paintLayout?.(); }
+  function useLiveState() {
+    const preparedHeights=local.splitHeights;
+    state = ui.state; local = state.mapUi ||= local;
+    if (splitter) splitter.useState(local.splitHeights ||= preparedHeights || {});
+  }
+  return { render, select, locate, focusIntent, focusCurrent, setRegion, setFullMap, renderBrandControl, beginPositionPick, previewPosition, prewarm, useLiveState, suspendLayout, activateLayout, destroy() { touchEvents.abort(); ++focusRequest; dead = true; if (layoutActive) invalidateSearch(); composingInput = null; splitter?.destroy(); parentSelection.destroy(); relatedSelection.destroy(); routeRefresh.destroy(); if (map && layoutActive) state.mapView = map.getView(); map?.destroy(); document.defaultView?.removeEventListener('blur', leaveMapWindow); document.removeEventListener('click', handleClick); document.removeEventListener('dblclick', doubleClick); document.removeEventListener('change', pageChange); document.removeEventListener('keydown', pageKeyDown); } };
 }

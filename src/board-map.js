@@ -13,7 +13,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   const source = doc.createElement('a'), error = doc.createElement('p');
   const sheets = board.maps?.length ? board.maps : [{id:board.id+'/blank',name:board.name}];
   let sheet = sheets[0], zoom = 1, center = [.5,.5], legacyOffset = null;
-  let dimensions = [1000,700], base = null, raster = null, revision = 0, frameId = 0;
+  let dimensions = [1000,700], base = null, raster = null, revision = 0, frameId = 0, layoutActive = true;
   let gesture = null, picking = false, picked = null, selected = null, results = [], hidden = new Set(), pins = [];
 
   layer.className = 'lj-board-viewport';
@@ -63,7 +63,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
     if (!source.hidden) source.style.bottom = Math.max(0,layer.clientHeight-f.height)+2+'px';
   }
   function schedule() {
-    if (!frameId) frameId = win.requestAnimationFrame(() => { frameId = 0; render(); });
+    if (layoutActive && !frameId) frameId = win.requestAnimationFrame(() => { frameId = 0; render(); });
   }
   function markers() {
     pins = []; marks.replaceChildren();
@@ -181,6 +181,8 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   show(sheetId(sheet));
   return {
     getView:view,
+    suspendLayout(){layoutActive=false;resize.disconnect();win.cancelAnimationFrame(frameId);frameId=0;},
+    activateLayout(){layoutActive=true;resize.observe(surface);resize.observe(layer);if(interactionViewport)resize.observe(interactionViewport);schedule();},
     setView(v) {
       if (v.mapId && v.mapId!==sheetId(sheet)) show(v.mapId);
       zoom=limitZoom(v.zoom||1);

@@ -140,6 +140,9 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
     ui.reader.suspend();
     if(ui.state.page==='map'&&page!=='map')modules.map?.focusIntent();
     ui.placeEditor?.suspend();ui.state.page=page;
+    return ui.displayPage(page, settingsTab);
+  },
+  async displayPage(page, settingsTab){
     if(layout==='desktop')for(const [key,id]of Object.entries(pageIds))$('#'+id).hidden=key!==page;
     else{$$('[data-page-root]').forEach(n=>{const active=n.dataset.pageRoot===page;n.hidden=!active;n.classList.toggle('active',active);});$$('[data-go]').forEach(n=>n.classList.toggle('active',n.dataset.go===page));}
     renderPageNavigation(page);
@@ -273,6 +276,23 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
   async refresh(){if(refreshing)return;refreshing=true;try{await bridge.session.refresh();renderTools();await modules[ui.state.page]?.render?.();ui.placeEditor?.render();ui.renderContextReturn?.();}finally{refreshing=false;}},
 };
 
+let warmedMap;
+const hostFrame = window.frameElement;
+const nextLayoutSignal = () => new Promise(resolve=>window.addEventListener('living-japan-layout-active',resolve,{once:true}));
+if (hostFrame?.hidden) {
+  while (hostFrame.hidden && !hostFrame.dataset.warming) await nextLayoutSignal();
+  if (hostFrame.hidden && hostFrame.dataset.warming) {
+    const saved = bridge.state;
+    const scratch = { ...saved, mapView: structuredClone(saved.mapView), mapUi: structuredClone(saved.mapUi) };
+    warmedMap = mountMap(ui, scratch);
+    window.addEventListener('pagehide',()=>{ if (!globalThis.LivingJapanView) {warmedMap.suspendLayout();warmedMap.destroy();} },{once:true});
+    try { await warmedMap.prewarm(); } catch (error) { console.warn('[Living Japan] 地图预读未完成', error); }
+    warmedMap.suspendLayout();
+    delete hostFrame.dataset.warming;
+    while (hostFrame.hidden) await nextLayoutSignal();
+    warmedMap.useLiveState();
+  }
+}
 mountHeaderControls();
 Object.assign(ui,createPlaceMaterialNavigation(ui));
 Object.assign(ui,createContextReturn(ui));
@@ -287,9 +307,8 @@ const unmountWindowDrags=layout==='mobile'?[]:$$('.top7,.top').map(header=>{
   grip.innerHTML='<svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/><circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/><circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/></svg>';
   header.prepend(grip);return bridge.mountWindowDrag(header);
 });
-modules.region=mountBrowser(ui);modules.package=mountMaterials(ui);modules.settings=mountSettings(ui);modules.diagnostic=mountDiagnostics(ui);modules.map=mountMap(ui);
+modules.region=mountBrowser(ui);modules.package=mountMaterials(ui);modules.settings=mountSettings(ui);modules.diagnostic=mountDiagnostics(ui);modules.map=warmedMap || mountMap(ui);
 ui.guide=mountGuide(ui,{settings:modules.settings});
-ui.updateIndicator=mountUpdateIndicator(ui);
 
 const PEEK_WEATHER = {
   clear: '晴朗', cloudy: '阴天／多云', rain: '下雨', light_rain: '小雨', steady_rain: '持续降雨',
@@ -473,22 +492,62 @@ document.addEventListener('click',async event=>{
   }catch(error){ui.notify(error.message,'error');}
 });
 document.addEventListener('living-japan-settings-tab',event=>{ui.openSettings(event.detail?.tab||event.detail||'reading',event.detail?.channel).catch(error=>ui.notify(error.message,'error'));});
-const unsubscribe=bridge.subscribe(()=>{renderTools();if(['diagnostic','map'].includes(ui.state.page))modules[ui.state.page]?.render?.();});
-
-let disposed=false;
+let unsubscribe, disposed=false, activation=0, retainedMap;
+function mapSignature(){
+  const s=ui.state;
+  if(s.page!=='map'||s.placeEditor||$('#ljLoading'))return null;
+  return JSON.stringify([bridge.viewRevision,hostFrame?.parentElement?.dataset.theme,s.mapView,s.mapUi,
+    s.regionCode,s.selectedId,s.routeOrigin?.id,s.routeDestination?.id,s.travelMode]);
+}
+function suspendLayout(){
+  if(!unsubscribe)return;
+  ++activation; ++selectionRequest; ++readerRequest;
+  unsubscribe(); unsubscribe=null;
+  ui.updateIndicator?.destroy(); ui.updateIndicator=null;
+  closeStoryPeek(); ui.guide.close();
+  modules.settings?.suspendLayout?.();
+  modules.map?.suspendLayout();
+  retainedMap=mapSignature();
+}
+async function activateLayout(resume){
+  if(disposed || unsubscribe)return;
+  const ticket=++activation;
+  unsubscribe=bridge.subscribe(()=>{renderTools();if(['diagnostic','map'].includes(ui.state.page))modules[ui.state.page]?.render?.();});
+  ui.updateIndicator=mountUpdateIndicator(ui);
+  try{
+    modules.settings?.activateLayout?.();
+    const reuse=retainedMap!=null && retainedMap===mapSignature();
+    retainedMap=null;
+    const restoring=modules.map?.activateLayout();
+    if(!reuse)renderTools();
+    if(restoring)await restoring;
+    if(ticket!==activation)return;
+    if(!reuse)await ui.displayPage(ui.state.page||'map',resume?.settingsTab);
+    if(ticket!==activation)return;
+    $('#ljLoading')?.remove();
+    if(resume?.focus && parent.document.activeElement===window.frameElement){
+      const selector=resume.focus==='header'?layoutButton:'[data-settings-common="layout"][aria-pressed="true"]';
+      $$(selector).find(node=>!node.disabled&&node.getClientRects().length)?.focus({preventScroll:true});
+    }
+    bridge.layoutReady?.(window);
+  }catch(error){
+    const loading=$('#ljLoading');
+    if(loading)loading.textContent=`资料读取失败：${error.message}`;else ui.notify(error.message,'error');
+    console.error(error);
+  }
+}
 function dispose(){
   if(disposed)return;
   disposed=true;
-  unsubscribe();
+  suspendLayout();
   unmountWindowDrags.forEach(unmount=>unmount());
   ui.guide.destroy();
-  ui.updateIndicator.destroy();
   modules.settings.destroy?.();
   modules.map?.destroy?.();
 }
 
 globalThis.LivingJapanView={
-  ui,modules,dispose,
+  ui,modules,dispose,suspendLayout,activateLayout,
   async leave(){
     if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor()))return false;
     if(!(await ui.reader.close())||!(await ui.placeEditor.requestLeave()))return false;
@@ -501,20 +560,11 @@ globalThis.LivingJapanView={
     if(!(await ui.reader.close()))return false;
     if(modules.settings.requestLeave&&!(await modules.settings.requestLeave()))return false;
     const settingsTab=ui.state.page==='settings'?document.querySelector('[data-lj-settings-tab][aria-pressed="true"]')?.dataset.ljSettingsTab:null;
-    ui.state.layoutResume={settingsTab,focus};
     ui.placeEditor.suspend();
-    return true;
+    return {settingsTab,focus};
   },
 };
 window.addEventListener('pagehide',event=>{if(!event.persisted)dispose();});
-try{
-  const resume=ui.state.layoutResume;
-  delete ui.state.layoutResume;
-  renderTools();
-  await ui.showPage(ui.state.page||'map',{settingsTab:resume?.settingsTab});
-  $('#ljLoading').remove();
-  if(resume?.focus&&parent.document.activeElement===window.frameElement){
-    const selector=resume.focus==='header'?layoutButton:'[data-settings-common="layout"][aria-pressed="true"]';
-    $$(selector).find(node=>!node.disabled&&node.getClientRects().length)?.focus({preventScroll:true});
-  }
-}catch(error){$('#ljLoading').textContent=`资料读取失败：${error.message}`;console.error(error);}
+const resume=window.frameElement?.layoutResume;
+if(window.frameElement)delete window.frameElement.layoutResume;
+await activateLayout(resume);

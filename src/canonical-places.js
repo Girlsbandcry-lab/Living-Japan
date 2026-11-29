@@ -948,6 +948,13 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       const xy = project(representative.coordinates); if (xy) consider(...xy, () => redirected ? representative : hydrate(row, Boolean(spatial)));
     }
   }
+  // A redirected representative can originate in another shard. Preserve the stream's shard order on a nested view.
+  function viewportSources(regionCode, bounds, mode) {
+    if (!overture || !spatial) return JSON.stringify(bounds);
+    const options = { regionCode, bounds };
+    return JSON.stringify((mode === 'ultra' ? [true, false] : [true]).map(stations =>
+      orderedSpatialParts(options, stations).map(part => part.path)));
+  }
   async function nearby(entity, { radiusMeters = 800, limit = 8 } = {}) {
     const point = coordinate(entity.coordinates); if (!Number.isFinite(point?.longitude) || !Number.isFinite(point?.latitude)) return [];
     const latitude = radiusMeters / 110500, longitude = radiusMeters / (110500 * Math.max(0.01, Math.cos(point.latitude * Math.PI / 180)));
@@ -961,5 +968,5 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     }
     return found.sort((a, b) => a.distanceMeters - b.distanceMeters || a.id.localeCompare(b.id)).slice(0, limit);
   }
-  return { resolve, resolveLight, resolveLights, peerDetails, peerRows, facilityMemberIds, peerAreaRows, resolveReference, geographicNodes, activationCandidates, livingAreas, search, scanSearch, searchResultItem, searchIndexFields, summary, children, position, viewport, nearby, clear() { cache.clear(); lightCache.clear(); spatialCache.clear(); stationCache.clear(); areaCache.clear(); activationCache.clear(); summaries.clear(); geographicLoads.clear(); parentNames.clear(); geographicContexts.clear(); administrativeNames.clear(); lookupCandidates?.clear?.(); searchDocuments = new WeakMap(); } };
+  return { resolve, resolveLight, resolveLights, peerDetails, peerRows, facilityMemberIds, peerAreaRows, resolveReference, geographicNodes, activationCandidates, livingAreas, search, scanSearch, searchResultItem, searchIndexFields, summary, children, position, viewport, viewportSources, nearby, clear() { cache.clear(); lightCache.clear(); spatialCache.clear(); stationCache.clear(); areaCache.clear(); activationCache.clear(); summaries.clear(); geographicLoads.clear(); parentNames.clear(); geographicContexts.clear(); administrativeNames.clear(); lookupCandidates?.clear?.(); searchDocuments = new WeakMap(); } };
 }

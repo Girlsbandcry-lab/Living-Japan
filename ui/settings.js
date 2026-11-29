@@ -873,7 +873,7 @@ export function mountSettings(ui) {
   narrowSaveBar?.addEventListener('click', handleActionClick);
 
   let observedWrapperMode = settings().wrapperMode;
-  const unsubscribeLocationInput = ui.bridge.subscribe?.(() => {
+  const syncLocationInput = () => {
     const current = settings(), on = current.skipUserLocationInput === true;
     content.querySelectorAll('[data-settings-common="skipUserLocationInput"]').forEach(node => {
       node.setAttribute('aria-pressed', String(on)); node.classList.toggle('on', on);
@@ -887,19 +887,31 @@ export function mountSettings(ui) {
         syncSaveBar();
       }
     }
-  });
-  const unsubscribePackUpdates = packManager?.subscribeUpdates?.(value => { packUpdates = value; patchUpdateStatus(); });
-  const unsubscribeProgramUpdates = updates?.subscribe?.(value => { updateResult = value; patchUpdateStatus(); });
+  };
+  let subscriptions = null;
+  function activateLayout() {
+    if (subscriptions) return;
+    packUpdates = packManager?.getUpdateSummary?.() || packUpdates;
+    updateResult = updates?.getState?.() || updateResult;
+    subscriptions = [
+      ui.bridge.subscribe?.(syncLocationInput),
+      packManager?.subscribeUpdates?.(value => { packUpdates = value; patchUpdateStatus(); }),
+      updates?.subscribe?.(value => { updateResult = value; patchUpdateStatus(); }),
+    ];
+  }
+  function suspendLayout() {
+    for (const stop of subscriptions || []) stop?.();
+    subscriptions = null;
+  }
+  activateLayout();
   function destroy() {
     clearBackupDownload();
-    unsubscribeLocationInput?.();
-    unsubscribePackUpdates?.();
-    unsubscribeProgramUpdates?.();
+    suspendLayout();
     heading?.removeEventListener('click', headingClick);
     narrowSaveBar?.remove();
     closeUpdateLog();
   }
   document.defaultView?.addEventListener('unload', destroy, { once: true });
   render();
-  return { render, requestLeave, openTab, destroy, hasUnsaved };
+  return { render, requestLeave, openTab, destroy, hasUnsaved, activateLayout, suspendLayout };
 }
