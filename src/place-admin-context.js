@@ -1,0 +1,224 @@
+import { createSmartTextScanner } from './smart-name-folding.js';
+import { isPlaceNumber } from './place-numbers.js';
+import textScript from './legacy/text-script.js';
+
+// LJ-ADMIN-PLACE-PAIR-20261103: named places and appended routes share the same saved administrative identity.
+const idsOf = entity => [entity?.placeId, entity?.id, entity?.legacyPlaceId, ...(entity?.sourceIds || []), ...(entity?.allSourceIds || [])].filter(Boolean);
+const rowsOf = value => Array.isArray(value) ? value : Object.values(value || {});
+const displayName = node => node?.name || node?.label || node?.nameJa || '';
+const administrativeKinds = new Set(['prefecture', 'city', 'ward', 'special_ward', 'town', 'village']);
+const localKinds = new Set(['city', 'ward', 'special_ward', 'town', 'village']);
+const directoryKinds = new Set([...administrativeKinds, 'district', 'administrative', 'navigation-region', 'country', 'county']);
+
+// LJ-METRO-ACTIVATION-CEILING: directories qualify places but cannot supply place content.
+export function isSpatialPlace(entity, adminNodes = {}) {
+  return Boolean(entity && !entity.isAdministrative && !entity.isNavigation && entity.type !== '行政区'
+    && !directoryKinds.has(entity.kind) && !(entity.adminNodeId && entity.id === entity.adminNodeId) && !Object.hasOwn(adminNodes, entity.id));
+}
+
+function administrativeNodes(data, entities = []) {
+  const nodes = new Map();
+  for (const node of [...rowsOf(data.adminNodes), ...rowsOf(data.canonicalPlaceContexts?.adminNodes), ...entities.flatMap(entity => [...(entity?.adminNodes || []), ...(entity?.adminPath || []).filter(value => typeof value === 'object')])]) {
+    if (node?.id) nodes.set(node.id, { ...nodes.get(node.id), ...node });
+  }
+  return nodes;
+}
+
+export function placeAdministrativeIdentity(entity, data = {}) {
+  if (!entity) return null;
+  if (typeof entity === 'string') entity = { id: entity };
+  const exact = isPlaceNumber(entity.placeId || entity.id), ids = exact ? [entity.placeId || entity.id] : idsOf(entity), contexts = data.canonicalPlaceContexts || {};
+  const canonical = exact ? contexts.rows?.[ids[0]] : ids.map(id => contexts.rows?.[contexts.aliases?.[id] || id]).find(Boolean);
+  const place = (data.places || []).find(row => ids.includes(row.placeId));
+  const allIds = exact ? ids : [...ids, ...idsOf(canonical)];
+  const editedId = allIds.find(id => Object.hasOwn(data.placeEdits?.created || {}, id) || Object.hasOwn(data.placeEdits?.overrides || {}, id));
+  const edit = data.placeEdits?.created?.[editedId] || data.placeEdits?.overrides?.[editedId];
+  const source = { ...place, ...canonical, ...entity, ...edit };
+  const nodes = administrativeNodes(data, [place, canonical, entity, edit]);
+  const pathIds = (source.adminPath || []).map(value => typeof value === 'string' ? value : value?.id).filter(Boolean);
+  const personalAssignment = edit && (Object.hasOwn(edit, 'adminNodeId') || Object.hasOwn(edit, 'adminPath'));
+  const id = personalAssignment ? edit.adminNodeId || (edit.adminPath || []).map(value => typeof value === 'string' ? value : value?.id).filter(Boolean).at(-1)
+    : source.adminNodeId || source.administrativeNodeId || pathIds.at(-1) || (nodes.has(source.id) ? source.id : null);
+  const node = nodes.get(id);
+  if (!node || !displayName(node) || !localKinds.has(node.kind)) return null;
+  const path = [], seen = new Set();
+  let current = node;
+  while (current && !seen.has(current.id)) { seen.add(current.id); path.unshift(current); current = nodes.get(current.parentId); }
+  if (pathIds.length) {
+    const explicit = pathIds.map(value => nodes.get(value)).filter(Boolean);
+    if (explicit.at(-1)?.id === id && explicit.length > path.length) path.splice(0, path.length, ...explicit);
+  }
+  const label = path.filter(value => administrativeKinds.has(value.kind)).map(displayName).filter(Boolean).filter((value, index, names) => !index || value !== names[index - 1]).join(' ');
+  return { id, node, path, label };
+}
+
+export function createAdministrativePlaceMatcher(entries, candidates, data = {}, fullNameSpans = []) {
+  const nodes = administrativeNodes(data, [...candidates, ...(data.places || [])]), identities = new Map();
+  const normalize = value => String(value || '').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '').toLocaleLowerCase();
+  const converter = textScript.createConverter(data.textConversion || {}), names = new Map(), ancestry = new Map();
+  const pathFor = id => {
+    if (ancestry.has(id)) return ancestry.get(id);
+    const path = [], seen = new Set(); let node = nodes.get(id);
+    while (node && !seen.has(node.id)) { seen.add(node.id); path.unshift(node.id); node = nodes.get(node.parentId); }
+    ancestry.set(id, path); return path;
+  };
+  const adminScanner = createSmartTextScanner((entries || []).map(e => e?.text || ''));
+  for (const node of nodes.values()) {
+    if (!administrativeKinds.has(node.kind)) continue;
+    // Rely on clean surface name + famous aliases + smart folding (e.g. 保土ケ谷区 / 保土ヶ谷区 -> 保土谷区, 帯広市 -> 带广市) without storing duplicate aliases!
+    const aliases = [node.name, node.label, ...(node.searchAliases || []), ...(node.aliases || []),
+      ...(data.placeNameAliases?.administrativeNames?.[node.name] || [])].filter(Boolean);
+    const matchedSpans = aliases.flatMap(value => adminScanner.matchedRawSpans(value));
+    for (const name of new Set([
+      ...aliases.flatMap(value => [value, converter.toSimplified(value), converter.toTraditional(value)]).map(normalize),
+      ...matchedSpans.map(normalize),
+    ])) {
+      if (!name) continue;
+      if (!names.has(name)) names.set(name, new Set()); names.get(name).add(node.id);
+    }
+  }
+  const allOccurrenceLists = [];
+  const surfaceCandidates = candidates.some(row => row.nameSurfaceVersion === 1);
+  const explicitPath = (event, text) => surfaceCandidates && /\s/u.test(text.charAt(event.end)) && event.ids.some(id => {
+    const path = pathFor(id).map(key => nodes.get(key)).filter(node => administrativeKinds.has(node.kind)).map(displayName).filter(Boolean);
+    if (path.length < 2) return false;
+    const label = normalize(path.join(' ')), start = event.end - label.length;
+    return start >= 0 && text.slice(start,event.end) === label && (!start || /[\s：:，,。；;（(]/u.test(text[start-1]));
+  });
+  const occurrenceLists = entries.map(entry => {
+    const text = normalize(entry.text), found = [], nameSpans = fullNameSpans.filter(span => span.entry === entry);
+    for (const [name, ids] of names) {
+      let index = text.indexOf(name);
+      while (index >= 0) {
+        found.push({ position: index, end: index + name.length, trigger: name, ids: [...ids], entry });
+        index = text.indexOf(name, index + Math.max(1, name.length));
+      }
+    }
+    const complete = found.filter(value => !found.some(other => other !== value && other.position <= value.position && other.end >= value.end && other.end - other.position > value.end - value.position))
+      .sort((left, right) => left.position - right.position || right.end - left.end);
+    allOccurrenceLists.push(complete);
+    return complete.filter(event => {
+      const spans = nameSpans.filter(span => span.position <= event.position && span.end >= event.end);
+      if (!spans.length || explicitPath(event,text)) return true;
+      const standalone = surfaceCandidates && spans.every(span => span.position === event.position && span.end === event.end)
+        && (!event.position || /[\s：:，,。；;（(]/u.test(text[event.position-1]))
+        && (event.end === text.length || /[\s，,。；;）)]/u.test(text[event.end]));
+      if (standalone) event.placeAdminIds = new Set(spans.filter(span => span.item?.nameSurfaceVersion === 1).map(span => span.item.adminNodeId).filter(Boolean));
+      return standalone;
+    });
+  });
+  const advance = (context, event) => {
+    let ids = event.ids;
+    if (context?.ids.length === 1 && event.placeAdminIds?.has(context.ids[0]) && !ids.includes(context.ids[0])) return context;
+    if (context && ids.length === 1) {
+      const narrower = context.ids.filter(id => id !== ids[0] && pathFor(id).includes(ids[0]));
+      if (narrower.length) return { ids: narrower, evidence: context.evidence };
+    }
+    if (ids.length > 1 && context?.ids.length === 1) {
+      for (const ancestor of [...pathFor(context.ids[0])].reverse()) {
+        if (!administrativeKinds.has(nodes.get(ancestor)?.kind)) continue;
+        const compatible = ids.filter(id => pathFor(id).includes(ancestor));
+        if (compatible.length) { ids = compatible; break; }
+      }
+    }
+    ids = ids.filter(id => !ids.some(other => other !== id && pathFor(other).includes(id)));
+    return { ids, evidence: event };
+  };
+  const ends = [];
+  const isLocationBoundary = entry => entry.hasPriorityTags && entry.locationBoundary != null;
+  const addressNumber = /(?:\d{1,4}|[一二三四五六七八九十百〇零]{1,5})\s*(?:丁目|番(?:地|号)?|[-‐−]\s*\d)/u;
+  let context = null;
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (isLocationBoundary(entry)) context = null;
+    for (const event of occurrenceLists[index]) {
+      context = advance(context, event);
+    }
+    ends[index] = context;
+  }
+  const hardBoundaries = new Set(entries.filter((entry, index) => {
+    if (!isLocationBoundary(entry)) return false;
+    const field = normalize(entry.locationBoundary);
+    const start = normalize(entry.text).lastIndexOf(field);
+    const events = occurrenceLists[index].filter(event => event.position >= start && event.end <= start + field.length);
+    if (!events.length) return true;
+    let remainder = field;
+    for (const event of events.slice().reverse()) {
+      remainder = remainder.slice(0, event.position - start) + ' '.repeat(event.end - event.position) + remainder.slice(event.end - start);
+    }
+    return /[\p{L}\p{N}]/u.test(remainder) && !addressNumber.test(remainder);
+  }));
+  return {
+    isHardLocationBoundary: entry => hardBoundaries.has(entry),
+    isAdministrativeFragment(entry, start, end) {
+      return occurrenceLists[entries.indexOf(entry)]?.some(event =>
+        event.position <= start && event.end >= end && (event.position < start || event.end > end));
+    },
+    isAddressFragment(entry, start, end) {
+      const text = normalize(entry.text);
+      const clauseStart = text.slice(0, start).search(/[^。！？!?；;\n]*$/u);
+      const clauseEnd = text.slice(end).search(/[。！？!?；;\n]/u);
+      const tail = text.slice(end, clauseEnd < 0 ? undefined : end + clauseEnd);
+      if (tail.trimStart().search(addressNumber) !== 0) return false;
+      return occurrenceLists[entries.indexOf(entry)]?.some(event => event.position >= clauseStart && event.end <= start);
+    },
+    activeContext() {
+      if (!context || context.ids.length !== 1) return null;
+      const node = nodes.get(context.ids[0]);
+      if (!node) return null;
+      const pathNodes = pathFor(node.id).map(key => nodes.get(key)).filter(Boolean);
+      const label = pathNodes.filter(value => administrativeKinds.has(value.kind)).map(displayName).filter(Boolean).filter((value, index, list) => !index || value !== list[index - 1]).join(' ');
+      const regionCode = node.regionCode || pathNodes.map(n => n.regionCode || String(n.id).match(/^admin:(\d{2})(?:\d{3})?$/)?.[1]).find(Boolean) || null;
+      return {
+        id: node.id,
+        name: label || displayName(node),
+        kind: node.kind,
+        type: '行政区',
+        isAdministrative: true,
+        regionCode,
+        adminNodeId: node.id,
+        adminPath: pathNodes.map(n => n.id),
+        evidence: context.evidence ? { trigger: context.evidence.trigger, source: context.evidence.entry?.source, historyIndex: context.evidence.entry?.historyIndex || 0 } : null,
+      };
+    },
+    pair(entity, entry, position, end, match = {}) {
+      if (!identities.has(entity)) identities.set(entity, placeAdministrativeIdentity(entity, data));
+      const identity = identities.get(entity), index = entries.indexOf(entry);
+      if (!identity) return { matched: false, reason: 'place_administration_missing', administrativeId: null };
+      const text = normalize(entry.text), pathIds = new Set(identity.path.map(node => node.id));
+      const inside = match.triggerTier === 'full' ? (allOccurrenceLists[index] || []).filter(event => event.position >= position && event.end <= end) : [];
+      const locatedLeaf = inside.find(event => {
+        if (event.trigger.length < 2 || !event.ids.includes(identity.id)) return false;
+        const before = text.slice(position, event.position), after = text.slice(event.end, end);
+        const branchSuffix = /^\s*(?:分店|支店|店)(?:$|[\s（）()·・-])/u.test(after);
+        const separated = (!before || /[\s（）()·・/：:]$/u.test(before)) && (!after || /^[\s（）()·・/：:]/u.test(after));
+        const registered = (entity.locationComposite?.qualifiers || []).some(value => normalize(value).includes(event.trigger));
+        const parent = inside.some(other => other.end <= event.position && other.ids.some(id => id !== identity.id && pathIds.has(id)));
+        return branchSuffix || separated || registered || parent;
+      });
+      // LJ-AUTO-LOCATION-WORDS: accept administrative evidence on either side of a registered place name.
+      let selected = ends[index];
+      if (locatedLeaf) {
+        const embedded = inside.reduce((state, event) => advance(state, event), null);
+        const lastIndependent = occurrenceLists[index].at(-1);
+        if (embedded.ids.length === 1 && embedded.ids[0] === identity.id && (!lastIndependent || lastIndependent.position < end)) selected = embedded;
+      }
+      for (let newer = index - 1; newer >= 0; newer--) {
+        const latest = ends[newer];
+        if (hardBoundaries.has(entries[newer])) {
+          return { matched: false, reason: 'newer_administrative_context', administrativeId: identity.id, evidence: latest?.evidence || null };
+        }
+        if (!occurrenceLists[newer].length) continue;
+        if (latest.ids.length !== 1 || !pathIds.has(latest.ids[0]) ||
+          (selected && !selected.ids.some(id => pathIds.has(id)))) {
+          return { matched: false, reason: 'newer_administrative_context', administrativeId: identity.id, evidence: latest.evidence };
+        }
+        if (latest.ids[0] === identity.id) selected = latest;
+      }
+      if (!selected) return { matched: false, reason: 'administrative_context_missing', administrativeId: identity.id };
+      if (selected.ids.length !== 1) return { matched: false, reason: 'administrative_context_ambiguous', administrativeId: identity.id, evidence: selected.evidence };
+      return { matched: selected.ids[0] === identity.id, reason: selected.ids[0] === identity.id ? 'administrative_pair' : 'administrative_context_mismatch',
+        administrativeId: identity.id, administrativeLabel: identity.label, evidence: selected.evidence };
+    },
+  };
+}
