@@ -6,10 +6,11 @@ import { positionOnSheet } from './board-coordinates.js';
 
 // The Japanese result is kept across reloads under the program version (validatePlacement in bootstrap.js),
 // so a change to what this returns for the same files and packs needs a new manifest version.
-export async function resolveMapContent(board, { baseData, baseUrl, fetcher, packSnapshot }) {
-  const terrain = board.id === 'japan' ? createCatalog({ baseData, baseUrl, fetcher, packSnapshot }) : null;
+export async function resolveMapContent(board, { baseData, baseUrl, fetcher, packSnapshot, startupThread }) {
+  const terrain = board.id === 'japan' ? createCatalog({ baseData, baseUrl, fetcher, packSnapshot, startupThread }) : null;
   const groups = new Map((board.groups || []).map((row) => [row.id, row]));
   const places = new Map((board.places || []).map((row) => [row.id, row]));
+  let composed = false;
   try {
     const index = await terrain?.loadIndex();
     if (terrain) {
@@ -35,7 +36,7 @@ export async function resolveMapContent(board, { baseData, baseUrl, fetcher, pac
       canProject: positionOnSheet,
     });
     if (!positions.valid) throw new Error(positions.errors.map(issue => issue.message).join('\n'));
-    if (terrain) return { board, content };
+    if (terrain) { composed = true; return { board, content }; }
     for (const id of content.withdrawnIds) {
       groups.delete(id);
       places.delete(id);
@@ -43,6 +44,6 @@ export async function resolveMapContent(board, { baseData, baseUrl, fetcher, pac
     for (const row of content.places) (groups.has(row.id) ? groups : places).set(row.id, row);
     return { board: { ...board, groups: [...groups.values()], places: [...places.values()] }, content };
   } finally {
-    terrain?.destroy();
+    terrain?.destroy(composed ? startupThread : null);
   }
 }

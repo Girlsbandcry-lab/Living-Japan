@@ -130,12 +130,13 @@ async function reset(ticket) {
   if (exited || ticket !== runNumber) { temporary.destroy(); return false; }
   bridge = temporary;
   await bridge.open();
-  const frame = await waitForWorkflow(() => document.querySelector('#living-japan-shell iframe'), '打开演示页面');
+  const activeFrame = () => document.querySelector('#living-japan-shell iframe:not([hidden])');
+  const frame = await waitForWorkflow(activeFrame, '打开演示页面');
   await waitForWorkflow(() => frame.contentWindow?.LivingJapanView && !frame.contentDocument.getElementById('ljLoading'), '载入演示界面');
   if (exited || ticket !== runNumber) return false;
   protect(frame.contentDocument);
   frame.addEventListener('load', () => { if (frame.contentDocument) protect(frame.contentDocument); });
-  driver = createWorkflowDriver({ bridge, getView: () => ({ ...frame.contentWindow.LivingJapanView, uiDocument: frame.contentDocument }), hostDocument: document, context, showIllustration });
+  driver = createWorkflowDriver({ bridge, getView: () => { const current = activeFrame(); return { ...current.contentWindow.LivingJapanView, uiDocument: current.contentDocument }; }, hostDocument: document, context, showIllustration });
   window.workflowDemo = { bridge, fixture, get driver() { return driver; }, get progress() { return { chapterIndex, stepIndex, busy, practice: Boolean(practice), pendingAction, completed, playing, role }; }, go };
   renderSize();
   return true;
@@ -389,7 +390,7 @@ function markDone(target) {
   currentTarget = target || null;
   const passages = chapters[chapterIndex].steps[stepIndex].passages;
   if (passages) {
-    const pre = target?.matches('pre') ? target : document.querySelector('#living-japan-shell iframe')?.contentDocument.querySelector('.check11-reading pre,.lj-diagnostic-reading pre');
+    const pre = target?.matches('pre') ? target : document.querySelector('#living-japan-shell iframe:not([hidden])')?.contentDocument.querySelector('.check11-reading pre,.lj-diagnostic-reading pre');
     if (!pre) throw new Error('本步的提示词全文还没有打开。');
     showPassages(pre, passages);
   } else if(target&&!workflowTargetRect(target,document))target.scrollIntoView({block:'nearest',inline:'nearest'});

@@ -9,6 +9,7 @@ import { deduplicateMapPoints, sameMapPoint } from './map-point-dedup.js';
 import { mapLevelPolicy, mapPointRole, mapRolePriority, capitalRailLevel, capitalRailVisible, capitalRailWidth, capitalPointPriority, capitalAnchorVisible, capitalEmphasizedVisible, capitalStationLineCount, capitalStationLabelVisible, capitalClusterThreshold, capitalZoomBand, CAPITAL_ZOOM_BANDS, CAPITAL_MAX_SCALE, CAPITAL_AREA_SUFFIX } from './map-levels.js';
 import { isLivingArea, livingAreaMapVisible, navigationCoordinates } from './living-area-map.js';
 import { isHiddenPlace } from './place-hidden.js';
+import { favoriteStarPoints, favoriteStarInnerRadius } from './favorite-star.js';
 
 const categoryColors = Object.fromEntries([
   [['食', '面', '摊'], '#b85c28'],
@@ -122,13 +123,7 @@ function roundedBox(ctx, left, top, right, bottom, radius = 5) {
   ctx.quadraticCurveTo(left, bottom, left, bottom - r); ctx.lineTo(left, top + r); ctx.quadraticCurveTo(left, top, left + r, top); ctx.closePath();
 }
 // LJ-MAP-FAVORITE-GOLD-20261129
-const starInnerRadius = 0.44;
-const starFootRoot = starInnerRadius * Math.cos(Math.PI / 5);
-const favoriteStarPoints = Array.from({ length: 10 }, (_, index) => {
-  const angle = -Math.PI / 2 + index * Math.PI / 5;
-  const radius = index % 2 ? starInnerRadius : 1;
-  return [Math.cos(angle) * radius, Math.sin(angle) * radius];
-});
+const starFootRoot = favoriteStarInnerRadius * Math.cos(Math.PI / 5);
 
 function paintStar(ctx, x, y, radius, strokeWidth, palette) {
   ctx.save();
@@ -153,7 +148,7 @@ function capitalGroup(entity) {
 }
 
 // LJ-NATIONAL-MAP-01: canvas viewport; selection and name append are separate actions.
-export function createNationalMap(container, { catalog, interactionViewport, getLivingAreaFrame = () => null, onSelect = () => {}, onAppend = () => {}, onEmptyClick = () => {}, onError = () => {}, onViewChange = () => {}, onPickPosition = () => {}, onDeselect = null, getPickObstacles = () => [] } = {}) {
+export function createNationalMap(container, { catalog, interactionViewport, viewportScope = 'map-viewport', preparationSize, getLivingAreaFrame = () => null, onSelect = () => {}, onAppend = () => {}, onEmptyClick = () => {}, onError = () => {}, onViewChange = () => {}, onPickPosition = () => {}, onDeselect = null, getPickObstacles = () => [] } = {}) {
   if (!container || !catalog) throw new Error('地图缺少容器或资料目录');
   const canvas = container.ownerDocument.createElement('canvas');
   canvas.setAttribute('aria-label', 'Living Japan 地图，可拖动、缩放和选择地点');
@@ -172,6 +167,7 @@ export function createNationalMap(container, { catalog, interactionViewport, get
     map={...map,railways};
   }
   let selected = null, route = [null, null], routeEstimate = null, visible = [], roads = [], dead = false, regionEpoch = 0, viewEpoch = 0, pendingRefresh = null, frame = null;
+  let layoutActive = true, refreshOnReturn = false;
   let presentationAnchors = new Map(), anchorPairs = new Map();
   const renderedRegionIds = new Set();
   // LJ-DISTRICT-LABELS-20261031: readable district names share one anchor slot and last four zoom steps beyond ordinary street detail.
@@ -1381,7 +1377,7 @@ export function createNationalMap(container, { catalog, interactionViewport, get
     dragPreview = { center: [...paintedView.center], rect: canvas.getBoundingClientRect() };
     canvas.style.willChange = 'transform';
     clearRefreshTimer();
-    ++viewEpoch; catalog.cancelViewport?.('map-viewport'); readingView = null;
+    ++viewEpoch; catalog.cancelViewport?.(viewportScope); readingView = null;
   }
   function endDragPreview(commit = false) {
     if (!dragPreview) return false;
@@ -1398,7 +1394,7 @@ export function createNationalMap(container, { catalog, interactionViewport, get
     canvas.style.transform = `translate(${x}px, ${y}px)`;
   }
   function schedule(previewOnly = false) {
-    if (dead) return;
+    if (dead || !layoutActive) return;
     if (frame != null) { if (previewOnly || !framePreview) return; frameCancel(frame); }
     framePreview = previewOnly; frame = frameRequest(previewOnly ? paintDragPreview : render);
   }
@@ -1491,13 +1487,14 @@ export function createNationalMap(container, { catalog, interactionViewport, get
   async function refresh() {
     clearRefreshTimer();
     wheelActive = false;
+    if (!layoutActive) { refreshOnReturn = true; return; }
     if (!map || dead) return;
     if (touches.size) { refreshDeferred = true; return; }
     const epoch = ++viewEpoch, region = code, rect = bounds();
     readingView = epoch;
     try {
       if (mode === 'schem' && map.schematic) {
-        catalog.cancelViewport?.('map-viewport');
+        catalog.cancelViewport?.(viewportScope);
         const presentation = map.presentation || {}, landmarkIds = new Set(presentation.schematicLandmarkIds || []);
         const anchors = [...(presentation.regions || []), ...(presentation.featured || []).filter(row => landmarkIds.has(row.id))].map(row => ({ ...(row.mapRole === 'region' ? catalog.schematicEntity?.(row.id, row) || row : catalog.get?.(row.id) || row), mapRole: row.mapRole, canonicalIndexOnly: row.mapRole !== 'region' }));
         visible = [...anchors, ...map.schematic.stations.map(s => { const fallback = { id: s.id, legacyPlaceId: s.id, name: s.name, type: '车站', coordinates: { x: s.x, y: s.y } }; return catalog.schematicEntity?.(s.id, fallback) || fallback; })]; roads = []; schedule(); return;
@@ -1505,7 +1502,7 @@ export function createNationalMap(container, { catalog, interactionViewport, get
       const capital = map.capitalRailVersion === 1, limit = capital ? capitalZoomBand(scale) >= 5 ? 4000 : 1200 : detail === 'detailed' ? 1000 : detail === 'fine' ? 700 : 350;
       const priorityIds = capital ? [...new Set([...favoritePlaceIds, ...bodyPlaceIds])] : [];
       const favoriteIds = capital ? [...favoritePlaceIds] : [];
-      const result = await catalog.viewport(region, rect, { detail, mode, focusRegionCode, scale, pointVisibility, requestScope: 'map-viewport', limit, ...(capital && priorityIds.length ? { priorityIds } : {}), ...(capital && favoriteIds.length ? { favoriteIds } : {}) });
+      const result = await catalog.viewport(region, rect, { detail, mode, focusRegionCode, scale, pointVisibility, requestScope: viewportScope, limit, ...(capital && priorityIds.length ? { priorityIds } : {}), ...(capital && favoriteIds.length ? { favoriteIds } : {}) });
       if (dead || epoch !== viewEpoch || region !== code) return;
       const groupsWanted = await prepareFacilityGroups(result, epoch);
       if (dead || epoch !== viewEpoch || region !== code) return;
@@ -1518,10 +1515,11 @@ export function createNationalMap(container, { catalog, interactionViewport, get
   }
   function getView() { return { regionCode: code, center: [...center], scale, detail, mode, selectedId: selected?.id || null, outlineId: outline?.id || null, ...(outline?.livingArea ? {outlineKind: 'livingArea'} : {}) }; }
   function changed(draw = true, delay = 100, eventTime = performance.now()) {
+    if (!layoutActive) { refreshOnReturn = true; return; }
     hideCapitalPickList();
     ++viewEpoch; if (map && hasSize) onViewChange(getView()); if (draw) schedule(Boolean(dragPreview));
     clearRefreshTimer();
-    if (readingView !== null) { catalog.cancelViewport?.('map-viewport'); readingView = null; }
+    if (readingView !== null) { catalog.cancelViewport?.(viewportScope); readingView = null; }
     if (touches.size) { refreshDeferred = true; return; }
     if (delay === null || !map) return;
     if (delay === 0) return refresh();
@@ -1529,10 +1527,13 @@ export function createNationalMap(container, { catalog, interactionViewport, get
     pendingRefresh = setTimeout(refresh, Math.max(0, delay - elapsed));
   }
   function resize() {
-    const box = container.getBoundingClientRect(); if (!(box.width > 0 && box.height > 0)) return;
+    if (!layoutActive) return;
+    const liveBox = container.getBoundingClientRect();
+    const box = liveBox.width && liveBox.height ? liveBox : preparationSize?.();
+    if (!(box?.width > 0 && box.height > 0)) return;
     const ratio = Math.min(globalThis.devicePixelRatio || 1, 2);
     const upper = interactionViewport && interactionViewport.parentElement === container.parentElement ? interactionViewport.getBoundingClientRect() : null;
-    const nextViewportHeight = upper?.width > 0 && upper.height > 0 ? upper.height : box.height;
+    const nextViewportHeight = box.viewportHeight ?? (upper?.width > 0 && upper.height > 0 ? upper.height : box.height);
     if (hasSize && width === box.width && height === box.height && viewportHeight === nextViewportHeight && canvas.width === Math.round(width * ratio) && canvas.height === Math.round(height * ratio)) return;
     endDragPreview(); paintedView = null;
     width = box.width; height = box.height; viewportHeight = nextViewportHeight; hasSize = true;
@@ -1791,7 +1792,7 @@ export function createNationalMap(container, { catalog, interactionViewport, get
       favoritePlaceIds = nextFavorites; bodyPlaceIds = nextBodies;
       if (!map || map.capitalRailVersion !== 1) { schedule(); return; }
       ++viewEpoch; clearRefreshTimer();
-      if (readingView !== null) { catalog.cancelViewport?.('map-viewport'); readingView = null; }
+      if (readingView !== null) { catalog.cancelViewport?.(viewportScope); readingView = null; }
       schedule(); refresh();
     },
     setPositionPick(value,position=null){positionPicking=Boolean(value);pickedPosition=position;lastTouch=null;cancelDeselect();if(positionPicking){releaseLivingFocus();if(!geographicView())setMode('detail');}canvas.style.cursor=positionPicking?'crosshair':'grab';endDragPreview();schedule();},
@@ -1808,6 +1809,21 @@ export function createNationalMap(container, { catalog, interactionViewport, get
     setRoute(origin, destination, estimate = null) { route = [origin, destination]; routeEstimate = estimate; schedule(); }, zoom, fit,
     setDetail(value) { const names = { 0: 'overview', 1: 'standard', 2: 'fine', 3: 'detailed' }; detail = names[value] || (['overview', 'standard', 'fine', 'detailed'].includes(value) ? value : 'standard'); changed(); },
     getView,
+    suspendLayout() {
+      layoutActive = false;
+      refreshOnReturn ||= readingView !== null || pendingRefresh !== null;
+      ++viewEpoch; clearRefreshTimer(); cancelDeselect();
+      if (readingView !== null) { catalog.cancelViewport?.(viewportScope); readingView = null; }
+      if (frame !== null) { frameCancel(frame); frame = null; }
+      observer?.disconnect();
+    },
+    activateLayout() {
+      layoutActive = true;
+      observer?.observe(container); if (interactionViewport) observer?.observe(interactionViewport);
+      resize();
+      if (refreshOnReturn || pendingRefresh !== null) { refreshOnReturn = false; return refresh(); }
+    },
+    paintLayout() { if (frame !== null) { frameCancel(frame); frame = null; } render(); },
     async setView(value) {
       endDragPreview(); releaseLivingFocus();
       const ticket = ++locateEpoch;

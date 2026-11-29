@@ -1,4 +1,5 @@
 import { administrativePlaceGroupId } from '../src/living-area-expansion.js';
+import { favoriteStarIcon } from '../src/favorite-star.js';
 import { $, $$, esc, button } from './dom.js';
 import { createBrowseHistory } from '../src/browse-history.js';
 import { ancestorLinks } from './ancestor-links.js';
@@ -99,7 +100,7 @@ export function mountBrowser(ui) {
   function favoriteButton(entity, compact = false) {
     if (!entity?.id || entity.id === top) return '';
     const marked = isFavoritePlace(entity, favoriteIds(), ui.engine.data), label = `${marked ? '取消收藏' : '收藏'}${entity.name || entity.label || ''}`;
-    return `<button type="button" class="lj-button lj-place-favorite${compact ? ' compact' : ''}${marked ? ' is-favorite' : ''}" data-action="browse-favorite" data-id="${esc(entity.id)}" aria-pressed="${marked}" aria-label="${esc(label)}" title="在同级展开宏内优先显示"><span aria-hidden="true">${marked ? '★' : '☆'}</span>${compact ? '' : marked ? '已收藏' : '收藏'}</button>`;
+    return `<button type="button" class="lj-button lj-place-favorite${compact ? ' compact' : ''}${marked ? ' is-favorite' : ''}" data-action="browse-favorite" data-id="${esc(entity.id)}" aria-pressed="${marked}" aria-label="${esc(label)}" title="${esc(label)}">${favoriteStarIcon(marked)}${compact ? '' : marked ? '已收藏' : '收藏'}</button>`;
   }
 
   function hiddenButton(entity) {
@@ -115,9 +116,8 @@ export function mountBrowser(ui) {
       toggleFavoriteInSettings(draft.livingJapanSettings, entity, ui.engine.data);
     });
     await ui.bridge.session.refresh?.();
-    treeOffsets.clear();
-    if (!query) { offset = 0; restoreScroll = 0; }
-    await render({ cachedSearch: true });
+    restoreScroll = scroll?.scrollTop ?? 0;
+    await render({ cachedSearch: true, preserveList: true });
   }
 
   function hasDraft(e) {
@@ -389,12 +389,12 @@ export function mountBrowser(ui) {
       await showRows(result.items, ticket, result);
     } catch (error) { showError(error, ticket); }
   }
-  async function render({ cachedSearch = false, path = null } = {}) {
+  async function render({ cachedSearch = false, path = null, preserveList = false } = {}) {
     if (!list) return; const ticket = ++request;
     try {
       await initialize(); if (ticket !== request) return;
       modifiedPackages = new Set(Object.values(ui.engine.normalizeTextOverrides(ui.bridge.store.read().livingJapanTextOverrides).records).map(r => r.packageId));
-      list.innerHTML = '<div class="lj-empty">正在读取本层资料…</div>';
+      if (!preserveList) list.innerHTML = '<div class="lj-empty">正在读取本层资料…</div>';
       await crumbs(ticket, path); if (ticket !== request) return;
       const entityIds = draftEntityIds();
       if (query) {
@@ -765,7 +765,15 @@ export function mountBrowser(ui) {
           return;
         }
         if (action === 'browse-hidden') { n.disabled = true; try { await ui.setPlaceHidden(e, !isHiddenPlace(e, ui.bridge.store.read().livingJapanSettings?.hiddenPlaceIds, ui.engine.data)); } finally { n.disabled = false; } }
-        if (action === 'browse-favorite') { n.disabled = true; try { await toggleFavorite(e); } finally { n.disabled = false; } }
+        if (action === 'browse-favorite') {
+          const compact = n.classList.contains('compact');
+          const restoreFocus = document.activeElement === n;
+          n.disabled = true;
+          try { await toggleFavorite(e); } finally { n.disabled = false; }
+          if (restoreFocus && document.activeElement === document.body) {
+            $(`[data-action="browse-favorite"][data-id="${CSS.escape(e.id)}"]${compact ? '.compact' : ':not(.compact)'}`)?.focus({ preventScroll: true });
+          }
+        }
         if (action === 'browse-next') { offset += 48; restoreScroll = 0; await render(); }
         if (action === 'browse-prev') { offset = Math.max(0, offset - 48); restoreScroll = 0; await render(); }
         if (action === 'browse-search-next') { offset += 48; restoreScroll = 0; await render({ cachedSearch: true }); }

@@ -45,7 +45,7 @@ export const WORKFLOW_CHAPTERS = [
       step('read', '写进门的场景前，先读读这家店', '这里能看到入口、长桌和座位的安排。地图上的一句话帮你认地点，店铺正文才有这些可以写进故事的细节。', 'place.read', { entity: 'cafe' }),
       step('return', '读完回到会馆看看', '沿着路径点回庭院会馆，还能继续看同一座楼里的另一家店。', 'browse.locate', { entity: 'hall' }),
       step('star', '以后常写这家店，就收藏它', '点「收藏」后，木窗咖啡店在同一层的名单里更好找。故事需要顺带介绍附近同类地点时，也会先选你收藏的，数量仍按你的设置。', 'browse.favorite', { entity: 'cafe', value: true }),
-      step('map-star', '回地图确认这家店已收藏', '示例简图在地点卡片的店名右边显示收藏星。平常用详细地图时，金星也会出现在地点图标的右上角。', 'map.select', { entity: 'cafe' }, { target: '[data-map-title].lj-title-favorite' }),
+      step('map-star', '回地图确认这家店已收藏', '示例简图在地点卡片的店名右边显示收藏星。平常用详细地图时，金星的左下角会贴在地点图标的外圈上。', 'map.select', { entity: 'cafe' }, { target: '[data-map-title].lj-title-favorite' }),
       step('hide', '暂时用不到，可以先把它藏起来', '点「隐藏」以后，地图上少了这个点，这家店自己的介绍也会收起来。回「地区」还能找到它。', 'browse.hidden', { entity: 'cafe', value: true }),
       step('restore', '想再用时，原地打开', '再点一下「已隐藏」，咖啡店就会回到地图，收藏也还在。需要取消收藏时，再点它旁边的星。', 'browse.hidden', { entity: 'cafe', value: false }),
     ],

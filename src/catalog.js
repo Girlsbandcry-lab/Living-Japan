@@ -181,7 +181,10 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     cancelSearch(requestScope, requestVersion);
     return textSearch.start(query, { ...options, requestScope, requestVersion });
   }
-  const viewportJobs = new Map(), viewportVersions = new Map(); let lastViewport = null;
+  // LJ-VIEWPORT-ENVELOPE-20261130: eight recent views share ordered candidates before point deduplication.
+  const viewportJobs = new Map(), viewportVersions = new Map(), recentViews = [];
+  let envelopeHits = 0, pointReuses = 0;
+  const containsBox = (outer, inner) => inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3];
   function cancelViewport(scope, version) {
     if (Number.isFinite(version)) { if (version < (viewportVersions.get(scope) || 0)) return; viewportVersions.set(scope, version); }
     viewportJobs.get(scope)?.abort(); viewportJobs.delete(scope);
@@ -532,7 +535,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     for await (const rows of pointRows(region)) for (const row of rows) if (mapPointId(row) === id) return makeEntity(row, region.code, cats);
     return null;
   }
-  async function viewportRows(code, bounds, { limit = 700, detail = 'standard', mode = 'detail', focusRegionCode, scale = 800 / Math.max(1, bounds[2] - bounds[0]), includeOverlays = true, pointVisibility, editedIds, signal } = {}) {
+  async function viewportRows(code, bounds, { limit = 700, detail = 'standard', mode = 'detail', focusRegionCode, scale = 800 / Math.max(1, bounds[2] - bounds[0]), includeOverlays = true, pointVisibility, editedIds, signal } = {}, previous, memo) {
     const region = await ensure(code), [minX, minY, maxX, maxY] = bounds, result = [], bins = new Set();
     checkViewport(signal);
     const max = Math.min(1200, Math.max(50, limit)), cats = region.raw.poi?.cats || '', visibility = normalizeMapPointVisibility(pointVisibility);
@@ -541,18 +544,21 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     const visiblePoint = row => !region.prioritizedRows?.has(row.id) && (!filtered || isMapPointVisible(row, visibility));
     // LJ-MAP-CLOSE-COMPLETE-20261101: close ultra views keep every eligible point inside the real viewport.
     const completeNearView = region.railStations ? mode === 'ultra' && policy.capitalBand >= 5 : mode === 'ultra' && policy.close;
-    const anchors = [...presentation.regions, ...(policy.featured ? presentation.featured : [])].filter(row => {
+    const displayed = (previous?.displayed || [...presentation.regions, ...(policy.featured ? presentation.featured : [])]).filter(row => {
       const point = projectCoordinates(row.displayAnchorCoordinates || row.coordinates, projection);
       return point && point[0] >= minX && point[0] <= maxX && point[1] >= minY && point[1] <= maxY && (row.mapRole === 'region' || isMapPointVisible(row, visibility));
     });
-    if (region.railStations) anchors.push(...capitalStationAnchors(region.railStations,bounds,mode,scale,region.map.railways));
-    let contextAreas = [];
+    const stations = previous ? previous.stations.filter(station => station.x >= minX && station.x <= maxX && station.y >= minY && station.y <= maxY)
+      : region.railStations ? capitalStationAnchors(region.railStations, bounds, mode, scale, region.map.railways) : [];
+    const anchors = [...displayed, ...stations], contextAreas = [];
+    if (memo) Object.assign(memo, { displayed, stations, mapAnchors: [] });
     if (region.mapAnchors) {
       const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-      for (const anchor of region.mapAnchors) {
+      for (const anchor of previous?.mapAnchors || region.mapAnchors) {
         const area = ['largeArea', 'smallArea'].includes(anchor.mapPriority), b = anchor.livingAreaBounds;
         if (area && b && cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3]) contextAreas.push(anchor);
         const intersects = area && b ? !(b[2] < minX || b[0] > maxX || b[3] < minY || b[1] > maxY) : anchor.x>=minX && anchor.x<=maxX && anchor.y>=minY && anchor.y<=maxY;
+        if (intersects && memo) memo.mapAnchors.push(anchor);
         if (intersects && capitalAnchorVisible(anchor,mode,scale) && isMapPointVisible(anchor,visibility)) anchors.push(anchor);
       }
     } else if (canonical) anchors.push(...await canonical.livingAreas(region.code, bounds, signal));
@@ -562,34 +568,60 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     while ((Math.ceil(spanX / cell) + 2) * (Math.ceil(spanY / cell) + 2) > max) cell *= 2;
     const grid = [Math.floor(minX / cell), Math.floor(minY / cell), Math.floor(maxX / cell), Math.floor(maxY / cell)];
     const scan = [grid[0] * cell, grid[1] * cell, (grid[2] + 1) * cell, (grid[3] + 1) * cell];
+    const intersectsScan = part => !part.bounds || !(part.bounds[2] < scan[0] || part.bounds[0] > scan[2] || part.bounds[3] < scan[1] || part.bounds[1] > scan[3]);
+    const readLocal = region.railStations ? mode === 'ultra' && policy.capitalBand >= 5 : policy.stations || policy.ordinary;
+    const localMode = region.railStations || policy.ordinary ? 'ultra' : 'detail';
+    const spec = specs.get(region.code);
+    let sources;
+    if (memo) {
+      if (canonical) sources = readLocal ? canonical.viewportSources(region.code, scan, localMode) : '';
+      else sources = JSON.stringify([spec.poiParts || [], spec.pbfParts || []].map(parts => parts.filter(intersectsScan).map(part => part.path)));
+    }
+    const samples = memo ? [] : null;
+    let truncated = false;
+    const keep = (x, y, make) => {
+      const row = make();
+      result.push(row);
+      if (samples) samples.push({ x, y, row });
+    };
     const consider = (x, y, make) => {
       if (completeNearView) {
-        if (x >= minX && x <= maxX && y >= minY && y <= maxY) result.push(make());
+        if (x >= minX && x <= maxX && y >= minY && y <= maxY) keep(x, y, make);
         return;
       }
       const gx = Math.floor(x / cell), gy = Math.floor(y / cell);
       if (gx < grid[0] || gx > grid[2] || gy < grid[1] || gy > grid[3]) return;
       const key = `${gx},${gy}`;
       if (bins.has(key)) return; bins.add(key);
-      if (x >= minX && x <= maxX && y >= minY && y <= maxY) result.push(make());
+      if (x >= minX && x <= maxX && y >= minY && y <= maxY) keep(x, y, make);
     };
-    if (canonical) {
-      const readLocal = region.railStations ? mode === 'ultra' && policy.capitalBand >= 5 : policy.stations || policy.ordinary;
-      if (readLocal) await canonical.viewport(region.code, scan, { mode: region.railStations || policy.ordinary ? 'ultra' : 'detail', visible: visiblePoint, consider, signal });
+    // For a sampled view each cell keeps the first candidate even when it lies outside the rectangle.
+    // A changed cell size, changed shard sequence, truncated scan, or legacy regional subquery must run its own selection.
+    const reusePoints = previous?.samples && previous.sources === sources && (completeNearView || previous.cell === cell)
+      && (canonical || region.code !== 'metro' || mode !== 'ultra');
+    if (reusePoints) {
+      pointReuses++;
+      for (const sample of previous.samples) {
+        if (sample.x < minX || sample.x > maxX || sample.y < minY || sample.y > maxY) continue;
+        result.push(sample.row); samples.push(sample);
+      }
+    } else if (canonical) {
+      if (readLocal) await canonical.viewport(region.code, scan, { mode: localMode, visible: visiblePoint, consider, signal });
     } else {
       if (policy.stations) for (const station of region.stations) consider(station.coordinates.x, station.coordinates.y, () => station);
       if (policy.ordinary) {
       for (const store of region.stores) { if (!isMapPointVisible(store, visibility)) continue; const xy = projectCoordinates(store.coordinates, projection); if (xy) consider(...xy, () => store); }
-      for await (const rows of pointRows(region, part => !part.bounds || !(part.bounds[2] < scan[0] || part.bounds[0] > scan[2] || part.bounds[3] < scan[1] || part.bounds[1] > scan[3]))) {
-        for (const row of rows) { if (!isMapPointVisible({ categoryCode: cats[row[2]], subtype: row[7] }, visibility)) continue; consider(row[0], row[1], () => makeEntity(row, region.code, cats)); if (!completeNearView && result.length >= max) break; }
+      for await (const rows of pointRows(region, intersectsScan)) {
+        for (const row of rows) { if (!isMapPointVisible({ categoryCode: cats[row[2]], subtype: row[7] }, visibility)) continue; consider(row[0], row[1], () => makeEntity(row, region.code, cats)); if (!completeNearView && result.length >= max) { truncated = true; break; } }
         if (!completeNearView && result.length >= max) break;
       }
-      for await (const rows of pbfRows(region, part => part.spatial !== false && (!part.bounds || !(part.bounds[2] < scan[0] || part.bounds[0] > scan[2] || part.bounds[3] < scan[1] || part.bounds[1] > scan[3])))) {
-        for (const row of rows) { if (!isMapPointVisible(row, visibility)) continue; const xy = projectCoordinates(row.coordinates, projection); if (xy) consider(...xy, () => pbfEntity(row, region.code)); if (!completeNearView && result.length >= max) break; }
+      for await (const rows of pbfRows(region, part => part.spatial !== false && intersectsScan(part))) {
+        for (const row of rows) { if (!isMapPointVisible(row, visibility)) continue; const xy = projectCoordinates(row.coordinates, projection); if (xy) consider(...xy, () => pbfEntity(row, region.code)); if (!completeNearView && result.length >= max) { truncated = true; break; } }
         if (!completeNearView && result.length >= max) break;
       }
       }
     }
+    if (memo) Object.assign(memo, { cell, sources, samples: truncated ? null : samples });
     let roads = mode === 'ultra' && (maxX - minX) < 250 ? (region.raw.roads || []).filter(r => !r.b || !(r.b[2] < minX || r.b[0] > maxX || r.b[3] < minY || r.b[1] > maxY)).slice(0, 160).map(r => ({ d: r.d, k: r.k })) : [];
     if (index.metroRoadsPath && ['metro', '11', '12', '13', '14'].includes(region.code) && policy.ordinary && maxX - minX < 250) roads = await localRoads(bounds, signal);
     if (!canonical && region.code === 'metro' && mode === 'ultra' && maxX - minX < 900) {
@@ -613,11 +645,23 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       if (Number.isFinite(requestVersion) && requestVersion < (viewportVersions.get(requestScope) || 0)) return empty();
       cancelViewport(requestScope, requestVersion); controller = new AbortController(); viewportJobs.set(requestScope, controller);
     }
-    const key = JSON.stringify([code, bounds, view]);
+    const mode = view.mode ?? 'detail', scale = view.scale ?? 800 / Math.max(1, bounds[2] - bounds[0]);
+    const signature = JSON.stringify([code, mode, view.detail, mapLevelPolicy(mode, scale), view.limit, view.focusRegionCode,
+      view.includeOverlays, normalizeMapPointVisibility(view.pointVisibility), view.editedIds]);
     try {
-      if (lastViewport?.key === key) return lastViewport.value;
-      const value = await viewportRows(code, bounds, { ...view, signal: controller?.signal });
-      checkViewport(controller?.signal); lastViewport = { key, value }; return value;
+      const exact = recentViews.findIndex(item => item.signature === signature && item.scale === scale && item.bounds.every((n, i) => n === bounds[i]));
+      if (exact >= 0) {
+        const [item] = recentViews.splice(exact, 1); recentViews.unshift(item); return item.value;
+      }
+      const previous = recentViews.find(item => item.signature === signature && containsBox(item.bounds, bounds));
+      const memo = { signature, scale, bounds: [...bounds] };
+      memo.value = await viewportRows(code, bounds, { ...view, signal: controller?.signal }, previous, memo);
+      checkViewport(controller?.signal);
+      const used = recentViews.indexOf(previous);
+      if (used >= 0) { recentViews.splice(used, 1); recentViews.unshift(previous); }
+      if (previous) envelopeHits++;
+      recentViews.unshift(memo); if (recentViews.length > 8) recentViews.pop();
+      return memo.value;
     } catch (error) { if (error.name === 'AbortError') return empty(); throw error; }
     finally { if (controller && viewportJobs.get(requestScope) === controller) viewportJobs.delete(requestScope); }
   }
@@ -638,11 +682,13 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     canonicalPeerDetails: (ids, owners) => canonical?.peerDetails(ids, owners) || [],
     canonicalPeerAreaRows: owner => canonical?.peerAreaRows(owner) || [],
     activationCandidates: texts => canonical?.activationCandidates(texts) || [], nearby: (entity, options) => canonical?.nearby(entity, options) || [], cancelViewport,
-    clear() { for (const scope of searchJobs.keys()) cancelSearch(scope); for (const scope of viewportJobs.keys()) cancelViewport(scope); mapSearch?.clear(); textSearch?.clear(); lastViewport = null; canonical?.clear(); areaBoundaries.clear(); cache.clear(); pointCache.clear(); roadCache.clear(); roadsIndexPromise = null; facilityFiles.clear(); landOverviewPromise = null; overlayCache.clear(); overviewSummary = null; }, stats() { return { cachedRegions: [...cache.keys()], pendingRegions: [...pending.keys()], cachedPointBlocks: pointCache.size, cachedOverlayBlocks: overlayCache.size, cachedOverlayBytes: overlayBytes(), cachedOverlayViewBytes: overviewSummary?.bytes || 0, cachedOverviewBytes: overviewSummary?.value.level === 'overview' ? overviewSummary.bytes : 0 }; } };
+    clear() { for (const scope of searchJobs.keys()) cancelSearch(scope); for (const scope of viewportJobs.keys()) cancelViewport(scope); mapSearch?.clear(); textSearch?.clear(); recentViews.length = 0; envelopeHits = 0; pointReuses = 0; canonical?.clear(); areaBoundaries.clear(); cache.clear(); pointCache.clear(); roadCache.clear(); roadsIndexPromise = null; facilityFiles.clear(); landOverviewPromise = null; overlayCache.clear(); overviewSummary = null; }, stats() { return { viewportCacheEntries: recentViews.length, viewportEnvelopeHits: envelopeHits, viewportPointReuses: pointReuses, cachedRegions: [...cache.keys()], pendingRegions: [...pending.keys()], cachedPointBlocks: pointCache.size, cachedOverlayBlocks: overlayCache.size, cachedOverlayBytes: overlayBytes(), cachedOverlayViewBytes: overviewSummary?.bytes || 0, cachedOverviewBytes: overviewSummary?.value.level === 'overview' ? overviewSummary.bytes : 0 }; } };
 }
 
-function workerClient(index, baseUrl, names, packSnapshot, onSearchUpdate, onChunkError) {
-  const worker = new Worker(new URL('./national-worker.js', import.meta.url), { type: 'module', name: 'Living Japan 全国资料' });
+function workerClient(index, baseUrl, names, packSnapshot, onSearchUpdate, onChunkError, startupThread) {
+  const worker = startupThread?.parked || new Worker(new URL('./national-worker.js', import.meta.url), { type: 'module', name: 'Living Japan 全国资料' });
+  if (startupThread) { startupThread.parked = null; startupThread.active = worker; }
+  let closed = false, initialized = false;
   let sequence = 0; const pending = new Map();
   worker.onmessage = ({ data }) => {
     if (data.event === 'map-search-update') { onSearchUpdate(data.update); return; }
@@ -655,8 +701,25 @@ function workerClient(index, baseUrl, names, packSnapshot, onSearchUpdate, onChu
   worker.onerror = event => { for (const p of pending.values()) p.reject(new Error(event.message || '全国资料工作线程发生错误')); pending.clear(); };
   const call = (method, ...args) => new Promise((resolve, reject) => { const id = ++sequence; pending.set(id, { resolve, reject }); worker.postMessage({ id, method, args }); });
   if (packSnapshot) packSnapshot = { files: packSnapshot.files, chunks: packSnapshot.chunks };
-  const ready = call('init', { index, baseUrl: String(baseUrl), ...names, packSnapshot });
-  return { ready, call: async (method, ...args) => { await ready; return call(method, ...args); }, destroy() { worker.terminate(); for (const p of pending.values()) p.reject(new Error('资料已关闭')); pending.clear(); } };
+  const ready = call('init', { index, baseUrl: String(baseUrl), ...names, packSnapshot }).then(() => { initialized = true; });
+  return {
+    ready,
+    async call(method, ...args) {
+      await ready;
+      if (closed) throw new Error('资料已关闭');
+      return call(method, ...args);
+    },
+    destroy(next) {
+      if (closed) return;
+      closed = true;
+      worker.onmessage = worker.onerror = null;
+      if (startupThread?.active === worker) startupThread.active = null;
+      if (next && initialized && !pending.size) next.parked = worker;
+      else worker.terminate();
+      for (const request of pending.values()) request.reject(new Error('资料已关闭'));
+      pending.clear();
+    },
+  };
 }
 
 // LJ-MACRO-PEER-20261119: bounded raw request records are projected against the current save, never retained in the editing graph.
@@ -690,7 +753,7 @@ function requestCache(entryLimit, rowLimit, countRows) {
   };
 }
 
-export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fetch, useWorker = true, packSnapshot, onChunkError, programVersion } = {}) {
+export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fetch, useWorker = true, packSnapshot, onChunkError, programVersion, startupThread } = {}) {
   const entities = new Map(), baselineIds = new Set(), regionViews = new Map(), loaded = new Map();
   const builtinEntities = new Map();
   // LJ-050: Keep readily reloadable catalog records bounded separately from pinned author and administrative rows.
@@ -1071,7 +1134,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const stationNames = buildStationNameRules(baseData);
       if (useWorker && typeof Worker !== 'undefined' && (fetcher === globalThis.fetch || packSnapshot)) {
         const names = { stationNames, placeMetadata: baseData.placeMetadata, metroNames: currentMetroNames() };
-        remote = workerClient(index, String(baseUrl || new URL('../', import.meta.url).href), names, packSnapshot, publishSearchUpdate, onChunkError);
+        remote = workerClient(index, String(baseUrl || new URL('../', import.meta.url).href), names, packSnapshot, publishSearchUpdate, onChunkError, startupThread);
         await remote.ready;
         if (packSnapshot && programVersion) readMemory = createWorkerReadMemory(async () => {
           const version = await programVersion();
@@ -1217,7 +1280,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   }
   const requestDetails = requestCache(64, 8000, row => 1 + (row.related?.length || 0));
   const requestPeers = requestCache(32, 6000, rows => rows.length);
-  const viewportFacilityGroups = requestCache(128, 8000, group => 1 + group.members.length);
+  const viewportFacilityGroups = requestCache(128, 8000, record => 1 + record.group.members.length);
 
   const readCanonical = id => runRemembered('canonicalResolve', id);
   async function resolveRequestPlace(id, readRaw = readCanonical) {
@@ -1252,36 +1315,33 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   // already loaded for the view, then names the members without the building's complete row. That holds for an
   // unedited indexed row only, and only while the directory has as many members as the building counts; every other
   // building is read whole.
-  async function directoryFacilityMembers(id, owner, read) {
-    if (owner?.id !== id || owner.kind !== 'facility' || !owner.adminNodeId || !owner.canonicalIndexOnly || owner.personalEdited || owner.userCreated) return null;
-    await loadIndex();
-    if (withdrawnPlaces.has(id) || authorRows.has(id) || admin.nodes.has(id) || navigation.has(id)) return null;
+  function canUseMemberDirectory(id, owner) {
+    if (owner?.id !== id || owner.kind !== 'facility' || !owner.adminNodeId || !owner.canonicalIndexOnly || owner.personalEdited || owner.userCreated) return false;
+    if (withdrawnPlaces.has(id) || authorRows.has(id) || admin.nodes.has(id) || navigation.has(id)) return false;
     const builtin = originalEntity(id);
-    if (builtin && !builtin.canonicalIndexOnly) return null;
+    return !builtin || builtin.canonicalIndexOnly;
+  }
+  async function directoryFacilityMembers(id, owner, read) {
     const ids = await read('canonicalFacilityMemberIds', id, { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode });
     if (!ids || !editedParents.size) return ids;
     return [...new Set([...ids.filter(child => !editedParents.has(child)), ...(personalChildren.get(id) || [])])];
   }
   async function requestFacilityGroup(id, options = {}) {
-    if (!options.owner) return readFacilityGroup(id, options);
-    // LJ-LAYOUT-FACILITY-CACHE: the same catalog survives layout changes; cache only an exact viewport request.
-    const key = JSON.stringify([supplementVersion, id, options.favoriteIds || [], options.owner]);
-    const cached = viewportFacilityGroups.get(key);
-    if (cached) return cached;
-    const group = await readFacilityGroup(id, options);
-    viewportFacilityGroups.set(key, group);
-    return group;
-  }
-  async function readFacilityGroup(id, options) {
-    const favoriteIds = [...new Set(options.favoriteIds || [])];
-    const {containers: favoriteContainers} = await favoriteMemberContainers(favoriteIds);
+    await loadIndex();
+    const dataRevision = supplementVersion, starsRevision = favoriteRevision;
+    const {containers: favoriteContainers, revision} = await favoriteMemberContainers(options.favoriteIds || []);
     const owner = options.owner;
     const stationOwner = owner?.mapRole === 'station' && owner.capitalFavoriteContainer &&
       (owner.id === id || owner.favoriteStationSections?.some(section => section.place.id === id));
     const markContainer = row => row && (favoriteContainers.get(row.id) === 'facility' || stationOwner && row.id === id)
       ? { ...row, capitalFavoriteContainer: true } : row;
+    const directory = canUseMemberDirectory(id, owner);
+    const key = owner && JSON.stringify([dataRevision, id, starsRevision, revision, Boolean(stationOwner), owner.capitalFavoriteContainer === true,
+      directory ? [owner.adminNodeId, owner.regionCode] : null]);
+    const cached = key && viewportFacilityGroups.get(key);
+    if (cached) return cached.fromOwner ? { ...cached.group, parent: markContainer(owner) } : cached.group;
     const read = owner?.capitalFavoriteContainer === true ? runRemembered : run;
-    const listed = await directoryFacilityMembers(id, owner, read);
+    const listed = directory ? await directoryFacilityMembers(id, owner, read) : null;
     const parent = markContainer(listed ? options.owner : await resolveRequestPlace(id));
     if (parent?.kind !== 'facility' && !(stationOwner && parent?.kind === 'station')) return { parent, members: [], memberIds: [] };
     const ids = listed || [...new Set((parent.related || []).filter(edge => edge.kind === 'contains' && edge.membershipKind === 'facility_member' && edge.id).map(edge => edge.id))];
@@ -1295,20 +1355,23 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       positioned = peers.map(row => row?.canonicalIndexOnly && !row.coordinates && coordinates.has(row.id) ? { ...row, coordinates: coordinates.get(row.id) } : row);
     }
     const members = positioned.map(markContainer);
-    return { parent, members, memberIds: members.map(row => row.id) };
+    const group = { parent, members, memberIds: members.map(row => row.id) };
+    if (key) viewportFacilityGroups.set(key, { group, fromOwner: Boolean(listed) });
+    return group;
   }
   async function requestFacilityGroups(ids, options = {}) {
     const entries = await Promise.all([...new Set(ids)].map(async id => [id, await requestFacilityGroup(id, options)]));
     return new Map(entries);
   }
 
-  let favoriteContainerKey = '', favoriteContainerPromise;
-  const noFavoriteContainers = { containers: new Map(), stationSections: new Map() };
+  let favoriteContainerKey = '', favoriteContainerPromise, membershipRevision = 0;
+  const noFavoriteContainers = { containers: new Map(), stationSections: new Map(), revision: 0 };
   function favoriteMemberContainers(favoriteIds) {
     if (!favoriteIds.length) return noFavoriteContainers;
     const key = JSON.stringify([supplementVersion, [...new Set(favoriteIds)].sort()]);
     if (key === favoriteContainerKey) return favoriteContainerPromise;
     favoriteContainerKey = key;
+    const revision = ++membershipRevision;
     favoriteContainerPromise = (async () => {
       const containers = new Map(), stationSections = new Map(), visited = new Set(), queue = [...new Set(favoriteIds)];
       // LJ-SHARED-STATION-STAR-20261124: an explicitly linked section keeps its own identity and members.
@@ -1370,8 +1433,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
           }
         }
       }
-      return { containers, stationSections };
-    })().catch(() => ({ containers: new Map(), stationSections: new Map() }));
+      return { containers, stationSections, revision };
+    })().catch(() => ({ containers: new Map(), stationSections: new Map(), revision }));
     return favoriteContainerPromise;
   }
 
@@ -1842,5 +1905,5 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     projection: () => index?.projection || {},
     stats: () => ({ mode: remote ? 'worker' : 'inline', entities: entities.size, rawBuiltinEntries: rawBuiltinEntities.size, regions: [...regionViews.keys()] }),
     workerStats: () => run('stats'),
-    destroy() { remote?.destroy(); local?.clear(); requestDetails.clear(); requestPeers.clear(); viewportFacilityGroups.clear(); authorPlaces.clear(); withdrawnPlaces.clear(); authorRows.clear(); authorByRegion.clear(); authorByName.clear(); authorPointTiles.clear(); searchListeners.clear(); loaded.clear(); regionViews.clear(); entities.clear(); builtinEntities.clear(); rawBuiltinEntities.clear(); personalPlaces.clear(); canonicalIds.clear(); resolvedOldIds.clear(); navigation.clear(); groupByRegion.clear(); administrativeIds.length = 0; administrativeChildren.clear(); directGeographicCounts.clear(); facilities.clear(); facilityRegions.clear(); } };
+    destroy(next) { remote?.destroy(next); local?.clear(); requestDetails.clear(); requestPeers.clear(); viewportFacilityGroups.clear(); authorPlaces.clear(); withdrawnPlaces.clear(); authorRows.clear(); authorByRegion.clear(); authorByName.clear(); authorPointTiles.clear(); searchListeners.clear(); loaded.clear(); regionViews.clear(); entities.clear(); builtinEntities.clear(); rawBuiltinEntities.clear(); personalPlaces.clear(); canonicalIds.clear(); resolvedOldIds.clear(); navigation.clear(); groupByRegion.clear(); administrativeIds.length = 0; administrativeChildren.clear(); directGeographicCounts.clear(); facilities.clear(); facilityRegions.clear(); } };
 }

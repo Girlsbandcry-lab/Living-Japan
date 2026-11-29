@@ -140,6 +140,7 @@ export function mountMapSplitter({ page, map, feed, related, route, state, layou
 
   return {
     refresh,
+    useState(next) { state = next; },
     destroy() {
       dead = true;
       if (drag) end({ pointerId: drag.id });
