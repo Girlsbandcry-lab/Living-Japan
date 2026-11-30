@@ -1243,11 +1243,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }).filter(row => row.x >= 0 && row.x <= width && row.y >= 0 && row.y <= viewportHeight);
   }
   function getVisibleSearchCount() { return viewportSearchRows().length; }
-  function collapseExpandedSearch() {
-    if (!expandedSearch) return;
-    expandedSearch = null;
-    schedule();
-  }
   function setHoveredSearchEntity(id) {
     const next = id && searchResults.some(row => row.id === id) ? id : null;
     if (next === hoveredSearchId) return;
@@ -1580,6 +1575,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   // LJ-MAP-TOKYO-HOME-20261031: Tokyo is the subject; nearby Kawasaki and the edges of Yokohama and Chiba remain in the frame.
   function fit(area, delay = 100, avoidControls = false) {
     if (!map) return;
+    if (!area) expandedSearch = null;
     endDragPreview();
     area ||= mode === 'schem' && map.schematic && map.schematic.coordinateSystem !== 'national-projection' ? map.schematic.bounds : code === 'metro' ? [14, -222, 1125, 1077] : map.defaultBounds || map.bounds || [0, 0, 1000, 1000];
     if (!hasSize) { pendingFit = area; pendingFitAvoidControls = avoidControls; return; }
@@ -1852,7 +1848,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       selectLocal(entity);
       if (shouldLocate) return locate(entity);
     },
-    locate, syncSelection, releaseLivingFocus, setMode, setPointVisibility, setSearchResults, setHoveredSearchEntity, getVisibleSearchCount, collapseExpandedSearch, fitSearchResults,
+    locate, syncSelection, releaseLivingFocus, setMode, setPointVisibility, setSearchResults, setHoveredSearchEntity, getVisibleSearchCount, fitSearchResults,
     getSearchBounds: () => geographicView() ? bounds(viewportHeight) : null,
     hasAnchor: entity => isLivingArea(entity) ? Boolean(project(navigationCoordinates(entity)) || catalog.hasLivingAreaBoundaryPart?.(entity)) : Boolean(xy(entity)),
     setReadingFilter(value){if(readingFilter!==value){readingFilter=value;schedule();}},
