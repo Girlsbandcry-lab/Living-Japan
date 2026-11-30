@@ -1,10 +1,11 @@
 import { esc } from './dom.js';
 import { BUILTIN_MATERIAL_CATEGORIES, MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
 import { VENUE_MATERIAL_CATEGORIES } from '../src/venue-material-catalog.js';
-import { normalizeMaterialLibrary, regionPath, inferClimateRegion } from '../src/material-library.js';
-import { canonicalPlaceContext, placeIdentityIds, placeStorageId, personalPlaceRecord } from '../src/place-identities.js';
+import { normalizeMaterialLibrary, regionPath } from '../src/material-library.js';
+import { placeIdentityIds, placeStorageId } from '../src/place-identities.js';
 import { normalizeSearchText } from '../src/search-text.js';
-import { fragmentConditionText } from './material-editor.js';
+import {loadMaterialPreview,renderMaterialPreview,previewClimateRegion} from './material-preview.js';
+export {materialPreviewVersions} from './material-preview.js';
 
 const bindingRoles = new Map(VENUE_MATERIAL_CATEGORIES.map(row => [row.id, row.nodeRole]));
 const outdoorTypeFamilies = new Set(['ex.living-belt', 'ex.commercial-street', 'ex.nightlife-alley', 'ex.center-work', 'ex.residential-district', 'ex.historic-sando', 'ex.parks-gardens', 'ex.streets-bridges', 'ex.waterfront-coast', 'ex.mountains-rural', 'ex.residential', 'ex.commercial', 'ex.nightlife', 'ex.center', 'ex.historic', 'ex.industry', 'ex.open-space', 'ex.streets', 'ex.rural', 'ex.waterfront']);
@@ -94,23 +95,6 @@ export function commitPendingMaterials(draft) {
   state.pending = []; state.view = 'linked'; state.preview = null;
 }
 
-export function materialPreviewVersions(engine, categoryId) {
-  const library = engine.data.materialLibrary;
-  if (!library) return [];
-  const packages = new Map(engine.data.packages.filter(item => item.materialFragmentId).map(item => [item.materialFragmentId, item]));
-  return Object.values(library.fragments).filter(fragment => fragment.categoryId === categoryId)
-    .sort((a, b) => Number(Boolean(b.ownBody)) - Number(Boolean(a.ownBody)))
-    .flatMap(fragment => {
-      const item = packages.get(fragment.id);
-      if (!item) return [];
-      return engine.editableVariantsForPackage(item.id).map(variant => ({
-        ...variant, packageId: item.id, fragment,
-        label: [fragment.ownBody ? '本级正文' : fragment.title, fragment.regionId === '@any' ? '不限地域' : library.regions[fragment.regionId]?.name, variant.calendarSegmentId ? variant.label || variant.calendarSegmentId : ''].filter(Boolean).join(' · '),
-        conditions: fragmentConditionText(library, fragment),
-      }));
-    });
-}
-
 export function placeMaterialsState(draft) {
   return draft.materials ||= { view: 'linked', group: 'ordinary', layer: '', parentId: null, query: '', list: 'browse', page: 0, pending: [], preview: null, positions: {} };
 }
@@ -120,7 +104,7 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
   let climateRequest = 0, climateSave = Promise.resolve();
   const state = () => placeMaterialsState(current());
   const index = () => buildPlaceMaterialIndex(ui.engine.data.materialLibrary?.categories || {}, ui.engine.data.materialLibrary?.isolatedBoard);
-  const key = s => s.view === 'preview' ? `preview:${s.preview.categoryId}:${s.preview.slotKey || ''}` : s.view === 'choose' ? `choose:${s.list}:${s.group}:${s.layer}:${s.parentId || ''}:${s.query}:${s.page}` : 'linked';
+  const key = s => s.view === 'preview' ? `preview:${s.preview.categoryId}` : s.view === 'choose' ? `choose:${s.list}:${s.group}:${s.layer}:${s.parentId || ''}:${s.query}:${s.page}` : 'linked';
 
   function capture(host) {
     const draft = current();
@@ -148,9 +132,7 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
   function currentClimateRegionId(draft) {
     const library = ui.engine.data.materialLibrary;
     if (!library) return '';
-    const entity = draftEntity(draft);
-    const saved = personalPlaceRecord(entity, ui.engine.data, 'climateRegionId');
-    return (saved ? saved.climateRegionId : inferClimateRegion(canonicalPlaceContext(entity, ui.engine.data) || entity, library)) || '';
+    return previewClimateRegion(draftEntity(draft),ui.engine.data);
   }
 
   function saveClimateRegion(draft, nextRegionId) {
@@ -259,13 +241,10 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
     return `<div class="lj-material-picker-tools"><div class="lj-material-search"><label class="lj-sr-only" for="lj-place-material-query">搜索词条名称或分类</label><span>⌕</span><input id="lj-place-material-query" type="search" data-pm-query data-pm-focus="query" placeholder="实时搜索词条名称或分类路径…" value="${esc(s.query)}" autocomplete="off"></div><div class="lj-material-view-tabs" aria-label="选择范围">${button('browse', '分类浏览', `aria-pressed="${s.list === 'browse'}" data-pm-focus="browse"`)}${button('pending', `已勾选 (<span data-pm-pending-count>${s.pending.length}</span>)`, `aria-pressed="${s.list === 'pending'}" data-pm-focus="pending"`)}</div></div><div data-pm-results>${chooserResults(draft)}</div>`;
   }
 
-  function previewMarkup() {
-    const s = state(), p = s.preview, model = index(), row = model.byId.get(p.categoryId), versions = materialPreviewVersions(ui.engine, p.categoryId);
-    const selected = versions.find(v => v.slotKey === p.slotKey) || versions.find(v => v.packageId === p.packageId) || versions[0];
-    p.packageId = selected?.packageId || null; p.slotKey = selected?.slotKey || null;
-    const overrides = ui.engine.normalizeTextOverrides(ui.bridge.store.read().livingJapanTextOverrides);
-    const body = selected ? (overrides.records[selected.slotKey]?.body ?? selected.body ?? '') : '';
-    return `<div class="lj-material-preview-title"><h3>${esc(row?.category.name || p.categoryId)}</h3>${path(row)}</div>${versions.length > 1 ? `<label class="lj-place-label" for="lj-place-material-version">正文版本与适用情况</label><select id="lj-place-material-version" data-pm-version data-pm-focus="version">${versions.map(v => `<option value="${esc(v.slotKey)}" ${v.slotKey === selected?.slotKey ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>` : selected ? `<strong class="lj-material-version-label">${esc(selected.label)}</strong>` : ''}${selected ? `<p class="lj-place-note lj-material-conditions">${esc(selected.conditions)}</p>` : ''}${p.loading ? '<p role="status" class="lj-place-note">正在读取正文…</p>' : p.error ? `<div class="lj-material-empty" role="alert"><strong>正文读取失败</strong><p>${esc(p.error)}</p>${button('retry-preview', '重新读取')}</div>` : `<article class="lj-material-preview-body">${body ? esc(body) : `<span class="lj-meta">${selected ? '此版本暂无独立正文' : '暂无独立正文'}</span>`}</article>`}`;
+  function previewMarkup(draft) {
+    const p=state().preview, row=index().byId.get(p.categoryId);
+    if (p.refreshOnReturn) { p.refreshOnReturn=false; queueMicrotask(()=>{if(current()===draft && state().preview===p)void loadPreview();}); }
+    return path(row)+renderMaterialPreview(p,[currentClimateRegionId(draft)],button);
   }
 
   function markup(draft, locked, restoreControl = '') {
@@ -273,8 +252,8 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
     const placeName = draft.values?.name || draft.snapshot?.values?.name || (draft.isNew ? '新地点' : draft.id);
     if (s.view === 'choose') return { immersive: true, header: `${button('cancel-choice', '‹ 返回已挂列表', 'data-pm-focus="cancel-choice" class="lj-place-back"')}<strong>添加词条 · ${esc(placeName)}</strong>`, content: chooserMarkup(draft), footer: `<span role="status">已勾选 <b data-pm-pending-count>${s.pending.length}</b> 条</span>${button('cancel-choice', '取消')}${button('complete', `完成选择${s.pending.length ? ` (${s.pending.length})` : ''}`, `class="primary" data-pm-complete ${s.pending.length ? '' : 'disabled'}`)}` };
     if (s.view === 'preview') {
-      const content = previewMarkup(), catName = index().byId.get(s.preview.categoryId)?.category.name || s.preview.categoryId;
-      return { immersive: true, header: `${button('back-preview', '‹ 返回', 'data-pm-focus="back-preview" class="lj-place-back"')}<strong>预览词条 · ${esc(catName)}</strong>`, content, footer: `<span>公共词条；「${esc(placeName)}」草稿已保留</span>${s.preview.packageId ? button('edit-material', '在词条页编辑 <span aria-hidden="true">↗</span>', `class="primary lj-cross-jump-primary" ${s.preview.loading ? 'disabled' : ''}`) : button('jump-material', '去词条页查看 <span aria-hidden="true">↗</span>', `data-id="${esc(s.preview.categoryId)}" class="lj-cross-jump-btn"`)}` };
+      const content = previewMarkup(draft), catName = index().byId.get(s.preview.categoryId)?.category.name || s.preview.categoryId;
+      return { immersive: true, header: `${button('back-preview', '‹ 返回', 'data-pm-focus="back-preview" class="lj-place-back"')}<strong>预览词条 · ${esc(catName)}</strong>`, content, footer: `<span>公共词条；「${esc(placeName)}」草稿已保留</span>` };
     }
     return { immersive: false, content: linkedMarkup(draft, locked, restoreControl) };
   }
@@ -298,11 +277,8 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
     const d = current(), s = state(), p = s.preview;
     if (!p) return;
     const request = p.request = (p.request || 0) + 1;
-    const versions = materialPreviewVersions(ui.engine, p.categoryId), selected = versions.find(v => v.slotKey === p.slotKey) || versions[0];
-    p.packageId = selected?.packageId || null; p.slotKey = selected?.slotKey || null;
-    if (!selected) { p.loading = false; p.error = ''; render(); return; }
     p.loading = true; p.error = ''; render();
-    try { await ui.bridge.session.ensureBodies?.([selected.packageId]); }
+    try { p.rows=await loadMaterialPreview(ui,p.categoryId); }
     catch (error) { if (current() === d && s.preview === p && p.request === request) { p.error = error.message || '请重新读取。'; ui.notify('正文读取失败：' + p.error, 'error'); } }
     finally { if (current() === d && s.preview === p && p.request === request) { p.loading = false; render(); } }
   }
@@ -311,7 +287,6 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
     const n = event.target, d = current(), s = state();
     if (n.hasAttribute('data-pm-climate-region')) { await saveClimateRegion(d, n.value); return true; }
     if (n.dataset.pmChoice) { if (d.snapshot.permissions.structure) { togglePendingMaterial(s, d.bindings, n.dataset.pmChoice); render(); } return true; }
-    if (n.hasAttribute('data-pm-version')) { capture(getHost()); s.preview.slotKey = n.value; await loadPreview(); return true; }
     return false;
   }
 
@@ -337,11 +312,11 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
     if (cmd === 'clear-search') { s.query = ''; s.page = 0; }
     if (cmd === 'previous') s.page = Math.max(0, s.page - 1);
     if (cmd === 'next') s.page++;
-    if (cmd === 'preview') { s.preview = { categoryId: id, from: s.view, slotKey: null, packageId: null, loading: false }; s.view = 'preview'; await loadPreview(); return; }
+    if (cmd === 'preview') { s.preview = { categoryId: id, from: s.view, rows: [], loading: false }; s.view = 'preview'; await loadPreview(); return; }
     if (cmd === 'retry-preview') { await loadPreview(); return; }
     if (cmd === 'back-preview') { s.view = s.preview.from; s.preview = null; }
     if (cmd === 'jump-material') { await ui.jumpToPlaceMaterialCategory?.(id, currentClimateRegionId(d)); return; }
-    if (cmd === 'edit-material') { if (s.preview.loading) return; await ui.editPlaceMaterial(s.preview.packageId, s.preview.slotKey); return; }
+    if (cmd === 'edit-material') { if (s.preview.loading) return; if (await ui.editPlaceMaterial(n.dataset.packageId,n.dataset.slotKey)) s.preview.refreshOnReturn=true; return; }
     render();
   }
 

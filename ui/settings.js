@@ -116,7 +116,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   const { store, session, catalog, updates } = ui.bridge;
   const esc = ui.esc;
   const desktop = ui.layout === 'desktop';
-  const mobile = ui.layout === 'mobile';
+  const mobile = !desktop;
   const content = document.getElementById(desktop ? 'set12Content' : 'settingsScroll');
   const tabs = document.getElementById(desktop ? 'set12Tabs' : 'settingsTabs');
   if (!content || !tabs) return { render() {} };

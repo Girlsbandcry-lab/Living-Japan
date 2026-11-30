@@ -6,7 +6,7 @@ export function normalizeSearchText(value) {
 }
 
 export function tokenizeSearchQuery(query) {
-  return [...new Set(normalizeSearchText(query).split(' ').filter(Boolean))];
+  return [...new Set(String(query || '').split(/[\s、,，·・/／]+/u).map(normalizeSearchText).filter(Boolean))];
 }
 
 export const prepareSearchFields = fields => [...new Set((Array.isArray(fields) ? fields : [fields])
@@ -15,6 +15,20 @@ export const prepareSearchFields = fields => [...new Set((Array.isArray(fields) 
 export function matchesSearchFields(fields, query, contextFields = []) {
   const tokens = tokenizeSearchQuery(query);
   return tokens.length > 0 && matchesPreparedSearchFields(prepareSearchFields(fields), tokens, prepareSearchFields(contextFields));
+}
+
+export function canMatchOwn(tokens) {
+  const suffixes = new Map();
+  for (const token of tokens) for (let offset = 1; offset < token.length; offset++) {
+    const suffix = token.slice(offset), first = suffix[0];
+    if (!suffixes.has(first)) suffixes.set(first, new Set());
+    suffixes.get(first).add(suffix);
+  }
+  return fields => fields.some(field => {
+    if (tokens.some(token => field.includes(token))) return true;
+    for (const suffix of suffixes.get(field[0]) || []) if (field.startsWith(suffix)) return true;
+    return false;
+  });
 }
 
 export function matchesPreparedSearchFields(own, tokens, context = []) {

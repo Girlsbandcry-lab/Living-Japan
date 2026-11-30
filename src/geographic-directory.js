@@ -1,3 +1,5 @@
+import {createPlaceRank,displayPlaceName} from './place-ranking.js';
+import {createPagedPlaceOrder} from './paged-place-order.js';
 // LJ-GEO-DIRECTORY: direct geographic edges drive browsing; identities and text stay separate.
 export function createGeographicDirectory({ index, read, lookup = async () => null,
   supplements = async () => [], normalizeNode = value => value,
@@ -39,7 +41,7 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
   }
   function normalize(value) {
     if (!value?.id) return null;
-    const row = normalizeNode({ ...value });
+    const row = displayPlaceName(normalizeNode({ ...value }));
     if (!row?.id) return null;
     aliases.set(value.id, row.id);
     const { body, ...metadata } = row;
@@ -197,19 +199,49 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
     filterCache = { key, revision, ids };
     return ids;
   }
-  async function page(parentId, { offset = 0, limit = 48, entityIds, favoriteIds = [], siblingsOf, administrativeOnly = false } = {}) {
+  // Browse and map relatives each retain one order, shared by paging and locating a row.
+  const lastOrder = new Map();
+  async function orderedMembers(parentId, {entityIds, favoriteIds = [], rankContext, siblingsOf, administrativeOnly = false} = {}) {
     const parentIds = siblingsOf ? (await parents(siblingsOf)).map(row => row.id) : [parentId];
     const owners = (await Promise.all(parentIds.map(id => ensure(id, undefined, true)))).filter(Boolean);
     const included = await allowed(entityIds);
-    offset = Math.max(0, Math.floor(Number(offset) || 0));
-    limit = Math.max(1, Math.floor(Number(limit) || 48));
-    const favorites = new Set(favoriteIds.map(canonicalId));
+    const key = JSON.stringify([owners.map(row => row.id), siblingsOf, administrativeOnly, favoriteIds]);
+    const version = rankContext?.version ?? rankContext;
+    const slot = siblingsOf ? 'siblings' : 'children', previous = lastOrder.get(slot);
+    if (previous?.key === key && previous.revision === revision && previous.version === version && previous.included === included)
+      return previous.order;
+    const buildRevision = revision;
+    const ranker = createPlaceRank({...rankContext, favorites:favoriteIds.length ? favoriteIds.map(canonicalId) : rankContext?.favorites});
     const members = new Set(owners.flatMap(owner => [...(children.get(owner.id) || [])]));
     if (siblingsOf) members.delete(canonicalId(siblingsOf));
-    const entries = [...members].map(id => nodes.get(id)).filter(row => row && (!included || included.has(row.id)) &&
-      (!administrativeOnly || (row.isAdministrative || row.type === '行政区') && !row.isNavigation && !row.browseOnly))
-      .sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)) || compare(a, b));
-    return { items: entries.slice(offset, offset + limit).map(metadata), total: entries.length, offset, hasMore: offset + limit < entries.length };
+    const build = async () => {
+      const byId = new Map(), ordered = createPagedPlaceOrder((a,b) => ranker.compare(a.rank,b.rank) || ranker.natural(a.rank,b.rank));
+      let started = performance.now(), count = 0;
+      for (const id of members) {
+        const row = nodes.get(id);
+        if (!row || included && !included.has(id) ||
+            administrativeOnly && (!(row.isAdministrative || row.type === '行政区') || row.isNavigation || row.browseOnly)) continue;
+        const entry = {id,rank:ranker.prepare(metadata(row))};
+        byId.set(id,entry); ordered.add(entry);
+        if (++count % 16 === 0 && members.size > 128 && performance.now() - started >= 1) {
+          if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+          else await new Promise(resolve => setTimeout(resolve,0));
+          started = performance.now();
+        }
+      }
+      if (revision !== buildRevision) return orderedMembers(parentId,{entityIds,favoriteIds,rankContext,siblingsOf,administrativeOnly});
+      return {ordered,byId};
+    };
+    const order = build();
+    lastOrder.set(slot,{key,revision:buildRevision,version,included,order});
+    try { return await order; }
+    catch (error) { if (lastOrder.get(slot)?.order === order) lastOrder.delete(slot); throw error; }
+  }
+  async function page(parentId, options = {}) {
+    const {ordered} = await orderedMembers(parentId,options);
+    const offset = Math.max(0, Math.floor(Number(options.offset) || 0));
+    const limit = Math.max(1, Math.floor(Number(options.limit) || 48));
+    return {items:ordered.slice(offset,offset+limit).map(entry => metadata(nodes.get(entry.id))), total:ordered.size, offset, hasMore:offset+limit<ordered.size};
   }
   let lastSubtree;
   async function descendantScope(id) {
@@ -257,7 +289,7 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
     await init();
     return await walk(canonicalId(id), preferred, new Set()) || [];
   }
-  async function locate(id, { pageSize = 48, entityIds, pathIds, favoriteIds = [] } = {}) {
+  async function locate(id, { pageSize = 48, entityIds, pathIds, favoriteIds = [], rankContext } = {}) {
     const row = await ensure(id), unavailable = { status: 'unavailable', parentId: null, offset: 0, pathIds: [], entryId: row?.id || id };
     if (!row) return unavailable;
     const included = await allowed(entityIds);
@@ -265,8 +297,9 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
     const chain = await path(row.id, { pathIds });
     if (!chain.length) return unavailable;
     const container = chain.slice(0, -1), parentId = container.at(-1)?.id || rootId;
-    const siblings = await page(parentId, { entityIds, favoriteIds, limit: Number.MAX_SAFE_INTEGER });
-    const position = siblings.items.findIndex(item => item.id === row.id);
+    const siblings = await orderedMembers(parentId, {entityIds, favoriteIds, rankContext});
+    const entry = siblings.byId.get(row.id);
+    const position = entry ? siblings.ordered.indexOf(entry) : -1;
     if (position < 0) return { ...unavailable, status: included ? 'filtered' : 'unavailable' };
     const size = Math.max(1, Math.floor(Number(pageSize) || 48));
     return { status: 'found', parentId, offset: Math.floor(position / size) * size,

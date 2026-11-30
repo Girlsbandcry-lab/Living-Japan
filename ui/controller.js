@@ -18,7 +18,8 @@ import { readThemePreference } from '../src/ui-preferences.js';
 import { interfaceMode, showInterfaceMode, changeInterfaceMode } from './interface-mode.js';
 
 // LJ-EXT-VIEW: the approved three layouts share the same live state and operations.
-const bridge=parent.LivingJapanBridge, layout=document.body.dataset.layout;
+const bridge=parent.LivingJapanBridge, layout=window.frameElement?.dataset.layout || document.body.dataset.layout;
+document.body.dataset.windowLayout=layout;
 const pageIds={map:'ljMapPage',region:'ljLocationsPage',package:'ljPackagesPage',diagnostic:'ljDiagnosticsPage',settings:'ljSettingsPage'};
 const pageLabels={'地图':'map','地点':'region','地区':'region','资料':'package','词条':'package','检查':'diagnostic','诊断':'diagnostic'};
 const layoutButton='button[title^="切换横版"],button[title="切换到横版"]';

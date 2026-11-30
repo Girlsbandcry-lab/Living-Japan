@@ -1,4 +1,5 @@
 import { createGeographicDirectory } from './geographic-directory.js';
+import {createPlaceRank,displayPlaceName} from './place-ranking.js';
 import { spatialParentIds } from './map-document-composition.js';
 import { matchesSearchFields, normalizeSearchText } from './search-text.js';
 import { createTextSearchSession } from './text-search-session.js';
@@ -77,7 +78,7 @@ export function createBoardCatalog(board, {data} = {}) {
 
     rows = new Map([[rootId,root]]);
     for (const [id,source] of sources) {
-      const e = normalizeSurfacePlaceEntity(applyPlaceEdit(source, state));
+      const e = displayPlaceName(normalizeSurfacePlaceEntity(applyPlaceEdit(source, state)));
       const declared = spatialParentIds(e);
       const candidates = declared.length || Object.hasOwn(e,'parentId') ? declared : e.containedBy || [];
       const parents = candidates.filter(pid => sources.has(pid) && pid !== e.id);
@@ -133,6 +134,7 @@ export function createBoardCatalog(board, {data} = {}) {
         data.boardFolderRegions = regions;
       }
     }
+    for(const row of rows.values())for(const ref of row.parents||[]){const parent=rows.get(ref.id);if(parent)parent.hasChildren=true;}
     graph = createGeographicDirectory({index:{}, rootId, read:async()=>[], lookup:async id=>rows.get(id), supplements:async()=>[...rows.values()]});
     return true;
   }
@@ -142,10 +144,14 @@ export function createBoardCatalog(board, {data} = {}) {
     const allowed = entityIds && new Set(entityIds);
     const matched = Array.from(rows.values()).filter(e => {
       if (e.id === rootId || (allowed && !allowed.has(e.id))) return false;
-      const parent = rows.get(e.parentId);
-      // Archival originalName NEVER participates in search; surfaceName + searchAliases + smart glyph/accent folding do.
       const ownFields = [surfaceNameOf(e), ...registeredAliasesOf(e), e.displayType, e.type, e.subtype];
-      const contextFields = parent && parent !== root ? [surfaceNameOf(parent), ...registeredAliasesOf(parent)] : [];
+      const contextFields=[],seen=new Set([e.id]);
+      const pending=[...(e.parents || [])];
+      while(pending.length){
+        const parent=rows.get(pending.pop().id);
+        if(!parent || parent===root || seen.has(parent.id))continue;
+        seen.add(parent.id);contextFields.push(surfaceNameOf(parent),...registeredAliasesOf(parent));pending.push(...(parent.parents||[]));
+      }
       return matchesSearchFields(ownFields, query, contextFields);
     });
     if (exactFirst && query) {
@@ -165,6 +171,29 @@ export function createBoardCatalog(board, {data} = {}) {
     return matched;
   }
 
+  let rankSource,rankStamp,rankSignature,rankVersion=0,rankCache={};
+  function rankingContext(){
+    const stamp=revision+'/'+(rankSource?.version() || 0);
+    if(rankStamp!==stamp){
+      rankStamp=stamp;
+      const data=rankSource?.read() || {},signature=JSON.stringify([revision,data]);
+      if(signature===rankSignature)return rankCache;
+      rankSignature=signature;
+      rankCache={...data,version:++rankVersion};
+      for(const [ids,field] of [['favorites','favoriteContainers'],['bodies','bodyContainers']]){
+        const parents=new Set(), pending=[...(rankCache[ids] || [])];
+        while(pending.length){
+          const row=rows.get(pending.pop());
+          for(const ref of row?.parents || []){
+            if(ref.id===rootId || parents.has(ref.id))continue;
+            parents.add(ref.id);pending.push(ref.id);
+          }
+        }
+        rankCache[field]=[...parents];
+      }
+    }
+    return rankCache;
+  }
   const notify = e => callbacks.get(e.requestScope)?.(e);
   const text = createTextSearchSession({scan:async()=>({scanned:0}), formatItem:createSearchResultItem, onUpdate:notify});
   const map = createMapSearchSession({scan:async()=>({scanned:0}), formatItem:createSearchResultItem, onUpdate:notify,
@@ -179,7 +208,7 @@ export function createBoardCatalog(board, {data} = {}) {
     }
     if (searchEpoch.get(opts.requestScope) !== epoch) return {cancelled:true};
     callbacks.set(opts.requestScope, opts.onUpdate);
-    return session.start(query, {...opts, regionCode:board.id, supplemental:find(query, opts), supplementalSignature:String(revision)});
+    return session.start(query, {...opts, regionCode:board.id, supplemental:find(query, opts), supplementalSignature:String(revision),rankContext:rankingContext()});
   }
 
   let latestState = {};
@@ -314,13 +343,13 @@ export function createBoardCatalog(board, {data} = {}) {
   function relatedDisplay(entity) {
     if (!entity) return [];
     const linked = new Set((entity.related || []).map(ref => ref.id));
-    return [...rows.values()].filter(row => row.id !== entity.id && row.id !== rootId &&
+    return createPlaceRank(rankingContext()).sort([...rows.values()].filter(row => row.id !== entity.id && row.id !== rootId &&
       (linked.has(row.id) || row.parentId === entity.id || row.id === entity.parentId ||
-       (entity.parentId !== rootId && row.parentId === entity.parentId))).slice(0, 8);
+       (entity.parentId !== rootId && row.parentId === entity.parentId)))).slice(0, 8);
   }
 
   return {
-    prepare, setPersonalPlaces:syncPersonal,
+    prepare, setPersonalPlaces:syncPersonal, setPlaceRankSource(source){rankSource=source;rankStamp=null;},rankingRevision:()=>rankingContext().version,
     setAuthorPlaces(places) {
       for (const [id,row] of builtins) if (row.authorSupplement) builtins.delete(id);
       for (const record of places) {
@@ -333,15 +362,15 @@ export function createBoardCatalog(board, {data} = {}) {
     navigationRoot:rootId, get:id=>rows.get(id), resolve:prepare.resolve, resolveBuiltin:prepare.resolveBuiltin,
     regions:()=>[{code:board.id, name:board.name, available:true}], availability:()=>({available:true}), projection:()=>null,
     personalIds:()=>[...personal], mapPlaces:()=>[...rows.values()].filter(e=>e.coordinates), district:()=>null,
-    browsePage:(id,opts)=>graph.page(id,opts), browseNode:id=>graph.node(id), browseEntryId:e=>typeof e==='string'?e:e?.id,
-    browseLocation:(e,o)=>graph.locate(typeof e==='string'?e:e.id,o), navigationPath:(id,o)=>graph.path(id,o), ancestorPaths:(id,o)=>graph.ancestorPaths(id,o),
+    browsePage:(id,opts)=>graph.page(id,{...opts,rankContext:rankingContext()}), browseNode:id=>graph.node(id), browseEntryId:e=>typeof e==='string'?e:e?.id,
+    browseLocation:(e,o)=>graph.locate(typeof e==='string'?e:e.id,{...o,rankContext:rankingContext()}), navigationPath:(id,o)=>graph.path(id,o), ancestorPaths:(id,o)=>graph.ancestorPaths(id,o),
     normalizeBrowseState:async state=>({...state, current:rows.has(state.current)?state.current:rootId}),
     search:async(q,o={})=>find(q,o).slice(0,o.limit??100), startTextSearch:(q,o)=>start(text,q,o), startMapSearch:(q,o)=>start(map,q,o),
     textSearchPage:async(id,o)=>text.page(id,o), mapSearchPage:async(id,o)=>map.page(id,o),
     cancelSearch:scope=>{searchEpoch.set(scope,(searchEpoch.get(scope)||0)+1); text.cancel(scope); map.cancel(scope); callbacks.delete(scope);},
-    relatedPage:(entity,opts)=>graph.page(null,{...opts, siblingsOf:entity.id,
+    relatedPage:(entity,opts)=>graph.page(null,{...opts,rankContext:rankingContext(), siblingsOf:entity.id,
       administrativeOnly:(board.activationRule || 'folder') !== 'folder' && (entity.isAdministrative || entity.type === '行政区')}),
-    relatedDisplay, relatedDisplayRevision:()=>revision,
+    relatedDisplay, relatedDisplayRevision:()=>rankingContext().version,
     destroy(){text.clear(); map.clear(); callbacks.clear();}
   };
 }

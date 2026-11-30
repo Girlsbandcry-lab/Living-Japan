@@ -19,12 +19,3 @@
 @media(max-width:600px){#living-japan-open{right:6px}}
 
 #living-japan-retry{position:fixed;right:1rem;bottom:3rem;z-index:10000;padding:.5rem .8rem}
-
-/* LJ-035 host-mounted editors follow the active Living Japan theme. */
-[data-lj-exclusive-modal] {--panel:#fcfaf5;--ink:#242e32;--line:#afa99c;--accent:#215e72;--on-accent:#fff;color-scheme:light}
-[data-lj-exclusive-modal][data-theme="night"] {--panel:#202d38;--ink:#f1eee7;--line:#647789;--accent:#afd1e8;--on-accent:#122735;color-scheme:dark}
-[data-lj-exclusive-modal] :is(input,textarea,select,button) {color:var(--ink);background:var(--panel);border-color:var(--line)}
-[data-lj-exclusive-modal] [aria-pressed="true"],[data-lj-exclusive-modal] .is-accent {background:var(--accent);color:var(--on-accent)}
-[data-lj-exclusive-modal] .lj-exclusive-error {color:#982f28;font-weight:600}
-[data-lj-exclusive-modal][data-theme="night"] .lj-exclusive-error,[data-lj-exclusive-modal][data-theme="night"] [data-ex-delete] {color:#ffaca6!important}
-[data-lj-exclusive-modal] [data-ex-restore] {margin-left:6px}

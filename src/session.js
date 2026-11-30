@@ -1,6 +1,5 @@
 import { normalizeSurfacePlaceEntity } from './place-surface-names.js';
 import { normalizeMaterialLibrary } from './material-library.js';
-import { readThemePreference } from './ui-preferences.js';
 import { computeUserExclusiveOverlayForPlace, normalizePlaceExclusiveOverlayMap, openPlaceExclusiveModal, PLACE_EXCLUSIVE_STORAGE_KEY } from './place-exclusive-entries.js';
 import { migrateLegacyTextFile } from './personal-material-ids.js';
 import { applyPlaceEdit, normalizePlaceEdits, placeEditRecord, placeEditPermissions, permitsPlaceField, placeEditValues, placeEditIdentityIds, placeEditSlotId, placeEditPackageId } from './place-edits.js';
@@ -573,15 +572,14 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       await runtime.savePlaceExclusiveEntries(pid, [...current.filter(item => item.id !== entryId), author]);
       return true;
     },
-    async openPlaceExclusiveEditor(entity, entryId = null) {
+    async openPlaceExclusiveEditor(entity, entryId = null, ownerDocument) {
       const target = typeof entity === 'string' ? { id: entity, name: entity } : entity;
       const pid = String(target?.id || '').trim();
       if (!isPlaceNumber(pid)) return false;
       const currentList = engine.placeExclusiveEntriesFor ? engine.placeExclusiveEntriesFor(pid, store.read()) : [];
       const authorList = engine.authorPlaceExclusiveEntriesFor ? engine.authorPlaceExclusiveEntriesFor(pid) : [];
       return openPlaceExclusiveModal({
-        doc: globalThis.document,
-        theme: readThemePreference(store.read()) === 'night' || (readThemePreference(store.read()) === 'auto' && globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches) ? 'night' : 'day',
+        doc: ownerDocument || globalThis.document?.querySelector('#living-japan-shell iframe:not([hidden])')?.contentDocument,
         entity: target,
         entryId,
         existingEntries: currentList,

@@ -1,6 +1,6 @@
 import { placeEditValues, applyPlaceEdit, placeEditSlotId, placeEditPackageId } from './place-edits.js';
 import { isPlaceNumber } from './place-numbers.js';
-import { surfaceNameOf, usesSurfaceNames } from './place-surface-names.js';
+import { surfaceNameOf } from './place-surface-names.js';
 
 // LJ-AUTHOR-PERSONAL-20261119: map store + place number own personal identity; author article ids only own resources.
 const clone = (value) => (value === undefined ? undefined : structuredClone(value));
@@ -10,6 +10,7 @@ const snapshotFields = [
   'isAdministrative',
   'livingAreaRole',
   'climateRegionId',
+  'originalName',
   'originalNeedsContext',
   'surfaceNeedsContext',
   'typePathIds',
@@ -75,7 +76,6 @@ export function personalPlaceSnapshots(container = {}) {
       rows.set(id, snapshotOf({ ...rows.get(id), ...row }, id));
   for (const [id, row] of Object.entries(container.placeEdits?.created || {}))
     if (isPlaceNumber(id)) rows.set(id, { ...rows.get(id), ...clone(row), id, userCreated: true });
-  for (const row of rows.values()) if (!usesSurfaceNames(row) && !row.name && row.originalName) row.name = row.originalName;
   return rows;
 }
 
@@ -245,8 +245,12 @@ export function personalPrimarySlots(data, container = {}, slots = {}) {
     }
     const current=data.canonicalPlaceContexts?.rows?.[id] || (data.places || []).find(row=>row.placeId===id);
     const entity=current?applyPlaceEdit({...current,id,name:current.name||current.label},container):snapshot;
-    const name = usesSurfaceNames(entity) ? surfaceNameOf(entity) : (entity.name || entity.originalName);
-    if (!name) continue;
+    const name = surfaceNameOf(entity);
+    if (!name) {
+      // Keep an archival-only snapshot in storage without registering it as a chat trigger.
+      delete result[slotId];
+      continue;
+    }
     result[slotId] = {
       ...result[slotId],
       ...snapshotOf(entity,id),

@@ -348,7 +348,7 @@ export function mountBrowser(ui) {
     if (!found.length && modified?.checked && !result) {
       emptyMarkup = `<div class="lj-empty lj-modified-empty"><strong>当前目录下暂无个人修改或自建记录</strong><p>已开启「只看更改」筛选，未改动的内置点位已隐藏。</p><button type="button" class="lj-button primary" data-action="browse-clear-modified">取消「只看更改」</button></div>`;
     } else {
-      const emptyText = result ? (categoryId ? '这个地区没有该分类的点位。' : '没有匹配的名称（或著名中文别名）。') : board && current === top && !modified?.checked ? '本板块尚未添加地区或点位。' : '本层没有符合筛选的点位。';
+      const emptyText = result ? (categoryId ? '这个地区没有该分类的点位。' : '没有匹配的地点。') : board && current === top && !modified?.checked ? '本板块尚未添加地区或点位。' : '本层没有符合筛选的点位。';
       emptyMarkup = `<div class="lj-empty">${emptyText}</div>`;
     }
     list.innerHTML = found.map(row).join('') || emptyMarkup;
@@ -366,7 +366,7 @@ export function mountBrowser(ui) {
       list.insertAdjacentHTML('afterbegin', `<div class="lj-page-note">${esc(searchRegionName())} · 正在继续搜索 ${button('退出搜索', 'browse-search-clear')}</div>`);
     } else if (result) {
       offset = result.page * 48;
-      list.insertAdjacentHTML('afterbegin', `<div class="lj-page-note">${esc(searchRegionName())} · ${categoryId ? '分类 · ' + esc(query) : '名称与登记别名'} · ${result.total} 项匹配 ${button('退出搜索', 'browse-search-clear')}</div>`);
+      list.insertAdjacentHTML('afterbegin', `<div class="lj-page-note">${esc(searchRegionName())} · ${categoryId ? '分类 · ' + esc(query) : '名称、分类与地理位置'} · ${result.total} 项匹配 ${button('退出搜索', 'browse-search-clear')}</div>`);
       list.insertAdjacentHTML('beforeend', `<div class="lj-inline lj-browse-pages"><span>${result.total ? offset + 1 : 0}–${Math.min(offset + 48, result.total)} / ${result.total}</span>${button('上一页', 'browse-search-prev', result.page > 0 ? '' : 'disabled')}${button('下一页', 'browse-search-next', result.page + 1 < result.pages ? '' : 'disabled')}</div>`);
     } else if (found.length || offset) {
       list.insertAdjacentHTML('beforeend', `<div class="lj-inline lj-browse-pages"><span>${page.total ? offset + 1 : 0}–${Math.min(offset + found.length, page.total)} / ${page.total}</span>${button('上一页', 'browse-prev', offset ? '' : 'disabled')}${button('下一页', 'browse-next', page.hasMore ? '' : 'disabled')}</div>`);
@@ -399,7 +399,7 @@ export function mountBrowser(ui) {
       await crumbs(ticket, path); if (ticket !== request) return;
       const entityIds = draftEntityIds();
       if (query) {
-        const key = JSON.stringify([query, categoryId, current, entityIds]);
+        const key = JSON.stringify([query, categoryId, current, entityIds,catalog.rankingRevision?.()]);
         if (cachedSearch && completedSearch?.key === key) { await showSearchPage(completedSearch.result, ticket); return; }
         completedSearch = null;
         list.innerHTML = categoryChoices() + `<div class="lj-empty">正在搜索${esc(searchRegionName())}…</div>`;

@@ -9,6 +9,7 @@ import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayReprese
 import { normalizeMapPointVisibility, isMapPointVisible } from './map-point-categories.js';
 import { createFacilityGroups } from './facility-groups.js';
 import { createGeographicDirectory } from './geographic-directory.js';
+import {createPlaceRank,displayPlaceName} from './place-ranking.js';
 import { spatialParentIds } from './map-document-composition.js';
 import { deduplicateMapPoints } from './map-point-dedup.js';
 import { presentCatalogEntity } from './place-metadata.js';
@@ -22,9 +23,9 @@ import { regionSelectionRelations, applyRegionSelection } from './region-selecti
 import { createMapSearchSession } from './map-search-session.js';
 import { createTextSearchSession } from './text-search-session.js';
 import { createSearchResultItem } from './search-result.js';
-import { normalizeSearchText as normalize, matchesSearchFields, matchesPreparedSearchFields, prepareSearchFields, tokenizeSearchQuery } from './search-text.js';
+import { normalizeSearchText as normalize, matchesSearchFields, matchesPreparedSearchFields, prepareSearchFields, tokenizeSearchQuery,canMatchOwn } from './search-text.js';
 import { applyPlaceEdit, normalizePlaceEdits, placeEditRecord, placeEditIdentityIds, placeEditPackageId } from './place-edits.js';
-import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds, isFavoritePlace } from './place-favorites.js';
+import { effectiveFavoritePlaceIds } from './place-favorites.js';
 import { personalPlaceSnapshots } from './personal-place-data.js';
 import { createWorkerReadMemory } from './worker-read-memory.js';
 import { packJsonBytes, packSha256 } from './region-pack-resources.js';
@@ -154,7 +155,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
   const mapSearch = canonical ? createMapSearchSession({ scan: (query, options) => canonical.scanSearch(query, { ...options, previewExact: true }), formatItem: item => canonical.searchResultItem(item),
     positionOf(item) {
       const entity = item.entity || item;
-      if (entity.type === '行政区' || entity.id?.startsWith('admin:') || ['country', 'prefecture', 'city', 'ward', 'town', 'village', 'administrative'].includes(entity.kind)) return { point: null, kind: 'boundary' };
+      if (entity.isAdministrative || entity.type === '行政区' || entity.id?.startsWith('admin:') || ['country', 'prefecture', 'city', 'ward', 'town', 'village', 'administrative'].includes(entity.kind)) return { point: entity.adminReferencePoint || null, kind: 'boundary' };
       const source = value => Array.isArray(value) ? { longitude: value[0], latitude: value[1] } : value;
       const real = projectCoordinates(source(entity.coordinates), projection), anchor = projectCoordinates(source(entity.displayAnchorCoordinates), projection);
       const useReal = entity.personalEdited || !anchor?.every(Number.isFinite), point = useReal ? real : anchor;
@@ -311,11 +312,25 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     checkViewport(signal); return [...rows.values()];
   }
   // LJ-ADMIN-BOUNDARY-20261030: official leaf polygons and unique complete PBF parent outlines retain their real rings.
+  const unionBounds=parts=>parts.reduce((b,part)=>[Math.min(b[0],part.b[0]),Math.min(b[1],part.b[1]),Math.max(b[2],part.b[2]),Math.max(b[3],part.b[3])],[Infinity,Infinity,-Infinity,-Infinity]);
+  async function adminReferenceBounds(id){
+    const node=admin.nodes.get(id), spec=specs.get(node?.regionCode);
+    if(!node || spec?.available===false)return null;
+    const descendants=new Set([id]);
+    for(const child of admin.nodes.values())if(child.adminPath?.includes(id))descendants.add(child.id);
+    if(spec?.mapPath){
+      const region=await ensure(node.regionCode), land=region.raw.geo?.land||[];
+      const codes=new Set([...descendants].map(id=>admin.nodes.get(id)?.officialCode).filter(Boolean).map(String));
+      const outlines=land.filter(part=>codes.has(String(part.code)) && part.b?.length===4);
+      if(outlines.length)return unionBounds(outlines);
+    }
+    return canonical?.adminMemberBounds(descendants) || null;
+  }
   async function adminBoundary(id) {
     const node = admin.nodes.get(id); if (!node?.regionCode) return null;
     const region = await ensure(node.regionCode), land = region.raw.geo?.land || [];
     const own = node.officialCode ? land.filter(part => String(part.code) === String(node.officialCode)) : [];
-    const union = parts => parts.reduce((b, part) => [Math.min(b[0], part.b[0]), Math.min(b[1], part.b[1]), Math.max(b[2], part.b[2]), Math.max(b[3], part.b[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+    const union=unionBounds;
     if (own.length) return { id, regionCode: node.regionCode, b: union(own), d: own.map(part => part.d).join(' '), source: 'MLIT-N03-2026' };
     const codes = new Set([...admin.nodes.values()].filter(child => child.adminPath?.includes(id) && child.officialCode).map(child => String(child.officialCode)));
     const children = land.filter(part => codes.has(String(part.code)));
@@ -668,8 +683,9 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
   return { async loadRegion(code) { const r = await ensure(code); return { code: r.code, map: r.map, poiCount: overture ? (specs.get(r.code)?.poiCount || 0) : (specs.get(r.code)?.poiCount || r.raw.poi?.list?.length || 0) + (specs.get(r.code)?.pbfParts || []).reduce((n, part) => n + (part.count || 0), 0), storeCount: r.stores.length, metrics: { ...r.metrics, cachedRegions: [...cache.keys()], cachedPointBlocks: pointCache.size } }; }, search, cancelSearch, startMapSearch, startTextSearch,
     textSearchPage: (queryId, options) => textSearch.page(queryId, options), textSearchStats: () => textSearch?.stats() || {},
     mapSearchPage: (queryId, options) => { if (!mapSearch) throw new Error('当前目录没有可用的标准地点搜索索引'); return mapSearch.page(queryId, options); }, mapSearchStats: () => mapSearch?.stats() || {},
-    children, resolve, viewport, facilityGroups, landOverview, adminBoundary, livingAreaBoundary: (entity, options) => areaBoundaries.get(entity, options),
+    children, resolve, viewport, facilityGroups, landOverview, adminBoundary,adminReferenceBounds, livingAreaBoundary: (entity, options) => areaBoundaries.get(entity, options),
     geographicNodes, geographicRead: read, geographicResolve: ref => canonical?.resolveReference(ref), geographicLookup: id => canonical?.resolveLight(id),
+    searchSpatialContext:rows=>canonical?.searchSpatialContext(rows) || [],
     canonicalResolve: id => canonical?.resolve(id) || null, canonicalResolveLight: id => canonical?.resolveLight(id) || null,
     canonicalResolveLights: (ids, owner) => canonical?.resolveLights(ids, owner) || [],
     canonicalPeerRows: (ids, owner) => canonical?.peerRows(ids, owner) || [],
@@ -772,7 +788,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   let favoriteIds = [], favoriteSignature = '[]', favoriteRevision = 0;
   const editedParents = new Map(), personalChildren = new Map();
   function projectPersonal(entity) {
-    const row = applyPlaceEdit(entity, personalState);
+    const row = displayPlaceName(applyPlaceEdit(entity, personalState));
     if (!row || !editedParents.size) return row;
     const children = personalChildren.get(row.id) || [];
     const relations = row.related || [];
@@ -862,7 +878,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (!snapshot?.items) return snapshot;
     return { ...snapshot, items: snapshot.items.map(item => {
       const source = item.entity || item, coordinates = Array.isArray(source.coordinates) ? { longitude: source.coordinates[0], latitude: source.coordinates[1] } : source.coordinates;
-      const entity = remember(coordinates === source.coordinates ? source : { ...source, coordinates });
+      const current=remember(coordinates===source.coordinates ? source : {...source,coordinates});
+      const entity=source.hasChildren && current && !current.hasChildren ? {...current,hasChildren:true} : current;
       return entity ? { ...item, ...createSearchResultItem(entity), coordinates: entity.coordinates || null } : item;
     }) };
   }
@@ -940,7 +957,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       if (allowed && !allowed.has(snapshot.id)) continue;
       if (adminNodeId && personalParent(snapshot) !== adminNodeId) continue;
       if (regionCode && regionCode !== '00' && snapshot.regionCode && !codes.includes(snapshot.regionCode)) continue;
-      if (query && !matchesSearchFields(supplementFields(snapshot), query, supplementContextFields(snapshot))) continue;
+      if (query && !await matchesEditedSearch(snapshot,query)) continue;
       const entity = await directoryLookup(snapshot.id);
       if (!isCurrent()) return [];
       if (entity?.personalPlace) result.push(entity);
@@ -964,13 +981,13 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const wards = names || [entity.nameJa].filter(Boolean);
       return [...own, ...cities.flatMap(city => wards.map(ward => city + ward))];
     }
-    if (usesSurfaceNames(entity) || index?.canonicalPlaces?.nameSurfaceVersion === 1) return [surfaceNameOf(entity), ...registeredAliasesOf(entity)];
-    return [entity.name, entity.nameJa, entity.originalName, entity.activationName, entity.shortName,
+    if (usesSurfaceNames(entity) || index?.canonicalPlaces?.nameSurfaceVersion === 1) return [surfaceNameOf(entity), ...registeredAliasesOf(entity),entity.displayType,...placeCategoryPath(entity).map(id=>categoryNames.get(id))];
+    return [entity.name, entity.nameJa, entity.activationName, entity.shortName,
       ...(entity.aliases || []), ...(entity.searchAliases || []), ...(entity.fullNames || []), ...(entity.chainSearchOnlyNames || []),
-      ...(entity.originalNames || []), entity.type, entity.displayType, entity.subtype].filter(Boolean);
+      entity.type, entity.displayType, entity.subtype].filter(Boolean);
   }
   function supplementContextFields(entity) {
-    if (usesSurfaceNames(entity) || index?.canonicalPlaces?.nameSurfaceVersion === 1) return [];
+
     const node = admin.nodes.get(entity.adminNodeId) || entity;
     const path = node.adminPath || entity.adminPath || [];
     const parents = path.map(id => admin.nodes.get(typeof id === 'string' ? id : id.id)).filter(parent => parent && parent.id !== entity.id);
@@ -979,7 +996,16 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (group && group.id !== entity.id) parents.push(group);
     const container = entities.get(entity.parentId || entity.related?.find(edge => edge.kind === 'within')?.id);
     if (container) parents.push(container);
-    return parents.flatMap(supplementFields);
+    return parents.flatMap(parent=>[surfaceNameOf(parent),...registeredAliasesOf(parent)]);
+  }
+  async function matchesEditedSearch(row,query){
+    const tokens=tokenizeSearchQuery(query),own=prepareSearchFields(supplementFields(row)),context=prepareSearchFields(supplementContextFields(row));
+    if(matchesPreparedSearchFields(own,tokens,context))return true;
+    if(!canMatchOwn(tokens)(own))return false;
+    const graph=await getDirectory();
+    const paths=await graph.ancestorPaths(row.id);
+    const names=paths.flat().flatMap(parent=>[surfaceNameOf(parent),...registeredAliasesOf(parent)]);
+    return matchesPreparedSearchFields(own,tokens,[...context,...prepareSearchFields(names)]);
   }
   async function searchSupplements(query, { regionCode, categoryId, entityIds, limit = Infinity, isCurrent = () => true } = {}) {
     if (!isCurrent()) return [];
@@ -988,15 +1014,41 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const existing = index.runtimeSource?.kind === 'overture'
       ? [...admin.nodes.keys(), ...districts.keys()].map(id => entities.get(id)).filter(Boolean) : entities.values();
     const baseline = categoryId ? [] : [...existing, ...navigation.values()].filter(e => ((baselineIds.has(e.id) && !index.canonicalPlaces) || e.kind === 'map-region' && e.id.startsWith('map-region:') || admin.nodes.has(e.id) || navigation.has(e.id)) && (!allowed || allowed.has(e.id)) && (!regionCode || regionCode === '00' || e.regionCode === regionKey(regionCode) || viewRegions?.includes(e.regionCode) || e.regionCodes?.some(code => (viewRegions || [regionKey(regionCode)]).includes(code))) && matchesSearchFields(supplementFields(e), query, supplementContextFields(e))).slice(0, limit);
-    if (baseline.length < limit) baseline.push(...(await personalFallbacks({ query: categoryId ? '' : query, regionCode, entityIds, isCurrent })).filter(matches).slice(0, limit - baseline.length));
+    if (baseline.length < limit) baseline.push(...(await personalFallbacks({ query: categoryId ? '' : query, regionCode, entityIds, isCurrent })).filter(row=>!categoryId || matches(row)).slice(0, limit - baseline.length));
     if (!isCurrent()) return [];
     const seen = new Set(baseline.map(row => row.id));
     const tokens = categoryId ? null : tokenizeSearchQuery(query);
+    const candidates=[],couldMatch=tokens && canMatchOwn(tokens);
     for (const entry of scopedAuthorEntries(regionCode, allowed)) {
-      if (baseline.length >= limit) break;
-      const row = entry.row;
-      const matched = categoryId ? matches(row) : matchesPreparedSearchFields(entry.searchFields, tokens, entry.contextFields);
-      if (matched && !seen.has(row.id)) { seen.add(row.id); baseline.push(row); }
+      const row=entry.row;
+      if(seen.has(row.id))continue;
+      const direct=categoryId ? matches(row) : matchesPreparedSearchFields(entry.searchFields,tokens,entry.contextFields);
+      const possible=couldMatch && couldMatch(entry.searchFields);
+      if(editedParents.has(row.id) && !direct && !categoryId){
+        if(await matchesEditedSearch(row,query))candidates.push({entry,direct:true});
+        continue;
+      }
+      if(direct || possible)candidates.push({entry,direct});
+    }
+    // Author text overlays retain their real parent paths, including the grandparent living area.
+    const pending=candidates.filter(({entry,direct})=>!entry.spatial && (!direct || entry.row.kind==='facility'));
+    if(pending.length && index.canonicalPlaces){
+      const spatial=await run('searchSpatialContext',pending.map(({entry})=>({id:entry.row.id,regionCode:entry.row.regionCode,adminNodeId:entry.row.adminNodeId})));
+      if(!isCurrent())return [];
+      pending.forEach(({entry},i)=>{entry.spatial=spatial[i] || {};});
+    }
+    for(const {entry,direct} of candidates){
+      if(baseline.length>=limit)break;
+      const row=entry.row, extra=entry.spatial;
+      if(direct || matchesPreparedSearchFields(entry.searchFields,tokens,[...entry.contextFields,...(extra?.context||[])])){
+        seen.add(row.id);baseline.push(extra?.hasChildren ? {...row,hasChildren:true} : row);
+        if(extra?.hasChildren && tokens?.length>1 && tokens.some(t=>entry.contextFields.some(n=>n.includes(t)))){
+          for(const area of extra.areas || []){
+            if(seen.has(area.id) || withdrawnPlaces.has(area.id) || allowed && !allowed.has(area.id))continue;
+            seen.add(area.id);baseline.push(authorRows.get(area.id)?.row || area);
+          }
+        }
+      }
     }
     const editedIds = new Set([...Object.keys(personalState.placeEdits.overrides), ...Object.keys(personalState.placeEdits.created)]);
     for (const id of editedIds) {
@@ -1005,9 +1057,10 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const entity = await resolveLight(id);
       if (!isCurrent()) return [];
       if (!entity || regionCode && regionCode !== '00' && !(viewRegions || [regionKey(regionCode)]).includes(entity.regionCode)) continue;
-      if (matches(entity)) { seen.add(entity.id); baseline.push(entity); }
+      if (categoryId ? matches(entity) : await matchesEditedSearch(entity,query)) { seen.add(entity.id); baseline.push(entity); }
     }
-    return baseline.slice(0, limit).map(entity => ({ id: entity.id, name: entity.name, type: entity.displayType || entity.type, regionCode: entity.regionCode,
+    const visible=await Promise.all(baseline.slice(0,limit).map(row=>row.isAdministrative ? withAdminReference(row) : row));
+    return visible.map(entity => ({ id: entity.id, name: entity.name, type: entity.displayType || entity.type, regionCode: entity.regionCode,
       searchSource: navigation.has(entity.id) ? 'navigation' : admin.nodes.has(entity.id) ? 'administration' : entity.kind === 'map-region' ? 'district' : entity.personalPlace ? 'personal' : 'baseline', entity }));
   }
   const byPlace = new Map();
@@ -1084,9 +1137,37 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     }
   }
 
+  const adminReferences=new Map(), adminReferenceReads=new Map(), categoryNames=new Map();
+  function indexReferenceBounds() {
+    for(const part of index.canonicalPlaces?.spatialIndex?.parts || []){
+      if(!part.adminNodeIds?.length || !part.bounds?.every(Number.isFinite))continue;
+      const nodes=part.adminNodeIds.map(id=>admin.nodes.get(id));
+      if(nodes.some(node=>!node))continue;
+      for(const id of new Set([nodes[0].id,...(nodes[0].adminPath||[])])){
+        if(!nodes.every(node=>node.id===id || node.adminPath?.includes(id)))continue;
+        const b=part.bounds, prev=adminReferences.get(id);
+        adminReferences.set(id,prev ? [Math.min(prev[0],b[0]),Math.min(prev[1],b[1]),Math.max(prev[2],b[2]),Math.max(prev[3],b[3])] : [...b]);
+      }
+    }
+  }
+  async function withAdminReference(row){
+    if(!row?.isAdministrative || !admin.nodes.get(row.id)?.regionCode)return row;
+    if(!adminReferenceReads.has(row.id)){
+      const request=run('adminReferenceBounds',row.id).then(bounds=>{
+        if(!bounds)return;
+        adminReferences.set(row.id,bounds);
+        rememberAdministration(admin.nodes.get(row.id),authorPlaces.get(row.id));
+      }).catch(err=>{adminReferenceReads.delete(row.id);throw err;});
+      adminReferenceReads.set(row.id,request);
+    }
+    await adminReferenceReads.get(row.id);
+    return entities.get(row.id) || row;
+  }
   function rememberAdministration(node, authorNote) {
     const packageIds = authorNote?.packageIds || [];
+    const bounds=adminReferences.get(node.id);
     const builtin = { ...node, type: '行政区', isAdministrative: true, aliases: node.aliases || [], coordinates: null,
+      ...(bounds ? {adminReferenceBounds:bounds, adminReferencePoint:{x:(bounds[0]+bounds[2])/2,y:(bounds[1]+bounds[3])/2}} : {}),
       source: node.source || { namespace: 'MLIT-N03-2026' }, packageIds, legacyPlaceId: null,
       bodyStatus: packageIds.some(id => basePackages.get(id)?.hasBody || String(basePackages.get(id)?.body || '').trim()) ? 'builtin' : 'empty',
       adminNodes: admin.details(node.adminPath || []),
@@ -1101,6 +1182,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const response = await fetcher(nationalUrl(baseUrl, 'manifest.json'));
       if (!response.ok) throw new Error(`全国资料目录读取失败 (${response.status})`);
       index = await response.json(); admin = administration(index);
+      for(const c of index.canonicalPlaces?.categories || [])categoryNames.set(c.id,c.name);
+      indexReferenceBounds();
       countryId = index.identityScheme?.rootId || index.adminNodes?.find(node => node.kind === 'country' && !node.parentId)?.id || countryId;
       navigationRoot = index.identityScheme?.navigationRootId || navigationRoot;
       unassignedId = index.identityScheme?.unassignedId || unassignedId;
@@ -1200,7 +1283,9 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const supplemental = await searchSupplements(String(query || '').trim(), { regionCode, categoryId:options.categoryId, entityIds, isCurrent });
     if (!isCurrent()) return { cancelled: true, requestVersion };
     const supplementalSignature = JSON.stringify(supplemental.slice().sort((a, b) => a.id.localeCompare(b.id)));
-    return run(method, query, { ...options, regionCode, requestScope, requestVersion, pageSize, supplemental, supplementalSignature, entityIds, excludedIds: excludedPublicPlaces() });
+    const rankContext=await rankingContext();
+    if (!isCurrent()) return {cancelled:true,requestVersion};
+    return run(method, query, { ...options, regionCode, requestScope, requestVersion, pageSize, supplemental, supplementalSignature, entityIds, excludedIds: excludedPublicPlaces(),rankContext });
   }
   const startMapSearch = (query, { regionCode = activeCode, priorityBounds = null, requestScope = 'map-search', pageSize = 40, categoryId, entityIds, onUpdate } = {}) =>
     startSearchSession('startMapSearch', query, { regionCode, priorityBounds, requestScope, pageSize, categoryId, entityIds, onUpdate });
@@ -1236,7 +1321,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     id = displayRepresentativeId(id);
     await loadIndex();
     const known = localEntity(id);
-    if (known !== undefined) return known;
+    if (known !== undefined) return known?.isAdministrative ? withAdminReference(known) : known;
     if (index.canonicalPlaces) return finishCanonicalRead(id, await runRemembered('canonicalResolve', id));
     const existing = entities.get(id) || personalPlaces.get(id);
     return existing || remember(await run('resolve', id, { regionCode: options.regionCode || activeCode, ...options }));
@@ -1541,15 +1626,37 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (!withdrawn && node.ref && (!entity || entity.personalPlace)) entity = remember(await run('geographicResolve', node.ref));
     if (!entity) entity = remember(node);
     if (!entity) return null;
-    const value = { ...entity, parents: (node.parents || []).map(ref => ({ ...ref })), hasChildren: Boolean(node.hasChildren || node.childCount), childCount: node.childCount || 0 };
+    const value = displayPlaceName({ ...entity, parents: (node.parents || []).map(ref => ({ ...ref })), hasChildren: Boolean(node.hasChildren || node.childCount), childCount: node.childCount || 0 });
     entities.set(value.id, value);
     return value;
   }
   const mappedIds = ids => ids?.map(id => isPlaceNumber(id) ? id : canonicalIds.get(id) || id);
   const excludedPublicPlaces = () => [...new Set([...withdrawnPlaces, ...authorRows.keys(), ...mappedIds(Object.keys(personalState.placeEdits.overrides))])];
-  const directoryOptions = options => ({ ...options, favoriteIds: mappedIds(options.favoriteIds), entityIds: mappedIds(options.entityIds) });
+  let rankSource, rankSourceVersion, rankSnapshot, rankSignature, rankVersion=0,rankPending;
+  function refreshRank(){
+    const version=rankSource?.version() ?? 0;
+    const stamp=[version,supplementVersion,favoriteRevision].join('/');
+    if(rankSourceVersion===stamp)return;
+    rankSourceVersion=stamp;
+    const snapshot=rankSource?.read() || {favorites:favoriteIds};
+    const signature=JSON.stringify([supplementVersion,snapshot]);
+    if(signature!==rankSignature){
+      rankSignature=signature;rankSnapshot=snapshot;rankVersion++;rankPending=null;
+    }
+  }
+  function rankingRevision(){refreshRank();return rankVersion;}
+  function rankingContext(){
+    refreshRank();
+    if(!rankPending){
+      const snapshot=rankSnapshot,version=rankVersion;
+      rankPending=Promise.resolve(favoriteMemberContainers(snapshot.favorites||[],snapshot.bodies||[])).then(m=>({...snapshot,version,
+        favoriteContainers:[...m.containers.keys()],bodyContainers:[...m.contentContainers.keys()]}));
+    }
+    return rankPending;
+  }
+  const directoryOptions = async options => ({ ...options, favoriteIds: mappedIds(options.favoriteIds), entityIds: mappedIds(options.entityIds),rankContext:await rankingContext() });
   async function browsePage(id, options = {}) {
-    const graph = await getDirectory(), result = await graph.page(id, directoryOptions(options));
+    const graph = await getDirectory(), result = await graph.page(id, await directoryOptions(options));
     return { ...result, items: (await Promise.all(result.items.map(hydrateDirectoryNode))).filter(Boolean) };
   }
   async function browseChildren(id, options = {}) { return (await browsePage(id, options)).items; }
@@ -1560,7 +1667,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     return path.at(-2)?.id || navigationRoot;
   }
   async function browseLocation(entity, options = {}) {
-    return (await getDirectory()).locate(browseEntryId(entity), directoryOptions(options));
+    return (await getDirectory()).locate(browseEntryId(entity), await directoryOptions(options));
   }
   const adminChildren = id => (administrativeChildren.get(id) || []).map(childId => entities.get(childId));
   const navigationChildren = (id = navigationRoot, options = {}) => browseChildren(id, options);
@@ -1701,9 +1808,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const rows = await related(entity, overture ? {} : { limit: 7 });
     const peers = overture ? rows : chooseRelatedIntroductions(rows);
     if (!peers.length) return peers;
-    const graph = await getDirectory(), favorites = new Set(favoriteIds);
-    const ranked = await Promise.all(peers.map(async row => ({ row, hasChildren: Boolean((await graph.node(row.id))?.hasChildren), favorite: isFavoritePlace(row, favorites, baseData) })));
-    return ranked.sort((a, b) => Number(b.hasChildren) - Number(a.hasChildren) || Number(b.favorite) - Number(a.favorite)).map(item => item.row);
+    const graph=await getDirectory(), ranker=createPlaceRank(await rankingContext());
+    return ranker.sort(await Promise.all(peers.map(async row=>({...row,hasChildren:Boolean((await graph.node(row.id))?.hasChildren)}))));
   }
   // LJ-RELATED-PAGES-20261119
   async function relatedPage(entity, options = {}) {
@@ -1711,10 +1817,9 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const jurisdiction = admin.nodes.get(entity?.id);
     if (jurisdiction) {
       // LJ-ADMIN-PEERS: use the official parent, including Japan itself above the prefectures.
-      const favorites = new Set(options.favoriteIds ?? favoriteIds);
-      const peers = (administrativeChildren.get(jurisdiction.parentId) || [])
-        .filter(id => id !== jurisdiction.id && admin.nodes.get(id).kind !== 'unassigned_area')
-        .sort((a, b) => Number(favorites.has(b)) - Number(favorites.has(a)));
+      const ranker=createPlaceRank({...await rankingContext(),favorites:options.favoriteIds ?? favoriteIds});
+      const peers=ranker.sort((administrativeChildren.get(jurisdiction.parentId) || [])
+        .filter(id=>id!==jurisdiction.id && admin.nodes.get(id).kind!=='unassigned_area').map(id=>entities.get(id))).map(row=>row.id);
       const offset = Math.max(0, Math.floor(Number(options.offset) || 0));
       const limit = Math.max(1, Math.floor(Number(options.limit) || 24));
       const items = await Promise.all(peers.slice(offset, offset + limit).map(browseNode));
@@ -1740,7 +1845,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     startMapSearch, mapSearchPage: async (queryId, options) => presentSearchPage(await run('mapSearchPage', queryId, options)), mapSearchStats: () => run('mapSearchStats'),
     cancelSearch: scope => { searchListeners.delete(scope); return run('cancelSearch', scope, nextSearchVersion(scope)); }, children, browsePage, browseChildren, browseNode, browseParent, browseLocation, browseEntryId, normalizeBrowseState, adminChildren, get navigationRoot() { return navigationRoot; }, navigationChildren, navigationPath, ancestorPaths, district,
     availability: code => { const spec=[...(index?.views || []),...(index?.regions || [])].find(row=>row.code===String(code)); return {available:spec?.available !== false,packageId:spec?.packageId || index?.regionPackageIds?.[String(code)]}; },
-    get: getEntity, related, relatedDisplay, relatedPage, relatedDisplayRevision: () => supplementVersion + favoriteRevision, setPersonalPlaces, personalIds,
+    get: getEntity, related, relatedDisplay, relatedPage, relatedDisplayRevision:rankingRevision, rankingRevision, setPlaceRankSource(source){rankSource=source;rankSourceVersion=null;}, setPersonalPlaces, personalIds,
     setAuthorPlaces(rows, withdrawnIds = []) {
       const previousWithdrawals = new Set(withdrawnPlaces);
       for (const id of authorPlaces.keys()) {

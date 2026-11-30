@@ -5,7 +5,8 @@ import { capturePersonalPlace } from '../src/personal-place-data.js';
 import { isPlaceNumber } from '../src/place-numbers.js';
 import { categoryPath } from '../src/material-library.js';
 import { MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
-import { buildPlaceMaterialIndex, materialPickerPage, materialPreviewVersions, summarizeCategoryContent } from './place-materials.js';
+import { buildPlaceMaterialIndex, materialPickerPage, summarizeCategoryContent } from './place-materials.js';
+import {loadMaterialPreview,renderMaterialPreview,previewClimateRegion} from './material-preview.js';
 import { interfaceMode } from './interface-mode.js';
 
 // LJ-BULK-PLACE-MATERIAL-V3: coverage-aware batch add/remove + clear drill-down (下级 N ▾) vs preview separation + neutral POI wording.
@@ -20,7 +21,7 @@ const control = (action, label, attrs = '') => {
 const layers = Object.entries(MATERIAL_LAYER_LABELS);
 const typeHint = '场所与风貌类型通稿；手动勾选后仅对所选点位批量挂接或解除。';
 
-export function openBulkMaterialPicker(ui, places) {
+export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}={}) {
   const library = ui.engine.data.materialLibrary;
   if (!library) return Promise.resolve([]);
   const model = buildPlaceMaterialIndex(library.categories || {}, library.isolatedBoard);
@@ -35,7 +36,8 @@ export function openBulkMaterialPicker(ui, places) {
     }
   }
   const sample = places.slice(0, 2).map(nameOf).join('、') + (places.length > 2 ? ` 等 ${places.length} 处点位` : `（共 ${places.length} 处点位）`);
-  const state = { actionMode: 'add', group: 'ordinary', layer: '', parentId: null, query: '', list: 'browse', page: 0, pending: [], preview: null };
+  const climateRegions=[...new Set(places.map(p=>previewClimateRegion(p,ui.engine.data)))];
+  const state = savedState || { actionMode: 'add', group: 'ordinary', layer: '', parentId: null, query: '', list: 'browse', page: 0, pending: [], preview: null };
 
   return new Promise(resolve => {
     const dialog = document.createElement('dialog');
@@ -94,13 +96,9 @@ export function openBulkMaterialPicker(ui, places) {
     }
 
     function renderPreview() {
-      const p = state.preview, row = model.byId.get(p.categoryId), versions = materialPreviewVersions(ui.engine, p.categoryId);
-      const selected = versions.find(v => v.slotKey === p.slotKey) || versions[0];
-      p.slotKey = selected?.slotKey || null;
-      const overrides = ui.engine.normalizeTextOverrides(ui.bridge.store.read().livingJapanTextOverrides);
-      const body = selected ? (overrides.records[selected.slotKey]?.body ?? selected.body ?? '') : '';
+      const p = state.preview, row = model.byId.get(p.categoryId);
       const checked = state.pending.includes(p.categoryId);
-      return `<div class="lj-bulk-preview-head">${btn('back-preview', '‹ 返回列表')}<strong>预览词条：${esc(row?.category.name || p.categoryId)}</strong>${btn('toggle-preview-choice', checked ? '✓ 已勾选' : '＋勾选此条', `data-id="${esc(p.categoryId)}" class="lj-button ${checked ? 'primary' : ''}"`)}</div>${pathHTML(row)}${versions.length > 1 ? `<select class="lj-select" data-bp-version aria-label="正文版本">${versions.map(v => `<option value="${esc(v.slotKey)}" ${v.slotKey === selected?.slotKey ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>` : selected ? `<div class="lj-meta">${esc(selected.label)}</div>` : ''}${selected ? `<p class="lj-place-note lj-material-conditions">${esc(selected.conditions)}</p>` : ''}${p.loading ? '<p class="lj-place-note">正在读取正文…</p>' : `<article class="lj-material-preview-body">${body ? esc(body) : '<span class="lj-meta">此词条当前版本暂无独立正文。</span>'}</article>`}`;
+      return `<div class="lj-bulk-preview-head">${btn('back-preview', '‹ 返回列表')}<strong>预览词条：${esc(row?.category.name || p.categoryId)}</strong>${btn('toggle-preview-choice', checked ? '✓ 已勾选' : '＋勾选此条', `data-id="${esc(p.categoryId)}" class="lj-button ${checked ? 'primary' : ''}"`)}</div>${pathHTML(row)}${renderMaterialPreview(p,climateRegions,btn)}`;
     }
 
     const confirmLabel = () => state.actionMode === 'remove'
@@ -127,16 +125,22 @@ export function openBulkMaterialPicker(ui, places) {
       dialog.innerHTML = `<header class="lj-bulk-dialog-head"><h3>批量管理词条 · 目标：${esc(sample)}</h3><button type="button" class="lj-button" data-bp-action="cancel" aria-label="关闭">×</button></header><div class="lj-bulk-picker-bar"><div class="lj-material-search"><span>⌕</span><input type="search" data-bp-query placeholder="实时搜索词条名称或分类路径" value="${esc(state.query)}" autocomplete="off">${state.query ? '<button type="button" data-bp-action="clear-search" aria-label="清空搜索">×</button>' : ''}</div><div class="lj-bulk-tabs"><button type="button" class="lj-button" data-bp-action="mode-add" data-bp-mode="add" aria-pressed="${state.actionMode === 'add'}">批量挂接</button><button type="button" class="lj-button" data-bp-action="mode-remove" data-bp-mode="remove" aria-pressed="${state.actionMode === 'remove'}">批量解除</button><button type="button" class="lj-button" data-bp-action="tab-browse" data-bp-tab="browse" aria-pressed="${state.list === 'browse'}">分类浏览</button><button type="button" class="lj-button" data-bp-action="tab-pending" data-bp-tab="pending" aria-pressed="${state.list === 'pending'}">已勾选 (<span data-bp-pending-count>${state.pending.length}</span>)</button></div></div><div class="lj-bulk-dialog-body" data-bp-results>${renderResults()}</div><footer class="lj-dialog-actions"><span class="lj-meta" style="margin-right:auto">${state.actionMode === 'remove' ? '批量解除模式' : '批量挂接模式'} · 已选 <b data-bp-pending-count>${state.pending.length}</b> 条</span>${btn('cancel', '取消')}${btn('confirm', confirmLabel(), `class="lj-button primary" ${state.pending.length ? '' : 'disabled'}`)}</footer>`;
     }
 
-    async function loadPreview(categoryId, slotKey = null) {
-      const versions = materialPreviewVersions(ui.engine, categoryId);
-      const selected = versions.find(v => v.slotKey === slotKey) || versions[0];
-      const preview = state.preview = { categoryId, slotKey: selected?.slotKey || null, loading: Boolean(selected) };
-      paint();
-      if (selected) {
-        try { await ui.bridge.session.ensureBodies?.([selected.packageId]); }
-        catch (err) { if (!finished && state.preview === preview) ui.notify(err.message || '正文读取失败', 'error'); }
-        if (!finished && state.preview === preview) { preview.loading = false; paint(); }
-      }
+    async function loadPreview(categoryId) {
+      const preview=state.preview={categoryId,loading:true,rows:[]}; paint();
+      try { preview.rows=await loadMaterialPreview(ui,categoryId); }
+      catch (error) { preview.error=error.message || '正文读取失败，请重新读取。'; }
+      if (!finished && state.preview===preview) { preview.loading=false; paint(); }
+    }
+
+    async function editVersion(button) {
+      const packageId=button.dataset.packageId,slotKey=button.dataset.slotKey;
+      onEdit?.(state);finish([]);
+      if (!(await ui.locateMaterialNode(packageId))) return;
+      if (!(await ui.reader.open(ui.getEntityForPackage(packageId),packageId,true,{mode:'edit',slotKey}))) return;
+      if (onReturn) ui.pushContextReturn({sourcePage:'region',activeOnPage:'package',label:'← 返回批量挂接',onReturn:async()=>{
+        if (!(await ui.showPage('region'))) return false;
+        void onReturn(); return true;
+      }});
     }
 
     dialog.addEventListener('input', event => {
@@ -155,9 +159,6 @@ export function openBulkMaterialPicker(ui, places) {
         state.pending = state.pending.includes(choice) ? state.pending.filter(x => x !== choice) : [...state.pending, choice];
         paint(true);
         return;
-      }
-      if (event.target.hasAttribute('data-bp-version') && state.preview) {
-        void loadPreview(state.preview.categoryId, event.target.value);
       }
     });
     dialog.addEventListener('click', event => {
@@ -183,6 +184,8 @@ export function openBulkMaterialPicker(ui, places) {
       else if (cmd === 'previous') state.page = Math.max(0, state.page - 1);
       else if (cmd === 'next') state.page += 1;
       else if (cmd === 'preview') { void loadPreview(id); return; }
+      else if (cmd === 'edit-material') { void editVersion(n).catch(error=>ui.notify(error.message,'error')); return; }
+      else if (cmd === 'retry-preview') { void loadPreview(state.preview.categoryId); return; }
       else if (cmd === 'back-preview') state.preview = null;
       else if (cmd === 'toggle-preview-choice') {
         state.pending = state.pending.includes(id) ? state.pending.filter(x => x !== id) : [...state.pending, id];
@@ -193,11 +196,13 @@ export function openBulkMaterialPicker(ui, places) {
     paint();
     document.body.append(dialog);
     dialog.showModal?.();
+    if (savedState?.preview) void loadPreview(savedState.preview.categoryId);
   });
 }
 
 export function createBulkPlaceMaterial(ui, list, redraw) {
   const selected = new Map();
+  let savedPicker=null;
   let active = false, working = false, showSelected = false, page = [];
   const store = ui.bridge.store;
   function syncPage(found) {
@@ -238,7 +243,10 @@ export function createBulkPlaceMaterial(ui, list, redraw) {
   }
   async function review() {
     const fixed = [...selected.keys()];
-    const categoryIds = await openBulkMaterialPicker(ui, [...selected.values()]);
+    const scope=fixed.join('|'), savedState=savedPicker?.scope===scope?savedPicker.state:null;
+    savedPicker=null;
+    const categoryIds = await openBulkMaterialPicker(ui, [...selected.values()],{savedState,
+      onEdit:state=>{savedPicker={scope,state};},onReturn:()=>act('review')});
     if (!categoryIds?.length) return;
     const isRemove = categoryIds.actionMode === 'remove';
     const before = store.read(), data = ui.engine.data, library = data.materialLibrary;
@@ -300,7 +308,7 @@ export function createBulkPlaceMaterial(ui, list, redraw) {
   async function act(action, id) {
     if (working) return;
     if (action === 'start' || action === 'exit') {
-      active = action === 'start'; selected.clear(); showSelected = false;
+      savedPicker=null; active = action === 'start'; selected.clear(); showSelected = false;
       await redraw(); return;
     }
     if (!active) return;
