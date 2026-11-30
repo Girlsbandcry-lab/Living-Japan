@@ -11,6 +11,7 @@ import { readThemePreference } from '../src/ui-preferences.js';
 import { WORKFLOW_CHAPTER_OPTIONS } from './workflow-chapters.js';
 import { interfaceMode, changeInterfaceMode, loadLocalWork, chooseLocalWork } from './interface-mode.js';
 
+import {createFavoritePlacePicker} from './favorite-place-picker.js';
 const clone = value => JSON.parse(JSON.stringify(value));
 const CHANNELS = Object.entries(MATERIAL_LAYER_LABELS);
 const LAYER_SHORT = { TN: '天象四季', EX: '街区户外', IN: '场馆店铺', EV: '节庆活动' };
@@ -138,7 +139,16 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   let backupDownload = null;
   const packManager = ui.bridge.packages?.manager;
   let packUpdates = packManager?.getUpdateSummary?.() || { available: false, items: [] }, updateLog = null, logFocus = null;
-  const favoriteQueries = new Map();
+  const favoritePicker=createFavoritePlacePicker(document,catalog,'settings-favorites-'+ui.layout,(index,entity,input)=>{
+    Object.assign(favorites[index],{entityId:entity.id,regionCode:entity.regionCode || '',name:entity.name});
+    input.value=entity.name;
+    favoriteHint(index,'✓ 已绑定',true);
+    markDraft('favorites');
+  });
+  function favoriteHint(index,label,bound=false){
+    const hint=document.getElementById('lj-favorite-hint-'+index);
+    if(hint){hint.textContent=label;hint.classList.toggle('is-ok',bound);}
+  }
   const quotaDrafts = new Map();
   const scrolls = {};
 
@@ -381,12 +391,12 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   function favoritesHtml() {
     const rows = favorites.map((item, index) => {
       const name = `<input${desktop ? '' : ' class="input"'} type="text" placeholder="8字内简称" data-favorite-index="${index}" data-favorite-field="displayName" value="${esc(item.displayName)}" aria-label="常用地点${index + 1}自定义名">`;
-      const place = `<input${desktop ? '' : ' class="input"'} type="text" placeholder="搜索已有地点全名" list="lj-favorite-results-${index}" data-favorite-index="${index}" data-favorite-field="name" value="${esc(item.name)}" aria-label="常用地点${index + 1}地点全名">`;
+      const place = `<input${desktop ? '' : ' class="input"'} type="text" placeholder="搜索已有地点全名" role="combobox" aria-haspopup="listbox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" data-favorite-index="${index}" data-favorite-field="name" value="${esc(item.name)}" aria-label="常用地点${index + 1}地点全名">`;
       const statusBadge = `<span class="lj-fav-slot-hint ${item.entityId ? 'is-ok' : ''}" id="lj-favorite-hint-${index}">${item.entityId ? '✓ 已绑定' : '未选点'}</span>`;
       if (desktop) {
-        return `<div class="set12-favorite set12-favorite-compact"><span class="lj-fav-num">#${index + 1}</span>${name}${place}<div class="lj-favorite-inline-btns">${button('favorite-current', '用当前点', false, `data-index="${index}"`)}${button('favorite-clear', '清空', false, `data-index="${index}"`)}${statusBadge}</div><datalist id="lj-favorite-results-${index}"></datalist></div>`;
+        return `<div class="set12-favorite set12-favorite-compact"><span class="lj-fav-num">#${index + 1}</span>${name}${place}<div class="lj-favorite-inline-btns">${button('favorite-current', '用当前点', false, `data-index="${index}"`)}${button('favorite-clear', '清空', false, `data-index="${index}"`)}${statusBadge}</div></div>`;
       }
-      return `<div class="lj-narrow-fav-row"><div class="v-favorite-setting"><span class="lj-fav-num">#${index + 1}</span>${name}${place}</div><datalist id="lj-favorite-results-${index}"></datalist><div class="set-control lj-favorite-actions">${button('favorite-current', '用当前点', false, `data-index="${index}"`)}${button('favorite-clear', '清空', false, `data-index="${index}"`)}${statusBadge}</div></div>`;
+      return `<div class="lj-narrow-fav-row"><div class="v-favorite-setting"><span class="lj-fav-num">#${index + 1}</span>${name}${place}</div><div class="set-control lj-favorite-actions">${button('favorite-current', '用当前点', false, `data-index="${index}"`)}${button('favorite-clear', '清空', false, `data-index="${index}"`)}${statusBadge}</div></div>`;
     }).join('');
     const note = '地图边缘 4 个快捷槽位（与地区页 ★ 收藏独立）；在地图空白槽上点击也可直接存入。';
     if (desktop) return group('四个常用地点', '', `<p class="set12-favoritenote">${note}</p>${rows}`);
@@ -492,6 +502,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
 
   function render(force = false) {
     if (!force && content.contains(document.activeElement) && hasUnsaved()) return;
+    favoritePicker.close();
     rememberBrowserScrolls();
     initDrafts();
     tabs.innerHTML = TABS.map(([id, label]) => `<button type="button" data-lj-settings-tab="${id}" class="${tab === id ? 'on' : ''}" aria-pressed="${tab === id}">${label}</button>`).join('');
@@ -658,7 +669,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   function discardAll() {
     readingDirty = false;
     favoritesDirty = false;
-    favoriteQueries.clear();
+    favoritePicker.close();
     quotaDrafts.clear();
     status = '';
     initDrafts();
@@ -700,20 +711,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     syncSaveBar();
   }
 
-  async function searchFavorite(index, name) {
-    const ticket = Symbol(); favoriteQueries.set(index, ticket);
-    const found = name.trim() ? await catalog.search(name.trim(), { regionCode: ui.state.regionCode || '13', limit: 100 }) : [];
-    if (favoriteQueries.get(index) !== ticket) return;
-    const list = document.getElementById(`lj-favorite-results-${index}`);
-    if (list) list.innerHTML = [...new Set(found.map(item => item.name))].map(value => `<option value="${esc(value)}"></option>`).join('');
-    const exact = found.filter(item => item.name === name.trim());
-    if (exact.length === 1) Object.assign(favorites[index], { entityId: exact[0].id, regionCode: exact[0].regionCode || ui.state.regionCode });
-    const hint = document.getElementById(`lj-favorite-hint-${index}`);
-    if (hint) {
-      hint.textContent = exact.length === 1 ? '✓ 已绑定' : exact.length > 1 ? '重名待选' : name.trim() ? '未匹配' : '未选点';
-      hint.classList.toggle('is-ok', exact.length === 1);
-    }
-  }
+
 
   tabs.addEventListener('click', event => {
     const target = event.target.closest('[data-lj-settings-tab]'); if (!target) return;
@@ -725,6 +723,10 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     if (event.target.dataset?.catCard) composingCategory = true;
   });
   content.addEventListener('compositionend', event => {
+    if (event.target.dataset?.favoriteField === 'name') {
+      favoritePicker.search(Number(event.target.dataset.favoriteIndex),event.target);
+      return;
+    }
     const card = event.target.dataset?.catCard;
     if (!card) return;
     composingCategory = false;
@@ -770,7 +772,8 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       const index = Number(input.dataset.favoriteIndex); favorites[index][input.dataset.favoriteField] = input.value;
       if (input.dataset.favoriteField === 'name') {
         favorites[index].entityId = ''; favorites[index].regionCode = '';
-        searchFavorite(index, input.value).catch(error => message(error.message, 'error'));
+        favoriteHint(index,input.value.trim() ? '待选地点' : '未选点');
+        if(!event.isComposing)favoritePicker.search(index,input);
       }
       markDraft('favorites');
     }
@@ -888,14 +891,14 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       else if (action === 'favorite-current') {
         const entity = ui.state.selected; if (!entity?.id) throw new Error('请先在地图或地区选择地点');
         const index = Number(target.dataset.index);
-        favoriteQueries.delete(index);
+        favoritePicker.close();
         rememberScroll();
         Object.assign(favorites[index], { entityId: entity.id, name: entity.name, regionCode: entity.regionCode || ui.state.regionCode });
         if (!favorites[index].displayName) favorites[index].displayName = String(entity.name || '').slice(0, 5);
         markDraft('favorites'); render(true);
       } else if (action === 'favorite-clear') {
         const index = Number(target.dataset.index);
-        favoriteQueries.delete(index);
+        favoritePicker.close();
         rememberScroll();
         Object.assign(favorites[index], { entityId: '', name: '', displayName: '', regionCode: '' });
         markDraft('favorites'); render(true);
@@ -954,6 +957,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     ];
   }
   function suspendLayout() {
+    favoritePicker.close();
     for (const stop of subscriptions || []) stop?.();
     subscriptions = null;
   }

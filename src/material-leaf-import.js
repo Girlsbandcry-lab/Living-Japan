@@ -6,7 +6,7 @@ import { BUILTIN_MATERIAL_CATEGORIES, MATERIAL_REGIONS } from './material-catalo
 // directly into structured `conditions` (`MM-DD` & season/text-aware buffered `HH:MM`) whenever contiguous.
 const layers = { '天气与四季':'TN', '天气与自然':'TN', '节庆与活动':'EV', '街区与户外':'EX', '场馆与店铺':'IN' };
 const folderRegionAliases = new Map([
-  ...MATERIAL_REGIONS.flatMap(r => [[r.name, r.id], [r.id, r.id]]),
+  ...MATERIAL_REGIONS.flatMap(region => [region.id, region.name, ...(region.searchAliases || [])].map(name => [name, region.id])),
   ['关东', 'kanto'], ['关东地方', 'kanto'], ['南关东', 'metro'], ['东京圈', 'metro'],
   ['北海道地方', 'hokkaido'], ['东北地方', 'tohoku'], ['北陆信越', 'hokuriku'],
   ['东海地方', 'tokai'], ['关西', 'kinki'], ['近畿地方', 'kinki'],
@@ -66,7 +66,7 @@ const weatherLabels = {
   '台风':'typhoon', '台风天气':'typhoon', '台风过境':'typhoon',
   '台风过后':'post_typhoon', '台风过境后':'post_typhoon', '台風一過':'post_typhoon', '台风一过':'post_typhoon'
 };
-const regionNames = new Set(MATERIAL_REGIONS.map(r => r.name));
+const regionNames = new Set(folderRegionAliases.keys());
 
 const TIER1_NATIONWIDE_CALENDAR_TITLES = new Set([
   '正月三贺日','元日','七草之节句','成人式','节分','建国纪念之日','情人节',
@@ -92,8 +92,8 @@ function parseKeywordList(raw) {
 export function inferMaterialRegionFromVenue(raw) {
   const rg = String(raw || '').trim();
   if (free(rg) || /^(?:明确适用全国|全国|日本全国)$/.test(rg)) return '@any';
-  const exact = MATERIAL_REGIONS.find(r => r.name === rg || r.id === rg);
-  if (exact) return exact.id === 'jp' ? '@any' : exact.id;
+  const exact = folderRegionAliases.get(rg);
+  if (exact) return exact === 'jp' ? '@any' : exact;
   if (/(?:东北太平洋沿岸及各地|山梨[・·、]静冈富士山|广岛尾道至爱媛今治|大阪市中央体育馆|福冈国际中心等会场|濑户内海直岛等诸岛)/u.test(rg)) return '@any';
   if (rg.includes('千叶') && rg.includes('茨城')) return 'kanto';
   if (/(?:北海道|札幌|函馆|小樽|旭川|富良野|纹别|网走)/u.test(rg)) return 'hokkaido';

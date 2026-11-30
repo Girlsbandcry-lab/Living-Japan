@@ -37,7 +37,7 @@ export function createTextSearchSession({ scan, formatItem = item => item, onUpd
     const allowedIds = Array.isArray(entityIds) ? [...new Set(entityIds)].sort() : undefined;
     const allowed = allowedIds && new Set(allowedIds);
     const paths = Array.isArray(directoryPaths) ? [...new Set(directoryPaths)].sort() : undefined;
-    const key = JSON.stringify([rankContext.version,categoryId, normalize(query), tokenizeSearchQuery(query), regionCode, allowedIds, paths, supplementalSignature || JSON.stringify(supplemental), excludedIds]);
+    const key = JSON.stringify([rankContext.version,rankContext.placePicker,categoryId, normalize(query), tokenizeSearchQuery(query), regionCode, allowedIds, paths, supplementalSignature || JSON.stringify(supplemental), excludedIds]);
     const job = { queryId: `text-search:${++sequence}`, query: String(query || '').trim(), regionCode, requestScope, requestVersion,
       pageSize: pageLength(pageSize), controller: new AbortController(), order: createPagedPlaceOrder(compare), scanned: 0, complete: false };
     jobs.set(job.queryId, job); current.set(requestScope, job);
@@ -48,11 +48,18 @@ export function createTextSearchSession({ scan, formatItem = item => item, onUpd
       queueMicrotask(() => { if (isCurrent(job)) emit(job, 'complete', snapshot(job)); });
       return { queryId: job.queryId, requestVersion };
     }
-    const seen = new Set();
+    const seen = new Set(), representatives = new Map();
+    let hasLocalStation = false;
     const add = item => {
       if (seen.has(item.id)) return;
       seen.add(item.id);
-      job.order.add({item,rank:ranker.prepare(item)});
+      const entry={item,rank:ranker.prepare(item)};
+      job.order.add(entry);
+      if(rankContext.placePicker){
+        if(entry.rank.stationName)hasLocalStation=true;
+        const role=entry.rank.pickerRole, previous=representatives.get(role);
+        if(role && (!previous || (entry.rank.pickerSize-previous.rank.pickerSize || compare(entry,previous))<0))representatives.set(role,entry);
+      }
     };
     for (const item of supplemental) if (!allowed || allowed.has(item.id)) add(item);
     const earlyRows = new Set(), earlyOrder = createPagedPlaceOrder(compare);
@@ -86,6 +93,14 @@ export function createTextSearchSession({ scan, formatItem = item => item, onUpd
           } });
         if (!isCurrent(job)) return;
         recordScanned(result?.scanned);
+        if(hasLocalStation){
+          // Lift one actual district and landmark beside its station, using the entire completed search.
+          for(const [role,entry] of representatives){
+            job.order.remove(entry);
+            entry.rank={...entry.rank,pickerLead:role==='area' ? 0 : 1};
+            job.order.add(entry);
+          }
+        }
         job.complete = true; counts.scanCompleted++;
         completed.set(requestScope, { key, order: job.order, scanned: job.scanned });
         emit(job, 'complete', snapshot(job));

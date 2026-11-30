@@ -290,7 +290,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     }
     return null;
   }
-  const mapFullButton=open=>ui().layout==='desktop'?'[data-lj-map="full"]':open?'#brandButton':'#fullMapReturn';
+  const mapFullButton=()=>ui().layout==='desktop'?'[data-lj-map="full"]':'#brandButton';
   async function cueTarget(step){
     const p=step.params||{};
     const simple={
@@ -308,7 +308,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     };
     if(step.action==='diagnostic.preview')return find(readerReturn)||find(previewButton);
     if(simple[step.action])return find(simple[step.action]);
-    if(step.action==='map.full')return find(mapFullButton(p.open!==false));
+    if(step.action==='map.full')return find(mapFullButton());
     if(step.action==='map.select')return find(`[data-lj-map="search-choose"][data-map-entity="${(await entity(p.entity||'cafe')).id}"]`);
     if(step.action==='map.travel')return find(`[data-lj-map="travel"][data-map-travel="${p.mode==='walk'?'walking':p.mode}"]`);
     if(step.action==='place.read'&&p.from==='map')return find('[data-lj-map="read"]:not([data-map-entity])');
@@ -375,8 +375,8 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       await page('map');
       const desktop=ui().layout==='desktop', open=p.open!==false;
       const state=()=>desktop?Boolean(doc().getElementById('work7')?.classList.contains('side-off')):Boolean(find('[data-page-root="fullmap"]'));
-      if(state()!==open)await click(mapFullButton(open),{after:()=>state()===open});
-      anchor=await target(desktop?'[data-lj-map="full"]':open?'#fullMapReturn':'#brandButton');
+      if(state()!==open)await click(mapFullButton(),{after:()=>state()===open});
+      anchor=await target(mapFullButton());
     }
     else if(action==='map.origin'||action==='map.destination'){const kind=action.split('.')[1],selectedId=ui().state.selectedId,key=kind==='origin'?'routeOrigin':'routeDestination';await click(`[data-lj-map="${kind}"]:not([data-map-entity])`,{after:()=>ui().state[key]?.id===selectedId});anchor=await target('[data-lj-map="depart"]');}
     else if(action==='map.append'||action==='map.depart'){const input=hostDocument.getElementById('send_textarea'),before=input.value;if(action==='map.append'){const selector='[data-lj-map="append"]:not([data-map-entity])';if(find(selector))await click(selector);else{const title=await reachable('[data-map-title]');title.dispatchEvent(new (doc().defaultView.MouseEvent)('dblclick',{bubbles:true}));}}else await click('[data-lj-map="depart"]');await waitForWorkflow(()=>input.value!==before,'追加示例聊天');context.chat=[{is_user:true,mes:input.value}];anchor=input;}
