@@ -1190,7 +1190,23 @@ export function mountMap(ui, initialState = ui.state) {
     else if (cmd === 'origin' || cmd === 'destination') { pulseCue(node, 'is-cue-pulse', 420); await endpoint(cmd, entity); }
     else if (cmd === 'swap-route') { if (!state.routeOrigin && !state.routeDestination) return; ++endpointRequests.origin; ++endpointRequests.destination; const prevO = state.routeOrigin; state.routeOrigin = state.routeDestination; state.routeDestination = prevO; pulseCue(node, 'is-cue-pulse', 420); renderRoute(); await refreshRoute(); }
     else if (cmd === 'clear-route') { ++endpointRequests.origin; ++endpointRequests.destination; state.routeOrigin = state.routeDestination = null; await refreshRoute(); }
-    else if (cmd === 'mode') { const control = node.closest('[data-map-level-control]'); if (control?.dataset.expanded === 'false' && node.dataset.mapMode === local.mode) { control.dataset.expanded = 'true'; return; } local.mode = node.dataset.mapMode; await ensureMap(); await map.setMode(local.mode); if (control && !local.full) control.dataset.expanded = 'false'; renderControls(); state.mapView = map.getView(); }
+    else if (cmd === 'mode') {
+      const control = node.closest('[data-map-level-control]');
+      if (control?.dataset.expanded === 'false' && node.dataset.mapMode === local.mode) {
+        control.dataset.expanded = 'true';
+        splitter?.refresh();
+        return;
+      }
+      local.mode = node.dataset.mapMode;
+      await ensureMap();
+      await map.setMode(local.mode);
+      if (control && !local.full) {
+        control.dataset.expanded = 'false';
+        splitter?.refresh();
+      }
+      renderControls();
+      state.mapView = map.getView();
+    }
     else if (cmd === 'travel') { state.travelMode = node.dataset.mapTravel; renderRoute(); }
     else if (cmd === 'depart') await depart();
     else if (cmd === 'fold-panel' || cmd === 'open-panel') { local.panelCollapsed = cmd === 'fold-panel'; syncDesktopPanel(); }
