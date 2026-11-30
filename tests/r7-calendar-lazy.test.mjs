@@ -36,6 +36,18 @@ test('真实EV条件只准入有效全国日历和同城活动，标签使用实
  assert.deepEqual([...new Set(ranks)],[0,1,2]);assert.deepEqual(ranks,[...ranks].sort((a,b)=>a-b));
 });
 
+test('真实例大祭的三月至五月窗口内只列符合举办条件的周日',()=>{
+ const engine=createBaselineEngine(data),settings=engine.normalizeSettings({});
+ const place={id:'exhibition',name:'东京国际展示场',adminPath:['东京都','江东区']};
+ const events=enabledCalendarEvents(engine,settings,place).filter(e=>e.id==='@FV1KYABPD');
+ assert.equal(events.length,1);
+ const anchor={year:2026,month:3,day:11};
+ const forecast=calendarForecast({month:anchor,anchor,events,story:{weather:{type:'clear'}}});
+ assert.equal(forecast.list.length,1);
+ assert.deepEqual(forecast.list[0].dates,[{year:2026,month:3,day:15}]);
+ assert.deepEqual([...forecast.dots],['2026-3-15','2026-3-22','2026-3-29']);
+});
+
 test('冷态日历：开窗和翻月仅看元数据，折叠元旦有三条，展开才取文并复用同一计划',async()=>{
  const base=structuredClone(data),initial=createBaselineEngine(base),calls=[],prepares=[];
  const settings=initial.normalizeSettings({});

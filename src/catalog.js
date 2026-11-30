@@ -1329,12 +1329,16 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   async function requestFacilityGroup(id, options = {}) {
     await loadIndex();
     const dataRevision = supplementVersion, starsRevision = favoriteRevision;
-    const {containers: favoriteContainers, revision} = await favoriteMemberContainers(options.favoriteIds || []);
+    const {containers:favoriteContainers, contentContainers, revision} = await favoriteMemberContainers(options.favoriteIds || [],options.bodyIds || []);
     const owner = options.owner;
-    const stationOwner = owner?.mapRole === 'station' && owner.capitalFavoriteContainer &&
+    const stationOwner = owner?.mapRole === 'station' && (owner.capitalFavoriteContainer || owner.capitalContentContainer) &&
       (owner.id === id || owner.favoriteStationSections?.some(section => section.place.id === id));
-    const markContainer = row => row && (favoriteContainers.get(row.id) === 'facility' || stationOwner && row.id === id)
-      ? { ...row, capitalFavoriteContainer: true } : row;
+    const markContainer = row => {
+      if(!row)return row;
+      const favorite=favoriteContainers.has(row.id) || stationOwner && row.id===owner.id && owner.capitalFavoriteContainer;
+      const content=contentContainers.has(row.id) || stationOwner && row.id===owner.id && owner.capitalContentContainer;
+      return favorite || content ? {...row,...(favorite?{capitalFavoriteContainer:true}:{}),...(content?{capitalContentContainer:true}:{})} : row;
+    };
     const directory = canUseMemberDirectory(id, owner);
     const key = owner && JSON.stringify([dataRevision, id, starsRevision, revision, Boolean(stationOwner), owner.capitalFavoriteContainer === true,
       directory ? [owner.adminNodeId, owner.regionCode] : null]);
@@ -1365,23 +1369,36 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   }
 
   let favoriteContainerKey = '', favoriteContainerPromise, membershipRevision = 0;
-  const noFavoriteContainers = { containers: new Map(), stationSections: new Map(), revision: 0 };
-  function favoriteMemberContainers(favoriteIds) {
-    if (!favoriteIds.length) return noFavoriteContainers;
-    const key = JSON.stringify([supplementVersion, [...new Set(favoriteIds)].sort()]);
+  const noFavoriteContainers = { containers:new Map(),contentContainers:new Map(),stationSections:new Map(),contentStationSections:new Map(),revision:0 };
+  function favoriteMemberContainers(favoriteIds,bodyIds=[]) {
+    if (!favoriteIds.length && !bodyIds.length) return noFavoriteContainers;
+    const key = JSON.stringify([supplementVersion, [...new Set(favoriteIds)].sort(), [...new Set(bodyIds)].sort()]);
     if (key === favoriteContainerKey) return favoriteContainerPromise;
     favoriteContainerKey = key;
     const revision = ++membershipRevision;
     favoriteContainerPromise = (async () => {
-      const containers = new Map(), stationSections = new Map(), visited = new Set(), queue = [...new Set(favoriteIds)];
+      const containers=new Map(),contentContainers=new Map(),stationSections=new Map(),contentStationSections=new Map();
+      const visited=new Map(),flags=new Map(),queue=[];
+      const STAR=1,BOOK=2;
+      function enqueue(id,bits){
+        const previous=flags.get(id) || 0;
+        if((previous|bits)===previous)return;
+        flags.set(id,previous|bits);queue.push(id);
+      }
+      for(const id of favoriteIds)enqueue(id,STAR);
+      for(const id of bodyIds)enqueue(id,BOOK);
       // LJ-SHARED-STATION-STAR-20261124: an explicitly linked section keeps its own identity and members.
-      function recordStationSection(place) {
+      function recordStationSection(place,bits) {
         const ringId = place?.officialRail?.mapStationId;
         if (place?.kind !== 'station' || !ringId || ringId === place.id) return;
-        if (!stationSections.has(ringId)) stationSections.set(ringId, new Map());
-        stationSections.get(ringId).set(place.id, place);
+        for(const sections of [bits&STAR ? stationSections:null,bits&BOOK ? contentStationSections:null]){
+          if(!sections)continue;
+          if(!sections.has(ringId))sections.set(ringId,new Map());
+          sections.get(ringId).set(place.id,place);
+        }
       }
-      const needsParent = (edge, id) => edge.kind === 'within' && edge.membershipKind === 'facility_member' && edge.id && edge.id !== id && !containers.has(edge.id);
+      const needsParent = (edge,id,bits) => edge.kind==='within' && edge.membershipKind==='facility_member' && edge.id && edge.id!==id &&
+        (bits&STAR && !containers.has(edge.id) || bits&BOOK && !contentContainers.has(edge.id));
       // LJ-FAVORITE-PARENT-PREFETCH-20261130: prefetch raw replies by generation, then apply edits, aliases and station membership in queue order.
       function prefetch(generation) {
         const pending = new Map();
@@ -1398,13 +1415,14 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
           pending.set(id, reply);
         }
         for (const id of generation) {
-          if (visited.has(id) || skip(id)) continue;
+          const bits=flags.get(id)&~(visited.get(id)||0);
+          if (!bits || skip(id)) continue;
           const row = peek(id);
           if (!row) { start(id); continue; }
           let projected;
           try { projected = projectPersonal(row); } catch { continue; }
           for (const edge of projected?.related || []) {
-            if (needsParent(edge, id) && !skip(edge.id) && !peek(edge.id)) start(edge.id);
+            if (needsParent(edge,id,bits) && !skip(edge.id) && !peek(edge.id)) start(edge.id);
           }
         }
         return id => {
@@ -1416,25 +1434,27 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       while (queue.length) {
         const generation = queue.splice(0), readRaw = prefetch(generation);
         for (const id of generation) {
-          if (visited.has(id)) continue;
-          visited.add(id);
+          const bits=flags.get(id)&~(visited.get(id)||0);
+          if (!bits) continue;
+          visited.set(id,flags.get(id));
           let row;
           try { row = await resolveRequestPlace(id, readRaw); } catch { continue; }
-          recordStationSection(row);
+          recordStationSection(row,bits);
           for (const edge of row?.related || []) {
-            if (!needsParent(edge, id)) continue;
+            if (!needsParent(edge,id,bits)) continue;
             let parent;
             try { parent = await resolveRequestPlace(edge.id, readRaw); } catch { continue; }
             if (parent?.kind !== 'facility' && parent?.kind !== 'station') continue;
-            containers.set(parent.id, parent.kind);
-            recordStationSection(parent);
+            if(bits&STAR)containers.set(parent.id,parent.kind);
+            if(bits&BOOK)contentContainers.set(parent.id,parent.kind);
+            recordStationSection(parent,bits);
             // A station represents its own contents. Only a favorite on the station itself reaches a building above it.
-            if (parent.kind === 'facility') queue.push(parent.id);
+            if (parent.kind === 'facility') enqueue(parent.id,bits);
           }
         }
       }
-      return { containers, stationSections, revision };
-    })().catch(() => ({ containers: new Map(), stationSections: new Map(), revision }));
+      return { containers,contentContainers,stationSections,contentStationSections,revision };
+    })().catch(() => ({ ...noFavoriteContainers, revision }));
     return favoriteContainerPromise;
   }
 
@@ -1817,8 +1837,9 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const favoriteIds = [...new Set((options.favoriteIds || []).filter(id => priorityIds.includes(id)))];
       // Container priority is a separate view-only channel: parents never join the saved/body priority set.
       const resolved = await Promise.all(priorityIds.map(id => resolveEntity(id, { regionCode: code })));
-      const {containers: favoriteContainers, stationSections} = await favoriteMemberContainers(favoriteIds);
-      const editedIds = [...new Set([...authored.keys(), ...personal, ...priorityIds, ...favoriteContainers.keys(), ...stationSections.keys()])];
+      const bodyIds=[...new Set((options.bodyIds || []).filter(id=>priorityIds.includes(id)))];
+      const {containers:favoriteContainers,contentContainers,stationSections,contentStationSections}=await favoriteMemberContainers(favoriteIds,bodyIds);
+      const editedIds = [...new Set([...authored.keys(), ...personal, ...priorityIds, ...favoriteContainers.keys(), ...stationSections.keys(), ...contentContainers.keys(), ...contentStationSections.keys()])];
       const result = await run('viewport', code, bounds, { ...options, requestVersion, ...(editedIds.length ? {editedIds} : {}) });
       const displayAnchor = (row,entity) => ({...row,...entity,mapRole:row.mapRole,anchorRole:row.anchorRole,mapPriority:row.mapPriority,railTier:row.railTier,railLineCount:row.railLineCount,railLines:row.railLines,lineIds:row.lineIds,interchange:row.interchange,childCount:row.childCount});
       const movedIds = new Set(Object.entries(personalState.placeEdits.overrides).filter(([,patch])=>Object.hasOwn(patch,'coordinates')).map(([id])=>id));
@@ -1865,15 +1886,22 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       // Both directly owned members and explicitly linked station sections need a real ring in this view.
       const hasStationRing = id => result.editedPriorities?.[id]?.mapRole === 'station' ||
         personalState.placeEdits.created[id]?.typeId === 'in.transport.station' && !personalState.placeEdits.created[id].mapStationId;
-      const favoriteContainerIds = new Set([...favoriteContainers].filter(([id, kind]) =>
-        kind === 'facility' || hasStationRing(id)).map(([id]) => id));
+      const asRings=containers=>new Set([...containers].filter(([id,kind])=>kind==='facility'||hasStationRing(id)).map(([id])=>id));
+      const favoriteContainerIds=asRings(favoriteContainers),contentContainerIds=asRings(contentContainers);
       const ringSections = new Map();
-      for (const [ringId, sections] of stationSections) {
+      for (const ringId of new Set([...stationSections.keys(),...contentStationSections.keys()])) {
         if (!hasStationRing(ringId)) continue;
-        favoriteContainerIds.add(ringId);
-        ringSections.set(ringId, [...sections.values()].map(place => ({place, hasFavoriteMembers: favoriteContainers.has(place.id)})));
+        const saved=stationSections.get(ringId),written=contentStationSections.get(ringId);
+        if(saved)favoriteContainerIds.add(ringId);
+        if(written)contentContainerIds.add(ringId);
+        const sections=new Map([...(saved || []),...(written || [])]);
+        ringSections.set(ringId,[...sections.values()].map(place=>({place,hasFavoriteMembers:favoriteContainers.has(place.id),hasContentMembers:contentContainers.has(place.id)})));
       }
-      const containerIds = [...favoriteContainerIds].filter(id => !priorityIds.includes(id));
+      const flagsFor = id => ({
+        ...(favoriteContainerIds.has(id) ? {capitalFavoriteContainer:true} : {}),
+        ...(contentContainerIds.has(id) ? {capitalContentContainer:true} : {}),
+      });
+      const containerIds = [...new Set([...favoriteContainerIds,...contentContainerIds])].filter(id => !priorityIds.includes(id));
       const containerRows = await Promise.all(containerIds.map(id => resolveRequestPlace(id)));
       for (let containerIndex = 0; containerIndex < containerIds.length; containerIndex++) {
         const requestedId = containerIds[containerIndex], resolvedEntity = containerRows[containerIndex];
@@ -1881,7 +1909,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         const current = resolvedEntity || basis;
         if (!current || withdrawnPlaces.has(current.id)) continue;
         const positioned = basis ? displayAnchor(basis, current) : current;
-        const entity = { ...positioned, capitalFavoriteContainer: true };
+        const entity = { ...positioned,...flagsFor(requestedId) };
         if (!isMapPointVisible(entity, options.pointVisibility)) continue;
         const point = projectCoordinates(entity.personalEdited ? entity.coordinates : entity.displayAnchorCoordinates || entity.coordinates, index.projection);
         if (!point || bounds && (point[0] < bounds[0] || point[0] > bounds[2] || point[1] < bounds[1] || point[1] > bounds[3])) continue;
@@ -1893,10 +1921,10 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         const current = currentPoints.get(row.id), entity = current ? displayAnchor(row, current) : row;
         return [entity.id, entity];
       })).values()];
-      const markContainer = row => favoriteContainerIds.has(row.id) ? { ...row, capitalFavoriteContainer: true,
+      const markContainer = row => favoriteContainerIds.has(row.id)||contentContainerIds.has(row.id) ? { ...row,...flagsFor(row.id),
         ...(ringSections.has(row.id) ? {favoriteStationSections: ringSections.get(row.id)} : {}) } : row;
       return { ...result,
-        favoriteContainerIds: [...favoriteContainerIds],
+        favoriteContainerIds:[...favoriteContainerIds],contentContainerIds:[...contentContainerIds],
         entities: [...currentPoints.values()].map(markContainer),
         anchors: mergeCurrent(anchors).map(markContainer),
         contextAreas: mergeCurrent(contextAreas) };

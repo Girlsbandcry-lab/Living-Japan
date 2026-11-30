@@ -246,7 +246,7 @@ function timeMatches(calendar,state,segments) {
   return part==='day'?daylight:part==='night'&&!daylight;
 }
 // LJ-026: known historical holiday variants only apply in their calendar era.
-export function materialCalendarPhase(calendar,state={},segments=[],title='',allowAdvanceNotice=false) {
+export function materialCalendarPhase(calendar,state={},segments=[],title='',allowAdvanceNotice=false,includeOccurrence=false) {
   const knownYear = state.date?.year;
   if (knownYear != null && /^天皇诞生日(?:一般参贺)?\s*[（(]平成版[）)]$/.test(title) && (knownYear < 1989 || knownYear > 2018)) return null;
   if (knownYear != null && /^天皇诞生日(?:一般参贺)?\s*[（(]令和版[）)]$/.test(title) && knownYear < 2020) return null;
@@ -282,7 +282,8 @@ export function materialCalendarPhase(calendar,state={},segments=[],title='',all
     const notice = allowAdvanceNotice && stage === 'before' ? { daysUntil: (start-today)/dayMs, startLabel: (startDay.getUTCMonth()+1)+'月'+startDay.getUTCDate()+'日' } : {};
     const label={before:'节前准备',during:'活动期间',after:'节后回顾'}[stage];
     const paragraphs=calendar.phaseParagraphs?.[stage];
-    return {...notice,label:calendar.event?label:'',stage:calendar.event?stage:null,...(Array.isArray(paragraphs)?{paragraphs}:{})};
+    const occurrence = includeOccurrence ? {startOffset:(start-today)/dayMs,endOffset:(end-today)/dayMs} : {};
+    return {...notice,...occurrence,label:calendar.event?label:'',stage:calendar.event?stage:null,...(Array.isArray(paragraphs)?{paragraphs}:{})};
   }
   if(calendar.event)return null;
   const monthLast=new Date(Date.UTC(year,date.month,0)).getUTCDate();

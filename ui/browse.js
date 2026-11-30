@@ -1,6 +1,6 @@
 import { administrativePlaceGroupId } from '../src/living-area-expansion.js';
 import { favoriteStarIcon } from '../src/favorite-star.js';
-import {placeHeading} from './place-heading.js';
+import {listHeading} from './place-heading.js';
 import { $, $$, esc, button } from './dom.js';
 import { createBrowseHistory } from '../src/browse-history.js';
 import { ancestorLinks } from './ancestor-links.js';
@@ -209,7 +209,7 @@ export function mountBrowser(ui) {
     const badges = rowBadgesHTML(e, subject, isAdmin, stats);
     const subHTML = subtitle ? `<span class="lj-meta${preview ? ' lj-place-summary' : ''}">${esc(subtitle)}</span>` : '';
     const type=subject?.displayType || subject?.type || meta;
-    const heading=placeHeading(type,e.name || e.label,isFav,stats?.hasProse || stats?.indepCount>0,'lj-name');
+    const heading=listHeading(type,e.name || e.label,isFav,stats?.hasProse || stats?.indepCount>0,'lj-name');
     return `<li class="lj-row ${e.id === selectedId ? 'selected' : ''}${isAdmin ? ' is-admin-row' : ''}" data-entity-row="${esc(e.id)}"><button class="lj-namebutton" ${action}="${esc(e.id)}" title="${esc((e.name || e.label) + (subtitle ? ' — ' + subtitle : ''))}"><span class="lj-row-head lj-place-heading">${heading}${badges}</span>${subHTML}</button>${rowFav}${rowHid}${children}</li>`;
   }
 

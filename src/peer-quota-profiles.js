@@ -1,3 +1,4 @@
+import { clampPlaceCount } from './place-expansion-options.js';
 import { METRO_POINT_CATEGORIES } from './metro-point-categories.js';
 import { MAP_POINT_CATEGORIES } from './map-point-categories.js';
 
@@ -50,7 +51,10 @@ const legacy = {
 };
 const options = new Map(Object.entries(exceptions).map(([mode,rules]) => [mode,
   new Map(rules.flatMap(([quota,names]) => names.split(' ').map(name => [name,quota]))) ]));
-const validNumber = value => Number.isSafeInteger(value) && value >= 0;
+export function normalizeQuotaValues(raw) {
+  const pairs = Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
+  return Object.fromEntries(pairs.filter(([id, value]) => id && typeof value === 'number').map(([id, value]) => [id, clampPlaceCount(value, 20)]));
+}
 export const quotaCategoryIds = [...new Set([...METRO_POINT_CATEGORIES,...MAP_POINT_CATEGORIES].map(row=>row.id).concat(['in.transport.station','in.transport.bus']))];
 const sceneIndex = new Map(peerScenes.map(([id],i)=>[id,i]));
 function builtinQuota(scene, id) {
@@ -65,26 +69,26 @@ export function normalizePeerScenes(settings) {
   const id = settings.peerQuotaScene;
   return {
     peerQuotaScene: sceneIndex.has(id) || profiles.some(p=>p.id===id) ? id : 'daily',
-    peerUniformQuota: validNumber(settings.peerUniformQuota) ? Math.min(20,settings.peerUniformQuota) : 5,
+    peerUniformQuota: clampPlaceCount(settings.peerUniformQuota, 20, 5),
     adultPlacesMode: ['preset','night_open'].includes(settings.adultPlacesMode) ? settings.adultPlacesMode : 'hidden',
-    peerQuotaProfiles: profiles,
-    peerSceneOverrides: settings.peerSceneOverrides && typeof settings.peerSceneOverrides === 'object' ? settings.peerSceneOverrides : {},
+    peerQuotaProfiles: profiles.map(p => ({ ...p, quotas: normalizeQuotaValues(p.quotas) })),
+    peerSceneOverrides: Object.fromEntries(Object.entries(settings.peerSceneOverrides || {}).map(([id, values]) => [id, normalizeQuotaValues(values)])),
   };
 }
 export function sceneQuota(settings,id) {
   const scene = settings.peerQuotaScene || 'daily';
-  if (scene === 'uniform') return settings.peerUniformQuota ?? 5;
+  if (scene === 'uniform') return clampPlaceCount(settings.peerUniformQuota, 20, 5);
   const custom = !sceneIndex.has(scene) && settings.peerQuotaProfiles?.find(p=>p.id===scene);
-  if (custom && validNumber(custom.quotas[id])) return custom.quotas[id];
+  if (custom && typeof custom.quotas[id] === 'number') return clampPlaceCount(custom.quotas[id], 20);
   return (tables[scene] || tables.daily)[id] ?? 1;
 }
 export function configuredQuota(settings,id) {
   const override = settings.peerPlaceQuotas?.[id];
-  return validNumber(override) ? override : sceneQuota(settings,id);
+  return typeof override === 'number' ? clampPlaceCount(override, 20) : sceneQuota(settings,id);
 }
 export function effectivePeerQuota(settings,id,internalLimit) {
   const adult = id === '风' || id === 'in.adult' || id.startsWith('in.adult.') || id === 'ex.nightlife-alley.neon-entertainment.fuzoku-district';
-  if (!adult && internalLimit !== undefined) return internalLimit;
+  if (!adult && internalLimit !== undefined && !settings.placeExpansion?.memberSceneQuotas) return internalLimit;
   let amount = configuredQuota(settings,id);
   if (adult) {
     if (!settings.adultPlacesMode || settings.adultPlacesMode === 'hidden') return 0;
@@ -94,7 +98,8 @@ export function effectivePeerQuota(settings,id,internalLimit) {
 }
 export function quotaDifferences(settings, edits) {
   const deltas = {...settings.peerPlaceQuotas};
-  for (const [id,value] of Object.entries(edits)) {
+  for (const [id,raw] of Object.entries(edits)) {
+    const value = clampPlaceCount(raw, 20);
     if (value === sceneQuota(settings,id)) delete deltas[id];
     else deltas[id] = value;
   }

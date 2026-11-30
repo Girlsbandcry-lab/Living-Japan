@@ -81,6 +81,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
       const favorite=favoriteMarks.has(entity.id), content=contentMarks.has(entity.id)||(entity.exclusiveEntries?.length && hasContent?.(entity));
       node.style.opacity=readingFilter && !active && !favorite && !content ? '.24':'1';
       node.innerHTML=placeMarkIcon(favorite,content);
+      if(favorite||content)node.setAttribute('aria-label',entity.name+'，'+[favorite?'收藏':'',content?'有稿':''].filter(Boolean).join('，'));
       node.onclick = () => onSelect?.(entity); node.ondblclick = () => onAppend?.(entity);
       pins.push({node,xy}); marks.append(node);
     }

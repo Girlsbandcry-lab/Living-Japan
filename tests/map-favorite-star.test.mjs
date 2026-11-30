@@ -46,11 +46,6 @@ const catalog = {
 const renderer = createNationalMap(createElement(), { catalog });
 const favorited = [garden.id, station.id];
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function distanceToSegment(point, start, end) {
-  const dx = end.x - start.x, dy = end.y - start.y;
-  const t = Math.min(1, Math.max(0, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx ** 2 + dy ** 2)));
-  return distance(point, { x: start.x + t * dx, y: start.y + t * dy });
-}
 const cases = [];
 
 function paint() {
@@ -72,30 +67,18 @@ function verifyFoot(commands, theme, entity, arcRadius, kind, label) {
   const stars = commands.filter(mark => mark.action === 'fill' && mark.color === pal.favoriteFill && mark.path.length === 10);
   assert.equal(stars.length, 2, label + ' 两个收藏地点应各有一颗星');
   const star = stars.find(mark => distance(mark.path[0], center) < 32);
-  assert.ok(star, label + ' 应在该点的右上方绘制星');
+  assert.ok(star, label + ' 应在该点的左上方绘制星');
   const outline = commands.find(mark => mark.action === 'stroke' && mark.color === pal.favoriteStroke &&
     mark.path.length === star.path.length && mark.path.every((point, index) => distance(point, star.path[index]) < 0.001));
   assert.ok(outline?.width > 0 && outline.width <= 1.2 && outline.join === 'round', label + ' 金星应有统一圆角细边');
   const midpoint = star.path.reduce((sum, p) => ({ x: sum.x + p.x / 10, y: sum.y + p.y / 10 }), { x: 0, y: 0 });
   const size = distance(star.path[0], midpoint);
-  assert.ok(midpoint.x < center.x && midpoint.y > center.y, label + ' 星心应在左下');
-  assert.ok(distance(midpoint, center) - outline.width / 2 > actualRim, label + ' 星心应在圈外');
-  const leftRoot = star.path[1], tip = star.path[2], rightRoot = star.path[3];
-  const root = { x: (leftRoot.x + rightRoot.x) / 2, y: (leftRoot.y + rightRoot.y) / 2 };
-  const rootDistance = distance(root, center);
-  const rootGap = rootDistance - actualRim;
-  assert.ok(Math.abs(rootGap) < 0.1, label + ' 右上星脚的根应骑在外圈，实测间距 ' + rootGap.toFixed(3));
-  const normalX = (root.x - center.x) / rootDistance, normalY = (root.y - center.y) / rootDistance;
-  const depth = actualRim - ((tip.x - center.x) * normalX + (tip.y - center.y) * normalY);
-  assert.ok(Math.abs(depth / size - 0.644) < 0.04, label + ' 右上星尖应压入约0.64倍星半径，实测 ' + (depth / size).toFixed(3));
-  const insidePoints = star.path.map((point, index) => distance(point, center) < actualRim - 0.02 ? index : null).filter(index => index !== null);
-  assert.deepEqual(insidePoints, [2], label + ' 只允许右上外尖入圈，其余外尖与内凹点皆在圈外');
-  for (const [i, point] of star.path.entries()) {
-    if (i === 1 || i === 2) continue;
-    const next = star.path[(i + 1) % star.path.length];
-    assert.ok(distanceToSegment(center, point, next) > actualRim - 0.02, label + ' 另八边的轮廓中心线须在外圈外');
-  }
-  cases.push({ label, stroke: outline.color, rim: actualRim, starRadius: +size.toFixed(3), rootGap: +rootGap.toFixed(3), tipDepth: +depth.toFixed(3), tipDepthRatio: +(depth / size).toFixed(3) });
+  const dx=center.x-midpoint.x,dy=center.y-midpoint.y;
+  assert.ok(dx>0 && dy>0 && Math.abs(dx-dy)<.02,label+' 星心应骑在左上边沿');
+  assert.ok(Math.abs(dx-actualRim*.72)<.53,label+' 星心位置按外圈半径缩放');
+  assert.ok(star.path.some(point=>distance(point,center)<actualRim) && star.path.some(point=>distance(point,center)>actualRim),label+' 星脚骑边');
+  assert.ok(commands.some(mark=>mark.action==='stroke' && mark.color===pal.markHalo && mark.path.length===10),label+' 薄光晕隔开圆环');
+  cases.push({label,stroke:outline.color,rim:actualRim,starRadius:+size.toFixed(3),offset:[dx,dy]});
   return size;
 }
 
@@ -112,13 +95,13 @@ function checkThemePalette() {
     const palette = capitalMapPalette(theme), night = theme === 'night';
     for (const field of ['fill', 'stroke']) {
       const key = field === 'fill' ? 'favoriteFill' : 'favoriteStroke';
-      assert.equal(overlayColor(field, night) || overlayColor(field, false), palette[key], theme + ' 画布和叠点弹层应一致');
+      assert.equal(overlayColor(field, night) || overlayColor(field, false), palette[key].toLowerCase(), theme + ' 画布和叠点弹层应一致');
     }
   }
   const day = capitalMapPalette('day'), night = capitalMapPalette('night');
   assert.notEqual(night.favoriteStroke, day.favoriteStroke, '夜间边缘须能区别于白天深边');
   const [r, g, b] = colorChannels(night.favoriteStroke);
-  assert.ok(Math.min(r, g, b) >= 120 && b >= r && g >= r - 5 && b - r <= 65, '夜间需要够亮的冷银边，准确色值交真实截图定');
+  assert.ok(r>g && g>b && r<100,'夜间金星使用深琥珀细边');
 }
 
 try {
@@ -131,7 +114,7 @@ try {
   await renderer.setView(view);
   commands = paint();
   verifyFoot(commands, 'day', garden, 2, 'fill', '日间有稿小点单挂点');
-  assert.ok(commands.some(m=>m.action==='fill' && m.path.length===5 && m.color==='#347c76'),'组合勋章同时绘制书签');
+  assert.ok(commands.some(m=>m.action==='fill' && m.path.length===7 && m.color===capitalMapPalette('day').bookFill),'组合勋章同时绘制书签');
   verifyFoot(commands, 'day', station, 6.5, 'stroke', '日间有稿车站原圈');
 
   wideLabels = false;
@@ -156,13 +139,45 @@ try {
   await renderer.setView(view);
   commands = paint();
   assert.equal(commands.filter(mark => mark.action === 'fill' && mark.color === capitalMapPalette('night').favoriteFill && mark.path.length === 10).length, 0, '取消收藏应去掉星标');
-  assert.ok(commands.some(m=>m.action==='fill' && m.path.length===5 && m.color==='#85d1ca'),'夜间仅书签');
+  assert.ok(commands.some(m=>m.action==='fill' && m.path.length===7 && m.color===capitalMapPalette('night').bookFill),'夜间仅书签');
   assert.ok(!commands.some(m=>m.action==='stroke' && m.path.length===1 && m.path[0].radius===9.5),'正文额外外圈已取消');
   renderer.setReadingFilter(true);commands=paint();
   assert.ok(commands.some(m=>m.action==='fill' && m.alpha===.24 && m.path.some(p=>p.radius>0)),'普通点仍绘制且淡到 24%');
-  assert.ok(commands.some(m=>m.action==='fill' && m.color==='#85d1ca' && m.alpha===1),'有稿点保留清晰书签');
+  assert.ok(commands.some(m=>m.action==='fill' && m.color===capitalMapPalette('night').bookFill && m.alpha===1),'有稿点保留清晰书签');
   renderer.setReadingFilter(false);commands=paint();
   assert.ok(!commands.some(m=>m.action==='fill' && m.alpha===.24 && m.path.some(p=>p.radius>0)),'关闭筛选恢复普通点');
+
+  const tower = { ...garden, id:'051X1', name:'东京铁塔', childCount:2, anchorRole:'landmark', capitalContentContainer:true };
+  const member = { id:'051XQ', kind:'poi', type:'展望台', name:'东京铁塔展望台', coordinates:{x:348,y:320}, regionCode:'13' };
+  const peer = { ...member, id:'051XZ', name:'另一成员', coordinates:{x:332,y:320} };
+  catalog.viewport = async () => ({entities:[tower,member,peer], anchors:[tower], contentContainerIds:[tower.id]});
+  catalog.requestFacilityGroup = async () => ({parent:tower, members:[member,peer]});
+  renderer.syncSelection(null);
+  renderer.setPlaceMarks({bodyIds:[member.id]});
+  renderer.setReadingFilter(true);
+  const towerView = { ...view, center:[340,320], scale:1.6 };
+  const bookAt = (commands,x,y) => commands.some(mark => mark.action==='fill' && mark.color===capitalMapPalette('night').bookFill && mark.alpha===1 &&
+    mark.path.every(p=>Math.abs(p.x-x)<20 && Math.abs(p.y-y)<20));
+  await renderer.setView(towerView);
+  commands=paint();
+  assert.ok(bookAt(commands,400,250),'折叠父楼在只看有稿下代持清晰书签');
+  assert.ok(commands.some(m=>m.action==='fill' && m.alpha===1 && m.path.length===1 && m.path[0].radius>1 && distance(m.path[0],{x:400,y:250})<.01),'折叠父楼本体不淡化');
+  await renderer.setView({...towerView,scale:10,mode:'ultra'});
+  commands=paint();
+  assert.ok(!bookAt(commands,400,250),'成员独立展开后父楼撤去代持书签');
+  assert.ok(bookAt(commands,480,250),'已展开成员自己显示书签');
+  const nested = { ...member, id:'051X2', name:'东京塔FOOT TOWN', kind:'facility', capitalContentContainer:true };
+  const nestedReads = [];
+  catalog.viewport = async () => ({entities:[tower],anchors:[tower],contentContainerIds:[tower.id,nested.id]});
+  catalog.requestFacilityGroup = async id => {
+    nestedReads.push(id);
+    return id===tower.id ? {parent:tower,members:[nested,peer]} : {parent:nested,members:[member]};
+  };
+  renderer.setPlaceMarks({bodyIds:[member.id],placeEditRevision:'nested-only'});
+  await renderer.setView(towerView);
+  commands=paint();
+  assert.ok(nestedReads.includes(nested.id),'未单独画出的下级楼宇也按需读取标记成员');
+  assert.ok(bookAt(commands,400,250),'孙成员没有独立绘出时由可见父楼代持书签');
   checkThemePalette();
   console.log(JSON.stringify({ renderer: 'national-map', cases, cancelFavorite: true, overlayThemeMatch: true }, null, 2));
 } finally {
