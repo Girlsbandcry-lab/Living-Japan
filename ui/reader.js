@@ -383,7 +383,7 @@ export function createReader(ui) {
           else if(action==='exclusive-toggle'){
             const rows=proseStats(entity).entries.map(e=>e.id===target.dataset.entryId?{...e,enabled:e.enabled===false}:e);
             await runtime.savePlaceExclusiveEntries(entity.id,rows);
-          } else await runtime.openPlaceExclusiveEditor(entity,action==='exclusive-edit'?target.dataset.entryId:null);
+          } else await runtime.openPlaceExclusiveEditor(entity,action==='exclusive-edit'?target.dataset.entryId:null,target.ownerDocument);
           if(active===owner){await ui.refresh();render();}
           return;
         }
@@ -665,13 +665,14 @@ export function createReader(ui) {
       ? `<button type="button" class="lj-reader-chip-btn${boundPlaces.length ? ' is-accent' : ''}" data-reader="toggle-bound" data-category-id="${esc(categoryId)}" aria-expanded="${Boolean(active.boundOpen)}" ${boundPlaces.length ? '' : 'disabled'} title="展开显式挂接此词条的点位反查抽屉">已挂 ${boundPlaces.length} 处${boundPlaces.length ? (active.boundOpen ? ' ▴' : ' ▾') : ''}</button>`
       : '';
 
+    const primaryJump = hasPlaceIdentity
+      ? (ui.state.page !== 'region' ? `<button type="button" class="lj-reader-chip-btn is-accent lj-cross-jump-btn" data-reader="region" title="跳转到「地区」页定位此点位">${simple ? '去地区 ↗' : '定位地区 ↗'}</button>` : '')
+      : (ui.state.page !== 'package' ? `<button type="button" class="lj-reader-chip-btn is-accent lj-cross-jump-btn" data-reader="material" ${v?.packageId ? '' : 'disabled'} title="跳转到「词条」页定位此词条">去词条 ↗</button>` : '');
     const surfaceActions = hasPlaceIdentity
       ? `<button type="button" class="lj-reader-chip-btn" data-reader="children" hidden title="跳转至地区页下属列表">下属 ↗</button>` +
-        (!simple ? `<button type="button" class="lj-reader-chip-btn${active.introOpen ? ' on' : ''}" data-reader="toggle-intro" title="原地修改一句话介绍">简介</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-materials" title="跳转到地区页挂接词条">挂词条 ↗</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-data" title="跳转到地区页编辑点位资料">点位资料 ↗</button>` : '') +
-        (ui.state.page !== 'region' ? `<button type="button" class="lj-reader-chip-btn is-accent lj-cross-jump-btn" data-reader="region" title="跳转到「地区」页定位此点位">${simple ? '去地区 ↗' : '定位地区 ↗'}</button>` : '')
+        (!simple ? `<button type="button" class="lj-reader-chip-btn${active.introOpen ? ' on' : ''}" data-reader="toggle-intro" title="原地修改一句话介绍">简介</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-materials" title="跳转到地区页挂接词条">挂词条 ↗</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-data" title="跳转到地区页编辑点位资料">点位资料 ↗</button>` : '')
       : (!simple && fragment ? `<button type="button" class="lj-reader-chip-btn" data-reader="conditions">适用条件</button><button type="button" class="lj-reader-chip-btn" data-reader="keywords">有效词${keywords.length ? `(${keywords.length})` : ''}</button>` : '') +
-        boundShortcut +
-        (ui.state.page !== 'package' ? `<button type="button" class="lj-reader-chip-btn is-accent lj-cross-jump-btn" data-reader="material" ${v?.packageId ? '' : 'disabled'} title="跳转到「词条」页定位此词条">去词条 ↗</button>` : '');
+        boundShortcut;
 
     const boundDrawer = fragment && active.boundOpen
       ? `<section class="lj-reader-bound-drawer" aria-label="已挂接点位反查清单"><div class="lj-reader-bound-head"><b>显式挂接「${esc(categoryName)}」的点位 · ${boundPlaces.length} 处</b><button type="button" class="lj-reader-chip-btn" data-reader="toggle-bound" data-category-id="${esc(categoryId)}">收起</button></div>${boundListHTML}</section>`
@@ -697,7 +698,7 @@ export function createReader(ui) {
     overlay.innerHTML =
       `<header class="lj-reader-head">${docked ? '' : `<button type="button" class="lj-reader-back" data-reader="close">‹ 返回</button>`}<strong>${esc(v?.title || entity.name)}</strong>${ownControl}${info}</header>` +
       `${placeReturn}` +
-      `<div class="lj-reader-subbar"><div class="lj-reader-subbar-left">${modeSeg}${variantsSelect}</div><div class="lj-reader-subbar-right">${surfaceActions}</div></div>` +
+      `<div class="lj-reader-subbar"><div class="lj-reader-subbar-left">${modeSeg}${variantsSelect}${desktop ? '' : primaryJump}</div><div class="lj-reader-subbar-right">${surfaceActions}${desktop ? primaryJump : ''}</div></div>` +
       `${introDrawer}${boundDrawer}${conditionStrip}` +
       `<div class="lj-reader-main">${hasPlaceIdentity && !docked && mode==='read' ? placeReaderSections(entity,proseStats(entity),String(actualBody||''),!simple) : mode === 'edit' && v && !simple ? `<textarea class="text-editor" aria-label="编辑修改稿" spellcheck="false" placeholder="在此输入正文内容…">${esc(buffer)}</textarea>` : (!actualBody && mode === 'read') ? `<article class="text-view is-empty-body" tabindex="0"><div class="lj-reader-empty-box"><strong>${esc(v ? '此空位尚未保存正文' : '此点位尚无独立正文')}</strong><p>${esc(simple ? '当前条目暂无独立正文，仅按分类开关或名称参与联动。' : '词条分类与点位正文均可保持为空；需要补充风貌描写时，可原地撰写保存。')}</p>${!simple ? '<button type="button" class="lj-button is-accent" data-reader="edit">✎ 立即撰写修改稿</button>' : ''}</div></article>` : `<article class="text-view" tabindex="0">${esc(text)}</article>`}</div>` +
       `${footerHTML}`;

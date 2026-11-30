@@ -1,4 +1,6 @@
 import { normalizeSearchText as normalize, tokenizeSearchQuery } from './search-text.js';
+import {createPlaceRank} from './place-ranking.js';
+import {createPagedPlaceOrder} from './paged-place-order.js';
 const pageLength = value => Math.max(1, Math.min(500, Math.floor(Number(value) || 48)));
 
 // Complete text results have their own ordering, cancellation and page cache.
@@ -8,21 +10,17 @@ export function createTextSearchSession({ scan, formatItem = item => item, onUpd
   const counts = { scanStarts: 0, scanCompleted: 0, activeCancels: 0, cacheReuses: 0, pageRequests: 0, rowsScanned: 0 };
   const isCurrent = job => current.get(job.requestScope) === job && !job.controller.signal.aborted;
   function snapshot(job, page = 0, pageSize = job.pageSize) {
-    const size = pageLength(pageSize), total = job.items.length, pages = Math.max(1, Math.ceil(total / size));
+    const size = pageLength(pageSize), total = job.order.size, pages = Math.max(1, Math.ceil(total / size));
     const number = Math.max(0, Math.min(pages - 1, Math.floor(Number(page) || 0)));
     return { queryId: job.queryId, requestVersion: job.requestVersion, query: job.query, regionCode: job.regionCode,
       complete: true, total, page: number, pages, pageSize: size,
-      items: job.items.slice(number * size, (number + 1) * size).map(item => formatItem(item)),
+      items: job.order.slice(number * size, (number + 1) * size).map(entry => formatItem(entry.item)),
       scanned: job.scanned, reusedCache: Boolean(job.reusedCache) };
   }
   function emit(job, type, result) {
     if (isCurrent(job)) onUpdate({ queryId: job.queryId, requestScope: job.requestScope, requestVersion: job.requestVersion, type, result });
   }
-  function sorted(items, query) {
-    const key = normalize(query), rank = name => name === key ? 0 : name.startsWith(key) ? 1 : 2;
-    return [...items].map(item => ({ item, name: normalize(item.name), id: String(item.id) }))
-      .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'ja') || a.id.localeCompare(b.id, 'ja')).map(row => row.item);
-  }
+
   function cancel(scope = 'text-search') {
     const job = current.get(scope);
     if (job && !job.controller.signal.aborted) {
@@ -31,35 +29,45 @@ export function createTextSearchSession({ scan, formatItem = item => item, onUpd
     }
   }
   function start(query, { regionCode = 'metro', requestScope = 'text-search', requestVersion = 0, pageSize = 48,
-    categoryId, entityIds, directoryPaths, supplemental = [], supplementalSignature = '', excludedIds = [] } = {}) {
+    categoryId, entityIds, directoryPaths, supplemental = [], supplementalSignature = '', excludedIds = [], rankContext = {} } = {}) {
+    const ranker = createPlaceRank(rankContext, query, categoryId);
+    const compare = (a,b) => ranker.compare(a.rank,b.rank) || ranker.natural(a.rank,b.rank);
     cancel(requestScope);
     const previous = current.get(requestScope); if (previous) jobs.delete(previous.queryId);
     const allowedIds = Array.isArray(entityIds) ? [...new Set(entityIds)].sort() : undefined;
     const allowed = allowedIds && new Set(allowedIds);
     const paths = Array.isArray(directoryPaths) ? [...new Set(directoryPaths)].sort() : undefined;
-    const key = JSON.stringify([categoryId, tokenizeSearchQuery(query), regionCode, allowedIds, paths, supplementalSignature || JSON.stringify(supplemental), excludedIds]);
+    const key = JSON.stringify([rankContext.version,categoryId, normalize(query), tokenizeSearchQuery(query), regionCode, allowedIds, paths, supplementalSignature || JSON.stringify(supplemental), excludedIds]);
     const job = { queryId: `text-search:${++sequence}`, query: String(query || '').trim(), regionCode, requestScope, requestVersion,
-      pageSize: pageLength(pageSize), controller: new AbortController(), items: [], scanned: 0, complete: false };
+      pageSize: pageLength(pageSize), controller: new AbortController(), order: createPagedPlaceOrder(compare), scanned: 0, complete: false };
     jobs.set(job.queryId, job); current.set(requestScope, job);
     const cached = completed.get(requestScope);
     if (cached?.key === key) {
-      Object.assign(job, { items: cached.items, scanned: cached.scanned, complete: true, reusedCache: true });
+      Object.assign(job, { order: cached.order, scanned: cached.scanned, complete: true, reusedCache: true });
       counts.cacheReuses++;
       queueMicrotask(() => { if (isCurrent(job)) emit(job, 'complete', snapshot(job)); });
       return { queryId: job.queryId, requestVersion };
     }
-    const matches = new Map();
-    const add = item => { if (!matches.has(item.id)) matches.set(item.id, item); };
+    const seen = new Set();
+    const add = item => {
+      if (seen.has(item.id)) return;
+      seen.add(item.id);
+      job.order.add({item,rank:ranker.prepare(item)});
+    };
     for (const item of supplemental) if (!allowed || allowed.has(item.id)) add(item);
-    const earlyRows = new Map();
+    const earlyRows = new Set(), earlyOrder = createPagedPlaceOrder(compare);
     const preview = items => {
       const before = earlyRows.size;
-      for (const item of items) if (earlyRows.size < job.pageSize && !earlyRows.has(item.id)) earlyRows.set(item.id, item);
+      for (const item of items) {
+        if (earlyRows.size >= job.pageSize) break;
+        if (earlyRows.has(item.id)) continue;
+        earlyRows.add(item.id); earlyOrder.add({item,rank:ranker.prepare(item)});
+      }
       if (before === earlyRows.size) return;
       emit(job, 'first', { queryId: job.queryId, requestVersion, query: job.query, regionCode, complete: false, total: null,
-        page: 0, pages: null, pageSize: job.pageSize, items: sorted(earlyRows.values(), job.query).map(item => formatItem(item)) });
+        page: 0, pages: null, pageSize: job.pageSize, items: earlyOrder.slice(0,job.pageSize).map(entry => formatItem(entry.item)) });
     };
-    preview([...matches.values()].filter(item => normalize(item.name) === normalize(job.query)));
+    preview(supplemental.filter(item => seen.has(item.id) && normalize(item.name) === normalize(job.query)));
     const recordScanned = value => {
       const next = Math.max(job.scanned, Number(value) || 0);
       counts.rowsScanned += next - job.scanned; job.scanned = next;
@@ -78,9 +86,8 @@ export function createTextSearchSession({ scan, formatItem = item => item, onUpd
           } });
         if (!isCurrent(job)) return;
         recordScanned(result?.scanned);
-        job.items = sorted(matches.values(), job.query);
         job.complete = true; counts.scanCompleted++;
-        completed.set(requestScope, { key, items: job.items, scanned: job.scanned });
+        completed.set(requestScope, { key, order: job.order, scanned: job.scanned });
         emit(job, 'complete', snapshot(job));
       } catch (error) {
         if (error.name !== 'AbortError') emit(job, 'error', { message: error.message });

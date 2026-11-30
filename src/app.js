@@ -12,6 +12,7 @@ import { usesSurfaceNames } from './place-surface-names.js';
 import { createSharedMaterials } from './shared-materials.js';
 import { readThemePreference } from './ui-preferences.js';
 import { createPlaceReadingLookup } from './place-reading.js';
+import {effectiveFavoritePlaceIds} from './place-favorites.js';
 
 // LJ-LAYOUT-KEEPALIVE-20261130: the two documents stay attached; only the visible one follows the workspace.
 export function createLayoutFrames(shell, baseUrl) {
@@ -27,7 +28,8 @@ export function createLayoutFrames(shell, baseUrl) {
     if (frames.size >= 2) discard([...frames.values()].find(node => node !== current));
     const node = shell.ownerDocument.createElement('iframe');
     node.title = 'Living Japan 工作区'; node.dataset.layout = mode; node.hidden = true;
-    node.src = new URL(`ui/${mode}.html`, baseUrl).href;
+    // LJ-R12-NARROW-SHELL: keep window geometry independent from the shared narrow workspace.
+    node.src = new URL(mode === 'desktop' ? 'ui/desktop.html' : 'ui/mobile.html', baseUrl).href;
     frames.set(mode, node); shell.append(node);
     return node;
   }
@@ -109,6 +111,12 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const session = createSession({ engine: baseline.engine, store, context: () => suppliedContext || globalThis.SillyTavern.getContext(), onChange: emit, prepareUserData, textResources: baseline.textResources,
     ensureSharedBodies: terms ? ids => terms.ensureBodies(ids, baseline.data) : undefined });
   const readPlaceIndex=createPlaceReadingLookup(session,store,()=>viewRevision);
+  catalog.setPlaceRankSource?.({version:()=>viewRevision,read:()=>{
+    const settings=session.engine.normalizeSettings(store.read().livingJapanSettings);
+    const fields=['peerQuotaScene','peerUniformQuota','peerQuotaProfiles','peerPlaceQuotas','adultPlacesMode'];
+    return {settings:Object.fromEntries(fields.map(key=>[key,settings[key]])),favorites:effectiveFavoritePlaceIds(settings,baseline.data),
+      bodies:[...readPlaceIndex().bodyIds],bindings:[...new Set(Object.values(session.engine.data.materialLibrary?.bindings || {}).filter(b=>b.enabled!==false).map(b=>b.entityId))]};
+  }});
   await session.start();
   const updates = suppliedUpdates || createUpdateManager({ context, extensionName: String(baseUrl).split('/').filter(Boolean).at(-1) || 'Living-Japan' });
   let shell = null, shellViewport = null, shellScroll = null, frame = null, activeLayout = null, sizeDrag = null;

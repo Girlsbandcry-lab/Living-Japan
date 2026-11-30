@@ -1787,12 +1787,26 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (pendingRefresh) { clearTimeout(pendingRefresh); pendingRefresh = null; }
     schedule(); await refresh();
   }
-  async function locate(entity, { showAreaOutline = true } = {}) {
+  async function flyFrom(start, current) {
+    const target = {center, scale}, epoch = viewEpoch;
+    const startTime = performance.now();
+    const advancing = () => layoutActive && current() && viewEpoch === epoch && !touches.size;
+    while (advancing()) {
+      const elapsed = Math.min(1, (performance.now() - startTime) / 180);
+      const t = 1 - (1 - elapsed) ** 3;
+      center = start.center.map((value, index) => value + (target.center[index] - value) * t);
+      scale = start.scale * (target.scale / start.scale) ** t;
+      schedule();
+      if (elapsed >= 1) { center = target.center; scale = target.scale; break; }
+      await new Promise(resolve => frameRequest(resolve));
+    }
+  }
+  async function locate(entity, { showAreaOutline = true, animate = false, isCurrent = () => true } = {}) {
     if (!entity || dead) return;
     endDragPreview();
     releaseLivingFocus();
     if (outline) { outline = null; pendingFit = null; schedule(); }
-    const ticket = ++locateEpoch, current = () => !dead && ticket === locateEpoch;
+    const ticket = ++locateEpoch, current = () => !dead && ticket === locateEpoch && isCurrent();
     const area = isLivingArea(entity);
     let boundary = null, anchor = null, pointArea = false;
     if (area) {
@@ -1808,14 +1822,21 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (!(await setRegion(targetRegion, ticket)) || !current()) return;
     }
     focusRegionCode = targetRegion;
+    const start = {center: [...center], scale};
+    let adminFrame = null;
     if (!area && (entity.type === '行政区' || entity.source?.namespace === 'administration')) {
       boundary = await catalog.adminBoundary?.(entity.id); if (!current()) return;
-      if (!boundary) { onError(new Error('此行政区尚无可用的完整边界')); return; }
+      if (!boundary) {
+        adminFrame = entity.adminReferenceBounds;
+        const point = entity.adminReferencePoint;
+        if (point) anchor = [point.x, point.y];
+        if (!adminFrame && !anchor) { onError(new Error('此行政区尚无可用的边界或参考点')); return; }
+      }
     }
-    if (boundary) {
+    if (adminFrame || boundary) {
       if (area && mode !== 'ultra') setMode('ultra', true);
       else if (mode === 'schem') setMode('detail', true);
-      outline = boundary; fit(boundary.b);
+      outline = boundary; fit(boundary?.b || adminFrame);
     } else {
       // A nested neighbourhood has no outline by design: its own point is shown at street level.
       pointArea = area && showAreaOutline && entity.mapAreaMode === 'neighborhoodPoint' && map?.capitalRailVersion === 1 && Boolean(anchor);
@@ -1826,7 +1847,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (p) { pendingFit = null; center = p; scale = Math.max(scale, pointArea ? CAPITAL_ZOOM_BANDS[5].min : mode === 'schem' ? 1 : 1.6); changed(); }
     }
     if (pendingRefresh) { clearTimeout(pendingRefresh); pendingRefresh = null; wheelActive = false; }
+    if (animate && hasSize && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) await flyFrom(start, current);
+    if (!current() || !layoutActive) return;
     await refresh();
+    if (adminFrame || anchor && entity.type === '行政区' && !boundary) return 'admin-reference';
     if (area && !boundary && current()) return pointArea ? 'area-point' : 'area-anchor';
   }
   return { setRegion,

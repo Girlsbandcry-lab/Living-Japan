@@ -121,12 +121,12 @@ body[data-layout="desktop"] .top7{overflow-x:auto;overflow-y:hidden;scrollbar-wi
 [data-window-grip]{position:sticky;left:0;z-index:1;display:grid;place-items:center;flex:0 0 20px;align-self:center;height:30px;box-sizing:border-box;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--muted);cursor:inherit}
 [data-window-grip] svg{width:10px;height:18px;fill:currentColor;pointer-events:none}
 [data-window-grip]:hover,[data-window-dragging] [data-window-grip]{background:var(--soft);color:var(--accent)}
-body[data-layout="portrait"] [data-page-root="map"]{display:grid;grid-template-rows:minmax(0,min(319px,45%)) minmax(0,1fr) auto}
-body[data-layout="portrait"] [data-page-root="map"]>.lj-map-surface{grid-area:1 / 1 / 3 / 2}
-body[data-layout="portrait"] #mapCanvas{grid-area:1 / 1;height:auto;min-height:0;background:transparent;pointer-events:none}
-body[data-layout="portrait"] #mapCanvas>*{pointer-events:auto}
-body[data-layout="portrait"] #mapFeed{grid-area:2 / 1;position:relative;inset:auto;min-height:0;overflow:auto}
-body[data-layout="portrait"] [data-page-root="map"]>.routebar{grid-area:3 / 1;position:relative;inset:auto;height:auto;max-height:min(160px,30dvh);overflow:auto}
+body:is([data-layout="portrait"],[data-layout="mobile"]) [data-page-root="map"]{display:grid;grid-template-rows:minmax(0,min(319px,45%)) minmax(0,1fr) auto}
+body:is([data-layout="portrait"],[data-layout="mobile"]) [data-page-root="map"]>.lj-map-surface{grid-area:1 / 1 / 3 / 2}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #mapCanvas{grid-area:1 / 1;height:auto;min-height:0;background:transparent;pointer-events:none}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #mapCanvas>*{pointer-events:auto}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed{grid-area:2 / 1;position:relative;inset:auto;min-height:0;overflow:auto}
+body:is([data-layout="portrait"],[data-layout="mobile"]) [data-page-root="map"]>.routebar{grid-area:3 / 1;position:relative;inset:auto;height:auto;max-height:min(160px,30dvh);overflow:auto}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-map-splitter{position:absolute;left:0;right:0;z-index:18;height:12px;transform:translateY(-50%);cursor:ns-resize;touch-action:none;user-select:none}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-map-splitter::before{content:"";position:absolute;left:50%;top:50%;width:24px;height:6px;box-sizing:border-box;transform:translate(-50%,-50%);border-top:2px solid var(--muted);border-bottom:2px solid var(--muted);border-radius:1px;pointer-events:none}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-map-splitter:is(:hover,:focus-visible)::before{border-color:var(--accent)}
@@ -238,6 +238,14 @@ body[data-layout="desktop"] #ljMapPage .lj-reader-overlay{width:var(--side)}
 #check11Content .check11-name small{font-size:11px;font-weight:400;color:var(--muted)}
 #check11Content .check11-status.empty,#check11Content .check11-status.closed{color:var(--warn);background:var(--warn-soft)}
 #check11Content .check11-status.unmet{color:var(--accent);background:var(--soft)}
+.lj-blocked-this-run,.lj-current-scopes{color:var(--ink);min-width:0}
+.lj-current-scopes{margin:12px 8px 8px;padding:9px 12px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}
+.lj-blocked-this-run h3,.lj-current-scopes h3{font:650 14px/1.5 var(--lj-font-ui,system-ui,sans-serif);color:var(--ink);margin:0 0 7px}
+.lj-blocked-this-run h3,.lj-blocked-this-run>p{margin:9px 12px}
+.lj-current-scopes>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.6}
+.lj-current-scopes>div>span{overflow-wrap:anywhere}
+.lj-current-scopes button{white-space:nowrap}
+.lj-blocked-this-run>p,.lj-current-scopes>p{font-size:13px;color:var(--muted)}
 #ljDiagnosticsPage.lj-diagnostic-detailed .check11-reason{padding-top:8px;padding-bottom:8px;white-space:normal;line-height:1.6}
 #check11Content .check11-channel h3{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #check11Content .check11-channel h3 .check11-action{flex:none;font-size:var(--lj-action-font);min-height:var(--lj-action-size);line-height:1.35}
@@ -891,9 +899,9 @@ body[data-layout="mobile"] #mapFeed .endpoint .btn{border:1px solid var(--contro
 body[data-layout="mobile"] #mapFeed .endpoint .btn.origin{border-color:var(--origin)}
 body[data-layout="mobile"] #mapFeed .endpoint .btn.dest{border-color:var(--ok)}
 
-body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed.is-searching{display:flex;flex-direction:column;overflow:hidden;background:var(--panel)}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed.is-searching{display:flex;flex-direction:column;overflow:hidden}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed.is-searching>:not(#mapFeedSearch){display:none!important}
-body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeedSearch{flex:1 1 auto;min-height:0;height:100%;background:var(--panel)}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeedSearch{flex:1 1 auto;min-height:0;background:transparent}
 .lj-feed-search-exit{flex:none;height:22px;padding:0 7px;border:1px solid var(--control-line);border-radius:4px;background:var(--panel);color:var(--accent);font-size:11.5px;font-weight:600;line-height:1}
 
 body:is([data-layout="portrait"],[data-layout="mobile"]) #fullMapCanvas .search-results{max-height:min(46dvh,340px)!important}
@@ -968,7 +976,8 @@ body[data-layout="desktop"] #ljLocationsPage .loc10-placeopen{min-height:48px;pa
 body[data-layout="desktop"] #ljLocationsPage .loc10-arrow{width:64px;min-height:28px;height:28px;font-size:12px;gap:4px}
 body[data-layout="desktop"] .side-bottom7 .library7{min-height:32px}
 
-body[data-layout="mobile"] .top #lockButton{display:none!important}
+body[data-window-layout="mobile"] .top #lockButton{display:none!important}
+body[data-window-layout="portrait"] .top [data-horizontal-link]{display:inline-flex}
 @media(max-width:380px){body:is([data-layout="portrait"],[data-layout="mobile"]) .top .nav button{font-size:13px!important}.lj-top-scan-pill span{display:none}.lj-top-scan-pill{min-width:24px!important;padding:0 5px!important}}
 
 
@@ -2242,9 +2251,6 @@ body[data-layout="desktop"] .side-head7{
   background:transparent!important;
 }
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed{
-  background:var(--glass-side)!important;
-  backdrop-filter:none!important;
-  -webkit-backdrop-filter:none!important;
   border-top:1px solid var(--line);
 }
 
@@ -3399,10 +3405,23 @@ body[data-theme="night"][data-layout="desktop"] .v7 .side7 {
   box-shadow: -8px 0 28px rgba(2, 6, 12, 0.46), inset 1px 0 0 rgba(210, 230, 255, 0.06) !important;
 }
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed {
-  background: var(--glass-side) !important;
-  backdrop-filter: blur(var(--lj-washi-blur)) saturate(1.06) !important;
-  -webkit-backdrop-filter: blur(var(--lj-washi-blur)) saturate(1.06) !important;
+  background: rgba(251,249,244,.76) !important;
+  backdrop-filter: blur(16px) saturate(1.35) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.35) !important;
 }
+body[data-theme="night"]:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed { background: rgba(14,25,40,.74) !important; }
+#mapFeedSearch :is(.lj-search-list,.lj-search-status,.lj-search-pages,.lj-compact-search-row) {background:transparent}
+#mapFeedSearch .lj-compact-search-row.is-active-search-row { background:color-mix(in srgb,var(--accent) 12%,transparent) }
+.lj-search-focus[hidden] {display:none!important}
+.lj-search-focus {flex:none;min-width:0;padding:6px 8px;border-block:1px solid var(--line);background:color-mix(in srgb,var(--panel) 55%,transparent)}
+.lj-search-focus-head,.lj-search-focus-actions {display:flex;align-items:center;gap:4px}
+.lj-search-focus-head strong {flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink);font-size:14px;line-height:1.3}
+.lj-search-focus-head button,.lj-search-focus-actions button {width:auto;min-width:0;min-height:26px;padding:2px 6px;color:var(--ink);border:1px solid var(--control-line);border-radius:5px;background:var(--panel);font:inherit;font-size:12px;line-height:1.25}
+.lj-search-focus-actions {margin-top:4px;flex-wrap:wrap}
+.lj-search-focus-actions [data-lj-map="read"] {background:var(--accent);color:var(--on-accent,#fff)}
+.lj-search-focus-actions button:disabled {opacity:.55}
+.lj-search-focus-head .lj-focus-favorite {display:inline-grid;place-items:center;width:28px;padding:2px}
+.lj-search-focus:focus-within {outline-offset:-1px}
 body[data-layout="desktop"] :is(.v7 .search7,.v7 .recent7,.v7 .fav7,.v7 .density7,.v7 .zoom7,.v7 .zoom7.glass7,.v7 .side-off .lj-full-back,#ljFullMapPanels .map-compact7,#work7.side-off #ljMapRouteTools,.lj-map-menu),
 body:is([data-layout="portrait"],[data-layout="mobile"]) :is(.map .search-float>.search,.map .search-history,.map .level,.map .zoom,.map .fav,.fullmap-return,.map .search-results,.mini-map-menu,#placeDock,[data-page-root="fullmap"]>.full-route,.full-route),
 .lj-story-peek-pop,
@@ -3477,36 +3496,36 @@ body[data-layout] :is(.travel-modes7 small,.travel button small,.lj-related-tool
 
 /* 11D. 5px Custom Buttonless Hairline Scrollbar (Replaces Crude Native Gray Scrollbar & Up/Down Triangles) */
 @supports not selector(::-webkit-scrollbar) {
-  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body) {
+  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body):not(body:not([data-layout="desktop"]) .lj-reader-main :is(article,.text-editor)) {
     scrollbar-width: thin !important;
     scrollbar-color: var(--lj-scroll-thumb) transparent !important;
   }
 }
 @supports selector(::-webkit-scrollbar) {
-  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body) {
+  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body):not(body:not([data-layout="desktop"]) .lj-reader-main :is(article,.text-editor)) {
     scrollbar-width: auto !important;
   }
-  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body)::-webkit-scrollbar {
+  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body):not(body:not([data-layout="desktop"]) .lj-reader-main :is(article,.text-editor))::-webkit-scrollbar {
     width: 5px;
     height: 5px;
   }
-  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body)::-webkit-scrollbar-button {
+  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body):not(body:not([data-layout="desktop"]) .lj-reader-main :is(article,.text-editor))::-webkit-scrollbar-button {
     display: none !important;
     width: 0 !important;
     height: 0 !important;
   }
-  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body)::-webkit-scrollbar-track {
+  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body):not(body:not([data-layout="desktop"]) .lj-reader-main :is(article,.text-editor))::-webkit-scrollbar-track {
     background: transparent !important;
     margin-block: 5px;
   }
-  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body)::-webkit-scrollbar-corner {
+  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body):not(body:not([data-layout="desktop"]) .lj-reader-main :is(article,.text-editor))::-webkit-scrollbar-corner {
     background: transparent !important;
   }
-  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body)::-webkit-scrollbar-thumb {
+  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body):not(body:not([data-layout="desktop"]) .lj-reader-main :is(article,.text-editor))::-webkit-scrollbar-thumb {
     background: var(--lj-scroll-thumb);
     border-radius: 999px;
   }
-  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body):hover::-webkit-scrollbar-thumb {
+  body[data-layout] :is(.lj-related-page-list,.lj-search-list,.map-search-list7,.result-list7,#mapFeed,.lj-reader-main article,.text-view,.loc10-admin,.loc10-listpane,.loc10-detailpane,.pkg10-list,.check11-list,.set12-scroll,.region-list-scroll,.region-tree,.package-scroll,.diag-scroll,.settings-scroll,.lj-scroll,.lj-bulk-dialog-body):not(body:not([data-layout="desktop"]) .lj-reader-main :is(article,.text-editor)):hover::-webkit-scrollbar-thumb {
     background: var(--lj-scroll-thumb-hover);
   }
 }
@@ -4576,11 +4595,8 @@ body[data-theme="night"] .lj-ch-tag[data-ch="EV"] { color: #ea9cb8; background: 
   border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
 }
 .lj-exclusive-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 0;
+  display: block;
+  padding: 8px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 .lj-exclusive-item:last-child { border-bottom: 0; }
@@ -4706,21 +4722,45 @@ body[data-layout="desktop"] .lj-board-viewport {inset:48px 48px 52px 62px!import
 body[data-layout="desktop"] .v7 .lj-fav-label {display:inline-block!important;max-width:100%;white-space:nowrap;letter-spacing:0}
 body {--lj-solid-map-panel:#f8f6f0}
 body[data-theme="night"] {--lj-solid-map-panel:#1d2935}
-body[data-layout="desktop"] .v7 #work7 :is(.glass7,.side7,.search7,.fav7,.recent7,.density7,.zoom7),body[data-layout="mobile"] :is(#mapFeed,#placeDock),body[data-layout="portrait"] :is(#mapFeed,#placeDock),.lj-story-peek-pop {background:var(--lj-solid-map-panel)!important}
+body[data-layout="desktop"] .v7 #work7 :is(.glass7,.side7,.search7,.fav7,.recent7,.density7,.zoom7),body:is([data-layout="mobile"],[data-layout="portrait"]) #placeDock,.lj-story-peek-pop {background:var(--lj-solid-map-panel)!important}
 .lj-weekday-pill {display:inline-block;white-space:nowrap}
 .lj-story-peek-pop {overflow:auto;box-sizing:border-box}
 body[data-layout="mobile"] :is(#mapFeed .lj-place-actions,#dockActions) {display:flex!important;gap:5px}
 body[data-layout="mobile"] :is(#mapFeed .lj-place-actions,#dockActions)>button {flex:1 1 auto!important;width:auto!important;min-width:max-content!important;padding-inline:5px!important;white-space:nowrap;box-sizing:border-box}
 .lj-admin-head-sub small {white-space:nowrap;min-width:max-content}
 
-/* LJ-035 host-mounted editors follow the active Living Japan theme. */
-[data-lj-exclusive-modal] {--panel:#fcfaf5;--ink:#242e32;--line:#afa99c;--accent:#215e72;--on-accent:#fff;color-scheme:light}
-[data-lj-exclusive-modal][data-theme="night"] {--panel:#202d38;--ink:#f1eee7;--line:#647789;--accent:#afd1e8;--on-accent:#122735;color-scheme:dark}
-[data-lj-exclusive-modal] :is(input,textarea,select,button) {color:var(--ink);background:var(--panel);border-color:var(--line)}
-[data-lj-exclusive-modal] [aria-pressed="true"],[data-lj-exclusive-modal] .is-accent {background:var(--accent);color:var(--on-accent)}
-[data-lj-exclusive-modal] .lj-exclusive-error {color:#982f28;font-weight:600}
-[data-lj-exclusive-modal][data-theme="night"] .lj-exclusive-error,[data-lj-exclusive-modal][data-theme="night"] [data-ex-delete] {color:#ffaca6!important}
-[data-lj-exclusive-modal] [data-ex-restore] {margin-left:6px}
+/* LJ-R12-EXCLUSIVE: scoped to the same warm-paper / deep-blue workspace as the shared editor. */
+[data-lj-exclusive-modal]{position:fixed;inset:0;z-index:16000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;background:rgba(9,22,39,.42);color:var(--ink)}
+.lj-ex-dialog{--ex-sheet:#fbf9f4;--ex-action:#1b5c9e;box-sizing:border-box;display:flex;flex-direction:column;gap:9px;width:min(520px,calc(100% - 20px));max-height:calc(100% - 20px);min-width:0;padding:15px;border:1px solid var(--line);border-radius:14px;background:var(--ex-sheet);box-shadow:0 10px 40px rgba(5,14,26,.26);font:inherit}
+body[data-theme="night"] .lj-ex-dialog{--ex-sheet:#101b2a;--ex-action:#7ec2fa;color-scheme:dark}
+.lj-ex-dialog header,.lj-ex-dialog footer{display:flex;align-items:center;gap:8px;flex:none}
+.lj-ex-dialog header{border-bottom:1px solid var(--line);padding-bottom:8px;flex-wrap:wrap}
+.lj-ex-dialog h2{font-size:16px;margin:0;color:var(--ink)}.lj-ex-dialog header span{font-size:12px;color:var(--muted)}
+.lj-ex-scroll{display:grid;align-content:start;gap:10px;min-height:0;overflow:auto;scrollbar-width:thin;padding:1px 5px 2px 1px}
+.lj-ex-dialog :is(fieldset,input,textarea,button,label){box-sizing:border-box;min-width:0;max-width:100%}
+.lj-ex-dialog :is(input,textarea,button){width:100%;font:inherit}
+.lj-ex-dialog label{display:grid;gap:3px;color:var(--ink);font-size:12px}
+.lj-ex-dialog :is(input,textarea){border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);padding:5px 8px}
+.lj-ex-dialog textarea{resize:vertical}
+.lj-ex-dialog fieldset{display:grid;gap:5px;border:1px solid var(--line);border-radius:8px;padding:5px 8px 8px;margin:0}
+.lj-ex-dialog legend{padding:0 3px;color:var(--ink);font-size:12px}
+.lj-ex-dialog .lj-button{min-height:27px;line-height:1.2;height:auto;white-space:normal;padding:4px 6px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);cursor:pointer;font-size:12px}
+#lj-place-exclusive-editor .lj-button:is([aria-pressed="true"],.is-accent){background:var(--ex-action)!important;border-color:var(--ex-action)!important;color:var(--ex-sheet)!important}
+.lj-ex-pills{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+[data-ex-group="weekdays"] .lj-ex-pills{grid-template-columns:repeat(7,minmax(0,1fr))}
+[data-ex-group="monthParts"] .lj-ex-pills{grid-template-columns:repeat(3,minmax(0,1fr))}
+[data-ex-group="weatherTypes"] .lj-ex-pills{grid-template-columns:repeat(5,minmax(0,1fr))}
+.lj-ex-presets{display:flex;flex-wrap:wrap;gap:4px}.lj-ex-dialog .lj-ex-presets button{width:auto;min-height:23px;font-size:11px;color:var(--ex-action);border-color:transparent;background:transparent}
+.lj-ex-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lj-ex-dialog .lj-ex-enabled{display:flex;align-items:center}.lj-ex-dialog .lj-ex-enabled input{width:auto}
+.lj-ex-dialog footer{justify-content:flex-end;flex-wrap:wrap}.lj-ex-dialog footer button{width:auto;min-width:56px}
+.lj-ex-dialog .lj-exclusive-error{font-size:12px;color:var(--danger,var(--ink))}.lj-ex-dialog .lj-exclusive-error:empty{display:none}
+.lj-exclusive-card{border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.lj-exclusive-item-main{display:flex;justify-content:space-between;align-items:flex-start;min-width:0;gap:5px}.lj-exclusive-tools{display:flex;flex:none;gap:4px}
+.lj-exclusive-conditions{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.lj-exclusive-cond,.lj-exclusive-badge{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:5px;padding:1px 5px}
+.lj-exclusive-prose{margin:7px 0 2px;color:var(--ink);font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:460px){.lj-ex-dialog{padding:11px}.lj-ex-pills{grid-template-columns:repeat(4,minmax(0,1fr))}[data-ex-group="weatherTypes"] .lj-ex-pills{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:340px){.lj-ex-pair{grid-template-columns:minmax(0,1fr)}}
 
 body[data-layout="desktop"] .v7 #work7 .fav7 button>.lj-fav-label,
 body[data-layout="portrait"] .map .fav button>.lj-fav-label {width:22px!important;max-width:none!important;text-align:center;line-height:22px!important}

@@ -71,7 +71,7 @@ export function createSearchCandidateLookup({spec, read, lightParts, presentatio
     return loading.get(shard.path);
   }
 
-  async function lookup(tokens, {signal, paths} = {}) {
+async function lookup(tokens, {signal, paths, expandedFields = false, tokenCoverage} = {}) {
     const result = new Map();
     if (spec?.version !== 1 || !Array.isArray(spec.parts) || !tokens.length ||
         tokens.some(token => token.length > 256)) return result;
@@ -98,19 +98,32 @@ export function createSearchCandidateLookup({spec, read, lightParts, presentatio
       }
       check(signal);
       const tests = new Map();
+      const suffixByToken = expandedFields ? tokens.map(token=>
+        Array.from({length:token.length-1}, (_,i)=>separator+token.slice(i+1))) : [];
       for (const descriptor of wanted) {
         const part = data.byPath.get(descriptor.path);
         if (!part || !Array.isArray(part.own) || !Array.isArray(part.contextIds) ||
             part.own.length !== descriptor.count || part.contextIds.length !== descriptor.count) continue;
-        const hits = new Set();
+        const hits = new Set(), possible=tokenCoverage && tokens.map(()=>false);
         let valid = true;
         for (let row = 0; row < part.own.length; row++) {
           const group = part.contextIds[row];
           if (typeof part.own[row] !== 'string' || !Number.isInteger(group) || typeof data.contexts[group] !== 'string') { valid = false; break; }
-          if (!tests.has(group)) tests.set(group, contextTests(tokens, data.contexts[group]));
-          if (candidate(part.own[row], tests.get(group))) hits.add(row);
+          const own=part.own[row];
+          if(expandedFields){
+            let matched=false;
+            for(let i=0;i<tokens.length;i++){
+              if(own.includes(tokens[i]) || suffixByToken[i].some(s=>own.includes(s))){
+                matched=true;if(possible)possible[i]=true;
+              }
+            }
+            if(matched)hits.add(row);
+          }else{
+            if(!tests.has(group))tests.set(group,contextTests(tokens,data.contexts[group]));
+            if(candidate(own,tests.get(group)))hits.add(row);
+          }
         }
-        if (valid) result.set(descriptor.path, hits);
+        if (valid) {result.set(descriptor.path,hits);if(possible)tokenCoverage.set(descriptor.path,possible);}
       }
       // Give queued map edits and replacement queries a chance to cancel even on a warm index.
       if (performance.now() >= nextYield) {

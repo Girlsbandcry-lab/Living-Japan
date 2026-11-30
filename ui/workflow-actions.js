@@ -290,7 +290,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     }
     return null;
   }
-  const mapFullButton=open=>ui().layout==='desktop'?'[data-lj-map="full"]':open||ui().layout==='portrait'?'#brandButton':'#fullMapReturn';
+  const mapFullButton=open=>ui().layout==='desktop'?'[data-lj-map="full"]':open?'#brandButton':'#fullMapReturn';
   async function cueTarget(step){
     const p=step.params||{};
     const simple={
@@ -323,7 +323,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       preparePosition(step);
       return find('[data-lj-map="pick-confirm"]');
     }
-    if(step.action==='place.exclusive'&&p.saveDates)return find('[data-lj-exclusive-modal] [data-ex-save]',hostDocument);
+    if(step.action==='place.exclusive'&&p.saveDates)return find('[data-lj-exclusive-modal] [data-ex-save]');
     if(step.action==='place.exclusive'&&p.openEditor)return find(`[data-exclusive-action="edit"][data-entry-id="${p.entryId}"]`);
     if(step.action==='bindings.preview')return find(`[data-pm-action="preview"][data-id="${material(p.material||lastMaterial)}"]`);
     if(step.action==='host.quickMenu')return showQuickTarget(step.target||masterSwitch);
@@ -376,7 +376,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       const desktop=ui().layout==='desktop', open=p.open!==false;
       const state=()=>desktop?Boolean(doc().getElementById('work7')?.classList.contains('side-off')):Boolean(find('[data-page-root="fullmap"]'));
       if(state()!==open)await click(mapFullButton(open),{after:()=>state()===open});
-      anchor=await target(desktop?'[data-lj-map="full"]':open&&ui().layout==='mobile'?'#fullMapReturn':'#brandButton');
+      anchor=await target(desktop?'[data-lj-map="full"]':open?'#fullMapReturn':'#brandButton');
     }
     else if(action==='map.origin'||action==='map.destination'){const kind=action.split('.')[1],selectedId=ui().state.selectedId,key=kind==='origin'?'routeOrigin':'routeDestination';await click(`[data-lj-map="${kind}"]:not([data-map-entity])`,{after:()=>ui().state[key]?.id===selectedId});anchor=await target('[data-lj-map="depart"]');}
     else if(action==='map.append'||action==='map.depart'){const input=hostDocument.getElementById('send_textarea'),before=input.value;if(action==='map.append'){const selector='[data-lj-map="append"]:not([data-map-entity])';if(find(selector))await click(selector);else{const title=await reachable('[data-map-title]');title.dispatchEvent(new (doc().defaultView.MouseEvent)('dblclick',{bubbles:true}));}}else await click('[data-lj-map="depart"]');await waitForWorkflow(()=>input.value!==before,'追加示例聊天');context.chat=[{is_user:true,mes:input.value}];anchor=input;}
@@ -402,15 +402,15 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       const edit=`[data-exclusive-action="edit"][data-entry-id="${p.entryId}"]`;
       const modal='[data-lj-exclusive-modal]';
       if(p.openEditor||p.saveDates){
-        if(!find(modal,hostDocument))await click(edit);
+        if(!find(modal))await click(edit);
         if(p.saveDates){
           const [startDate,endDate]=p.saveDates;
-          await field(`${modal} [data-ex-start-date]`,startDate,hostDocument);
-          await field(`${modal} [data-ex-end-date]`,endDate,hostDocument);
-          await click(`${modal} [data-ex-save]`,{owner:hostDocument,after:()=>!find(modal,hostDocument)});
+          await field(`${modal} [data-ex-start-date]`,startDate);
+          await field(`${modal} [data-ex-end-date]`,endDate);
+          await click(`${modal} [data-ex-save]`,{after:()=>!find(modal)});
           const saved=bridge.engine.placeExclusiveEntriesFor(item.id,bridge.store.read()).find(entry=>entry.id===p.entryId)?.conditions;
           if(saved?.startDate!==startDate||saved?.endDate!==endDate)throw new Error('专属词条没有保存本步设定的日期。');
-        }else anchor=await target(modal,hostDocument);
+        }else anchor=await target(modal);
       }
       if(!anchor)anchor=(await target(edit)).closest('[data-exclusive-section]');
     }

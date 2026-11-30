@@ -189,7 +189,7 @@ export function mountMap(ui, initialState = ui.state) {
   const endpointRequests = { origin:0, destination:0 };
   let searchState = { query: '', queryId: null, result: null, progress: null, busy: false, paging: false, counts: {} };
   const entities = new Map(), renderedSearchRows = new WeakMap(), hosts = desktop ? [$('.map7')] : [$('#mapCanvas'), $('#fullMapCanvas')];
-  const interactionViewport = ui.layout === 'portrait' ? hosts[0] : null;
+  const interactionViewport = desktop ? null : hosts[0];
   const normalSurfaceHost = interactionViewport?.parentElement || hosts[0];
   const surface = document.createElement('div'); surface.className = 'lj-map-surface'; surface.style.position = 'absolute'; if (desktop) surface.style.right = 'var(--edge,0px)';
   const recenterButton = document.createElement('button');
@@ -309,16 +309,12 @@ export function mountMap(ui, initialState = ui.state) {
         const isFull = host.id === 'fullMapCanvas';
         host.innerHTML = searchMarkup(isFull);
         host.querySelector('[data-map-level-control]').dataset.expanded = String(isFull);
-        if (ui.layout === 'mobile') {
-          host.querySelector('[data-map-history]').setAttribute('data-search-history', '');
-          host.querySelector('.search').insertAdjacentHTML('beforeend', '<button type="button" class="mini-map-list-button" data-lj-map="history-menu">最近</button><button type="button" class="mini-map-list-button" data-lj-map="stash-menu">暂存</button>');
-          host.querySelector('.search-float').insertAdjacentHTML('beforeend', '<div class="mini-map-menu" data-map-menu hidden></div>');
-        }
+        host.querySelector('[data-map-history]').setAttribute('data-search-history', '');
+        host.querySelector('.search').insertAdjacentHTML('beforeend', '<button type="button" class="mini-map-list-button" data-lj-map="history-menu">最近</button><button type="button" class="mini-map-list-button" data-lj-map="stash-menu">暂存</button>');
+        host.querySelector('.search-float').insertAdjacentHTML('beforeend', '<div class="mini-map-menu" data-map-menu hidden></div>');
       }); normalSurfaceHost.prepend(surface);
-      if (ui.layout === 'mobile') {
-        $('#fullMapReturn').dataset.ljMap = 'normal';
-        $('#fullMapReturn').removeAttribute('data-go');
-      }
+      $('#fullMapReturn').dataset.ljMap = 'normal';
+      $('#fullMapReturn').removeAttribute('data-go');
       for (const selector of ['#mainPlaceName', '#dockPlaceName']) $(selector).dataset.mapTitle = '';
       for (const selector of ['#mainPlaceLocate', '#dockPlaceLocate']) $(selector).dataset.ljMap = 'locate';
       $('#mainPlaceDetail').dataset.ljMap = 'read';
@@ -691,11 +687,7 @@ export function mountMap(ui, initialState = ui.state) {
       compactSummary.textContent=preview.text;
       compactSummary.hidden=!local.details || !preview.text.trim();
       compactCard.querySelector('[data-lj-map="details"]').setAttribute('aria-expanded',String(local.details));
-      const selectedBar = $('#searchSelectedBar7');
-      if (selectedBar) {
-        selectedBar.hidden = !entity;
-        selectedBar.innerHTML = entity ? `<span>已选：<b>${esc(name)}</b></span><button type="button" data-lj-map="exit-search">回卡片 ›</button>` : '';
-      }
+
     } else {
       updatePath($('#mainPlaceKind'), meta); $('#mainPlaceKind').hidden = false; updatePath($('#dockPlaceMeta'), meta); $('#dockPlaceMeta').hidden = false; $('#mainPlaceIntro').textContent = preview.text; $('#mainPlaceIntro').hidden = !preview.text.trim(); $('[data-map-dock-summary]').textContent = preview.text;
       const dock = $('#placeDock');
@@ -726,6 +718,7 @@ export function mountMap(ui, initialState = ui.state) {
     const regionLabel = interfaceMode(ui) === 'simple' ? '去地区查看' : '去地区管理';
     $$('[data-lj-map="locate-region"]').forEach(node => { if (node.textContent !== regionLabel) node.textContent = regionLabel; });
     syncProseButtons(entity);
+    for (const card of $$('[data-map-search-focus]')) syncSearchFocus(card, entity);
     renderRelated(); renderRoute(); splitter?.refresh();
   }
   function renderControls() {
@@ -750,7 +743,7 @@ export function mountMap(ui, initialState = ui.state) {
     $$('[data-map-history]').forEach(host => { host.hidden = !local.history.length; host.dataset.covered = String(Boolean(local.query)); host.innerHTML = local.history.map(item => `<button type="button" data-lj-map="history" ${attr(item)} title="${esc(item.name)}"><span class="lj-quick-label">${esc(item.name)}</span></button>`).join(''); });
     $$('[data-map-query]').forEach(input => { if (input !== composingInput && input.value !== local.query) input.value = local.query; });
     $$('[data-lj-map="exit-search"]').forEach(node => {
-      if (!node.classList.contains('map-compact-close') && !node.classList.contains('lj-search-exit7') && !node.closest('#searchSelectedBar7')) node.hidden = !local.query;
+      if (!node.classList.contains('map-compact-close') && !node.classList.contains('lj-search-exit7')) node.hidden = !local.query;
     });
     $$('[data-map-menu]').forEach(host => {
       const active = local.menu && host.closest('.map').id === local.menuHost;
@@ -796,7 +789,7 @@ export function mountMap(ui, initialState = ui.state) {
     else ensureSearchCleared();
   }
   function matchesSearch(query, regionCode, categoryId) {
-    return local.query.trim() === query && local.regionCode === regionCode && (local.searchCategoryId || '') === categoryId;
+    return local.query.trim() === query && local.regionCode === regionCode && (local.searchCategoryId || '') === categoryId && searchState.rankVersion===catalog.rankingRevision?.();
   }
   function reconcileSearch() {
     if (layoutActive && !dead && local.query.trim() && timer === null && !composingInput && !regionLoading &&
@@ -810,6 +803,23 @@ export function mountMap(ui, initialState = ui.state) {
     const labels = new Map(catalog.regions().map(region => [String(region.code), region.name || region.label || region.nameJa || String(region.code)]));
     const regions = Object.entries(regionCounts).filter(([, count]) => count > 0).sort(([left], [right]) => left.localeCompare(right));
     return [`已搜到 ${found}`, ...regions.map(([code, count]) => `${code === '00' ? '其他' : (labels.get(code) || code).replace(/[都府县県]$/, '')}${count}`)].join(' · ');
+  }
+  // LJ-R12-SEARCH-FOCUS: the selected card shares the map selection and sits outside the scrolling result list.
+  function syncSearchFocus(card, entity) {
+    card.hidden = !entity || local.searchFocusId !== entity.id;
+    if (card.hidden) return;
+    if (!card.firstElementChild) {
+      card.innerHTML = `<div class="lj-search-focus-head"><strong></strong><button type="button" class="lj-focus-favorite" data-lj-map="toggle-favorite"></button><button type="button" data-lj-map="collapse-search-focus" aria-label="收起卡片">收起卡片 ▴</button></div>
+        <div class="lj-search-focus-actions">${action('read','查看正文')}${action('locate-region','去地区查看')}${action('origin','设为起点')}${action('destination','设为终点')}${action('append','＋追加')}</div>`;
+    }
+    card.querySelector('strong').textContent = entity.name;
+    const data = ui.engine.data, settings = bridge.store.read().livingJapanSettings;
+    updateFocusFavorite(card.querySelector('[data-lj-map="toggle-favorite"]'), entity,
+      isFavoritePlace(entity, effectiveFavoritePlaceIds(settings, data), data), bridge.placeReadingIndex.hasIndependentContent(entity));
+    const read = card.querySelector('[data-lj-map="read"]'), info = proseButtonState(entity);
+    read.textContent = info.text; read.disabled = info.disabled; read.title = info.title;
+    card.querySelector('[data-lj-map="locate-region"]').textContent = interfaceMode(ui) === 'simple' ? '去地区查看' : '去地区管理';
+    for (const button of card.querySelectorAll('[data-lj-map="origin"],[data-lj-map="destination"]')) button.disabled = Boolean(board) || isAdministrativeEndpoint(entity);
   }
   function renderSearchRows(host, list, items, page, empty) {
     const key = `${searchEpoch}:${page}`;
@@ -862,8 +872,8 @@ export function mountMap(ui, initialState = ui.state) {
     const outside = progress.outside ?? result?.outside ?? Math.max(0, located - near), page = result?.page || 0, pages = result?.pages;
     const items = result?.items || [], models = items.map(item => createSearchResultItem(item.entity || item));
     const busy = searchState.busy || searchState.paging;
-    const empty = complete ? (local.searchCategoryId ? '这个地区没有该分类的地点' : '没有匹配的地点名（或著名中文别名）') : searchState.error ? '搜索未完成，请重试' : '正在搜索…';
-    const markup = `<div class="lj-category-query" data-map-category-options></div><div class="lj-search-status" role="status"><span class="lj-search-summary"></span><i class="lj-search-busy" aria-label="正在搜索"></i><button type="button" class="lj-feed-search-exit" data-lj-map="exit-search">× 退出</button></div><div class="lj-search-list" data-map-search-list></div><div class="lj-search-pages"><button type="button" data-lj-map="search-prev">上一页</button><span class="lj-search-page-position"><input type="number" min="1" inputmode="numeric" aria-label="搜索结果页码" data-map-search-page><span></span></span><button type="button" data-lj-map="search-next">下一页</button><button type="button" data-lj-map="search-fit">总览本页</button></div>`;
+    const empty = complete ? (local.searchCategoryId ? '这个地区没有该分类的地点' : '没有匹配的地点') : searchState.error ? '搜索未完成，请重试' : '正在搜索…';
+    const markup = `<div class="lj-category-query" data-map-category-options></div><div class="lj-search-status" role="status"><span class="lj-search-summary"></span><i class="lj-search-busy" aria-label="正在搜索"></i><button type="button" class="lj-feed-search-exit" data-lj-map="exit-search">× 退出</button></div><section class="lj-search-focus" data-map-search-focus aria-label="当前选中地点" hidden></section><div class="lj-search-list" data-map-search-list></div><div class="lj-search-pages"><button type="button" data-lj-map="search-prev">上一页</button><span class="lj-search-page-position"><input type="number" min="1" inputmode="numeric" aria-label="搜索结果页码" data-map-search-page><span></span></span><button type="button" data-lj-map="search-next">下一页</button><button type="button" data-lj-map="search-fit">总览本页</button></div>`;
     const audit = { query: searchState.query || local.query.trim(), queryId: searchState.queryId, total: complete ? result.total : null, matchedSoFar: found, located, unlocated: progress.unlocated ?? result?.unlocated ?? null, boundaryCount: progress.boundaryCount ?? result?.boundaryCount ?? 0, near, outside, page, pages: pages ?? null, pageSize: result?.pageSize || 40, complete, busy, scope: result?.region || searchState.regionCode || local.regionCode,
       priorityBounds: result?.priorityBounds ?? searchState.priorityBounds ?? null, regionCounts, sourceCounts: progress.sourceCounts ?? result?.sourceCounts ?? {}, reusedCache: Boolean(result?.reusedCache), scanned: progress.scanned ?? result?.scanned ?? 0, scanMs: result?.scanMs ?? null, priorityMs: result?.priorityMs ?? null,
       phase: progress.phase ?? result?.phase ?? null, requestVersion: result?.requestVersion ?? searchState.requestVersion ?? null, firstResultMs: progress.firstResultMs ?? result?.firstResultMs ?? null, counts: searchState.counts };
@@ -875,6 +885,7 @@ export function mountMap(ui, initialState = ui.state) {
       host.setAttribute('aria-busy', String(busy)); host.dataset.searchAudit = JSON.stringify(audit);
       if (!hostVisible) { host.innerHTML = ''; renderedSearchRows.delete(host); return; }
       if (!previous) host.innerHTML = markup;
+      syncSearchFocus(host.querySelector('[data-map-search-focus]'), current());
       const options = host.querySelector('[data-map-category-options]');
       if (options) {
         const spec = local.searchCategoryId ? [{id:'',name:local.query.trim()}] : (catalog.searchCategories?.(local.query.trim()) || []);
@@ -979,7 +990,7 @@ export function mountMap(ui, initialState = ui.state) {
     if (!query || composingInput || dead) { renderSearch(); return; }
     const region = regionRequest, regionCode = local.regionCode, categoryId = local.searchCategoryId || '';
     const current = () => layoutActive && !dead && epoch === searchEpoch && region === regionRequest && matchesSearch(query, regionCode, categoryId);
-    Object.assign(searchState,{query, regionCode, categoryId, busy:true, error:false});
+    Object.assign(searchState,{query, regionCode, categoryId, rankVersion:catalog.rankingRevision?.(), busy:true, error:false});
     if (!priorityBounds) renderSearch();
     try { await regionLoading; await ensureMap(); }
     catch (error) { if (!current()) return; searchState.busy = false; searchState.error = true; renderSearch(); throw error; }
@@ -1011,6 +1022,7 @@ export function mountMap(ui, initialState = ui.state) {
     } catch (error) { if (epoch === searchEpoch && ticket === searchPageRequest && queryId === searchState.queryId && !dead) { searchState.paging = false; renderSearch(); throw error; } }
   }
   function setQuery(value) {
+    if (value !== local.query) local.searchFocusId = null;
     if (!String(value || '').trim()) {
       local.searchCategoryId = ''; local.query = ''; local.menu = '';
       ensureSearchCleared(); renderControls(); renderSearch();
@@ -1059,11 +1071,12 @@ export function mountMap(ui, initialState = ui.state) {
     if (map) state.mapView = map.getView();
     renderControls(); return true;
   }
-  async function choose(entity, clear = false, ticket = focusIntent(entity?.id), pathIds = []) {
+  async function choose(entity, clear = false, ticket = focusIntent(entity?.id), pathIds = [], searchFocus = false) {
     if (!entity || !(await ui.reader.close()) || !focusCurrent(ticket)) return false;
     if (clear) setQuery('');
     remember(entity); local.history = [entity, ...local.history.filter(item => item.id !== entity.id)].slice(0, 4); local.menu = '';
-    await ui.selectEntity(entity, { locate: false, pathIds }, ticket);
+    local.searchFocusId = searchFocus ? entity.id : null;
+    await ui.selectEntity(entity, { locate: searchFocus, animate: searchFocus, pathIds }, ticket);
     renderControls(); return focusCurrent(ticket);
   }
   async function select(entity, options = {}) {
@@ -1073,16 +1086,17 @@ export function mountMap(ui, initialState = ui.state) {
     remember(entity); renderSelection(); await ensureMap();
     if (!focusCurrent(ticket)) return;
     map.syncSelection(entity);
-    if (options.locate === true) await locate(entity, ticket);
+    if (options.locate === true) await locate(entity, ticket, true, options.animate === true);
     state.mapView = map.getView(); local.mode = state.mapView.mode; renderControls();
   }
-  async function locate(entity, ticket = focusIntent(entity?.id), showAreaOutline = true) {
+  async function locate(entity, ticket = focusIntent(entity?.id), showAreaOutline = true, animate = false) {
     if (!entity) return; await ensureMap();
     if (!focusCurrent(ticket)) return;
     if (!map.hasAnchor(entity) && (board || entity.type !== '行政区')) { ui.notify('此地点暂无可定位坐标'); return; }
-    const result = await map.locate(entity, { showAreaOutline });
+    const result = await map.locate(entity, { showAreaOutline, animate, isCurrent: () => focusCurrent(ticket) });
     if (!focusCurrent(ticket)) return;
     if (showAreaOutline && result === 'area-anchor') ui.notify('此生活带暂无轮廓，已定位到现有参考点附近');
+    if (result === 'admin-reference') ui.notify('已定位到辖区参考位置，此行政区暂无完整边界');
     if (result === 'area-point') ui.notify('此街区按点定位，没有单独轮廓');
     if (result === 'no-area-location') ui.notify(showAreaOutline ? '此生活带暂无轮廓或可用定位点' : '此生活带尚无可用定位点');
     state.regionCode = map.getView().regionCode; state.mapView = map.getView(); local.mode = state.mapView.mode; renderControls();
@@ -1200,14 +1214,9 @@ export function mountMap(ui, initialState = ui.state) {
   function renderBrandControl() {
     if (desktop) return;
     const full = state.page === 'map' && local.full, brand = $('#brandButton');
-    const portraitReturn = full && ui.layout === 'portrait';
-    brand.disabled = full && !portraitReturn;
-    brand.dataset.ljMap = portraitReturn ? 'normal' : 'full';
-    if (portraitReturn) {
-      brand.dataset.icon = 'return';
-      brand.innerHTML = '<span class="lj-map-return-label" aria-hidden="true">‹ 返回</span>';
-      brand.title = state.placeEditor?.picker ? '取消选点并返回' : '返回普通地图';
-    } else if (full) {
+    brand.disabled = full;
+    brand.dataset.ljMap = 'full';
+    if (full) {
       brand.dataset.icon = 'lily';
       brand.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20C9 15 9 8 12 3c3 5 3 12 0 17Z"/><path d="M11 20C6 18 3 14 4 8c5 1 8 5 7 12Z"/><path d="M13 20c5-2 8-6 7-12-5 1-8 5-7 12Z"/><path d="M12 20v2"/></svg>';
       brand.title = 'Living Japan · 全地图';
@@ -1293,7 +1302,7 @@ export function mountMap(ui, initialState = ui.state) {
       await search(bounds); return;
     }
     if (cmd === 'search-category') {
-      invalidateSearch(); local.searchCategoryId = node.dataset.categoryId; local.query = node.dataset.categoryName;
+      local.searchFocusId = null; invalidateSearch(); local.searchCategoryId = node.dataset.categoryId; local.query = node.dataset.categoryName;
       renderControls(); await search(); return;
     }
     const changeTarget = ['choose','history','search-choose','locate','favorite'].includes(cmd);
@@ -1302,7 +1311,13 @@ export function mountMap(ui, initialState = ui.state) {
     if (changeTarget && !focusCurrent(ticket)) return;
     if(cmd==='pick-confirm'||cmd==='pick-cancel'){await finishPositionPick(cmd==='pick-confirm');return;}
     if(state.placeEditor?.picker){if(['read','locate-region','append','origin','destination','depart','clear-route','swap-route'].includes(cmd))return;if(['full','normal'].includes(cmd)){await finishPositionPick(false);return;}if(cmd==='mode'&&node.dataset.mapMode==='schem')return;if(['choose','history','search-choose'].includes(cmd)){await locate(entity,ticket,false);return;}}
-    if (cmd === 'choose' || cmd === 'history' || cmd === 'search-choose') await choose(entity, cmd === 'history' && Boolean(local.query.trim()), ticket, node.dataset.mapPath ? JSON.parse(node.dataset.mapPath) : []);
+    if (cmd === 'choose' || cmd === 'history' || cmd === 'search-choose') await choose(entity, cmd === 'history' && Boolean(local.query.trim()), ticket, node.dataset.mapPath ? JSON.parse(node.dataset.mapPath) : [], cmd === 'search-choose');
+    else if (cmd === 'collapse-search-focus') {
+      local.searchFocusId = null;
+      const host = node.closest('[data-map-results]');
+      syncSearchFocus(host.querySelector('[data-map-search-focus]'), current());
+      host.querySelector('.is-active-search-row [data-lj-map="search-choose"]')?.focus({ preventScroll: true });
+    }
     else if (cmd === 'toggle-favorite' && entity?.id && entity.id!=='admin:jp') {
       await bridge.store.update(draft=>{
         draft.livingJapanSettings ||= {};

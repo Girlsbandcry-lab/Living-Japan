@@ -1,5 +1,6 @@
 import { MATERIAL_LAYER_LABELS as LABELS } from '../src/material-catalog.js';
 import {diagnosticEntries} from './diagnostic-entries.js';
+import {currentDisabledScopes} from './diagnostic-disabled.js';
 import { interfaceMode } from './interface-mode.js';
 import { flashActionFeedback } from './dom.js';
 
@@ -60,7 +61,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   const page = desktop ? document.getElementById('ljDiagnosticsPage') : document.querySelector('[data-page-root="diagnostic"]');
   if (!desktop && page) {
     page.classList.add('lj-diagnostic-narrow');
-    if (ui.layout === 'mobile') page.classList.add('mobile-diagnostic');
+    if (!desktop) page.classList.add('mobile-diagnostic');
     page.innerHTML = '<div class="record-switch" id="diagRecords"></div><p class="mobile-diag-scope" id="diagScope"></p><div class="summary" id="diagSummary"></div>' +
       '<div class="section-tabs" id="diagTabs"></div><div class="mobile-diag-find" id="diagFind"></div>' +
       '<div class="diag-scroll" id="diagScroll"><div id="diagResults"></div><div class="report" id="diagReport" hidden></div></div>' +
@@ -217,8 +218,32 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       if (desktop) {
         return `<div class="check11-row check11-row-v4 is-status-${esc(item.status)}"><button type="button" class="check11-row-open" ${rowTarget}><span class="check11-name"><strong>${esc(item.name)}</strong>${layerBadge(item)}</span><span class="check11-status ${item.status}">${statusLabel(item.status)}</span><span class="check11-source" title="${esc(item.source)}">${esc(item.source)}</span><span class="check11-reason" title="${esc(reasonBody)}"><span>${esc(reasonBody || '')}</span></span></button><span class="check11-fix-cell">${fixBtn}</span></div>`;
       }
-      return `<div class="li lj-diagnostic-result lj-diag-row-v4 is-status-${esc(item.status)}${ui.layout === 'mobile' ? ' mobile-diag-result' : ''}"><button type="button" class="lj-diag-open-btn" ${rowTarget}><span class="lj-diag-title-line"><span class="name">${esc(item.name)}</span>${layerBadge(item)}</span><span class="meta">${esc(item.source)}</span>${reasonBody ? `<span class="reason"><span>${esc(reasonBody)}</span></span>` : ''}</button><div class="lj-diag-side-col"><span class="tag ${['closed', 'empty'].includes(item.status) ? 'warn' : item.status === 'injected' ? 'ok' : ''}">${statusLabel(item.status)}</span>${fixBtn}</div></div>`;
+      return `<div class="li lj-diagnostic-result lj-diag-row-v4 is-status-${esc(item.status)}${!desktop ? ' mobile-diag-result' : ''}"><button type="button" class="lj-diag-open-btn" ${rowTarget}><span class="lj-diag-title-line"><span class="name">${esc(item.name)}</span>${layerBadge(item)}</span><span class="meta">${esc(item.source)}</span>${reasonBody ? `<span class="reason"><span>${esc(reasonBody)}</span></span>` : ''}</button><div class="lj-diag-side-col"><span class="tag ${['closed', 'empty'].includes(item.status) ? 'warn' : item.status === 'injected' ? 'ok' : ''}">${statusLabel(item.status)}</span>${fixBtn}</div></div>`;
     }).join('') : `<p class="${desktop ? 'check11-empty' : 'search-empty'}">${record ? (filter !== 'all' || query.trim() ? '没有符合当前筛选的内容。' : '这轮没有需要显示的内容。') : statusText(record)}</p>`;
+  }
+
+  let scopeData,scopePlaces=new Map();
+  function currentScopeHtml() {
+    const settings=ui.bridge.store.read().livingJapanSettings || {}, data=ui.engine.data;
+    if (scopeData!==data) { scopeData=data;scopePlaces=new Map(); }
+    const resolved=scopePlaces,point=id=>resolved.get(id) || catalog.get?.(id) || data.canonicalPlaceContexts?.rows?.[id];
+    const missing=Object.entries(settings.placeSwitches || {}).filter(([id,on])=>on===false && !point(id)?.adminPath && !scopePlaces.has(id));
+    if (missing.length && settings.masterEnabled!==false && settings.namedPlaceBodiesEnabled!==false) {
+      for (const [id] of missing) scopePlaces.set(id,null);
+      void Promise.all(missing.map(async ([id])=>{const row=await catalog.resolve?.(id); if(row)resolved.set(id,row);})).then(()=>{
+        const section=main.querySelector('[data-lj-current-scopes]');
+        if (section && tab==='results' && filter==='closed') section.outerHTML=currentScopeHtml();
+      }).catch(error=>ui.notify('未能读取已关地点的名称：'+error.message,'error'));
+    }
+    const rows=currentDisabledScopes(settings,data,point);
+    const actions=row=>{
+      const id=esc(row.id);
+      if(row.kind==='common') return `data-lj-diag-settings="common" data-diag-control="${id}"`;
+      if(row.kind==='admin' || row.kind==='point') return `data-lj-diag-place="${id}" data-diag-destination="${row.kind==='admin'?'admin':'switch'}"`;
+      return `data-lj-diag-group="${id}"${row.kind==='scope'?' data-diag-scope-mode':''}`;
+    };
+    return '<section class="lj-current-scopes" data-lj-current-scopes><h3>当前已关闭或精简的大类开关总览</h3>'+
+      (rows.length?rows.map(row=>`<div data-scope-kind="${row.kind}"><span>${esc(row.title)}</span><button type="button" class="lj-diag-fix-btn" ${actions(row)}>${row.action}</button></div>`).join(''):'<p>当前没有关闭或精简的大类开关。</p>')+'</section>';
   }
 
   function renderResults(record, place = placeReading(record), data = rowData(record), appendFrom = null) {
@@ -233,7 +258,10 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       return;
     }
     const columns = desktop ? '<div class="check11-tablehead check11-tablehead-v4"><span>内容名称</span><span>状态</span><span>怎么找来的</span><span>具体说明</span><span>快捷操作</span></div>' : '';
-    const contents = readingSummary(record, place) + columns + resultRowsHtml(record, rows) + `<div class="lj-diag-list-tail">${footer}</div>`;
+    const tailHtml=`<div class="lj-diag-list-tail">${footer}</div>`;
+    const contents = filter==='closed' ? '<section class="lj-blocked-this-run"><h3>本轮被开关拦下的内容</h3>'+
+      (rows.length?columns+resultRowsHtml(record,rows):'<p>'+(query.trim() && data.some(r=>r.status==='closed')?'没有符合当前检索的内容。':'这轮聊天没有原本符合条件却被临时拦下的词条')+'</p>')+tailHtml+'</section>'+currentScopeHtml()
+      : readingSummary(record, place) + columns + resultRowsHtml(record, rows) + tailHtml;
     if (desktop && (!input || !list)) {
       main.innerHTML = `<section class="check11-results"><div class="check11-filterbar"><div class="check11-filters">${filtersHtml()}</div><input class="check11-search" type="search" data-lj-diag-query aria-label="检索诊断名称、类型、来源或原因" placeholder="检索名称、触发词、来源或原因…" value="${esc(query)}"><button type="button" class="check11-action" data-lj-diag-clear aria-label="清除诊断搜索" hidden>清除</button></div><div class="check11-list" data-lj-diag-list>${contents}</div><div class="check11-foot"><span data-lj-diag-visible>显示 ${rows.length} / ${total} 条</span><span>点条目查看详情，点右侧按钮前往对应开关或正文</span></div></section>`;
     } else if (!list) {
@@ -413,7 +441,11 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
           focusControl(`[data-exclusive-entry="${CSS.escape(target.dataset.diagEntry)}"]`);
         } else focusControl('.lj-inline-prose-card');
       }
-      else if (target.dataset.ljDiagGroup) await ui.locateMaterialNode(target.dataset.ljDiagGroup);
+      else if (target.dataset.ljDiagGroup) {
+        if (await ui.locateMaterialNode(target.dataset.ljDiagGroup) && target.closest('[data-lj-current-scopes]')) {
+          focusControl(target.hasAttribute('data-diag-scope-mode')?'[data-tn-mode],[data-tn-group]':'#pkg10CurrentSwitch,#packageCurrentSwitch');
+        }
+      }
       else if (target.dataset.ljDiagFix) {
         const pkgId = target.dataset.packageId;
         const item = packageById(pkgId);

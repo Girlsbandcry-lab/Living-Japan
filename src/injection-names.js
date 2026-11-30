@@ -39,7 +39,7 @@ export function injectionName(entity, data = {}) {
   ])[0];
   if (selected) return selected;
 
-  const fallback = unique([entity.originalName, canonical?.originalName, canonical?.name, entity.name, entity.label])[0] || '';
+  const fallback = unique([entity.name, entity.label, canonical?.name, canonical?.label])[0] || '';
   for (const item of packages) {
     const combination = item.locationComposite;
     if (!combination?.cores?.some(core => key(core) === key(fallback))) continue;
