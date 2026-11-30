@@ -285,7 +285,7 @@ export function renderPlaceExclusiveSection(ui, entity, { context = 'detail', si
         ? `<button type="button" class="lj-button lj-mini-act" data-exclusive-action="edit" data-place-id="${esc(placeId)}" data-entry-id="${esc(item.id)}">编辑</button>`
         : '';
       const sourceTag = item.source === 'author' ? (item.customized ? ' · 自带（已改）' : ' · 自带') : '';
-      return `<li class="lj-exclusive-item${item.enabled === false ? ' is-paused' : ''}"><div class="lj-exclusive-item-main"><strong>${esc(item.title)}</strong><span class="lj-exclusive-cond">${esc(condText)}</span><small class="lj-meta">${bodyLen ? `${bodyLen} 字` : '待补正文'}${sourceTag}${item.enabled === false ? ' · 已暂停' : ''}</small></div>${editBtn}</li>`;
+      return `<li class="lj-exclusive-item${item.enabled === false ? ' is-paused' : ''}" data-exclusive-entry="${esc(item.id)}" tabindex="-1"><div class="lj-exclusive-item-main"><strong>${esc(item.title)}</strong><span class="lj-exclusive-cond">${esc(condText)}</span><small class="lj-meta">${bodyLen ? `${bodyLen} 字` : '待补正文'}${sourceTag}${item.enabled === false ? ' · 已暂停' : ''}</small></div>${editBtn}</li>`;
     }).join('')}</ul>`
     : `<p class="lj-exclusive-note">非常驻 · 仅命中本地点且满足前置时段／天气／触发词时生效，留在本地点名下，不混入公共「词条」库${cap.ready ? '。' : '（前端接口已预留，待引擎接入判定后启用）。'}</p>`;
 

@@ -1178,7 +1178,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const searchPoints = (rows = searchResults) => rows.map((entity, index) => ({ entity, number: index + 1,
     point: geographicView() ? xy(entity) : project(entity?.displayAnchorCoordinates) || project(entity?.coordinates) }))
     .filter(row => row.point && !hidden(row.entity) && !isLivingArea(row.entity) && isMapPointVisible(row.entity, pointVisibility));
+  function hasSearchResults() {
+    return Boolean(searchResults.length || pendingSearchResults || searchHits.length || hoveredSearchId || expandedSearch);
+  }
   function setSearchResults(rows = [], pageKey = '') {
+    if (!rows.length && !hasSearchResults()) return {total:0,located:0};
     const next = [...rows];
     if (touches.size && next.length) pendingSearchResults = { rows: next, pageKey };
     else {
@@ -1848,7 +1852,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       selectLocal(entity);
       if (shouldLocate) return locate(entity);
     },
-    locate, syncSelection, releaseLivingFocus, setMode, setPointVisibility, setSearchResults, setHoveredSearchEntity, getVisibleSearchCount, fitSearchResults,
+    locate, syncSelection, releaseLivingFocus, setMode, setPointVisibility, setSearchResults, hasSearchResults, setHoveredSearchEntity, getVisibleSearchCount, fitSearchResults,
     getSearchBounds: () => geographicView() ? bounds(viewportHeight) : null,
     hasAnchor: entity => isLivingArea(entity) ? Boolean(project(navigationCoordinates(entity)) || catalog.hasLivingAreaBoundaryPart?.(entity)) : Boolean(xy(entity)),
     setReadingFilter(value){if(readingFilter!==value){readingFilter=value;schedule();}},

@@ -200,7 +200,13 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
     },
     showSheet:show,locate,hasAnchor:e=>sheets.some(s=>positionOnSheet(e?.coordinates,s)),getSearchBounds:()=>null,
     fit(){zoom=1;focus(.5,.5);},zoom:dir=>magnify(dir>0?1.5:1/1.5),
-    syncSelection(e){selected=e;markers();},setSearchResults(items){results=items||[];markers();},
+    syncSelection(e){selected=e;markers();},
+    hasSearchResults:()=>results.length>0,
+    setSearchResults(items){
+      if(!items?.length && !results.length)return {total:0,located:0};
+      results=items||[];markers();
+      if(!results.length)return {total:0,located:0};
+    },
     fitSearchResults(){
       const points=results.map(e=>positionOnSheet(e.coordinates,sheet)).filter(Boolean);
       if (!points.length) return;

@@ -31,6 +31,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
   let lastDiagnostics = null;
   let lastActualInjection = null;
   let lastPreview = null;
+  const diagnosticSnapshotSources = new WeakMap();
   let previewSerial = 0;
   let macroContext = null;
   let clearImportSlots = null;
@@ -594,6 +595,14 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     getLastDiagnostics: () => clone(lastDiagnostics),
     getLastActualInjection: () => clone(lastActualInjection),
     getLastPreview: () => clone(lastPreview),
+    readDiagnosticRecord(kind, previousSnapshot) {
+      const source = kind === 'preview' ? lastPreview : lastActualInjection;
+      if (!source) return null;
+      if (diagnosticSnapshotSources.get(previousSnapshot) === source) return previousSnapshot;
+      const snapshot = clone(source);
+      diagnosticSnapshotSources.set(snapshot, source);
+      return snapshot;
+    },
     readSettings: async () => { refreshCaches(); return clone(settings); },
     readTextOverrides: async () => { refreshCaches(); return clone(textOverrides); },
     readUIPreferences: async () => { refreshCaches(); return clone(uiPreferences); },

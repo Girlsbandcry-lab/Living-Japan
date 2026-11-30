@@ -217,7 +217,8 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     if(result){
       const count=result.packageIds.length;
       const label=count?`这次试算带出 ${count} 项资料${titles?'（'+titles+(count>3?'等':'')+'）':''}`:'这次试算带出地点信息';
-      trialPreview=count || result.hasPlaceStructure?`<details class="lj-cal-output" ${expanded?'open':''}><summary class="lj-cal-trial-info">${label} · ${expanded?'点击收起全文':'点击展开全文'}</summary><pre>${full?esc(full.prompt || '这次没有资料输出。'):'正在提取正文…'}</pre></details>`:'<p class="lj-cal-trial-info">这次没有资料输出。</p>';
+      const copy=full?.prompt?'<button type="button" class="lj-button lj-cal-copy" data-story-peek-action="copy-trial">复制试算全文</button>':'';
+      trialPreview=count || result.hasPlaceStructure?`<details class="lj-cal-output" ${expanded?'open':''}><summary class="lj-cal-trial-info">${label} · ${expanded?'点击收起全文':'点击展开全文'}</summary>${copy}<pre tabindex="0" aria-label="试算全文">${full?esc(full.prompt || '这次没有资料输出。'):'正在提取正文…'}</pre></details>`:'<p class="lj-cal-trial-info">这次没有资料输出。</p>';
     }
     return `<section class="lj-calendar" aria-label="故事小日历">
       ${correction(active)}${settings.masterEnabled===false?'':overnight(active,local,trial?result?.diagnostics:diag)}
@@ -245,6 +246,19 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     if(token===serial){result=next;redraw();}
   }
   async function action(target){
+    // LJ-R11-CALENDAR-READER: copy only the full result of this calendar's current trial.
+    if(target.dataset.storyPeekAction==='copy-trial'){
+      if(!full?.prompt)return true;
+      if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(full.prompt);
+      else{
+        const input=document.createElement('textarea');input.value=full.prompt;
+        document.body.append(input);input.select();
+        let copied;
+        try{copied=document.execCommand('copy');}finally{input.remove();target.focus();}
+        if(!copied)throw new Error('浏览器未允许复制，请选中试算全文后复制');
+      }
+      ui.notify('已复制试算全文');return true;
+    }
     if(target.hasAttribute('data-cal-return')){reset();redraw();return true;}
     if(target.dataset.calMonth){page=shiftCalendarDate(month(),0,Number(target.dataset.calMonth));redraw();return true;}
     if(target.dataset.calDay||target.dataset.calTime){await choose({day:target.dataset.calDay,time:target.dataset.calTime});return true;}

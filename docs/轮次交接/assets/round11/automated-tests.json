@@ -1,0 +1,26 @@
+{
+  "mainCommit": "cc901e08cbadfe5995baec2262bfa1154d8ab35f",
+  "command": "npm test",
+  "nodeVersions": {
+    "20.20.2": {
+      "tests": 130,
+      "pass": 130,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "22.23.5": {
+      "tests": 130,
+      "pass": 130,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  },
+  "round11NewTests": 22,
+  "existingTests": 108,
+  "resultsBeforeChange": "cd3323b / 5bd237d",
+  "unchangedLazyTest": "tests/r7-calendar-lazy.test.mjs"
+}

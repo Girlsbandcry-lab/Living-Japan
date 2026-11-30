@@ -4,7 +4,7 @@ import { storyDatesIn, storyTimeNodes } from '../story-time-nodes.js';
 import { hasTimePlanCue, localDayPeriods, windowReference } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
 import { selectMaterialFragments, MATERIAL_ANY_REGION_ID, isPlaceBodyPackage } from '../material-library.js';
-import { createLivingAreaExpansion, renderLivingAreaExpansion, placeTextBlockReason } from '../living-area-expansion.js';
+import { createLivingAreaExpansion, renderLivingAreaExpansion, placeTextBlockReason, placeTextAdminPath, administrativePlaceGroupId, blockedPlaceDiagnostics } from '../living-area-expansion.js';
 import { normalizeTnAutoRegional, renderRegionalTn } from '../tn-auto-regional.js';
 import { MATERIAL_LAYER_LABELS } from '../material-catalog.js';
 import { formatPlaceReference, placeIntroduction, placeReferenceType } from '../place-metadata.js';
@@ -3414,6 +3414,13 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       var placeId = item.placeId && (canonicalPlaceContext(item.placeId, DATA)?.id || item.placeId);
       return packageBlockReason(item, settings, requestPlaces.get(placeId));
     }
+    function recordedControlGroups(item) {
+      if (!isPlaceBodyPackage(item)) return item.controlGroupIds?.length ? item.controlGroupIds : [item.uiGroupId].filter(Boolean);
+      var pid=item.canonicalPlaceId || item.placeId, place=placeEntityForText(pid, requestPlaces.get(canonicalPlaceContext(pid, DATA)?.id || pid));
+      var path=placeTextAdminPath(place || item).map(administrativePlaceGroupId);
+      return path.length ? path : item.administrativeControlGroupIds || [];
+    }
+    const closedSwitches = values => Object.fromEntries(Object.entries(values || {}).filter(([,enabled])=>enabled===false));
     var requestType = options && options.requestType ? options.requestType : 'normal';
     var diagnostics = {
       requestType: requestType,
@@ -3423,6 +3430,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       matchedBeforeLinks: [],
       linkedPackages: [],
       blockedPackages: [],
+      // LJ-R11-DIAG-SWITCHES: use this run's switch tree and condition evidence when explaining its output.
+      switchSnapshot: {masterEnabled:settings.masterEnabled,namedPlaceBodiesEnabled:settings.namedPlaceBodiesEnabled,
+        layers:{...settings.layers},groups:closedSwitches(settings.groups),packages:closedSwitches(settings.packages),placeSwitches:closedSwitches(settings.placeSwitches)},
+      blockedPlaces: blockedPlaceDiagnostics(DATA,livingExpansion),
+      emittedPlaces: [],
       duplicatesRemoved: [],
       injectedPackages: [],
       restoredStoryState: null,
@@ -3713,6 +3725,8 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       if (blockReason) {
         var blocked = Object.assign(matchSummary(detail), {
           blocker: blockReason,
+          layer:item.layer, placeId:item.placeId || null, controlGroupIds:recordedControlGroups(item),
+          conditionsMatched:!item.materialFragmentId, keyword:Boolean(!item.materialFragmentId && detail.trigger && !detail.derived && !detail.linkedFromId),
           kind: detail.derived ? 'derived' : (detail.linkedFromId ? 'linked' : 'direct')
         });
         diagnostics.blockedPackages.push(blocked);
@@ -3864,7 +3878,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       var contentKey = calendarPlan && !item.textOverride?.custom && !item.activation?.kind
         ? item.authorBodyRef?.hash || item.bodySha256 || item.body : item.body;
       if (seenBodies.has(contentKey)) {
-        diagnostics.duplicatesRemoved.push({ id: item.id, displayName: item.displayName });
+        diagnostics.duplicatesRemoved.push({ ...matchSummary(matchDetails[item.id] || {item}), layer:item.layer, placeId:item.placeId || null, controlGroupIds:recordedControlGroups(item) });
         return false;
       }
       seenBodies.add(contentKey);
@@ -3996,6 +4010,13 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       resolveBody: bodyForRun,
       blockReason: placeAwareBlockReason, bodyPlan:calendarPlan ? null : bodyPlan,
       activeExclusivePlaceIds: activeExclusivePlaceIds });
+    const blockedMaterialRows = new Map(diagnostics.blockedPackages.filter(row=>getPackageById(row.id)?.materialFragmentId).map(row=>[row.id,row]));
+    if (blockedMaterialRows.size) for (const evidence of materialResult.diagnostics.evaluated) {
+      const row=blockedMaterialRows.get(evidence.packageId);
+      if (row) {
+        row.conditionsMatched ||= evidence.conditionsMatched; row.attached ||= evidence.attached; row.keyword ||= evidence.keyword;
+      }
+    }
     function runTimeNode(node) {
       const context = options?.livingExpansion?.timeNodePlaces?.[node.key];
       const messages = rawMessages.slice();
@@ -4035,6 +4056,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     }
     var livingOutput = livingExpansion ? renderLivingAreaExpansion(DATA, livingExpansion, actualPackages, materialResult) : null;
     if (livingOutput) {
+      if (!calendarPlan) diagnostics.emittedPlaces = livingOutput.emittedPlaces;
       actualPackages = actualPackages.filter(function (item) { return livingOutput.emittedPackageIds.includes(item.id); });
       diagnostics.livingAreaExpansion = { directPlaceIds: [...livingExpansion.directIds], placedPackageIds: livingOutput.placedPackageIds, placedMaterials: livingOutput.placedMaterials, duplicatePackageIds: livingOutput.duplicatePackageIds, peerSelections: livingExpansion.peerSelections };
     }
@@ -4445,30 +4467,36 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       entries.forEach(function (rawEntry) {
         var entry = normalizePlaceExclusiveEntry(rawEntry, pid);
         if (!entry) return;
-        var candidate = placeBlocker && entry.enabled === false ? { ...entry, enabled: true } : entry;
+        var candidate = entry.enabled === false ? { ...entry, enabled: true } : entry;
         var res = matchPlaceExclusiveEntry(candidate, effectiveStoryState || {}, stayEntries, { hasProspectiveCue: effectiveStoryState?.hasProspectiveCue });
         var hitSource = res.entry ? sourceSummary(res.entry) : (placeAnchorEntry ? sourceSummary(placeAnchorEntry) : null);
         var pkgId = 'LJ_PEX_' + pid + '_' + entry.id;
-        if (res.matched && placeBlocker) {
+        var blocker = placeBlocker || (entry.enabled === false ? 'exclusive_off' : null);
+        var switchEvidence={placeName:placeName,conditions:entry.conditions,activationKeywords:entry.activationKeywords,conditionsMatched:res.matched,
+          ...(res.matched ? {} : {conditionReason:res.reason}),attached:true,keyword:Boolean(res.trigger),
+          controlGroupIds:placeTextAdminPath(entity).map(administrativePlaceGroupId)};
+        if (blocker) {
           evaluated.push({
+            ...switchEvidence,
             id: entry.id,
             packageId: pkgId,
             placeId: pid,
             channel: sceneChannel,
             title: entry.title,
             matched: false,
-            blocker: placeBlocker,
-            reason: placeBlocker,
+            blocker: blocker,
+            reason: placeBlocker || 'disabled',
             trigger: res.trigger || null,
             source: hitSource,
             inspectedEntries: stayEntries.length
           });
           blocked.push({
+            ...switchEvidence,
             id: pkgId,
             displayName: entry.title,
             placeId: pid,
             layer: sceneChannel,
-            blocker: placeBlocker,
+            blocker: blocker,
             reason: 'place_exclusive',
             kind: 'direct',
             trigger: res.trigger || null,
@@ -4477,6 +4505,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
           return;
         }
         evaluated.push({
+          ...switchEvidence,
           id: entry.id,
           packageId: pkgId,
           placeId: pid,
