@@ -1,7 +1,7 @@
 @import url("./place-reading.css");
 /* LJ-EXT-APPROVED-LAYOUT: fit the approved workspaces to the extension viewport. */
 html,body{margin:0!important;padding:0!important;width:100%;height:100%;overflow:hidden;background:var(--paper,#f2f8f7)}
-body{--paper:#ecefe9;--panel:#faf9f5;--ink:#1e2b2f;--muted:#55676c;--accent:#245e63;--accent-dark:#1b4b4f;--sea:var(--accent);--line:#d4ddd8;--control-line:#afc0bc;--control:var(--control-line);--soft:#dfefef;--hover:#e9f1ee;--on-accent:#fff;--warn:#9b5616;--warn-soft:#fbf0df;--warnsoft:var(--warn-soft);--ok:#2b6e57;--origin:#ad4338;--copper:#b5582a;--search-pin:#3c5291;--search-pin-soft:#ebeef7;--glass:rgba(250,249,245,.74);--glass-card:rgba(250,249,245,.82);--glass-side:rgba(250,249,245,.88);--glass-stroke:rgba(36,94,99,.18);--switch-off:#dde4e1;--switch-knob:#6e8185;--surface-alt:#f2f4ef;--editor-bg:#fff;--disabled:#6d7f84;--disabled-bg:#e9eeeb;color-scheme:light;font-family:Inter,"Noto Sans CJK SC","Microsoft YaHei UI","PingFang SC",sans-serif;color:var(--ink)}
+body{--paper:#ecefe9;--panel:#faf9f5;--ink:#1e2b2f;--muted:#55676c;--accent:#245e63;--accent-dark:#1b4b4f;--sea:var(--accent);--line:#d4ddd8;--control-line:#afc0bc;--control:var(--control-line);--soft:#dfefef;--hover:#e9f1ee;--on-accent:#fff;--warn:#9b5616;--warn-soft:#fbf0df;--warnsoft:var(--warn-soft);--ok:#2b6e57;--origin:#ad4338;--copper:#b5582a;--search-pin:#9B4B22!important;--search-pin-soft:#F9ECE4!important;--search-pin-ink:#7D3916;--search-pin-solid:#9B4B22;--glass:rgba(250,249,245,.74);--glass-card:rgba(250,249,245,.82);--glass-side:rgba(250,249,245,.88);--glass-stroke:rgba(36,94,99,.18);--switch-off:#dde4e1;--switch-knob:#6e8185;--surface-alt:#f2f4ef;--editor-bg:#fff;--disabled:#6d7f84;--disabled-bg:#e9eeeb;color-scheme:light;font-family:Inter,"Noto Sans CJK SC","Microsoft YaHei UI","PingFang SC",sans-serif;color:var(--ink)}
 button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 .top .lily .lj-map-expand{display:inline-grid;place-items:center;width:24px;height:24px;font-size:14px;font-weight:700;line-height:1}
 .top .lily .lj-map-expand>svg,.top .lily .lj-map-expand>span{grid-area:1/1}
@@ -152,7 +152,29 @@ body:is([data-layout="mobile"],[data-layout="portrait"]) :is(#mapRelated,#region
 .lj-search-pages>button:disabled,.lj-map-search-results .search-locate:disabled,.lj-map-search-results .lj-search-pin:disabled{opacity:.45;cursor:default}
 .lj-map-search-results :is(.map-search-name7,.search-result-name){display:grid;grid-template-columns:22px minmax(0,1fr);align-items:center;gap:6px}
 .lj-search-copy{min-width:0}
-.lj-search-number{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;border:1px solid var(--search-pin);border-radius:50%;background:var(--search-pin-soft);color:var(--search-pin);font-size:11.5px;font-weight:700;font-style:normal;line-height:1;font-variant-numeric:tabular-nums}
+/* LJ-R10-SEARCH-PIN-INK: numbered results share the map's copper palette. */
+.lj-search-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--search-pin);
+  border-radius: 50%;
+  background: var(--search-pin-soft);
+  color: var(--search-pin-ink, var(--search-pin));
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-variant-numeric: tabular-nums !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+}
+[data-map-search-row]:is(:hover, .is-active-search-row) .lj-search-number {
+  background: var(--search-pin-solid);
+  border-color: var(--search-pin-solid);
+  color: #FFFFFF;
+}
 .lj-search-busy{display:inline-block;flex:none;width:11px;height:11px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:lj-search-spin .8s linear infinite}
 @keyframes lj-search-spin{to{transform:rotate(360deg)}}
 body .side7 .side-head7{flex:none}
@@ -264,7 +286,7 @@ body[data-layout="desktop"] #ljMapPage .lj-reader-overlay{width:var(--side)}
 #diagCopyStatus:empty{display:none}
 .lj-diag-visible{display:block;padding:4px 10px;color:var(--muted);font-size:12px}
 #check11Window .check11-actions:has(#diagCopyStatus:not(:empty)){flex-wrap:wrap}
-body[data-theme="night"]{--paper:#111c22;--panel:#1a2b34;--ink:#e9f1f2;--muted:#9db3bb;--accent:#68c3c8;--accent-dark:#55b0b5;--line:#2a404c;--control-line:#44616f;--soft:#203d47;--hover:#1e3540;--on-accent:#0d2024;--warn:#f0bc6e;--warn-soft:#362e22;--ok:#6ac8a6;--origin:#f08d80;--copper:#ea9d67;--search-pin:#a5b8f8;--search-pin-soft:#222c4a;--glass:rgba(20,35,44,.72);--glass-card:rgba(22,38,48,.82);--glass-side:rgba(22,38,48,.88);--glass-stroke:rgba(104,195,200,.22);--switch-off:#243943;--switch-knob:#8da4ad;--surface-alt:#15232b;--editor-bg:#121f26;--disabled:#8299a3;--disabled-bg:#1c2e37;color-scheme:dark}
+body[data-theme="night"]{--paper:#111c22;--panel:#1a2b34;--ink:#e9f1f2;--muted:#9db3bb;--accent:#68c3c8;--accent-dark:#55b0b5;--line:#2a404c;--control-line:#44616f;--soft:#203d47;--hover:#1e3540;--on-accent:#0d2024;--warn:#f0bc6e;--warn-soft:#362e22;--ok:#6ac8a6;--origin:#f08d80;--copper:#ea9d67;--search-pin:#EB9360!important;--search-pin-soft:rgba(212,113,59,.22)!important;--search-pin-ink:#FFE6D6;--search-pin-solid:#D4713B;--glass:rgba(20,35,44,.72);--glass-card:rgba(22,38,48,.82);--glass-side:rgba(22,38,48,.88);--glass-stroke:rgba(104,195,200,.22);--switch-off:#243943;--switch-knob:#8da4ad;--surface-alt:#15232b;--editor-bg:#121f26;--disabled:#8299a3;--disabled-bg:#1c2e37;color-scheme:dark}
 body[data-theme="night"] .device{--sea:#68c3c8;--accent:#68c3c8;--control-line:#44616f;--on-accent:#0d2024}
 body[data-theme="night"] .device .btn.primary{background:var(--sea);color:var(--on-accent);border-color:var(--sea)}
 body[data-theme="night"] .device .search-results,body[data-theme="night"] .device .search-history{background:var(--glass);color:var(--ink)}
@@ -427,6 +449,21 @@ body[data-layout="mobile"] .lj-related-pager button { min-width:34px; min-height
   --lj-map-overlay-hover: #e3eeeb;
   --lj-map-overlay-focus: #0c7290;
 }
+body[data-layout] button.lj-search-recenter-btn {
+  position:absolute;z-index:12;transform:translateX(-50%);
+  min-height:28px;padding:3px 11px;border-radius:999px;border:1px solid var(--search-pin)!important;
+  background:var(--panel)!important;color:var(--search-pin-ink)!important;font:600 12px/18px var(--lj-font-ui,system-ui);
+  white-space:nowrap;cursor:pointer;box-shadow:0 2px 6px var(--shadow);
+}
+.lj-search-recenter-btn:focus-visible {outline:2px solid var(--search-pin);outline-offset:2px}
+#fullMapCanvas [data-map-results]>.lj-search-recenter-btn {
+  position:relative;top:auto!important;align-self:center;flex:none;transform:none;margin-block:3px;
+}
+#fullMapCanvas [data-map-results]:has(>.lj-search-recenter-btn:not([hidden])) {
+  translate:0 var(--lj-search-recenter-gap,0px);
+  max-height:calc(min(46dvh,340px) - var(--lj-search-recenter-gap,0px))!important;
+}
+body[data-layout="mobile"] #mapCanvas:has(>.lj-search-recenter-btn:not([hidden])) .lj-map-breadcrumb {top:46px!important;bottom:auto!important}
 .lj-map-breadcrumb {
   box-sizing: border-box;
   max-width: calc(100% - 16px);
@@ -517,6 +554,8 @@ button.lj-map-pick-title:hover { color: var(--lj-map-overlay-focus); }
   border-color: color-mix(in srgb, var(--lj-map-overlay-focus) 45%, var(--lj-map-overlay-border));
 }
 .lj-map-pick-head-append { background: color-mix(in srgb, var(--lj-map-overlay-hover) 70%, transparent); }
+.lj-map-pick-self.lj-map-pick-spread { padding-inline: 7px; border-color: var(--search-pin); color: var(--search-pin-ink); background: var(--search-pin-soft); }
+.lj-map-pick-index { flex: none; min-width: 2.3ch; color: var(--search-pin-ink); font: 700 12px/1 Inter, sans-serif; font-variant-numeric: tabular-nums; }
 .lj-map-pick-close { min-width: 26px; padding-inline: 6px; font-size: 15px; line-height: 1; }
 .lj-map-pick-head button:hover { background: var(--lj-map-overlay-hover); color: var(--lj-map-overlay-text); }
 .lj-map-pick-filter-field {
@@ -3195,8 +3234,10 @@ body[data-theme="night"][data-layout] :is([data-reader="save"],[data-place-edit=
   --dest-soft: #e5f4f2;
   --ok: #128765 !important;
   --ok-soft: #e3f5ee;
-  --search-pin: #3b49df !important;
-  --search-pin-soft: #eaeefc !important;
+  --search-pin: #9B4B22 !important;
+  --search-pin-soft: #F9ECE4 !important;
+  --search-pin-ink: #7D3916;
+  --search-pin-solid: #9B4B22;
   --switch-off: #dad7cd !important;
   --switch-knob: #66788a !important;
   --disabled: #708294 !important;
@@ -3256,8 +3297,10 @@ body[data-theme="night"] .device,
   --dest-soft: rgba(98, 214, 196, 0.14);
   --ok: #5cdbb3 !important;
   --ok-soft: rgba(92, 219, 179, 0.15);
-  --search-pin: #a2b0ff !important;
-  --search-pin-soft: rgba(124, 140, 248, 0.24) !important;
+  --search-pin: #EB9360 !important;
+  --search-pin-soft: rgba(212, 113, 59, 0.22) !important;
+  --search-pin-ink: #FFE6D6;
+  --search-pin-solid: #D4713B;
   --switch-off: #1a2c40 !important;
   --switch-knob: #7f97b0 !important;
   --disabled: #6f86a0 !important;
@@ -3401,7 +3444,7 @@ body[data-layout] .lj-search-copy b {
   font-weight: 600 !important;
   color: var(--ink-poi, var(--ink)) !important;
 }
-body[data-layout] :is(.travel-modes7 small,.travel button small,.lj-search-number,.lj-related-toolbar>b small,.lj-related-pager,.depart7 small,.check11-metrics b) {
+body[data-layout] :is(.travel-modes7 small,.travel button small,.lj-related-toolbar>b small,.lj-related-pager,.depart7 small,.check11-metrics b) {
   font-family: var(--lj-font-num) !important;
   font-variant-numeric: tabular-nums !important;
 }
