@@ -521,7 +521,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     const result = [...new Set(fields)]; source.ancestors.set(cacheKey, result);
     return result;
   }
-  function enclosingAreas(graph,node) {
+  async function enclosingAreas(graph,node) {
     const areas=[], parents=[...(node?.parents||[])],visited=new Set();
     while(parents.length){
       const ref=parents.pop(),id=typeof ref==='string'?ref:ref.id;
@@ -530,8 +530,11 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       const parent=graph.nodes.get(id);
       if(!parent)continue;
       if(parent.livingAreaRole || parent.peer?.livingAreaRole){
-        const row=displayPlaceName({...parent,...parent.peer});
-        areas.push(listedResult(row,row));
+        // The parent edge proves membership. Its official light record owns the region path and map anchor.
+        const record=await resolveReference(parent.ref);
+        const row=record?.id===id ? record : hydrate(displayPlaceName({...parent,...parent.peer}),true);
+        const item=listedResult(row,row);
+        areas.push({...item,adminNodes:row.adminNodes,adminPath:row.adminPath,hasChildren:Boolean(parent.childCount || parent.hasChildren),canonicalPlace:true,canonicalIndexOnly:true});
       }
       parents.push(...(parent.parents||[]));
     }
@@ -559,7 +562,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       const graph=await loadGeographicContext(row.regionCode,row.adminNodeId);
       const node=graph.nodes.get(row.id);
       const hasChildren=Boolean(node?.childCount || node?.hasChildren);
-      byId.set(row.id,{context,hasChildren,areas:hasChildren ? enclosingAreas(graph,node) : []});
+      byId.set(row.id,{context,hasChildren,areas:hasChildren ? await enclosingAreas(graph,node) : []});
     }
     return rows.map(row=>byId.get(row.id));
   }
@@ -709,7 +712,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
           const graph=await loadGeographicContext(item.regionCode,item.adminNodeId);
           const node=graph.nodes.get(item.id);
           if(tokens.some(t=>administrativeContext(item).some(n=>n.includes(t)))){
-            for(const area of enclosingAreas(graph,node)){
+            for(const area of await enclosingAreas(graph,node)){
               if(publishedAreas.has(area.id) || options.excludedIds?.includes(area.id) || allowedAreas && !allowedAreas.has(area.id))continue;
               publishedAreas.add(area.id);
               if(delayed)delayed.push(area); else publish(area);

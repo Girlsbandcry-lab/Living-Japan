@@ -17,6 +17,8 @@ export function displayPlaceName(row){
   return {...row,name:cleaned,...(row.label===raw?{label:cleaned}:{}),originalName:raw,...(archived?{originalNames:archived}:{})};
 }
 const nameCache=new Map();
+const nameSlots = new Array(8192);
+let nextNameSlot = 0;
 function nameKey(value){
   const cached=nameCache.get(value);
   if(cached)return cached;
@@ -24,7 +26,9 @@ function nameKey(value){
   const text=raw.replace(noise,'') || raw.replace(/[\p{P}\p{S}]/gu,'') || raw;
   const language=/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)?0:/^[A-Za-z]/u.test(text)?1:/^\p{N}/u.test(text)?2:1;
   const entry={text,language};
-  if(nameCache.size>=8192)nameCache.delete(nameCache.keys().next().value);
+  if (nameCache.size === nameSlots.length) nameCache.delete(nameSlots[nextNameSlot]);
+  nameSlots[nextNameSlot] = value;
+  nextNameSlot = (nextNameSlot + 1) % nameSlots.length;
   nameCache.set(value,entry);
   return entry;
 }
