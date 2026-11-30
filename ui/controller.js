@@ -341,7 +341,7 @@ function syncStoryPeekButtons() {
     const trial = open && Boolean(storyCalendar.trial);
     btn.classList.toggle('is-cal-trial',trial);
     btn.textContent=btn.classList.contains('is-narrow')?(trial?'日历·试':'日历'):(trial?'日历·沙盘中 ▾':'日历 ▾');
-    btn.setAttribute('aria-label',trial?'沙盘预览中 · 点此退回聊天实况':'打开故事小日历');
+    btn.setAttribute('aria-label',trial?'沙盘预览中 · 退回实况':'打开故事小日历');
   }
 }
 function positionStoryPeek(anchorBtn = storyPeekAnchor) {
@@ -418,7 +418,7 @@ function renderStoryPeek() {
       : `<span class="is-muted">${esc(placeFallback)}</span>`;
 
   storyPeekNode.innerHTML =
-    `<header class="lj-peek-head"><strong>故事小日历</strong>${storyCalendar.trial?'<button type="button" class="lj-cal-return" data-cal-return>沙盘预览中 · 点此退回聊天实况</button>':`<span class="lj-peek-badge ${badgeClass}">${esc(badgeText)}</span>`}<button type="button" class="lj-peek-close" data-story-peek-action="close" aria-label="关闭故事小日历">×</button></header>` +
+    `<header class="lj-peek-head"><strong>故事小日历</strong>${storyCalendar.trial?'<button type="button" class="lj-cal-return" data-cal-return>沙盘预览中 · 退回实况</button>':`<span class="lj-peek-badge ${badgeClass}">${esc(badgeText)}</span>`}<button type="button" class="lj-peek-close" data-story-peek-action="close" aria-label="关闭故事小日历">×</button></header>` +
     `<dl class="lj-peek-grid">${cell('故事日期', dateText)}${cell('当前时刻', timeText)}${cell('天气状态', weatherText)}<div class="lj-peek-cell is-place${places.length || adminClimateName ? '' : ' is-empty'}"><dt>命中地点</dt><dd>${placeHtml}</dd></div></dl>` +
     storyCalendar.markup(liveState,settings,diag) +
     `<footer class="lj-peek-foot"><button type="button" class="lj-button" data-story-peek-action="refresh" ${storyPeekBusy ? 'disabled' : ''}>${storyPeekBusy ? '正在试算…' : '↻ 试算当前聊天'}</button><button type="button" class="lj-button is-accent" data-story-peek-action="diagnostic">去诊断详查 ›</button></footer>`;

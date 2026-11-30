@@ -423,9 +423,11 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
           await ui.locateRegion(await catalog.resolve?.(row.placeId) || {id:row.placeId, name:row.name});
           return;
         }
-        if (target.dataset.ljDiagFix === 'material-switch') {
-          await ui.locateMaterialNode(item.id);
-        } else await ui.locateMaterial(ui.getEntityForPackage(item.id),item.id,target.dataset.ljDiagFix === 'material-edit' && interfaceMode(ui) !== 'simple');
+        const mode=target.dataset.ljDiagFix;
+        if (mode === 'material-edit' && interfaceMode(ui) !== 'simple') await ui.locateMaterial(ui.getEntityForPackage(item.id),item.id,true);
+        else if (await ui.locateMaterialNode(item.id) && mode !== 'material-switch') {
+          await ui.reader.open(ui.getEntityForPackage(item.id),item.id,false,{mode:'read'});
+        }
       }
       else if (target.dataset.ljDiagPackage) {
         const pkgId = target.dataset.ljDiagPackage;
