@@ -60,7 +60,8 @@ test('all map searches attach the mark to the number, keep the name clear and pu
   assert.match(metadata,/lj-place-chip.*繁华街商业杂居大楼.*lj-search-location.*川崎区/);
   for(const location of ['',type])assert.doesNotMatch(searchMetadata(type,location),/lj-search-location/);
   assert.equal(createSearchResultItem({name,displayType:type,adminNodes:[{name:type}]}).metaText,'');
-  for(const template of await Promise.all(['portrait.html','mobile.html'].map(read))){
+  assert.match(await read('mobile.html'), /url=\.\/portrait\.html/);
+  { const template=await read('portrait.html');
     assert.doesNotMatch(template,/\.map\s+svg\s*\{[^}]*position:\s*absolute/);
     assert.match(template,/\.map\s*>\s*svg\s*\{[^}]*position:\s*absolute/);
   }
@@ -83,7 +84,7 @@ test('the manuscript switch is a direct member of the correct right-edge tools',
   assert.match(mapSource,/desktop\?'beforeend':'afterbegin'/);
   assert.match(mapSource,/aria-label="只看有稿"[^>]+>有稿</);
   assert.match(layout,/top:calc\(var\(--lj-body-top\) \+ 154px\)/);
-  assert.match(layout,/top:calc\(var\(--lj-body-top\) \+ 241px\)/);
+  assert.doesNotMatch(layout+mapSource,/\.lj-full-back|\.fullmap-return/);
 });
 
 test('the recorded search medals retain their archived Round 8 position and ride on their numbered pins in Round 9',async()=>{

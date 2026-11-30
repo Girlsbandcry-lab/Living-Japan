@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createNationalMap} from '../src/national-map.js';
+import {capitalMapPalette} from '../src/map-palette.js';
+
+test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公园；文字放不下仍有分类图标',async()=>{
+  const frames=new Map(), records=[], pal=capitalMapPalette('day');let seq=0, width=800, textWidth=10, path=[];
+  const oldRaf=globalThis.requestAnimationFrame,oldCancel=globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame=f=>{frames.set(++seq,f);return seq};globalThis.cancelAnimationFrame=id=>frames.delete(id);
+  const ctx=new Proxy({globalAlpha:1,beginPath(){path=[]},moveTo(x,y){path.push([x,y])},lineTo(x,y){path.push([x,y])},arc(x,y,r){path.push([x,y,r])},
+    measureText(s){return {width:s.length*textWidth}},fill(){records.push({op:'fill',path:[...path],color:this.fillStyle})},stroke(){records.push({op:'stroke',path:[...path],color:this.strokeStyle})},
+    fillText(s,x,y){records.push({op:'text',s,x,y})}}, {get:(o,k)=>k in o?o[k]:()=>{}});
+  const pointer=new Map(), oldMedia=globalThis.matchMedia;let backdrop;
+  const element=tag=>({dataset:{},style:{},ownerDocument:{createElement:element},events:new Map(),setAttribute(){},appendChild(node){if(node.className==='lj-map-pick-backdrop')backdrop=node},replaceChildren(){},remove(){this.removed=true},
+    addEventListener(name,fn){this.events.set(name,fn);if(tag==='canvas')pointer.set(name,fn)},removeEventListener(){},getContext:()=>ctx,getBoundingClientRect:()=>({width,height:240,left:0,top:0})});
+  const place=(id,name,x,y,priority,extra={})=>({id,name,kind:'facility',type:'建筑',regionCode:'13',coordinates:{x,y},...priority&&{anchorRole:priority,mapPriority:priority,mapRole:'featured'},...extra});
+  const park=place('03ZTW','日比谷公园',300,210,'landmark',{capitalFavoriteContainer:true,capitalContentContainer:true});
+  const museum=place('03ZU0','千代田区立日比谷图书文化馆',305,221,'facility',{childCount:3});
+  const peer=place('peer','另一成员',306,222);
+  const tower=place('0406J','东京中城日比谷',334,205,'facility',{childCount:75});
+  const forum=place('03X22','东京国际论坛',350,199,'facility',{childCount:30});
+  const catalog={loadRegion:async()=>({map:{bounds:[0,0,900,600],capitalRailVersion:1,land:[],labels:[],railways:[]}}),projection:()=>({}),landOverview:async()=>[],
+    viewport:async(_,box)=>{const rows=[park,museum,tower,forum].filter(e=>e.coordinates.y>=box[1]&&e.coordinates.y<=box[3]);return {entities:rows,anchors:rows,mapMemberCounts:{'0406J':76,'03X22':28},editedPriorities:{[museum.id]:museum,[park.id]:park},favoriteContainerIds:[park.id],contentContainerIds:[park.id]}},
+    requestFacilityGroup:async id=>id===park.id?{parent:park,members:[{...museum,anchorRole:undefined,mapPriority:undefined,mapRole:undefined},peer]}:{parent:id===museum.id?museum:forum,members:[]}};
+  let selectedId;
+  const renderer=createNationalMap(element(),{catalog,onSelect:entity=>{selectedId=entity.id}});
+  async function paint(y){await renderer.setView({regionCode:'metro',mode:'detail',scale:10,center:[324,y]});records.length=0;const f=[...frames.values()];frames.clear();for(const cb of f)cb(0);}
+  const at=(pos,x,y,dist)=>pos?.length&&Math.hypot(pos[0]-x,pos[1]-y)<dist;
+  const badge=(x,y)=>records.filter(r=>r.op==='fill'&&(r.color===pal.favoriteFill||r.color===pal.bookFill)&&at(r.path[0],x,y,20));
+  const names=()=>records.filter(r=>r.op==='text').map(r=>r.s).join('');
+  try{
+    renderer.setPlaceMarks({favoriteIds:[museum.id],bodyIds:[museum.id]});
+    await paint(214);assert.equal(badge(160,80).length,0);assert.equal(badge(210,190).length,2);
+    assert.ok(names().includes('东京中城日比谷 ·76处'), names());
+    await paint(207);assert.equal(badge(160,150).length,0);assert.equal(badge(210,260).length,0);
+    assert.ok(names().includes('东京中城日比谷 ·76处'), names());
+    textWidth=1000;await paint(207);
+    assert.ok(!names().includes('东京国际论坛'));
+    assert.ok(records.some(r=>r.op==='stroke'&&r.path.length===1&&r.path[0][2]===9&&at(r.path[0],660,40,.01)));
+    assert.ok(!names().includes('75处'));
+    globalThis.matchMedia=()=>({matches:true});
+    const event={pointerId:1,pointerType:'touch',button:0,clientX:666,clientY:40};
+    pointer.get('pointerdown')(event);pointer.get('pointerup')({...event,type:'pointerup'});
+    assert.equal(selectedId,forum.id,'无字分类圈的外侧仍能选中东京国际论坛');
+    assert.ok(backdrop);
+    backdrop.events.get('click')?.();assert.ok(!backdrop.removed,'本次打开地图圆圈的触摸不能随即关闭清单');
+    backdrop.events.get('pointerdown')();backdrop.events.get('click')();assert.ok(backdrop.removed,'在遮罩上另按一次关闭');
+  }finally{renderer.destroy();globalThis.requestAnimationFrame=oldRaf;globalThis.cancelAnimationFrame=oldCancel;if(oldMedia)globalThis.matchMedia=oldMedia;else delete globalThis.matchMedia}
+});

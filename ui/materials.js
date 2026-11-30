@@ -191,7 +191,15 @@ export function mountMaterials(ui) {
   crumbs.hidden = true; crumbs.innerHTML = '';
   if (!desktop) {
     const previousRow = back.closest('.rowline'), navigation = sibling.closest('.rowline');
-    if (navigation && previousRow !== navigation) { navigation.prepend(back); previousRow?.remove(); navigation.classList.add('lj-material-navigation'); }
+    if (navigation) {
+      if (previousRow !== navigation) { navigation.prepend(back); previousRow?.remove(); }
+      navigation.classList.add('lj-material-navigation');
+      const branch = doc.createElement('span');
+      branch.className = 'lj-material-current-branch';
+      branch.textContent = '整支';
+      currentSwitch.before(branch);
+      branch.append(currentSwitch);
+    }
   }
   const state = ui.state.materials ||= { currentId: 'layer:TN', query: '', offset: 0, multi: false, selected: [], modified: false, drill: false, source: null, searchBase: null, highlighted: null };
   let model, modelData, busy = false, composing = false, paintTimer = null;
@@ -238,7 +246,9 @@ export function mountMaterials(ui) {
       const saved = savedPackages();
       return [...model.packageNodes.values()].filter(node => model.termNodes.has(node.id) && saved.has(node.packageId));
     }
-    return model.nodes.get(state.currentId).children.map(id => model.nodes.get(id));
+    const children = model.nodes.get(state.currentId).children.map(id => model.nodes.get(id));
+    if (!children.some(node => node.kind === 'material-region')) return children;
+    return [...children.filter(node => node.kind === 'material-region'), ...children.filter(node => node.kind !== 'material-region')];
   }
   const button = (text, action, attributes = '') => {
     let cls = 'lj-button', rest = String(attributes || '');
@@ -389,7 +399,8 @@ export function mountMaterials(ui) {
     const bodyMultiState = showOwnBodyControls && multi ? `<span class="lj-material-switch-cell" data-switch-cell="body"><span>本级</span><small data-multi-body>${control.bodyOn ? '开' : '关'}</small></span>` : '';
     const drillPill = node.children.length ? `<button type="button" class="lj-enter lj-count-pill lj-drill-down-btn" data-material-enter="${esc(node.id)}" aria-label="进入${esc(node.name)}下级" title="展开 ${node.children.length} 项下级词条（本页下钻）">下级 ${node.children.length} ▾</button>` : '';
     const actionsHTML = `<div class="lj-material-actions">${branchSwitch}${bodySwitch}${bodyMultiState}${drillPill}</div>`;
-    const titleInner = `<span class="lj-material-title-line"><span class="${desktop ? 'pkg10-name' : 'lj-name'}">${esc(node.name)}</span>${regionPill}${prosePill}</span><span class="lj-meta"><span class="lj-meta-text">${esc(details)}</span>${inlinePause}</span>${conditionHTML}`;
+    const folder = node.kind === 'material-region' ? '<span class="lj-material-folder" aria-hidden="true"></span>' : '';
+    const titleInner = `<span class="lj-material-title-line">${folder}<span class="${desktop ? 'pkg10-name' : 'lj-name'}">${esc(node.name)}</span>${regionPill}${prosePill}</span><span class="lj-meta"><span class="lj-meta-text">${esc(details)}</span>${inlinePause}</span>${conditionHTML}`;
     const stateCls = rowStateClasses(node, control).join(' ');
 
     if (desktop) {
@@ -490,7 +501,7 @@ export function mountMaterials(ui) {
     const status = textState(current, settings); currentSwitch.classList.toggle('on', status.branchOn); currentSwitch.setAttribute('aria-pressed', String(status.branchOn)); currentSwitch.setAttribute('aria-label', current.name + '整支开关'); currentSwitch.disabled = false;
     syncEffectiveBadge(current, status, currentMode);
     currentSwitch.hidden = !showBranch(current, settings) || currentMode === 'search';
-    const currentGroup = currentSwitch.closest('.pkg10-current'); if (currentGroup) { currentGroup.hidden = currentSwitch.hidden; const label = currentGroup.querySelector('b'); if (label) label.textContent = '整支'; }
+    const currentGroup = currentSwitch.closest('.pkg10-current,.lj-material-current-branch'); if (currentGroup) { currentGroup.hidden = currentSwitch.hidden; const label = currentGroup.querySelector('b'); if (label) label.textContent = '整支'; }
     const selected = state.selected.filter(id => materialBodySelection(allRows).some(node => node.id === id));
     const authorMode = interfaceMode(ui) !== 'simple';
     const canAdd = authorMode && ui.engine.data.materialLibrary && ['layer', 'material-region', 'material-category'].includes(current.kind);
@@ -516,7 +527,17 @@ export function mountMaterials(ui) {
     const emptyMarkup = currentMode === 'modified'
       ? `<div class="lj-empty lj-modified-empty"><strong>尚未保存任何词条修改稿</strong><p>已开启「只看更改」筛选，未改动的内置词条已隐藏。</p>${button('取消「只看更改」', 'clear-modified', 'class="lj-button primary"')}</div>`
       : '<div class="lj-empty">' + (currentMode === 'search' ? '没有匹配的词条名称或分类。' : '当前层暂无直接内容。') + '</div>';
-    list.innerHTML = page.rows.map(node => rowHTML(node, settings, saved, records, autoIds)).join('') || emptyMarkup;
+    const regionGroups = currentMode === 'normal' && allRows.some(node => node.kind === 'material-region');
+    let previousGroup;
+    list.innerHTML = page.rows.map(node => {
+      let heading = '';
+      if (regionGroups) {
+        const group = node.kind === 'material-region' ? '下属适用地域' : '本级通用分类';
+        if (group !== previousGroup) heading = `<h4 class="lj-material-group-title">${group}</h4>`;
+        previousGroup = group;
+      }
+      return heading + rowHTML(node, settings, saved, records, autoIds);
+    }).join('') || emptyMarkup;
     footer.innerHTML = `<span>${page.total ? page.offset + 1 : 0}–${Math.min(page.offset + pageSize, page.total)} / ${page.total}</span>${button('上一页', 'prev', page.hasPrevious ? '' : 'disabled')}${button('下一页', 'next', page.hasNext ? '' : 'disabled')}`;
     const count = select(desktop ? 'pkg10ListCount' : 'packageOffCount'); if (count) count.textContent = materialBodySelection(allRows).filter(node => !materialState(node, settings, model, 'body').own).length + ' 项本级关闭';
     searchBar.querySelector('button').hidden = !state.query;

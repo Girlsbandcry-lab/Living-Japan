@@ -15,7 +15,7 @@ body[data-layout] :is(.lj-button,.btn,.set12-button,.loc10-button,.check11-actio
 body[data-layout] :is(.set12-tabs,.section-tabs,.lj-text-tabs,.ljv-reader-tabs,.record-switch) button,body[data-layout] :is(.lj-browse-pages,.lj-search-pages)>.lj-button,body[data-layout] .lj-search-pages>button{box-sizing:border-box;min-height:var(--lj-tab-size);padding:6px 9px;font-size:13px;line-height:1.35;display:inline-flex;align-items:center;justify-content:center}
 body[data-layout] :is(.lj-place-favorite.compact,.search-locate,.lj-search-pin,.current-map-locate,.current-map-locate7){box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--lj-icon-size);height:var(--lj-icon-size);min-width:var(--lj-icon-size);min-height:var(--lj-icon-size);padding:5px;line-height:1}
 body[data-layout] .lj-place-favorite.compact>svg{width:16px;height:16px;display:block}
-body[data-layout] :is(.v-map-search-exit,.mini-map-list-button,.map-compact-close){box-sizing:border-box;min-width:var(--lj-mini-size);min-height:var(--lj-mini-size);height:var(--lj-mini-size);padding:3px 6px;font-size:12px;line-height:1.35}
+body[data-layout] :is(.v-map-search-exit,.map-compact-close){box-sizing:border-box;min-width:var(--lj-mini-size);min-height:var(--lj-mini-size);height:var(--lj-mini-size);padding:3px 6px;font-size:12px;line-height:1.35}
 body[data-layout] :is(.v-map-search-exit,.map-compact-close){width:var(--lj-mini-size);padding:0;font-size:18px}
 body[data-layout] :is(.zoom,.zoom7) button{box-sizing:border-box;width:var(--lj-icon-size);height:var(--lj-icon-size);min-height:var(--lj-icon-size);padding:0;font-size:18px;line-height:1;display:grid;place-items:center}
 body[data-layout] :is(#ljLocationsPage,#ljPackagesPage,.work7,.device) .lj-reader-overlay :is(.lj-reader-footer,.lj-reader-head) :is(.loc10-button,.btn,.lj-reader-shortcut){min-height:var(--lj-action-size);font-size:var(--lj-action-font);line-height:1.35;padding:4px 9px}
@@ -26,9 +26,6 @@ body[data-layout] .set12-segment{height:var(--lj-tab-size)}
 body[data-layout] .set12-segment button{font-size:13px;line-height:1.35;padding:6px 10px}
 body[data-layout] :is(.density7,.level) button{box-sizing:border-box;min-height:var(--lj-tab-size);font-size:13px;line-height:1.35;padding:6px 0}
 /* LJ-MAP-EDGE-CONTROLS-20261102: real vertical labels share a translucent edge treatment without moving their existing anchors. */
-body[data-layout] :is(.side-off .lj-full-back,.fullmap-return){box-sizing:border-box;width:32px;min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:9px 3px;border:1px solid var(--control-line)!important;border-left:0!important;background:var(--glass);color:var(--accent);font-size:13px;line-height:1}
-body[data-layout] :is(.lj-full-back,.fullmap-return)>span{font-size:19px;line-height:1}
-body[data-layout] :is(.lj-full-back,.fullmap-return)>b{writing-mode:vertical-rl;text-orientation:upright;letter-spacing:3px;font-size:13px;line-height:1}
 body[data-layout] :is(.nav7,.top .nav) button[aria-current="page"]{background:var(--soft);color:var(--accent);font-weight:700;box-shadow:inset 0 -2.5px var(--accent)}
 body[data-layout] .depart7{box-sizing:border-box;min-height:var(--lj-action-size);font-size:var(--lj-action-font);line-height:1.35;padding:6px 10px}
 body[data-layout] :is(.pkg-roots,.pkg10-roots) button{box-sizing:border-box;min-height:var(--lj-tab-size);font-size:13px;line-height:1.35}
@@ -471,7 +468,6 @@ body[data-layout="mobile"] .lj-related-pager button { min-width:34px; min-height
 
 /* Capital-map overlays */
 .lj-map-surface {
-  --lj-map-overlay-bg: rgba(250, 252, 250, .97);
   --lj-map-overlay-text: #21333a;
   --lj-map-overlay-muted: #526a70;
   --lj-map-overlay-border: #9db2b4;
@@ -711,7 +707,6 @@ body[data-theme="night"] .lj-map-pick-favorite { fill: #FFD84D; stroke: #C87D12;
 .lj-map-pick-page.is-current { border-color: var(--lj-map-overlay-border); background: var(--lj-map-overlay-hover); color: var(--lj-map-overlay-text); }
 .lj-map-pick-page-current { margin-left: auto; padding-left: 6px; color: var(--lj-map-overlay-muted); font: 500 10.5px/16px system-ui, sans-serif; white-space: nowrap; }
 body[data-theme='night'] .lj-map-surface {
-  --lj-map-overlay-bg: rgba(23, 42, 51, .98);
   --lj-map-overlay-text: #e4efeb;
   --lj-map-overlay-muted: #b7cbc9;
   --lj-map-overlay-border: #69858c;
@@ -767,18 +762,18 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .top .lily{width:28px;f
 body:is([data-layout="portrait"],[data-layout="mobile"]) .top .lily button{width:28px;height:var(--lj-topbar-h);min-height:0;padding:0}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .top .lily .lj-map-expand{width:20px;height:20px;font-size:11px}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .top .lily .lj-map-expand>svg{width:20px;height:20px}
-/* When Portrait enters Fullmap, expand .lily cleanly to 54px so `‹ 返回` sits inside its own cell without overlapping Grip or 地图! */
+/* Reserve only the width of the full-map return label beside the four navigation buttons. */
 body[data-layout="portrait"] .top .lily:has(#brandButton[data-icon="return"]){
-  width:54px!important;
-  min-width:54px!important;
+  width:42px!important;
+  min-width:42px!important;
   margin-left:1px;
   background:var(--soft);
   border-left:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));
 }
 body[data-layout="portrait"] .top .lily #brandButton[data-icon="return"]{
-  width:54px!important;
-  min-width:54px!important;
-  padding:0 5px!important;
+  width:100%!important;
+  min-width:0!important;
+  padding:0!important;
   color:var(--accent)!important;
 }
 body[data-layout="portrait"] .top .lily #brandButton[data-icon="return"]:hover{
@@ -952,8 +947,8 @@ body[data-layout="desktop"] .check11-filterbar{height:36px!important;padding:0 1
 body[data-layout="desktop"] .check11-search{height:28px!important;font-size:12.5px!important}
 
 body:is([data-layout="portrait"],[data-layout="mobile"]) :is(.pkg-roots,.section-tabs){height:34px!important;min-height:34px!important}
-body[data-layout="portrait"] [data-page-root="package"]{grid-template-rows:34px auto auto auto minmax(0,1fr)!important}
-body[data-layout="mobile"] .device [data-page-root="package"]{grid-template-rows:34px auto auto auto minmax(0,1fr)!important}
+body[data-layout="portrait"] [data-page-root="package"]{grid-template-rows:auto auto auto auto minmax(0,1fr)!important}
+body[data-layout="mobile"] .device [data-page-root="package"]{grid-template-rows:auto auto auto auto minmax(0,1fr)!important}
 body[data-layout="portrait"] .settings-scroll,body[data-layout="mobile"] .mobile-settings .settings-scroll{top:34px!important}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .region-search{padding:6px 8px!important}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-material-searchrow{display:flex;align-items:center;gap:5px;padding:5px 8px;border-bottom:1px solid var(--line);background:var(--surface-alt)}
@@ -1640,7 +1635,7 @@ body[data-layout="desktop"] #ljFullMapPanels .map-compact7{
   border-bottom:0!important;
   border-radius:8px 8px 0 0!important;
   box-shadow:0 -4px 20px var(--shadow)!important;
-  backdrop-filter:blur(8px);
+  backdrop-filter:none;
 }
 body[data-layout="desktop"] #mapFullSearch7{
   left:40px!important;
@@ -2035,6 +2030,11 @@ body[data-layout="desktop"] .v7 .lj-scan-capsule>.auto-scan7{
   body[data-layout="portrait"] .top .lily,body[data-layout="portrait"] .top .lily button{width:24px}
 }
 @media(max-width:440px){
+  body[data-layout="portrait"] .top .nav{grid-template-columns:repeat(4,minmax(30px,1fr));min-width:121px}
+  body[data-layout="portrait"] .top .win{gap:1px;padding-inline:1px}
+  body[data-layout="portrait"] .top .win>.lj-top-scan-pill{width:30px!important;min-width:30px!important;padding-inline:2px!important}
+  body[data-layout="portrait"] .top .win>.lj-story-peek-btn.is-narrow{width:36px!important;min-width:36px!important;padding-inline:2px!important}
+  body[data-layout="portrait"] .top .win>.lj-story-peek-btn.is-cal-trial{width:44px!important}
   body:is([data-layout="portrait"],[data-layout="mobile"]) .top .nav button{padding-inline:0;font-size:13px!important}
 }
 .lj-story-peek-btn:hover{
@@ -2203,9 +2203,7 @@ body[data-theme="night"] .lj-story-peek-pop{
 body{
   --glass:rgba(250,249,245,.90);
   --glass-card:rgba(250,249,245,.92);
-  --glass-side:rgba(250,249,245,.97);
-  --fm-glass:rgba(245,250,249,.54);
-  --fm-glass-card:rgba(247,251,250,.60);
+
   --fm-glass-border:rgba(255,255,255,.76);
   --fm-glass-ring:rgba(36,94,99,.18);
   --fm-glass-rim:rgba(255,255,255,.86);
@@ -2218,9 +2216,7 @@ body{
 body[data-theme="night"]{
   --glass:rgba(22,38,48,.90);
   --glass-card:rgba(22,38,48,.92);
-  --glass-side:rgba(24,40,50,.97);
-  --fm-glass:rgba(16,30,38,.54);
-  --fm-glass-card:rgba(18,33,42,.62);
+
   --fm-glass-border:rgba(132,206,218,.30);
   --fm-glass-ring:rgba(8,18,24,.48);
   --fm-glass-rim:rgba(168,224,234,.18);
@@ -2231,17 +2227,17 @@ body[data-theme="night"]{
 .v7{
   --glass:rgba(250,249,245,.90);
   --glass-card:rgba(250,249,245,.92);
-  --glass-side:rgba(250,249,245,.97);
+
 }
 .v7[data-theme="night"]{
   --glass:rgba(22,38,48,.90);
   --glass-card:rgba(22,38,48,.92);
-  --glass-side:rgba(24,40,50,.97);
+
 }
 
 /* Tier 1 — Stationary Long-Form Reading & Authoring Panels: calm warm paper, zero map bleed-through */
 body[data-layout="desktop"] .v7 .side7{
-  background:var(--glass-side)!important;
+  background:var(--lj-map-paper)!important;
   backdrop-filter:none!important;
   -webkit-backdrop-filter:none!important;
   border-left:1px solid var(--line)!important;
@@ -2254,39 +2250,39 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed{
   border-top:1px solid var(--line);
 }
 
-/* Tier 2 — Map Canvas Edge Controls & Full-Map Floating Pods: True High-Clarity Frosted Glass */
-body[data-layout="desktop"] :is(.v7 .search7,.v7 .recent7,.v7 .fav7,.v7 .density7,.v7 .zoom7,.v7 .zoom7.glass7,.v7 .side-off .lj-full-back){
-  background:var(--fm-glass)!important;
-  backdrop-filter:blur(18px) saturate(1.45)!important;
-  -webkit-backdrop-filter:blur(18px) saturate(1.45)!important;
+/* Tier 2 — Map Canvas Edge Controls & Full-Map Floating Pods: Map Paper Overlays */
+body[data-layout="desktop"] :is(.v7 .search7,.v7 .recent7,.v7 .fav7,.v7 .density7,.v7 .zoom7,.v7 .zoom7.glass7){
+  background:var(--lj-map-paper)!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
   border-color:var(--fm-glass-border)!important;
   box-shadow:0 6px 20px rgba(16,36,42,.12),0 0 0 1px var(--fm-glass-ring),inset 0 1px 0 var(--fm-glass-rim)!important;
 }
 body[data-layout="desktop"] :is(#ljFullMapPanels .map-compact7,#work7.side-off #ljMapRouteTools,.lj-map-menu){
-  background:var(--fm-glass-card)!important;
-  backdrop-filter:blur(18px) saturate(1.45)!important;
-  -webkit-backdrop-filter:blur(18px) saturate(1.45)!important;
+  background:var(--lj-map-paper)!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
   border:1px solid var(--fm-glass-border)!important;
   box-shadow:var(--fm-glass-shadow)!important;
 }
-body:is([data-layout="portrait"],[data-layout="mobile"]) :is(.map .search-float>.search,.map .search-history,.map .level,.map .zoom,.map .fav,.fullmap-return){
-  background:var(--fm-glass)!important;
-  backdrop-filter:blur(18px) saturate(1.45)!important;
-  -webkit-backdrop-filter:blur(18px) saturate(1.45)!important;
+body:is([data-layout="portrait"],[data-layout="mobile"]) :is(.map .search-float>.search,.map .search-history,.map .level,.map .zoom,.map .fav){
+  background:var(--lj-map-paper)!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
   border-color:var(--fm-glass-border)!important;
   box-shadow:0 5px 18px rgba(15,32,43,.12),0 0 0 1px var(--fm-glass-ring),inset 0 1px 0 var(--fm-glass-rim)!important;
 }
-body:is([data-layout="portrait"],[data-layout="mobile"]) :is(.map .search-results,.mini-map-menu,#placeDock,[data-page-root="fullmap"]>.full-route,.full-route){
-  background:var(--fm-glass-card)!important;
-  backdrop-filter:blur(18px) saturate(1.45)!important;
-  -webkit-backdrop-filter:blur(18px) saturate(1.45)!important;
+body:is([data-layout="portrait"],[data-layout="mobile"]) :is(.map .search-results,#placeDock,[data-page-root="fullmap"]>.full-route,.full-route){
+  background:var(--lj-map-paper)!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
   border:1px solid var(--fm-glass-border)!important;
   box-shadow:var(--fm-glass-shadow)!important;
 }
 .lj-story-peek-pop{
   background:color-mix(in srgb,var(--panel) 96%,transparent)!important;
-  backdrop-filter:blur(18px) saturate(1.35)!important;
-  -webkit-backdrop-filter:blur(18px) saturate(1.35)!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
   border-color:var(--fm-glass-border)!important;
   box-shadow:var(--fm-glass-shadow)!important;
 }
@@ -2299,7 +2295,7 @@ body[data-layout="desktop"] :is(#ljFullMapPanels,#ljFullMapRightDock){
   -webkit-backdrop-filter:none!important;
 }
 body[data-layout="desktop"] :is(#ljFullMapPanels .map-compact7,#work7.side-off #ljMapRouteTools) :is(.map-compact-head,.lj-full-detail,.lj-related-toolbar,.lj-search-status,.lj-search-pages,.lj-route-summary,.travel7),
-body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#placeDock,.full-route,.map .search-results,.mini-map-menu) :is(.dock-head,.lj-dock-scroll,.lj-related-toolbar,.lj-search-status,.lj-search-pages,.travel,.full-route-line,.route-copy){
+body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#placeDock,.full-route,.map .search-results) :is(.dock-head,.lj-dock-scroll,.lj-related-toolbar,.lj-search-status,.lj-search-pages,.travel,.full-route-line,.route-copy){
   backdrop-filter:none!important;
   -webkit-backdrop-filter:none!important;
 }
@@ -2318,21 +2314,19 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#placeDock,.map .se
   background:transparent!important;
 }
 
-/* Capital-map overlay pills also use crisp frosted glass */
+/* Capital-map overlay pills use the same map paper */
 .lj-map-surface{
-  --lj-map-overlay-bg:rgba(246,251,250,.66);
   --lj-map-overlay-border:rgba(36,94,99,.22);
 }
 body[data-theme="night"] .lj-map-surface{
-  --lj-map-overlay-bg:rgba(18,34,43,.68);
   --lj-map-overlay-border:rgba(120,202,212,.28);
 }
 .lj-map-breadcrumb,.lj-map-pick-list{
-  backdrop-filter:blur(16px) saturate(1.38);
-  -webkit-backdrop-filter:blur(16px) saturate(1.38);
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
 }
 
-/* Featherlight secondary button weight + translucent pills inside glass cards */
+/* Secondary button weight inside map panels */
 body[data-layout] :is(.lj-button,.btn:not(.text),.set12-button,.loc10-button,.check11-action,.action7:not(.place-append7),.library7,.back,.lj-search-exit7,.lj-search-fold7){
   border:1px solid color-mix(in srgb,var(--control-line) 52%,var(--line))!important;
   background:rgba(255,255,255,.66);
@@ -2507,9 +2501,6 @@ body[data-layout="portrait"] :is(#mapCanvas .fav,#fullMapCanvas .fav){
   overflow-y:auto!important;
   scrollbar-width:none!important;
 }
-body[data-layout="portrait"] :is(#mapCanvas,#fullMapCanvas):not(:has(.search-history:not([hidden]):not([data-covered="true"]))) .fav{
-  top:48px!important;
-}
 body[data-layout="portrait"] :is(#mapCanvas .fav,#fullMapCanvas .fav) button{
   display:flex!important;
   justify-content:center!important;
@@ -2593,20 +2584,6 @@ body[data-layout="desktop"] .v7 :is(.zoom7,.side-off .zoom7) button{
   min-height:27px!important;
   height:27px!important;
   padding:0!important;
-}
-body[data-layout="desktop"] .v7 .side-off .lj-full-back{
-  right:0!important;
-  left:auto!important;
-  top:calc(var(--lj-body-top) + 241px)!important;
-  bottom:auto!important;
-  transform:none!important;
-  width:32px!important;
-  min-height:76px!important;
-  height:76px!important;
-  border:1px solid var(--fm-glass-border)!important;
-  border-right:0!important;
-  border-radius:7px 0 0 7px!important;
-  z-index:16!important;
 }
 
 /* Capital-map breadcrumb clear of top-left search in all modes */
@@ -3275,13 +3252,10 @@ body[data-theme="night"][data-layout] :is([data-reader="save"],[data-place-edit=
   --lj-tag-ink: #385d82;
   --lj-scroll-thumb: rgba(27, 92, 158, 0.17);
   --lj-scroll-thumb-hover: rgba(27, 92, 158, 0.38);
-  --lj-washi-blur: 2.5px;
 
   --glass: rgba(251, 249, 244, 0.84) !important;
   --glass-card: rgba(251, 249, 244, 0.86) !important;
-  --glass-side: rgba(251, 249, 244, 0.88) !important;
-  --fm-glass: rgba(251, 249, 244, 0.80) !important;
-  --fm-glass-card: rgba(251, 249, 244, 0.85) !important;
+
   --fm-glass-border: rgba(255, 253, 248, 0.90) !important;
   --fm-glass-ring: rgba(27, 75, 120, 0.14) !important;
   --fm-glass-rim: rgba(255, 255, 255, 0.88) !important;
@@ -3341,9 +3315,7 @@ body[data-theme="night"] .device,
 
   --glass: rgba(13, 23, 37, 0.84) !important;
   --glass-card: rgba(14, 25, 40, 0.86) !important;
-  --glass-side: rgba(13, 23, 37, 0.885) !important;
-  --fm-glass: rgba(12, 22, 35, 0.80) !important;
-  --fm-glass-card: rgba(14, 25, 40, 0.85) !important;
+
   --fm-glass-border: rgba(154, 196, 242, 0.19) !important;
   --fm-glass-ring: rgba(2, 6, 12, 0.68) !important;
   --fm-glass-rim: rgba(220, 235, 255, 0.09) !important;
@@ -3395,9 +3367,9 @@ body[data-layout="desktop"] .map7 > .lj-map-surface {
   right: 0 !important;
 }
 body[data-layout="desktop"] .v7 .side7 {
-  background: var(--glass-side) !important;
-  backdrop-filter: blur(var(--lj-washi-blur)) saturate(1.06) !important;
-  -webkit-backdrop-filter: blur(var(--lj-washi-blur)) saturate(1.06) !important;
+  background: var(--lj-map-paper) !important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
   border-left: 1px solid var(--line) !important;
   box-shadow: -6px 0 22px rgba(10, 24, 42, 0.08) !important;
 }
@@ -3405,11 +3377,10 @@ body[data-theme="night"][data-layout="desktop"] .v7 .side7 {
   box-shadow: -8px 0 28px rgba(2, 6, 12, 0.46), inset 1px 0 0 rgba(210, 230, 255, 0.06) !important;
 }
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed {
-  background: rgba(251,249,244,.76) !important;
-  backdrop-filter: blur(16px) saturate(1.35) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(1.35) !important;
+  background: var(--lj-map-paper) !important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
 }
-body[data-theme="night"]:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed { background: rgba(14,25,40,.74) !important; }
 #mapFeedSearch :is(.lj-search-list,.lj-search-status,.lj-search-pages,.lj-compact-search-row) {background:transparent}
 #mapFeedSearch .lj-compact-search-row.is-active-search-row { background:color-mix(in srgb,var(--accent) 12%,transparent) }
 .lj-search-focus[hidden] {display:none!important}
@@ -3422,16 +3393,15 @@ body[data-theme="night"]:is([data-layout="portrait"],[data-layout="mobile"]) #ma
 .lj-search-focus-actions button:disabled {opacity:.55}
 .lj-search-focus-head .lj-focus-favorite {display:inline-grid;place-items:center;width:28px;padding:2px}
 .lj-search-focus:focus-within {outline-offset:-1px}
-body[data-layout="desktop"] :is(.v7 .search7,.v7 .recent7,.v7 .fav7,.v7 .density7,.v7 .zoom7,.v7 .zoom7.glass7,.v7 .side-off .lj-full-back,#ljFullMapPanels .map-compact7,#work7.side-off #ljMapRouteTools,.lj-map-menu),
-body:is([data-layout="portrait"],[data-layout="mobile"]) :is(.map .search-float>.search,.map .search-history,.map .level,.map .zoom,.map .fav,.fullmap-return,.map .search-results,.mini-map-menu,#placeDock,[data-page-root="fullmap"]>.full-route,.full-route),
+body[data-layout="desktop"] :is(.v7 .search7,.v7 .recent7,.v7 .fav7,.v7 .density7,.v7 .zoom7,.v7 .zoom7.glass7,#ljFullMapPanels .map-compact7,#work7.side-off #ljMapRouteTools,.lj-map-menu),
+body:is([data-layout="portrait"],[data-layout="mobile"]) :is(.map .search-float>.search,.map .search-history,.map .level,.map .zoom,.map .fav,.map .search-results,#placeDock,[data-page-root="fullmap"]>.full-route,.full-route),
 .lj-story-peek-pop,
 .lj-map-breadcrumb,
 .lj-map-pick-list {
-  backdrop-filter: blur(var(--lj-washi-blur)) saturate(1.06) !important;
-  -webkit-backdrop-filter: blur(var(--lj-washi-blur)) saturate(1.06) !important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
 }
 .lj-map-surface {
-  --lj-map-overlay-bg: rgba(251, 249, 244, 0.84) !important;
   --lj-map-overlay-text: #1b2c3d !important;
   --lj-map-overlay-muted: #586a7b !important;
   --lj-map-overlay-border: rgba(27, 75, 120, 0.22) !important;
@@ -3439,7 +3409,6 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) :is(.map .search-float>
   --lj-map-overlay-focus: #1b5c9e !important;
 }
 body[data-theme="night"] .lj-map-surface {
-  --lj-map-overlay-bg: rgba(13, 23, 37, 0.85) !important;
   --lj-map-overlay-text: #ebe5d9 !important;
   --lj-map-overlay-muted: #8ea3bb !important;
   --lj-map-overlay-border: rgba(154, 196, 242, 0.24) !important;
@@ -4720,14 +4689,90 @@ body[data-layout="desktop"] #work7.lj-side-collapsed .side7 {display:none!import
 .lj-side-handle[hidden]{display:none!important}
 body[data-layout="desktop"] .lj-board-viewport {inset:48px 48px 52px 62px!important}
 body[data-layout="desktop"] .v7 .lj-fav-label {display:inline-block!important;max-width:100%;white-space:nowrap;letter-spacing:0}
-body {--lj-solid-map-panel:#f8f6f0}
-body[data-theme="night"] {--lj-solid-map-panel:#1d2935}
-body[data-layout="desktop"] .v7 #work7 :is(.glass7,.side7,.search7,.fav7,.recent7,.density7,.zoom7),body:is([data-layout="mobile"],[data-layout="portrait"]) #placeDock,.lj-story-peek-pop {background:var(--lj-solid-map-panel)!important}
+body {--lj-calendar-panel:#f8f6f0}
+body[data-theme="night"] {--lj-calendar-panel:#1d2935}
+.lj-story-peek-pop {background:var(--lj-calendar-panel)!important}
 .lj-weekday-pill {display:inline-block;white-space:nowrap}
 .lj-story-peek-pop {overflow:auto;box-sizing:border-box}
 body[data-layout="mobile"] :is(#mapFeed .lj-place-actions,#dockActions) {display:flex!important;gap:5px}
 body[data-layout="mobile"] :is(#mapFeed .lj-place-actions,#dockActions)>button {flex:1 1 auto!important;width:auto!important;min-width:max-content!important;padding-inline:5px!important;white-space:nowrap;box-sizing:border-box}
 .lj-admin-head-sub small {white-space:nowrap;min-width:max-content}
+
+/* LJ-R13-MAP-PAPER: use one layer of translucent paper above the map. */
+body{--lj-map-paper:rgba(251,249,244,.84)}
+body[data-theme="night"]{--lj-map-paper:rgba(16,29,44,.84)}
+body[data-layout] :is(#ljMapPage,[data-page-root="map"],[data-page-root="fullmap"]) :is(
+  #mapFeed,#placeDock,#mapCompact7,#mapFullSearch7,#ljMapRouteTools,.side7,.search7,.fav7,.recent7,.density7,.zoom7,
+  .map .search-float>.search,.map .search-history,.map .fav,.map .level,.map .zoom,.map .search-results,
+  .full-route,.routebar,.lj-map-breadcrumb,.lj-map-pick-list,.lj-map-menu,.lj-map-recenter,.lj-side-handle,
+  .lj-map-surface .lj-map-breadcrumb,.lj-map-surface .lj-map-pick-list){
+  background:var(--lj-map-paper)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+body[data-layout] :is(#ljMapPage,[data-page-root="map"],[data-page-root="fullmap"]) .lj-map-surface{
+  --lj-map-overlay-bg:var(--lj-map-paper)!important;
+}
+body[data-layout] :is(#mapFeed,#placeDock,#mapCompact7,#mapFullSearch7,#work7 .side7)
+  :is(.dock-head,.dock-actions,.lj-dock-scroll,.place-head,.routebar,.related-list7,.detail7,.search-view7,
+  .lj-related-panel,.lj-related-toolbar,.lj-related-page-list,.lj-related-item,.lj-related-open,.lj-search-list,
+  .lj-search-status,.lj-search-pages,.lj-search-focus,.lj-compact-search-row,.map-search-row7,.result-list7){
+  background-color:transparent!important;background-image:none!important;
+}
+body[data-layout] :is(#mapFeed,#mapFullSearch7,#work7 .side7) .is-active-search-row{box-shadow:inset 3px 0 var(--accent)}
+body[data-layout] :is(#ljMapPage,[data-page-root="map"],[data-page-root="fullmap"]) [data-lj-map="read"]{
+  transition-property:box-shadow,transform;
+}
+body[data-layout="portrait"] :is(#mapCanvas,#fullMapCanvas) .fav{
+  left:0!important;right:auto!important;bottom:auto!important;display:grid!important;grid-template-columns:1fr!important;
+  grid-template-rows:repeat(4,minmax(0,1fr))!important;gap:0!important;width:34px!important;
+  height:clamp(144px,21dvh,184px)!important;border-radius:0 7px 7px 0!important;border-left:0!important;
+}
+body[data-layout="portrait"] #device #mapCanvas .fav{top:clamp(78px,calc(100% - clamp(144px,21dvh,184px) - 12px),65%)!important;transform:none!important}
+body[data-layout="portrait"] #device #fullMapCanvas .fav{top:78px!important;height:clamp(124px,17dvh,148px)!important;transform:none!important}
+body[data-layout="portrait"] #device #fullMapCanvas:has(.search-history[hidden]) .fav{top:47px!important}
+body[data-layout="portrait"] :is(#mapCanvas,#fullMapCanvas) .fav button{
+  display:grid!important;place-items:center!important;min-height:0!important;height:100%!important;
+  width:100%!important;margin:0!important;padding:2px 0!important;border:0!important;
+  border-bottom:1px solid var(--line)!important;border-radius:0!important;background:transparent!important;
+}
+body[data-layout="portrait"] :is(#mapCanvas,#fullMapCanvas) .fav button:last-child{border-bottom:0!important}
+body[data-layout="portrait"] :is(#mapCanvas,#fullMapCanvas) .lj-fav-label{
+  writing-mode:vertical-rl!important;max-height:100%!important;overflow:hidden;line-height:1.15;text-orientation:mixed;
+}
+body[data-layout="portrait"] :is(#mapCanvas,#fullMapCanvas) .search-history:not([hidden]){
+  display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));height:29px!important;
+}
+body[data-layout="portrait"] :is(#mapCanvas,#fullMapCanvas) .search-history button{
+  min-height:0!important;border-radius:0!important;background:transparent!important;
+}
+body[data-layout="portrait"] :is(#mapCanvas,#fullMapCanvas) .search-history>:not(:last-child){border-right:1px solid var(--line)!important}
+body[data-layout="portrait"] #device #mapFeed>.routebar{background:transparent!important}
+body[data-layout="portrait"] [data-page-root="fullmap"]:not([hidden]){
+  grid-template-rows:minmax(88px,1fr) auto auto!important;
+}
+body[data-layout="portrait"] [data-page-root="fullmap"]:has(#dockToggle[aria-expanded="true"]) #placeDock{
+  height:auto!important;max-height:min(490px,74cqh)!important;
+}
+body[data-layout="portrait"] #placeDock:has(#dockToggle[aria-expanded="true"]) .lj-dock-scroll{
+  display:flex;flex-direction:column;overflow:hidden!important;min-height:0;
+}
+body[data-layout="portrait"] #placeDock:has(#dockToggle[aria-expanded="true"]) [data-dock-related]{
+  display:flex!important;flex:0 1 auto!important;min-height:0!important;overflow:hidden!important;
+}
+body[data-layout="portrait"] #placeDock:has(#dockToggle[aria-expanded="true"]) .lj-related-page-list{
+  flex:0 1 auto!important;height:min(218px,32cqh);overflow-y:auto!important;
+}
+body[data-window-layout="portrait"] #device .top .win button[data-horizontal-link]{
+  display:inline-grid!important;place-items:center;box-sizing:border-box;
+  width:26px!important;min-width:26px!important;height:26px!important;min-height:26px!important;
+  margin:0!important;padding:0!important;align-self:center;font-size:13px;line-height:1;
+  border:1px solid var(--control-line)!important;border-radius:4px;color:var(--accent);background:var(--soft);
+}
+body[data-window-layout="mobile"] .top :is([data-horizontal-link],#lockButton){display:none!important}
+body[data-layout="portrait"] .lj-diagnostic-narrow>.mobile-diag-scope{
+  box-sizing:border-box;min-height:24px;height:auto;line-height:18px;padding:3px 9px;
+  margin:0;overflow:visible;white-space:normal;
+}
 
 /* LJ-R12-EXCLUSIVE: scoped to the same warm-paper / deep-blue workspace as the shared editor. */
 [data-lj-exclusive-modal]{position:fixed;inset:0;z-index:16000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;background:rgba(9,22,39,.42);color:var(--ink)}
@@ -4765,7 +4810,6 @@ body[data-theme="night"] .lj-ex-dialog{--ex-sheet:#101b2a;--ex-action:#7ec2fa;co
 body[data-layout="desktop"] .v7 #work7 .fav7 button>.lj-fav-label,
 body[data-layout="portrait"] .map .fav button>.lj-fav-label {width:22px!important;max-width:none!important;text-align:center;line-height:22px!important}
 
-body:is([data-layout="mobile"],[data-layout="portrait"]) .map :is(.fav,.search-float>.search,.level,.zoom) {background:var(--lj-solid-map-panel)!important}
 body[data-layout="desktop"] #work7:has(.lj-board-viewport) .zoom7 {transition:none!important}
 
 mark[data-workflow-passage] { background:#ffdf83; color:#312513; border-radius:2px; }

@@ -244,7 +244,7 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
   function previewMarkup(draft) {
     const p=state().preview, row=index().byId.get(p.categoryId);
     if (p.refreshOnReturn) { p.refreshOnReturn=false; queueMicrotask(()=>{if(current()===draft && state().preview===p)void loadPreview();}); }
-    return path(row)+renderMaterialPreview(p,[currentClimateRegionId(draft)],button);
+    return path(row)+renderMaterialPreview(p,[currentClimateRegionId(draft)],button,ui.engine.data.materialLibrary);
   }
 
   function markup(draft, locked, restoreControl = '') {

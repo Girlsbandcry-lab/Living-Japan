@@ -98,7 +98,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
     function renderPreview() {
       const p = state.preview, row = model.byId.get(p.categoryId);
       const checked = state.pending.includes(p.categoryId);
-      return `<div class="lj-bulk-preview-head">${btn('back-preview', '‹ 返回列表')}<strong>预览词条：${esc(row?.category.name || p.categoryId)}</strong>${btn('toggle-preview-choice', checked ? '✓ 已勾选' : '＋勾选此条', `data-id="${esc(p.categoryId)}" class="lj-button ${checked ? 'primary' : ''}"`)}</div>${pathHTML(row)}${renderMaterialPreview(p,climateRegions,btn)}`;
+      return `<div class="lj-bulk-preview-head">${btn('back-preview', '‹ 返回列表')}<strong>预览词条：${esc(row?.category.name || p.categoryId)}</strong>${btn('toggle-preview-choice', checked ? '✓ 已勾选' : '＋勾选此条', `data-id="${esc(p.categoryId)}" class="lj-button ${checked ? 'primary' : ''}"`)}</div>${pathHTML(row)}${renderMaterialPreview(p,climateRegions,btn,ui.engine.data.materialLibrary)}`;
     }
 
     const confirmLabel = () => state.actionMode === 'remove'

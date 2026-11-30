@@ -25,19 +25,13 @@ if (action === 'prepare') {
   for (const path of changes) {
     const target = resolve(engineering,path);
     if (!files.has(path)) { if (existsSync(target)) unlinkSync(target); continue; }
-    let bytes = git(installer,'show','HEAD:' + path);
+    const bytes = git(installer,'show','HEAD:' + path);
     if (/\.(?:md|js|json|css|html)$/i.test(path) && bytes.includes(13)) throw Error('Expected LF: ' + path);
-    if (path === 'README.md') {
-      const current = readFileSync(target,'utf8').replaceAll('\r\n','\n');
-      const entry = bytes.toString().split('\n').find(row => row.startsWith('- 扩展 v'));
-      if (!entry?.includes(version) || !/^- 扩展 v.+$/m.test(current)) throw Error('README version line missing');
-      bytes = Buffer.from(current.replace(/^- 扩展 v.+$/m, () => entry));
-    }
     mkdirSync(dirname(target),{ recursive:true });
     writeFileSync(target,bytes);
   }
 } else {
-  const runtime = cwd => new Map(names(cwd,'ls-tree','-r','-z','HEAD','--',...roots.slice(1)).map(record => {
+  const runtime = cwd => new Map(names(cwd,'ls-tree','-r','-z','HEAD','--',...roots).map(record => {
     const [meta,path] = record.split('\t'); return [path,meta];
   }));
   const main = runtime(installer), source = runtime(engineering);

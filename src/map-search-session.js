@@ -128,7 +128,8 @@ export function createMapSearchSession({ scan, formatItem = item => item, positi
     job.liveRank = Boolean(rankContext);
     job.viewCenter = priorityBounds && [(priorityBounds[0]+priorityBounds[2])/2,(priorityBounds[1]+priorityBounds[3])/2];
     const ranker = job.ranker;
-    job.order = createPagedPlaceOrder((a,b) => a.band-b.band || ranker.compare(a.rank,b.rank) || a.distance-b.distance || ranker.natural(a.rank,b.rank));
+    const venueFirst=rankContext?.queryIntent?.venueFirst;
+    job.order = createPagedPlaceOrder((a,b) => (venueFirst && a.rank.direct-b.rank.direct) || a.band-b.band || ranker.compare(a.rank,b.rank) || a.distance-b.distance || ranker.natural(a.rank,b.rank));
     jobs.set(job.queryId, job); current.set(requestScope, job);
     if (cached?.key === key) {
       Object.assign(job, { items: cached.items, positions: cached.positions, located: cached.located, unlocated: cached.unlocated, boundaryCount: cached.boundaryCount, displayAnchorCount: cached.displayAnchorCount,

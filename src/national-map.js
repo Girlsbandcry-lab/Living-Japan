@@ -240,7 +240,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   // LJ-PLACE-MAP-EDIT-20261102: hidden markers stay out of every point layer; picks remain draft-only.
   let hiddenIds=[],hiddenData={},positionPicking=false,pickedPosition=null;
   const hidden=entity=>isHiddenPlace(entity,hiddenIds,hiddenData)||isHiddenPlace(pairOf(entity)?.region,hiddenIds,hiddenData)||isHiddenPlace(pairOf(entity)?.anchor,hiddenIds,hiddenData);
-  let favoritePlaceIds = new Set(), bodyPlaceIds = new Set(), contextAreas = [], viewportAnchors = [];
+  let favoritePlaceIds = new Set(), bodyPlaceIds = new Set(), contextAreas = [], viewportAnchors = [], priorityRoles = {}, countedAnchors = {};
   let capitalMarkers = [], capitalClusters = [], pickLayer = null, pickBackdrop = null, pickState = null, pickToken = 0, breadcrumb = null;
   const facilityGroups = new Map(), facilityGroupReads = new Map();
   let lastPlaceEditRevision;
@@ -416,18 +416,22 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   // inside it. Independently drawn stations, anchors, the selection and route ends keep their own marks.
   function facilityOccupancy(policy) {
     const closed = new Set(), starred = new Set(), contented=new Set(), current = new Map([...visible, ...viewportAnchors].map(row => [row.id, row]));
-    // Building and landmark anchors are drawn from their own list and stay in place inside a collapsed building.
-    const anchored = new Set(viewportAnchors.filter(row => ['facility', 'landmark'].includes(row.anchorRole || row.mapPriority)).map(row => row.id));
+    // LJ-R13-STABLE-MARKS: the installed anchor role and zoom decide whether a member stands alone, even beyond the current screen.
+    const withRole = row => {
+      if (!row) return row;
+      const basis = priorityRoles[row.id] || current.get(row.id);
+      if (!basis?.mapPriority && !basis?.mapRole) return row;
+      return { ...row, mapPriority:basis.mapPriority, anchorRole:basis.anchorRole, mapRole:basis.mapRole,
+        childCount:basis.childCount, railLineCount:basis.railLineCount, displayAnchorCoordinates:basis.displayAnchorCoordinates || row.displayAnchorCoordinates };
+    };
     const picked = [selected, ...route].filter(Boolean);
     const represented = row => emphasizedOf(row) && !hidden(row) && isMapPointVisible(row, pointVisibility) && !(xy(row) && picked.some(entity => sameMapPoint(entity, row)));
     const inherit = (id,row)=>{if(favoriteOf(row))starred.add(id);if(bodyOf(row))contented.add(id);};
     const tops = [], representedSections = new Set();
     for (const [id, record] of facilityGroups) {
-      const parent = current.get(id);
+      const parent = withRole(current.get(id) || record?.parent);
       if (!record && !parent?.favoriteStationSections?.length) continue;
       if (!facilityParentPlaced(parent)) continue;
-      const point = xy(parent), pixel = point && screen(point);
-      if (!pixel || pixel[0] < 0 || pixel[0] > width || pixel[1] < 0 || pixel[1] > viewportHeight) continue;
       if (record) tops.push({ id, record, shut: !facilityGroupOpen(record) });
       for (const section of parent.favoriteStationSections || []) {
         representedSections.add(section.place.id);
@@ -442,13 +446,14 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const next = new Set(trail).add(record.parent.id);
       for (const member of record.members) {
         if (representedSections.has(member.id)) continue;
-        const row = current.get(member.id) || member, nested = facilityGroups.get(member.id), marked = top !== null && represented(row);
+        const row = withRole(member), nested = facilityGroups.get(member.id), marked = top !== null && represented(row);
         const station = roleOf(row) === 'station';
-        if (shut && !station && !anchored.has(row.id)) closed.add(member.id);
+        const anchored = ['facility','landmark'].includes(row.anchorRole || row.mapPriority);
+        if (shut && !station && !anchored) closed.add(member.id);
         if (!marked && !nested) continue;
         // Besides the members of a collapsed building, a member without a position and one that the current mode
         // or band leaves out are not drawn on their own either, so their building stands in for them as well.
-        const alone = (!shut || station || anchored.has(row.id)) && current.has(row.id) && Boolean(xy(row)) && capitalLevelShown(row, policy);
+        const alone = (!shut || station || anchored) && Boolean(xy(row)) && capitalLevelShown(row, policy);
         if (marked && !alone) inherit(top,row);
         // A collapsed building drawn inside this one carries the star for what it holds itself.
         if (nested && !station && (shut || !alone)) walk(nested, alone && shutIds.has(row.id) ? null : top, shut, next);
@@ -458,7 +463,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     return { closed,starred,contented };
   }
   function facilityLabelSuffix(entity, anchored = false) {
-    const group = facilityGroups.get(entity?.id), count = group ? group.memberIds.size : anchored ? Number(entity?.childCount || 0) : 0;
+    const group = facilityGroups.get(entity?.id), count = group ? group.memberIds.size : countedAnchors[entity?.id];
     const facility = anchored ? (entity?.anchorRole || entity?.mapPriority) === 'facility' : entity?.kind === 'facility';
     return facility && count > 1 ? ' ·' + count + '处' : '';
   }
@@ -634,16 +639,20 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const radius = options.radius, hitRadius = decorationRadius(entity, radius, options.selected);
       const badge = iconBadge(entity, x, y, radius, options.selected);
       const rect = { ...badgeBounds(x, y, hitRadius, badge), id: entity.id, kind: 'icon' };
-      if (!options.force && (options.avoid?.(rect) || solid.hits(rect, other => other.id !== entity.id && !options.ignore?.(other)) || placed.hits(rect))) return false;
-      const label = addLabel(entity, options.text || cutMapName(entity.name || entity.n), x, y, { fontSize: options.fontSize, weight: options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, color: options.selected ? pal.accent : pal.ink, avoid: options.avoid }, labels);
-      if (!label) return false;
+      const retain = options.force || options.retain;
+      if (!retain && (options.avoid?.(rect) || solid.hits(rect, other => other.id !== entity.id && !options.ignore?.(other)) || placed.hits(rect))) return false;
+      const full = options.text || cutMapName(entity.name || entity.n), compact = full.replace(/ ·\d+处$/u, '');
+      const placement = { fontSize: options.fontSize, weight: options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, color: options.selected ? pal.accent : pal.ink, avoid: options.avoid };
+      const label = addLabel(entity, full, x, y, placement, labels) || compact !== full && addLabel(entity, compact, x, y, placement, labels);
+      if (!label && !retain) return false;
       solid.add(rect); icons.push({ entity, x, y, radius, badge, selected: options.selected, color: options.color });
       if (marker) { marker.radius = hitRadius; marker.badge = badge; }
       return true;
     }
     // A favorite or body place that stays a plain dot carries its star or ring around the dot, and so does a building
     // that stands in for a saved member; the hit target and the space kept clear both cover that decoration.
-    const dotReach = (entity, radius) => radius + 2;
+    const dotBase = (entity, radius) => leadingOf(entity) ? Math.max(6, radius) : radius;
+    const dotReach = (entity, radius) => dotBase(entity, radius) + 2;
     function addDot(entity, x, y, radius, target, color, members) {
       const dot = { entity, members, x, y, radius, color: color || capitalCategoryColor(capitalGroup(entity), pal) }; target.push(dot);
       const reach = members ? radius + 2 : dotReach(entity, radius);
@@ -655,7 +664,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (!entity || hidden(entity) || activeIds.has(entity.id)) return;
       const point = screenPoint(entity); if (!point) return;
       activeIds.add(entity.id);
-      const text = (roles.length ? roles.join(' / ') + ' · ' : '') + (entity.name || entity.n);
+      const text = (roles.length ? roles.join(' / ') + ' · ' : '') + (entity.name || entity.n) + facilityLabelSuffix(entity);
       const station = mapPointRole(entity) === 'station', count = capitalStationLineCount(entity);
       if (station) {
         const radius = count >= 8 ? 6.5 : count >= 5 ? 5 : count >= 3 ? 4 : count >= 2 ? 3 : 2.25;
@@ -766,7 +775,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         const claims = starOf(entity) ? dotClaims : iconClaims;
         if (claims === iconClaims) yielding.add(entity.id);
         const avoid = rect => claims.hits(rect, other => other.id !== entity.id);
-        addNamedIcon(entity, point[0], point[1], { radius: role === 'landmark' ? 11 : 9, fontSize: role === 'landmark' ? 12.5 : 11.5, weight: role === 'landmark' ? 600 : 500, text, avoid }, baseIcons, baseLabels, anchorMarkers.get(entity.id));
+        addNamedIcon(entity, point[0], point[1], { radius: role === 'landmark' ? 11 : 9, fontSize: role === 'landmark' ? 12.5 : 11.5, weight: role === 'landmark' ? 600 : 500, text, avoid, retain:capitalAnchorVisible(entity,mode,scale) }, baseIcons, baseLabels, anchorMarkers.get(entity.id));
       }
     }
     // Interchange hubs sit a few pixels apart on wide views, so the rings of smaller neighbours can close every slot
@@ -864,7 +873,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const leading = ordinary.filter(point => leadingOf(point.entity)).sort((a, b) => Number(writtenBuilding(a)) - Number(writtenBuilding(b))).map(takeSpace);
       for (const { point, marker } of leading) {
         const style = emphasizedOf(point.entity) ? { radius: 11, fontSize: 11, weight: 600, text: cutMapName(point.entity.name || point.entity.n, 10) + facilityLabelSuffix(point.entity) } : buildingStyle(point);
-        addNamedIcon(point.entity, point.x, point.y, { ...style, ignore: passable(point) }, ordinaryIcons, ordinaryLabels, marker);
+        addNamedIcon(point.entity, point.x, point.y, { ...style, ignore: passable(point), retain:true }, ordinaryIcons, ordinaryLabels, marker);
       }
       // A building that holds a favorite drawn on its own, and is no anchor, queues behind the leading places and ahead
       // of every regular place. It carries no star and stays a place of its own in every band.
@@ -919,10 +928,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const iconIds = new Set([...baseIcons, ...ordinaryIcons].map(icon => icon.entity.id));
     const centeredDot = dot => !dot.stacked && !dot.texture && dot.entity && !iconIds.has(dot.entity.id) && leadingOf(dot.entity);
     for (const dot of [...baseDots, ...ordinaryDots]) {
-      if (centeredDot(dot)) continue;
       ctx.globalAlpha = (dot.texture ? .45 : 1)*opacityOf(dot.entity); ctx.fillStyle = dot.color || capitalCategoryColor(capitalGroup(dot.entity), pal);
       if (dot.stacked) { ctx.beginPath(); ctx.arc(dot.x + 2, dot.y + 1, dot.radius, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(dot.x - 2, dot.y - 1, dot.radius, 0, Math.PI * 2); ctx.fill(); }
-      ctx.beginPath(); ctx.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(dot.x, dot.y, centeredDot(dot) ? dotBase(dot.entity,dot.radius) : dot.radius, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
     for (const dot of [...baseDots, ...ordinaryDots]) {
@@ -1065,7 +1073,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       copy.appendChild(meta);choose.appendChild(copy);
       row.appendChild(choose);
       const nested = facilityGroups.get(entity.id), canDrill = entity.kind === 'facility' && (nested === undefined || nested?.members.length);
-      const nestedCount = nested?.members.length || Number(entity.childCount || 0);
+      const nestedCount = nested?.members.length ?? countedAnchors[entity.id];
       if (canDrill && state.kind !== 'search') row.appendChild(button('lj-map-pick-members', (nestedCount ? nestedCount + ' 处' : '下级') + ' ›', () => {
         const previous = { record: state.record, filter: state.filter, page: state.page };
         showCapitalFacilityList(entity, state.point, [...(state.stack || []), ...(state.kind === 'facility' ? [previous] : [])]);
@@ -1149,7 +1157,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (sheet) {
       pickBackdrop = doc.createElement('div'); pickBackdrop.className = 'lj-map-pick-backdrop';
       Object.assign(pickBackdrop.style, { position: 'absolute', inset: '0', zIndex: '7' });
-      pickBackdrop.addEventListener('click', hideCapitalPickList); container.appendChild(pickBackdrop);
+      // A touch that opens the sheet can deliver its subsequent click to the new backdrop.
+      pickBackdrop.addEventListener('pointerdown', () => pickBackdrop.addEventListener('click', hideCapitalPickList, {once:true})); container.appendChild(pickBackdrop);
     }
     container.appendChild(pickLayer); renderCapitalPick();
     pickLayer.focus?.({ preventScroll: true });
@@ -1540,7 +1549,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const groupsWanted = await prepareFacilityGroups(result, epoch);
       if (dead || epoch !== viewEpoch || region !== code) return;
       if (touches.size) { refreshDeferred = true; return; }
-      facilityGroupsShown = groupsWanted || new Set(); visible = result.entities; viewportAnchors = result.anchors || []; contextAreas = result.contextAreas || []; roads = result.roads || [];
+      facilityGroupsShown = groupsWanted || new Set(); visible = result.entities; viewportAnchors = result.anchors || []; priorityRoles = result.editedPriorities || {}; contextAreas = result.contextAreas || []; roads = result.roads || [];
+      countedAnchors = result.mapMemberCounts || {};
       if (!overlays?.cacheKey || overlays.cacheKey !== result.overlays?.cacheKey) overlayPaths.clear();
       overlays = result.overlays || null; schedule();
     } catch (error) { if (!dead && epoch === viewEpoch) onError(error); }

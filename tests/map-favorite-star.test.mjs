@@ -62,13 +62,13 @@ function paint() {
 
 function verifyFoot(commands, theme, entity, arcRadius, kind, label) {
   const pal = capitalMapPalette(theme);
-  const center = { x: entity.coordinates.x - view.center[0] + 400, y: entity.coordinates.y - view.center[1] + 250 };
-  const isArc = mark => mark.path.length === 1 && mark.path[0].radius === arcRadius && distance(mark.path[0], center) < 0.01;
+  const actualView = renderer.getView(), centered = arcRadius === 2;
+  const center = { x: (entity.coordinates.x - actualView.center[0])*actualView.scale + 400, y: (entity.coordinates.y - actualView.center[1])*actualView.scale + 250 };
+  const isArc = mark => mark.path.length === 1 && mark.path[0].radius === (centered ? 6 : arcRadius) && distance(mark.path[0], center) < 0.01;
   const rim = commands.find(mark => mark.action === kind && isArc(mark) && !(entity === garden && arcRadius === 5 && mark.color === pal.land));
-  const centered = arcRadius===2;
-  if(centered)assert.ok(!rim,label+' 远景有标记点省去底色圆点');
+  if(centered)assert.ok(rim,label+' 远景有标记点保留可见实心底座');
   else assert.ok(rim,label+' 车站和大点保留圆环');
-  const actualRim = arcRadius + (rim?.width || 0) / 2;
+  const actualRim = centered ? arcRadius : arcRadius + (rim?.width || 0) / 2;
   const dual=commands.some(m=>m.action==='fill'&&m.color===pal.bookFill&&distance(m.path[0],center)<30);
   const geo=placeMarkGeometry(true,dual,center.x,center.y,actualRim,{centered});
   const layers=placeMarkLayers(true,dual,geo.micro);
@@ -116,12 +116,12 @@ function checkThemePalette() {
 
 try {
   renderer.setPlaceMarks({ favoriteIds: favorited });
-  await renderer.setView(view);
+  await renderer.setView({...view,scale:.65});
   let commands = paint();
   const dot = verifyFoot(commands, 'day', garden, 2, 'fill', '日间小点无圈');
   verifyFoot(commands, 'day', station, 6.5, 'stroke', '日间车站外圈');
   renderer.setPlaceMarks({ favoriteIds: favorited, bodyIds: favorited });
-  await renderer.setView(view);
+  await renderer.setView({...view,scale:.65});
   commands = paint();
   verifyFoot(commands, 'day', garden, 2, 'fill', '日间有稿小点单挂点');
   assert.ok(commands.some(m=>m.action==='fill' && m.path.length===7 && m.color===capitalMapPalette('day').bookFill),'组合勋章同时绘制书签');

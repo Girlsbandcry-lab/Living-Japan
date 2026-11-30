@@ -264,7 +264,9 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
     }
     library = { ...user,
       categories: { ...seededCategories, ...user.categories },
-      regions: { ...Object.fromEntries(MATERIAL_REGIONS.map(r => [r.id, clone(r)])), ...user.regions },
+      // LJ-R13-CLIMATE: legacy receipts keep the same built-in region IDs and use the current official labels.
+      regions: { ...user.regions, ...Object.fromEntries(MATERIAL_REGIONS.map(region =>
+        [region.id, { ...user.regions[region.id], ...clone(region) }])) },
       fragments: mergedFragments,
     };
   }

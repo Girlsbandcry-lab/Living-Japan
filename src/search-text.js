@@ -31,7 +31,10 @@ export function canMatchOwn(tokens) {
   });
 }
 
-export function matchesPreparedSearchFields(own, tokens, context = []) {
+export const isLivingAreaSearchParent = row => Boolean(row?.livingAreaRole || row?.peer?.livingAreaRole || row?.kind==='life_area' || row?.peer?.kind==='life_area');
+
+export function matchesPreparedSearchFields(own, tokens, context = [], requiredOwn = []) {
+  if (requiredOwn.some(token=>!own.some(field=>field.includes(token)))) return false;
   if (!tokens.length) return false;
   const touchesOwn = token => own.some(name => name.includes(token)) || context.some(parent => own.some(name => {
     // A joined match must cross this actual parent/name boundary.

@@ -1,13 +1,13 @@
 import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
 import { placeCategoryPath, unpackCategoryItem } from './place-category-search.js';
-import {displayPlaceName} from './place-ranking.js';
+import {displayPlaceName,placeQueryIntent,registerAdministrativeName} from './place-ranking.js';
 import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf } from './place-surface-names.js';
 import { getIdentityOverride, identityOverrides, sanitizeIdentity } from './place-identity-overrides.js';
 import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayRepresentative, secondaryDisplayDetailPaths, isHiddenAggregateDisplayPoint } from './place-display-representatives.js';
 import { isRetiredLivingArea } from './living-area-retirement.js';
 import { metroPurposeType } from './metro-purpose-presentation.js';
 import { createSearchResultItem } from './search-result.js';
-import { normalizeSearchText as normalized, tokenizeSearchQuery, prepareSearchFields, matchesPreparedSearchFields,canMatchOwn } from './search-text.js';
+import { normalizeSearchText as normalized, tokenizeSearchQuery, prepareSearchFields, matchesPreparedSearchFields,canMatchOwn,isLivingAreaSearchParent } from './search-text.js';
 import { createSearchCandidateLookup, searchVocabularyKey } from './search-candidate-index.js';
 // LJ-CANONICAL-CATALOG-20261030: one writing place per row; original source IDs stay resolvable.
 const hiddenDisplayRow = row => isRetiredLivingArea(row) || isSecondaryDisplayPoint(row) || isHiddenAggregateDisplayPoint(row);
@@ -484,10 +484,10 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
   }
   async function parentNameFields(node) {
     if (!parentNames.has(node.id)) parentNames.set(node.id, (async () => {
-      const fields = nameFields(node);
+      const fields = isLivingAreaSearchParent(node) ? nameFields(node) : [];
       if (!lightPaths.has(node.ref?.path) || !Number.isInteger(node.ref?.index)) return prepareSearchFields(fields);
       const row = (await block(node.ref.path)).rows?.[node.ref.index];
-      if (!row || row.id !== node.id) return prepareSearchFields(fields);
+      if (!row || row.id !== node.id || !isLivingAreaSearchParent(row)) return prepareSearchFields(fields);
       return prepareSearchFields([...fields, ...nameFields(row), ...nameFields(present(augmentDisplayRepresentative(sanitizeIdentity(row))))]);
     })().catch(error => { parentNames.delete(node.id); throw error; }));
     return parentNames.get(node.id);
@@ -521,25 +521,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     const result = [...new Set(fields)]; source.ancestors.set(cacheKey, result);
     return result;
   }
-  async function enclosingAreas(graph,node) {
-    const areas=[], parents=[...(node?.parents||[])],visited=new Set();
-    while(parents.length){
-      const ref=parents.pop(),id=typeof ref==='string'?ref:ref.id;
-      if(visited.has(id))continue;
-      visited.add(id);
-      const parent=graph.nodes.get(id);
-      if(!parent)continue;
-      if(parent.livingAreaRole || parent.peer?.livingAreaRole){
-        // The parent edge proves membership. Its official light record owns the region path and map anchor.
-        const record=await resolveReference(parent.ref);
-        const row=record?.id===id ? record : hydrate(displayPlaceName({...parent,...parent.peer}),true);
-        const item=listedResult(row,row);
-        areas.push({...item,adminNodes:row.adminNodes,adminPath:row.adminPath,hasChildren:Boolean(parent.childCount || parent.hasChildren),canonicalPlace:true,canonicalIndexOnly:true});
-      }
-      parents.push(...(parent.parents||[]));
-    }
-    return areas;
-  }
+
   async function adminMemberBounds(ids){
     const bounds=[Infinity,Infinity,-Infinity,-Infinity];
     function extend(b){bounds[0]=Math.min(bounds[0],b[0]);bounds[1]=Math.min(bounds[1],b[1]);bounds[2]=Math.max(bounds[2],b[2]);bounds[3]=Math.max(bounds[3],b[3]);}
@@ -562,7 +544,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       const graph=await loadGeographicContext(row.regionCode,row.adminNodeId);
       const node=graph.nodes.get(row.id);
       const hasChildren=Boolean(node?.childCount || node?.hasChildren);
-      byId.set(row.id,{context,hasChildren,areas:hasChildren ? await enclosingAreas(graph,node) : []});
+      byId.set(row.id,{context,hasChildren});
     }
     return rows.map(row=>byId.get(row.id));
   }
@@ -587,12 +569,25 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     }
     return { own: document.own, context: document.context };
   }
-  async function searchMatch(original, tokens, options, couldMatch) {
+  let searchAdministrativeNames;
+  function requiredOwnTerms(query,tokens){
+    if(tokens.length<2)return [];
+    if(!searchAdministrativeNames){
+      searchAdministrativeNames=new Set();
+      for(const node of admin.values())for(const name of [surfaceNameOf(node),...registeredAliasesOf(node)])registerAdministrativeName(searchAdministrativeNames,name);
+    }
+    return placeQueryIntent(query,searchAdministrativeNames,categories).requiredOwn;
+  }
+  async function searchMatch(original, tokens, options, couldMatch, requiredOwn) {
     if (options.excludedIds?.includes(original.id)) return null;
     const document = searchDocument(original);
     document.context ||= administrativeContext(document.row);
-    // A city query includes its major living areas. Smaller belts match their own name or a matching child's ancestry.
-    if (document.row.livingAreaRole==='large' && tokens.length && tokens.every(t=>document.context.some(parent=>parent.includes(t)))) return document;
+    if(requiredOwn.some(token=>!document.own.some(field=>field.includes(token))))return null;
+    if(document.row.livingAreaRole){
+      const administrative=administrativeContext(document.row);
+      const byCity=document.row.livingAreaRole==='large' && tokens.length && tokens.every(t=>administrative.some(parent=>parent.includes(t)));
+      return byCity || matchesPreparedSearchFields(document.own,tokens,administrative) ? document : null;
+    }
     if (!couldMatch(document.own)) return null;
     if (matchesPreparedSearchFields(document.own, tokens, document.context)) return document;
     if (document.parentsReady) return null;
@@ -696,29 +691,19 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     if (options.categoryId) return scanCategory(options);
     const q = normalized(query).trim(), tokens = tokenizeSearchQuery(query), checked = new Set(); let scanned = 0, matched = 0, phase = 'priority', batch = [], progressAt = performance.now();
     const flush = () => { if (batch.length) { options.onBatch?.(batch, { scanned, matched, phase }); batch = []; } };
-    const couldMatch = canMatchOwn(tokens), publishedAreas=new Set(),allowedAreas=options.entityIds && new Set(options.entityIds);
+    const couldMatch = canMatchOwn(tokens), requiredOwn=requiredOwnTerms(query,tokens);
     const publish = item => {
       batch.push(item); matched++;
       if (matched === 1 || batch.length >= searchBatchSize) flush();
     };
     const consider = async (original, delayed) => {
       if (checked.has(original.id)) return; checked.add(original.id); scanned++;
-      const match = await searchMatch(original, tokens, options, couldMatch); check(options.signal);
+      const match = await searchMatch(original, tokens, options, couldMatch,requiredOwn); check(options.signal);
       if (match) {
         const item = listedResult(match.row, match.shown);
         if(districtIndex && item.adminNodeId && !districtContainers.has(item.adminNodeId))await loadGeographicContext(item.regionCode,item.adminNodeId);
         item.hasChildren ||= districtContainers.get(item.adminNodeId)?.has(item.id) || false;
-        if(districtIndex && item.kind==='facility' && item.hasChildren && tokens.length>1){
-          const graph=await loadGeographicContext(item.regionCode,item.adminNodeId);
-          const node=graph.nodes.get(item.id);
-          if(tokens.some(t=>administrativeContext(item).some(n=>n.includes(t)))){
-            for(const area of await enclosingAreas(graph,node)){
-              if(publishedAreas.has(area.id) || options.excludedIds?.includes(area.id) || allowedAreas && !allowedAreas.has(area.id))continue;
-              publishedAreas.add(area.id);
-              if(delayed)delayed.push(area); else publish(area);
-            }
-          }
-        }
+
         if (delayed) delayed.push(item);
         else publish(item);
       }
@@ -870,11 +855,11 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       found.push({...row,canonicalPlace:true,canonicalIndexOnly:true}); exactIds.add(row.id);
       if (found.length >= limit) return found;
     }
-    const couldMatch = canMatchOwn(tokens);
+    const couldMatch = canMatchOwn(tokens), requiredOwn=requiredOwnTerms(query,tokens);
     const candidates = await searchCandidates(tokens, options, partsFor(options, lightParts));
     for await (const original of rows(options, true, candidates)) {
       if (exactIds.has(original.id)) continue;
-      const match = await searchMatch(original, tokens, options, couldMatch);
+      const match = await searchMatch(original, tokens, options, couldMatch,requiredOwn);
       if (match) found.push(hydrate(match.row, Boolean(lightweight)));
       if (found.length >= limit) break;
     }

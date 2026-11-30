@@ -76,15 +76,15 @@ async function fixture(modern=true){
     'search.json':{version:1,contexts:[''],parts:[{path:part.path,contextIds:light.map(()=>0),own:light.map(r=>packSearchFields(prepareSearchFields([r.name])))}]},
     'cat.json':{rows:[light[2],light[4]].map(r=>packCategoryItem(r,r.name))}};
   const canonical=createCanonicalPlaces({index,read:async path=>files[path],project:()=>null,searchPresentation:()=> 'match'});
-  return async query=>{const rows=new Map();await canonical.scanSearch(query,{regionCode:'13',onBatch:b=>{for(const r of b)rows.set(r.id,r);}});return rows;};
+  return async query=>{const rows=new Map();await canonical.scanSearch(query,{regionCode:'13',onBatch:b=>{for(const r of b)rows.set(r.id,canonical.searchResultItem(r).entity);}});return rows;};
 }
 test('旧空上下文分片可补中文分类及真父级，包含只靠分类命中的地点，原名不入搜索',async()=>{
   const search=await fixture();
   for(const query of ['三鹰 吉','三鹰／井之头','三鹰，博物馆','三鹰　文化展演']){
-    const rows=await search(query);assert.ok(rows.has('museum'),query);assert.ok(rows.has('large'),query);assert.equal(rows.get('museum').hasChildren,true);
+    const rows=await search(query);assert.ok(rows.has('museum'),query);assert.equal(rows.has('large'),query==='三鹰／井之头',query);assert.equal(rows.get('museum').hasChildren,true);
   }
   const byType=await search('三鹰 博物馆');assert.ok(byType.has('typeOnly'));
-  const area=byType.get('large');assert.deepEqual(area.displayAnchorCoordinates,{x:10,y:12});assert.deepEqual(area.livingAreaBounds,[8,9,12,15]);assert.equal(area.adminNodes.at(-1).name,'三鹰市');
+  const area=(await search('三鹰／井之头')).get('large');assert.deepEqual(area.displayAnchorCoordinates,{x:10,y:12});assert.deepEqual(area.livingAreaBounds,[8,9,12,15]);assert.equal(area.adminNodes.at(-1).name,'三鹰市');
   assert.ok((await search('井之头 星空')).has('sub'));
   for(const modern of [true,false]){
     const lookup=modern?search:await fixture(false);

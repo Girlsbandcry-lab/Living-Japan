@@ -8,7 +8,7 @@ test('逆序插入三万地点，后页直接按序读出且不再比较或重�
   let comparisons = 0;
   const order = createPagedPlaceOrder((a, b) => { comparisons++; return byValue(a, b); });
   const expected = Array.from({length: 30000}, (_, value) => ({value}));
-  for (const entry of expected.toReversed()) order.add(entry);
+  for (const entry of [...expected].reverse()) order.add(entry);
   assert.equal(order.size, expected.length);
   assert.ok(comparisons < 30 * expected.length);
   const recorded = comparisons;
@@ -58,14 +58,14 @@ test('更换地点排序位置、整块收缩和清空重用后，每一页都�
       live.push(entry);
     }
     if (step % 111 === 0) {
-      const expected = live.toSorted(byValue);
+      const expected = [...live].sort(byValue);
       assert.equal(order.size, expected.length);
       const from = next() % expected.length;
       assert.equal(order.indexOf(expected[from]), from);
       assert.deepEqual(order.slice(from,from+40), expected.slice(from,from+40));
     }
   }
-  const expected = live.toSorted(byValue);
+  const expected = [...live].sort(byValue);
   for (let from = 0; from < order.size; from += 73) assert.deepEqual(order.slice(from, from+73), expected.slice(from,from+73));
   for (const entry of expected) assert.ok(order.remove(entry));
   assert.equal(order.size, 0);

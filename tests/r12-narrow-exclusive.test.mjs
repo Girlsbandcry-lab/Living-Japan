@@ -9,7 +9,7 @@ test('竖窗和手机有独立外壳与框架状态，内部载入同一份窄�
   const vertical=frames.preload('portrait'), phone=frames.preload('mobile');
   assert.notEqual(vertical,phone);
   assert.equal(vertical.dataset.layout,'portrait');assert.equal(phone.dataset.layout,'mobile');
-  assert.equal(vertical.src,phone.src);assert.match(phone.src,/\/ui\/mobile\.html$/);
+  assert.equal(vertical.src,phone.src);assert.match(phone.src,/\/ui\/portrait\.html$/);
 });
 
 const place={id:'08AKP',name:'中野百老汇'};

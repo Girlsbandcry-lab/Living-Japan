@@ -15,7 +15,7 @@ test('单点与批量共用的紫藤顺排展示八段正式正文，父分类�
   assert.equal(candidates.length,8);assert.equal(own.length,8);
   for(const row of candidates){
     const v=own.find(v=>v.title===row.title);
-    assert.equal(v.body,row.body);assert.equal(v.region,'首都圈');assert.ok(v.conditions);
+    assert.equal(v.body,row.body);assert.equal(v.region,'首都城市圈');assert.ok(v.conditions);
     assert.ok(family.find(s=>s.slotKey===v.slotKey));assert.equal(v.packageId,'LJ_FRAGMENT_'+encodeURIComponent(row.id));
   }
   const html=renderMaterialPreview({rows:own},['metro'],(id,label,attrs)=>'<button '+attrs+'>'+label+'</button>');

@@ -29,7 +29,7 @@ export function createLayoutFrames(shell, baseUrl) {
     const node = shell.ownerDocument.createElement('iframe');
     node.title = 'Living Japan 工作区'; node.dataset.layout = mode; node.hidden = true;
     // LJ-R12-NARROW-SHELL: keep window geometry independent from the shared narrow workspace.
-    node.src = new URL(mode === 'desktop' ? 'ui/desktop.html' : 'ui/mobile.html', baseUrl).href;
+    node.src = new URL(mode === 'desktop' ? 'ui/desktop.html' : 'ui/portrait.html', baseUrl).href;
     frames.set(mode, node); shell.append(node);
     return node;
   }

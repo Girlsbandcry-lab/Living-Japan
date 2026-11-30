@@ -1,12 +1,12 @@
 import {esc} from './dom.js';
 import {fragmentConditionText} from './material-editor.js';
 import {canonicalPlaceContext,personalPlaceRecord} from '../src/place-identities.js';
-import {inferClimateRegion,MATERIAL_ANY_REGION_ID} from '../src/material-library.js';
+import {inferClimateRegion,materialRegionPath,MATERIAL_ANY_REGION_ID} from '../src/material-library.js';
 
 // LJ-R12-MATERIAL-PREVIEW: read the selected category tree, then show each effective text once.
 export function previewClimateRegion(entity,data) {
   const saved=personalPlaceRecord(entity,data,'climateRegionId');
-  return (saved ? saved.climateRegionId : inferClimateRegion(canonicalPlaceContext(entity,data) || entity,data.materialLibrary)) || '';
+  return (saved ? saved.climateRegionId : inferClimateRegion(canonicalPlaceContext(entity,data) || entity,data.materialLibrary,data)) || '';
 }
 
 export function materialPreviewVersions(engine,categoryId,records={}) {
@@ -48,15 +48,19 @@ export async function loadMaterialPreview(ui,categoryId) {
   return loaded;
 }
 
-export function renderMaterialPreview(preview,regionIds,action) {
+export function renderMaterialPreview(preview,regionIds,action,library) {
   if (preview.loading) return '<p class="lj-place-note" role="status">正在读取正文…</p>';
   if (preview.error) return '<div class="lj-material-empty" role="alert"><p>'+esc(preview.error)+'</p>'+action('retry-preview','重新读取')+'</div>';
   const rows=preview.rows || [];
   if (!rows.length) return '<p class="lj-material-empty lj-material-preview-body">本分类与下属分类还没有填写正文。</p>';
-  const near=new Set(regionIds.filter(Boolean)), main=[],others=[];
-  for (const row of rows) {
-    (near.has(row.regionId) || row.regionId===MATERIAL_ANY_REGION_ID ? main : others).push(row);
+  const priority = new Map();
+  for (const id of regionIds.filter(Boolean)) {
+    const chain = library?.regions[id] ? materialRegionPath(library, id).map(region => region.id).reverse() : [id];
+    chain.forEach((region, depth) => priority.set(region, Math.min(priority.get(region) ?? Infinity, depth)));
   }
+  priority.set(MATERIAL_ANY_REGION_ID, Infinity);
+  const main = rows.filter(row => priority.has(row.regionId)).sort((a, b) => priority.get(a.regionId) - priority.get(b.regionId));
+  const others = rows.filter(row => !priority.has(row.regionId));
   const articles=entries=>entries.map(row=>`<article class="lj-preview-fragment" data-preview-slot="${esc(row.slotKey)}"><header><strong>${esc(row.title)}</strong>${action('edit-material','在词条页编辑 ↗',`data-package-id="${esc(row.packageId)}" data-slot-key="${esc(row.slotKey)}"`)}</header><small>${esc(row.conditions.includes(row.region)?row.conditions:row.region+' · '+row.conditions)}</small><p class="lj-material-preview-body">${esc(row.body)}</p></article>`).join('');
   return `<div class="lj-material-preview-list">${articles(main)}${others.length && main.length ? '<details><summary>其他地域（'+others.length+' 段）</summary>'+articles(others)+'</details>' : articles(others)}</div>`;
 }
