@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "distributionVersion": "v20261126.3",
+  "distributionVersion": "v20261130.1",
   "scope": "Accepted 251 capital-region administrative units and the shared Japanese regional map packs.",
   "activePlaces": {
     "dataset": "Overture Maps Places",
@@ -396,8 +396,8 @@
   },
   "validation": {
     "level": "local_all_content_and_directory_indexes",
-    "verifiedPublicChunks": 939,
-    "verifiedLogicalResources": 53833,
+    "verifiedPublicChunks": 940,
+    "verifiedLogicalResources": 53843,
     "verifiedAdministrativeSlices": 251
   }
 }
