@@ -1,6 +1,6 @@
 import { boardCoordinateLabel, sheetId } from '../src/board-coordinates.js';
 import {readingAction} from '../src/place-reading.js';
-import {focusHeading,focusMetadata,searchHeading,searchMetadata} from './place-heading.js';
+import {focusHeading,focusMetadata,searchNumber,searchMetadata,updateFocusFavorite} from './place-heading.js';
 import { createMapRenderer } from '../src/map-renderer.js';
 import { createRelatedPanel } from './related-panel.js';
 import { createPlaceSummary } from './place-summary.js';
@@ -10,7 +10,7 @@ import { isAdministrativeEndpoint, loadTransitService } from '../src/transit-ser
 import { createSearchResultItem } from '../src/search-result.js';
 import { prepareInjectionEndpoints } from '../src/injection-names.js';
 import { navigationCoordinates } from '../src/living-area-map.js';
-import { effectiveFavoritePlaceIds, isFavoritePlace, normalizeFavoritePlaceIds } from '../src/place-favorites.js';
+import { effectiveFavoritePlaceIds, isFavoritePlace, normalizeFavoritePlaceIds, toggleFavoriteInSettings } from '../src/place-favorites.js';
 import { openRailLineEditor } from './rail-line-editor.js';
 import { isRailStation } from '../src/station-presentation.js';
 import { interfaceMode } from './interface-mode.js';
@@ -277,6 +277,12 @@ export function mountMap(ui, initialState = ui.state) {
       $('.side7 [data-current-map-locate]').dataset.ljMap = 'locate'; $('.side7 [data-current-map-locate]').title = '只定位当前地点';
       $('.place7h').dataset.mapTitle = ''; $('.lj-full-back').dataset.ljMap = 'normal';
       $('.side7 .sub7').classList.add('lj-place-summary', 'lj-selected-summary'); $('#mapCompact7').classList.add('lj-live-place-card');
+      $('#mapCompact7').innerHTML = `<div class="map-compact-head"><div class="map-compact-title"><strong data-map-title></strong></div>
+        ${locateButton(null, 'lj-search-pin')}<button type="button" class="lj-full-detail-toggle" data-lj-map="details"></button></div>
+        <div class="lj-full-detail"><div class="lj-full-path"></div><p class="lj-place-summary lj-selected-summary" hidden></p>
+        <div class="map-compact-actions">${action('read', '查看正文')}${action('locate-region', '去地区管理')}${action('append', '＋追加')}</div>
+        <div class="lj-full-route-row" aria-label="当前地点路线操作">${action('origin', '设为起点', null, 'data-map-endpoint="origin"')}<button type="button" class="lj-ep-swap" data-lj-map="swap-route" title="互换起点与终点" aria-label="互换起点与终点" hidden>⇄</button>${action('destination', '设为终点', null, 'data-map-endpoint="destination"')}</div>
+        <section class="lj-full-related lj-related-panel" aria-label="下属地点" hidden></section></div>`;
       $$('.tools7 [title="进入全地图"]').forEach(node => node.dataset.ljMap = 'full');
       $('#ljMapRouteTools .lj-route-summary button:not([data-lj-map])').dataset.ljMap = 'clear-route';
       $('#ljMapRouteTools .lj-route-names')?.insertAdjacentHTML('afterend', '<span class="lj-route-detail-inline" data-route-detail-inline hidden></span>');
@@ -315,6 +321,8 @@ export function mountMap(ui, initialState = ui.state) {
       const normalEndpoint = $('#mapFeed .endpoint');
       if (normalRouteBar && normalEndpoint) normalEndpoint.after(normalRouteBar);
     }
+    const pins = desktop ? '.side7 [data-current-map-locate],#mapCompact7 .lj-search-pin' : '#mainPlaceLocate,#dockPlaceLocate';
+    for (const locate of $$(pins)) locate.insertAdjacentHTML('beforebegin','<button type="button" class="lj-focus-favorite" data-lj-map="toggle-favorite" disabled></button>');
     if(!board){
       const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('./rail-line-editor.css',import.meta.url).href;document.head.append(css);
       const groups=desktop?$$('.side7 .route-set7,#ljMapRouteTools .lj-route-summary,[data-route-idle-strip]'):$$('.route-actions,.full-route-line');
@@ -653,8 +661,11 @@ export function mountMap(ui, initialState = ui.state) {
       updatePath($('.side7 .eyebrow7'), meta); $('.side7 .eyebrow7').hidden = false; $('.side7 .sub7').textContent = preview.text; $('.side7 .sub7').hidden = !preview.text.trim(); $('.side7 .sub7').title = '';
       const compactCard = $('#mapCompact7');
       compactCard.dataset.collapsed = String(!local.details);
-      const alwaysRouteRow = `<div class="lj-full-route-row" aria-label="当前地点路线操作">${action('origin', '设为起点', null, 'data-map-endpoint="origin"')}<button type="button" class="lj-ep-swap" data-lj-map="swap-route" title="互换起点与终点" aria-label="互换起点与终点" hidden>⇄</button>${action('destination', '设为终点', null, 'data-map-endpoint="destination"')}</div>`;
-      compactCard.innerHTML = `<div class="map-compact-head"><div class="map-compact-title"><strong data-map-title class="${entity ? '' : 'is-placeholder-title'}" title="${esc(entity ? `${name} · 双击追加名称` : '点击地图上的地点或搜索')}">${esc(name)}</strong></div>${locateButton(null, 'lj-search-pin')}<button type="button" class="lj-full-detail-toggle" data-lj-map="details" aria-expanded="${local.details}">${local.details ? '收起目录 ▾' : '展开目录 ▴'}</button></div><div class="lj-full-detail"><div class="lj-full-path">${meta}</div><p class="lj-place-summary lj-selected-summary" ${(local.details && preview.text.trim()) ? '' : 'hidden'}>${esc(preview.text)}</p><div class="map-compact-actions">${action('read', '查看正文')}${action('locate-region', '去地区管理')}${action('append', '＋追加')}</div>${alwaysRouteRow}<section class="lj-full-related lj-related-panel" aria-label="下属地点" ${local.details ? '' : 'hidden'}></section></div>`;
+      updatePath(compactCard.querySelector('.lj-full-path'),meta);
+      const compactSummary=compactCard.querySelector('.lj-selected-summary');
+      compactSummary.textContent=preview.text;
+      compactSummary.hidden=!local.details || !preview.text.trim();
+      compactCard.querySelector('[data-lj-map="details"]').setAttribute('aria-expanded',String(local.details));
       const selectedBar = $('#searchSelectedBar7');
       if (selectedBar) {
         selectedBar.hidden = !entity;
@@ -680,11 +691,12 @@ export function mountMap(ui, initialState = ui.state) {
     $$('[data-map-title]').forEach(node => {
       node.classList.toggle('lj-title-favorite', Boolean(favorite));
       node.classList.toggle('lj-place-heading',Boolean(entity));
-      if(entity)node.innerHTML=focusHeading(name,favorite,bridge.placeReadingIndex.hasIndependentContent(entity));
-      else node.textContent=name;
+      if(node.textContent!==name)node.innerHTML=focusHeading(name);
       node.classList.toggle('is-placeholder-title', !entity);
       node.title = entity ? `${name} · 双击追加名称` : '点击地图上的地点或输入关键词搜索';
     });
+    const hasContent=entity && bridge.placeReadingIndex.hasIndependentContent(entity);
+    for(const button of $$('[data-lj-map="toggle-favorite"]')) updateFocusFavorite(button,entity,favorite,hasContent);
     $$('[data-lj-map="locate"],[data-lj-map="append"],[data-lj-map="locate-region"]').filter(node => !node.dataset.mapEntity).forEach(node => node.disabled = !entity);
     const regionLabel = interfaceMode(ui) === 'simple' ? '去地区查看' : '去地区管理';
     $$('[data-lj-map="locate-region"]').forEach(node => { if (node.textContent !== regionLabel) node.textContent = regionLabel; });
@@ -723,9 +735,9 @@ export function mountMap(ui, initialState = ui.state) {
       host.closest('.search-float').querySelectorAll('[data-lj-map$="-menu"]').forEach(node => node.setAttribute('aria-expanded', String(Boolean(active && node.dataset.ljMap.startsWith(local.menu)))));
     });
   }
-  function renderSearchResult({ entity, name, metaText }, index) {
+  function renderSearchResult({ entity, name, metaText }) {
     const nameClass = desktop ? 'map-search-name7' : 'search-result-name', metaTag = desktop ? 'small' : 'span';
-    const content = `<button type="button" class="${nameClass}" data-lj-map="search-choose" ${attr(entity)}><i class="lj-search-number" aria-hidden="true">${index + 1}</i><span class="lj-search-copy"><b>${esc(name)}</b><${metaTag} class="lj-place-summary">${esc(metaText)}</${metaTag}></span></button>`;
+    const content = `<button type="button" class="${nameClass}" data-lj-map="search-choose" ${attr(entity)}><i class="lj-search-number" aria-hidden="true"></i><span class="lj-search-copy"><b>${esc(name)}</b><${metaTag} class="lj-place-summary">${esc(metaText)}</${metaTag}></span></button>`;
     const pinDisabled = (board || entity.type !== '行政区') && !map?.hasAnchor(entity);
     if (desktop) {
       const actions = action('origin', '起点', entity) + action('destination', '终点', entity) + action('append', '＋追加', entity);
@@ -767,17 +779,22 @@ export function mountMap(ui, initialState = ui.state) {
     items.forEach((item, index) => {
       let row = rendered.rows.get(item.id);
       if (!row) {
-        list.insertAdjacentHTML('beforeend', renderSearchResult(item, index));
+        list.insertAdjacentHTML('beforeend', renderSearchResult(item));
         row = list.lastElementChild; rendered.rows.set(item.id, row);
       }
       if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
       const name = row.querySelector('b'), meta = row.querySelector('.lj-place-summary'), number = row.querySelector('.lj-search-number');
       name.classList.add('lj-place-heading');
-      const title=searchHeading(item.name,isFavoritePlace(item.entity,favoriteIds,ui.engine.data),indexOfReading.hasIndependentContent(item.entity));
-      if (name.dataset.readingTitle!==title) { name.innerHTML=title; name.dataset.readingTitle=title; }
+      if (name.textContent !== item.name) name.textContent = item.name;
+      const favorite = isFavoritePlace(item.entity, favoriteIds, ui.engine.data);
+      const hasContent = indexOfReading.hasIndependentContent(item.entity);
+      const numberKey = [index + 1, favorite, hasContent].join('/');
+      if (number.dataset.markKey !== numberKey) {
+        number.innerHTML = searchNumber(index + 1, favorite, hasContent);
+        number.dataset.markKey = numberKey;
+      }
       const metadata=searchMetadata(item.type,item.metaText);
       if (meta.dataset.readingMeta!==metadata) { meta.innerHTML=metadata; meta.dataset.readingMeta=metadata; }
-      if (number.textContent !== String(index + 1)) number.textContent = String(index + 1);
       const pin = row.querySelector('[data-lj-map="locate"]');
       pin.disabled = (board || item.entity.type !== '行政区') && !map?.hasAnchor(item.entity); pin.setAttribute('aria-label', `只定位${item.name}`);
     });
@@ -1165,6 +1182,17 @@ export function mountMap(ui, initialState = ui.state) {
     if(cmd==='pick-confirm'||cmd==='pick-cancel'){await finishPositionPick(cmd==='pick-confirm');return;}
     if(state.placeEditor?.picker){if(['read','locate-region','append','origin','destination','depart','clear-route','swap-route'].includes(cmd))return;if(['full','normal'].includes(cmd)){await finishPositionPick(false);return;}if(cmd==='mode'&&node.dataset.mapMode==='schem')return;if(['choose','history','search-choose'].includes(cmd)){await locate(entity,ticket,false);return;}}
     if (cmd === 'choose' || cmd === 'history' || cmd === 'search-choose') await choose(entity, cmd === 'search-choose', ticket, node.dataset.mapPath ? JSON.parse(node.dataset.mapPath) : []);
+    else if (cmd === 'toggle-favorite' && entity?.id && entity.id!=='admin:jp') {
+      await bridge.store.update(draft=>{
+        draft.livingJapanSettings ||= {};
+        toggleFavoriteInSettings(draft.livingJapanSettings,entity,ui.engine.data);
+      });
+      await bridge.session.refresh?.();
+      syncPlaceMarks();
+      renderSelection();
+      if(local.query.trim())renderSearch();
+      flashActionFeedback(node);
+    }
     else if (cmd === 'locate') await locate(entity, ticket);
     else if (cmd === 'locate-region') { if (entity) await ui.locateRegion(entity); }
     else if (cmd === 'append') { if (entity) await ui.append(entity, node); }

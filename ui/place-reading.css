@@ -1,12 +1,37 @@
-.lj-place-medal{--mark-star:#F6B728;--star-line:#7C4D08;--mark-book:#2B847E;--book-line:#11423F;--book-fold:#B8ECE7;--mark-halo:#FBF9F4;display:inline-block;box-sizing:border-box;width:14px;height:14px;flex:none;vertical-align:-2px;overflow:visible;pointer-events:none}
-.lj-place-medal[data-place-mark="both"]{width:21px}
-.lj-place-medal .lj-mark-halo{fill:var(--mark-halo);stroke:var(--mark-halo);stroke-width:.31}
-.lj-place-medal .lj-mark-star{fill:var(--mark-star);stroke:var(--star-line);stroke-width:.14}
-.lj-place-medal .lj-mark-book{fill:var(--mark-book);stroke:var(--book-line);stroke-width:.14}
-.lj-place-medal .lj-mark-fold{fill:none;stroke:var(--book-fold);stroke-width:.14;stroke-linecap:round}
-body[data-theme="night"] .lj-place-medal{--mark-star:#FFD147;--star-line:#4A2C02;--mark-book:#4FD6CA;--book-line:#093330;--book-fold:#0E4A45;--mark-halo:#0F1B29}
-.lj-board-marker>.lj-place-medal{position:absolute;right:calc(86% - 4px);left:auto;top:calc(14% - 7px);bottom:auto;width:11px;height:11px;margin:0}
-.lj-board-marker>.lj-place-medal[data-place-mark="both"]{width:17px}
+.lj-place-medal {
+  --mark-star: #F7B928;
+  --star-line: #9A5B08;
+  --mark-book: #D4382D;
+  --book-line: #7A1710;
+  --book-fold: #FFE5E0;
+  --mark-sep: #FFFDF8;
+  --mark-halo: #FBF9F4;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  vertical-align: -2px;
+  overflow: visible;
+  pointer-events: none;
+}
+.lj-place-medal .lj-mark-halo { fill: var(--mark-halo); stroke: var(--mark-halo); stroke-width: 0.38; }
+.lj-place-medal .lj-mark-sep { fill: none; stroke: var(--mark-sep); stroke-width: 0.32; }
+.lj-place-medal .lj-mark-star { fill: var(--mark-star); stroke: var(--star-line); stroke-width: 0.22; paint-order: stroke fill; }
+.lj-place-medal .lj-mark-book { fill: var(--mark-book); stroke: var(--book-line); stroke-width: 0.22; paint-order: stroke fill; }
+.lj-place-medal .lj-mark-fold { fill: none; stroke: var(--book-fold); stroke-width: 0.14; stroke-linecap: round; }
+
+body[data-theme="night"] .lj-place-medal {
+  --mark-star: #FFD84D;
+  --star-line: #C87D12;
+  --mark-book: #FF5A4E;
+  --book-line: #9E1E16;
+  --book-fold: #FFF0EE;
+  --mark-sep: #5C2208;
+}
+body[data-theme="night"] .lj-place-medal .lj-mark-halo { display: none; }
+body[data-theme="night"] .lj-place-medal .lj-mark-sep { stroke-width: 0.24; }
+.lj-board-marker>.lj-place-medal{position:absolute;right:calc(86% - 5px);left:auto;top:calc(14% - 6.5px);bottom:auto;width:12.5px;height:12.5px;margin:0}
 .lj-reader-main article.lj-place-reading{min-height:0;min-width:0;overflow:auto;white-space:normal;overflow-wrap:anywhere;padding:0 2px;font:inherit}
 .lj-place-reading [data-place-reading-section]{border-bottom:1px solid var(--line);padding:7px 0}
 .lj-place-reading [data-place-reading-section]:first-child{padding-top:0}
@@ -32,22 +57,28 @@ body[data-layout] .lj-place-chip {
 }
 body[data-layout] .lj-list-chip { margin-inline-end:6px }
 body[data-layout] .lj-list-chip.is-marked { margin-inline-end:14px }
-body[data-layout] .lj-list-chip[data-medal-width="both"] { margin-inline-end:19px }
 .lj-chip-end { position:relative; font:inherit; white-space:nowrap }
 body[data-layout] .lj-chip-end>.lj-place-medal {
   position: absolute;
   inset-inline-start: calc(100% + 1px);
-  inset-block-start:-2.5px;
-  width:13.5px;
-  height:13.5px;
+  inset-block-start:-3px;
+  width:14px;
+  height:14px;
   margin: 0;
 }
-body[data-layout] .lj-chip-end>.lj-place-medal[data-place-mark="both"] { width:19px }
-.lj-title-medal { display:inline-block; height:15px; margin-inline-start:5px; vertical-align:-.12em; line-height:0; white-space:nowrap }
-body[data-layout] .lj-title-medal>.lj-place-medal { width:15px; height:15px; margin:0; vertical-align:top }
-body[data-layout] .lj-title-medal>.lj-place-medal[data-place-mark="both"] { width:21px }
-body[data-layout] .lj-search-copy>.lj-place-heading>.lj-place-medal { width:13.5px; height:13.5px; margin:0 4px 0 0; vertical-align:-.12em }
-body[data-layout] .lj-search-copy>.lj-place-heading>.lj-place-medal[data-place-mark="both"] { width:19px }
+body[data-layout] .lj-search-number {
+  position: relative;
+  overflow: visible;
+}
+body[data-layout] .lj-search-number > .lj-place-medal {
+  position: absolute;
+  left: calc(14% - .7px);
+  top: calc(14% - .7px);
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  transform: translate(-50%, -50%);
+}
 body[data-layout] .lj-search-copy .lj-search-location { margin-inline-start:6px; font:inherit }
 body[data-layout] :is(.side7 .eyebrow7,#mapCompact7 .lj-full-path,#mainPlaceKind,#dockPlaceMeta),
 body[data-layout] .lj-compact-search-row .search-result-name .lj-search-copy>.lj-place-summary,

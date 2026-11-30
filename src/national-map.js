@@ -9,7 +9,7 @@ import { deduplicateMapPoints, sameMapPoint } from './map-point-dedup.js';
 import { mapLevelPolicy, mapPointRole, mapRolePriority, capitalRailLevel, capitalRailVisible, capitalRailWidth, capitalPointPriority, capitalAnchorVisible, capitalEmphasizedVisible, capitalStationLineCount, capitalStationLabelVisible, capitalClusterThreshold, capitalZoomBand, CAPITAL_ZOOM_BANDS, CAPITAL_MAX_SCALE, CAPITAL_AREA_SUFFIX } from './map-levels.js';
 import { isLivingArea, livingAreaMapVisible, navigationCoordinates } from './living-area-map.js';
 import { isHiddenPlace } from './place-hidden.js';
-import { favoriteStarPoints, bookmarkPoints, placeMarkGeometry, placeMarkIcon } from './favorite-star.js';
+import { placeMarkLayers, placeMarkGeometry, placeMarkIcon } from './favorite-star.js';
 
 const categoryColors = Object.fromEntries([
   [['食', '面', '摊'], '#b85c28'],
@@ -122,31 +122,55 @@ function roundedBox(ctx, left, top, right, bottom, radius = 5) {
   ctx.lineTo(right, bottom - r); ctx.quadraticCurveTo(right, bottom, right - r, bottom); ctx.lineTo(left + r, bottom);
   ctx.quadraticCurveTo(left, bottom, left, bottom - r); ctx.lineTo(left, top + r); ctx.quadraticCurveTo(left, top, left + r, top); ctx.closePath();
 }
-// LJ-MAP-FAVORITE-GOLD-20261129
-function paintMarkShape(ctx, x, y, radius, strokeWidth, palette, shape, fill,outline) {
-  ctx.save();
+function traceMarkPoly(ctx, cx, cy, scale, pts) {
   ctx.beginPath();
-  shape.forEach(([dx, dy], index) => {
-    const px = x + dx * radius, py = y + dy * radius;
+  pts.forEach(([dx, dy], index) => {
+    const px = cx + dx * scale, py = cy + dy * scale;
     if (index === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   });
   ctx.closePath();
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle=palette.markHalo;ctx.lineWidth=strokeWidth+1.05;ctx.stroke();
-  ctx.fillStyle = fill; ctx.fill();
-  ctx.strokeStyle=outline;ctx.lineWidth=strokeWidth;
-  ctx.stroke();
-  ctx.restore();
 }
-function drawPlaceMark(ctx,b,pal){
-  if(!b)return;
-  if(b.content){
-    paintMarkShape(ctx,b.bookX,b.y,b.radius,b.stroke,pal,bookmarkPoints,pal.bookFill,pal.bookStroke);
-    ctx.save();ctx.beginPath();ctx.moveTo(b.bookX-b.radius*.46,b.y-b.radius*.51);ctx.lineTo(b.bookX+b.radius*.46,b.y-b.radius*.51);
-    ctx.strokeStyle=pal.bookFold;ctx.lineWidth=b.stroke;ctx.stroke();ctx.restore();
+
+function drawPlaceMark(ctx, b, pal) {
+  if (!b) return;
+  const layers = placeMarkLayers(b.favorite, b.content, b.micro);
+  if (!layers.length) return;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if (pal.markHalo) {
+    for (const layer of layers) {
+      traceMarkPoly(ctx, b.x, b.y, b.radius, layer.pts);
+      ctx.strokeStyle = pal.markHalo;
+      ctx.lineWidth = b.micro ? 1.55 : 2.0;
+      ctx.stroke();
+    }
   }
-  if(b.favorite)paintMarkShape(ctx,b.x,b.y,b.radius,b.stroke,pal,favoriteStarPoints,pal.favoriteFill,pal.favoriteStroke);
+  for (const layer of layers) {
+    if (layer.sep && pal.markSep) {
+      traceMarkPoly(ctx, b.x, b.y, b.radius, layer.pts);
+      ctx.strokeStyle = pal.markSep;
+      ctx.lineWidth = b.micro ? (pal.markHalo ? 1.35 : 1.1) : (pal.markHalo ? 1.85 : 1.5);
+      ctx.stroke();
+    }
+    traceMarkPoly(ctx, b.x, b.y, b.radius, layer.pts);
+    ctx.strokeStyle = layer.kind === 'star' ? pal.favoriteStroke : pal.bookStroke;
+    ctx.lineWidth = b.stroke;
+    ctx.stroke();
+    ctx.fillStyle = layer.kind === 'star' ? pal.favoriteFill : pal.bookFill;
+    ctx.fill();
+    if (layer.fold) {
+      const [[x1, y1], [x2, y2]] = layer.fold;
+      ctx.beginPath();
+      ctx.moveTo(b.x + x1 * b.radius, b.y + y1 * b.radius);
+      ctx.lineTo(b.x + x2 * b.radius, b.y + y2 * b.radius);
+      ctx.strokeStyle = pal.bookFold;
+      ctx.lineWidth = Math.max(0.9, b.radius * 0.14);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 function drawCircleIcon(ctx,entity,x,y,radius,pal,color){
   ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);
@@ -252,6 +276,12 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const emphasizedOf = entity => favoriteOf(entity) || bodyOf(entity);
   const starOf = entity => favoriteOf(entity) || facilityStars.has(entity?.id);
   const contentMarkOf=entity=>bodyOf(entity) || facilityContents.has(entity?.id);
+  const rimBadge = (entity, x, y, rim) => placeMarkGeometry(starOf(entity), contentMarkOf(entity), x, y, rim);
+  const iconBadge = (entity, x, y, radius, selected) => {
+    const outerEdge = selected ? 3 : radius >= 11 ? 0.825 : 0.725;
+    return rimBadge(entity, x, y, radius + outerEdge);
+  };
+  const searchBadge = (entity, x, y, radius) => rimBadge(entity, x, y, radius + 1);
   const leadingOf = entity => starOf(entity) || contentMarkOf(entity);
   // LJ-STATION-MEMBER-STAR-20261124: a station can represent a saved member without becoming a saved place itself.
   const holdsMarkedMember=row=>row?.capitalFavoriteContainer || row?.capitalContentContainer;
@@ -476,7 +506,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (role === 'station' && !active) { ctx.fillStyle = palette.halo; ctx.fill(); ctx.strokeStyle = palette.station; ctx.lineWidth = 1.5; ctx.stroke(); }
       else { ctx.fill(); ctx.strokeStyle = palette.halo; ctx.lineWidth = 2; ctx.stroke(); }
     }
-    if(!capital && radius>0)drawPlaceMark(ctx,placeMarkGeometry(starOf(entity),contentMarkOf(entity),x,y,radius),capitalMapPalette(theme));
+    if (!capital && radius > 0) drawPlaceMark(ctx, placeMarkGeometry(starOf(entity), contentMarkOf(entity), x, y, radius, {centered:radius <= 2.5}), capitalMapPalette(theme));
     if (label || active) {
       const livingArea = entity.livingAreaRole === 'large';
       const fontSize = livingArea ? 16 : capital && entity.mapPriority==='smallArea' ? 13 : active ? 13 : role === 'region' ? 16 : policy.close ? role === 'ordinary' ? 14 : 15 : role === 'ordinary' ? 11 : role === 'station' ? 12 : 13;
@@ -563,7 +593,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const textWidth = (text, spacing = 0) => spacing ? spacedTextWidth(ctx, text, spacing) : ctx.measureText(text).width;
     const expand = (rect, padding) => ({ ...rect, left: rect.left - padding, top: rect.top - padding, right: rect.right + padding, bottom: rect.bottom + padding });
     const intersects = (left, right) => left.left < right.right && left.right > right.left && left.top < right.bottom && left.bottom > right.top;
-    const favoriteBadge=(entity,x,y,radius,rim)=>placeMarkGeometry(starOf(entity),contentMarkOf(entity),x,y,rim);
     const square = (x, y, radius) => ({ left: x - radius, top: y - radius, right: x + radius, bottom: y + radius });
     const badgeBounds = (x, y, radius, badge) => {
       const rect = square(x, y, radius);
@@ -574,9 +603,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       return rect;
     };
-    const iconBadge = (entity, x, y, radius, selected) => favoriteBadge(entity, x, y, radius, radius + (selected ? 3 : radius >= 11 ? 0.825 : 0.725));
-    const ringBadge = (entity, x, y, radius, selected) => favoriteBadge(entity, x, y, radius, radius + (selected ? 1 : 0.75));
-    const dotBadge = (entity, x, y, radius) => favoriteBadge(entity, x, y, radius, radius);
+    const ringBadge = (entity, x, y, radius, selected) => rimBadge(entity, x, y, radius + (selected ? 1 : 0.75));
+    const dotBadge = (entity, x, y, radius) => placeMarkGeometry(starOf(entity), contentMarkOf(entity), x, y, radius, { centered:true });
     const paintBadge=b=>drawPlaceMark(ctx,b,pal);
     function addLabel(entity, text, x, y, options = {}, target = baseLabels) {
       const fs = options.fontSize || 11, weight = options.weight || 400, spacing = options.spacing || 0, radius = options.radius || 0;
@@ -649,7 +677,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       searchHits = layoutSearchResults(protectedRects);
       for (const {entity, x, y, radius} of searchHits) {
-        solid.add({ left:x - radius - 2, top:y - radius - 2, right:x + radius + 2, bottom:y + radius + 2, id:entity.id, kind:'search' });
+        solid.add({ ...badgeBounds(x,y,radius+2,searchBadge(entity,x,y,radius)), id:entity.id, kind:'search' });
       }
     }
     const stations = points.filter(point => point.role === 'station' && !activeIds.has(point.entity.id)).sort((a, b) => Number(emphasizedStation(b.entity)) - Number(emphasizedStation(a.entity)) || capitalStationLineCount(b.entity) - capitalStationLineCount(a.entity));
@@ -889,15 +917,17 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       ctx.fillStyle = label.color; paintSpacedText(ctx, label.text, label.x, label.y, label.spacing); ctx.restore();
     }
     capitalClusters = ordinaryClusters;
+    const iconIds = new Set([...baseIcons, ...ordinaryIcons].map(icon => icon.entity.id));
+    const centeredDot = dot => !dot.stacked && !dot.texture && dot.entity && !iconIds.has(dot.entity.id) && leadingOf(dot.entity);
     for (const dot of [...baseDots, ...ordinaryDots]) {
+      if (centeredDot(dot)) continue;
       ctx.globalAlpha = (dot.texture ? .45 : 1)*opacityOf(dot.entity); ctx.fillStyle = dot.color || capitalCategoryColor(capitalGroup(dot.entity), pal);
       if (dot.stacked) { ctx.beginPath(); ctx.arc(dot.x + 2, dot.y + 1, dot.radius, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(dot.x - 2, dot.y - 1, dot.radius, 0, Math.PI * 2); ctx.fill(); }
       ctx.beginPath(); ctx.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
-    const iconIds = new Set([...baseIcons, ...ordinaryIcons].map(icon => icon.entity.id));
     for (const dot of [...baseDots, ...ordinaryDots]) {
-      if (dot.stacked || dot.texture || !dot.entity || iconIds.has(dot.entity.id)) continue;
+      if (!centeredDot(dot)) continue;
       paintBadge(dotBadge(dot.entity, dot.x, dot.y, dot.radius));
     }
     const paintRing = ring => {
@@ -1175,29 +1205,31 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       // The lower part of the portrait canvas is painted behind the detail sheet.
       const behindSheet = viewportHeight < height && anchorY > viewportHeight;
       const top = behindSheet ? viewportHeight : 0, bottom = behindSheet ? height : viewportHeight;
-      rows.push({entity, number, radius, anchorX, anchorY, top, bottom, x:anchorX, y:anchorY});
+      const badge = searchBadge(entity, 0, 0, radius);
+      const upperLeftReach = badge ? Math.max(radius, -badge.left, -badge.top) : radius;
+      rows.push({entity, number, radius, upperLeftReach, anchorX, anchorY, top, bottom, x:anchorX, y:anchorY});
     }
     const boundsKey = [width, height, viewportHeight, ...protectedRects.flatMap(r => [r.left, r.top, r.right, r.bottom])].join(',');
     const previous = searchLayout?.rows;
     if (searchLayout?.boundsKey === boundsKey && previous.length === rows.length && rows.every((r, i) => {
       const p = previous[i];
-      return r.entity === p.entity && r.number === p.number && r.anchorX === p.anchorX && r.anchorY === p.anchorY;
+      return r.entity === p.entity && r.number === p.number && r.upperLeftReach === p.upperLeftReach && r.anchorX === p.anchorX && r.anchorY === p.anchorY;
     })) return previous;
 
     const near = (x, y, px, py, gap) => (x - px) ** 2 + (y - py) ** 2 < gap ** 2;
     function fits(row, x, y) {
-      const {radius, top, bottom} = row;
-      return x >= radius + 1 && x <= width - radius - 1 && y >= top + radius + 1 && y <= bottom - radius - 1 &&
-        !protectedRects.some(rect => x + radius >= rect.left && x - radius <= rect.right &&
-          y + radius >= rect.top && y - radius <= rect.bottom);
+      const {radius, upperLeftReach, top, bottom} = row;
+      return x >= upperLeftReach + 1 && x <= width - radius - 1 && y >= top + upperLeftReach + 1 && y <= bottom - radius - 1 &&
+        !protectedRects.some(rect => x + radius >= rect.left && x - upperLeftReach <= rect.right &&
+          y + radius >= rect.top && y - upperLeftReach <= rect.bottom);
     }
     const fixed = [], moving = [];
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
     for (const row of rows) {
-      const needed = 2 * (row.radius + 1);
+      const needed = row.upperLeftReach + row.radius + 2;
       if (width < needed || row.bottom - row.top < needed) { fixed.push(row); continue; }
       const neighbours = rows.filter(other => other !== row &&
-        near(row.x, row.y, other.anchorX, other.anchorY, row.radius + other.radius + 3));
+        near(row.x, row.y, other.anchorX, other.anchorY, row.upperLeftReach + other.upperLeftReach + 3));
       if (!neighbours.length && fits(row, row.x, row.y)) { fixed.push(row); continue; }
       let dx = 0, dy = 0;
       for (const other of neighbours) { dx += row.x - other.anchorX; dy += row.y - other.anchorY; }
@@ -1214,7 +1246,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
           const step = (i % 2 ? 1 : -1) * Math.ceil(i / 2);
           const angle = direction + step * 2 * Math.PI / samples;
           const x = anchorX + Math.cos(angle) * distance, y = anchorY + Math.sin(angle) * distance;
-          if (!fits(row, x, y) || fixed.some(p => near(x, y, p.x, p.y, radius + p.radius + 3))) continue;
+          if (!fits(row, x, y) || fixed.some(p => near(x, y, p.x, p.y, row.upperLeftReach + p.upperLeftReach + 3))) continue;
           if (rows.some(p => near(x, y, p.anchorX, p.anchorY, radius + 3))) continue;
           row.x = x; row.y = y; found = true; break;
         }
@@ -1236,7 +1268,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     ctx.stroke();
     ctx.font = '600 12px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const {x, y, radius, number} of searchHits) {
+    const markPalette = capitalMapPalette(theme);
+    for (const {entity, x, y, radius, number} of searchHits) {
       ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fillStyle = pinColor; ctx.fill();
       ctx.strokeStyle = palette.halo; ctx.lineWidth = 2; ctx.stroke();
       // LJ-SEARCH-NUMERAL-INK-20261124: center the visible digit strokes inside the circle.
@@ -1252,6 +1285,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       ctx.fillStyle = palette.halo;
       ctx.fillText(label, x + offset.x, y + offset.y);
+      drawPlaceMark(ctx,searchBadge(entity,x,y,radius),markPalette);
     }
     ctx.restore();
     canvas.dataset.searchMarkerCount = String(searchHits.length);

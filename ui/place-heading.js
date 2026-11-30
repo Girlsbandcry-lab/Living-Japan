@@ -1,14 +1,32 @@
-import {placeMarkIcon} from '../src/favorite-star.js';
+import {favoriteStarIcon,placeMarkIcon} from '../src/favorite-star.js';
 import {esc} from './dom.js';
 
 // LJ-R8-PLACE-HEADINGS: each surface puts the name, category and mark where they are read.
-export function focusHeading(name, favorite, hasContent) {
-  const mark=placeMarkIcon(favorite,hasContent);
-  return esc(name)+(mark ? `<span class="lj-title-medal">${mark}</span>` : '');
+export function focusHeading(name) {
+  return esc(name);
 }
 
-export function searchHeading(name, favorite, hasContent) {
-  return placeMarkIcon(favorite,hasContent)+esc(name);
+// LJ-R9-FOCUS-FAVORITE: the button describes and toggles this place's own favorite.
+export function updateFocusFavorite(button, entity, favorite, hasContent) {
+  const enabled=Boolean(entity?.id && entity.id!=='admin:jp');
+  const starred=enabled && Boolean(favorite), content=enabled && Boolean(hasContent);
+  const label=enabled ? `${starred?'取消收藏':'收藏'}「${entity.name || entity.label || entity.id}」${content?(starred?'（含正文）':'（当前有正文）'):''}` : '请先选择地点';
+  const state=starred ? (content?'both':'favorite') : (content?'content':'none');
+  if(button.dataset.focusMark!==state) {
+    button.innerHTML=placeMarkIcon(starred,content) || favoriteStarIcon(false);
+    button.dataset.focusMark=state;
+  }
+  button.classList.toggle('is-favorite',starred);
+  button.classList.toggle('has-content',content);
+  button.disabled=!enabled;
+  button.title=label;
+  button.setAttribute('aria-label',label);
+  button.setAttribute('aria-pressed',String(starred));
+}
+
+// LJ-R9-SEARCH-NUMBER: put the mark on the numbered pin in both map searches.
+export function searchNumber(rank, favorite, hasContent) {
+  return '<span>' + esc(String(rank)) + '</span>' + placeMarkIcon(favorite, hasContent);
 }
 
 export function focusMetadata(entity, trails, links) {
@@ -33,7 +51,6 @@ export function listHeading(type, name, favorite, hasContent, nameClass = '') {
   if(!type)return mark+nameMarkup;
   if(!mark)return `<i class="lj-list-chip lj-place-chip">${esc(type)}</i>`+nameMarkup;
   const letters=Array.from(type),last=letters.pop();
-  const state=favorite && hasContent ? 'both' : 'single';
   const tail=`<i class="lj-chip-end">${esc(last)}${mark}</i>`;
-  return `<i class="lj-list-chip lj-place-chip is-marked" data-medal-width="${state}">${esc(letters.join(''))}${tail}</i>`+nameMarkup;
+  return `<i class="lj-list-chip lj-place-chip is-marked">${esc(letters.join(''))}${tail}</i>`+nameMarkup;
 }
