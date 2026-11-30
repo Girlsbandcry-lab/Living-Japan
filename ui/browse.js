@@ -446,7 +446,7 @@ export function mountBrowser(ui) {
         const jumpBtn = nodeId
           ? `<button type="button" class="lj-button lj-cross-jump-btn lj-mini-act" data-action="browse-jump-material" data-node-id="${esc(nodeId)}" data-place-name="${esc(e.name || e.label || '')}" title="跳转到「词条」页查看该分类">去词条 <span aria-hidden="true">↗</span></button>`
           : '';
-        return `<li class="lj-detail-bind-item${binding.enabled === false || !gate.effective ? ' is-muted' : ''}"><span class="lj-ch-tag" data-ch="${esc(ch)}">${esc(CHANNEL_SHORT[ch] || '词')}</span><span class="lj-detail-bind-name">${esc(binding.name || binding.categoryId)}</span>${stateBadge}${jumpBtn}</li>`;
+        return `<li class="lj-detail-bind-item${binding.enabled === false || !gate.effective ? ' is-muted' : ''}" data-binding-category="${esc(binding.categoryId)}" tabindex="-1"><span class="lj-ch-tag" data-ch="${esc(ch)}">${esc(CHANNEL_SHORT[ch] || '词')}</span><span class="lj-detail-bind-name">${esc(binding.name || binding.categoryId)}</span>${stateBadge}${jumpBtn}</li>`;
       }).join('')}</ul>`
       : `<p class="lj-detail-card-empty">${simple ? '本地点未显式挂接附加词条。' : '本地点暂未挂接公共词条；可点右上「＋挂接词条」勾选场所通稿、街区氛围或活动词条。'}</p>`;
 

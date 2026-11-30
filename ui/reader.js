@@ -8,7 +8,7 @@ import { fragmentConditionText } from './material-editor.js';
 import { canonicalPlaceContext, placeIdentityIds, placeStorageId } from '../src/place-identities.js';
 import { completePlaceNames, usesSurfaceNames } from '../src/place-surface-names.js';
 import { metroEntityTitle } from '../src/metro-names.js';
-import { placeBodyTarget } from '../src/personal-place-data.js';
+import { placeBodyTarget, primaryPlacePackage } from '../src/personal-place-data.js';
 import {placeReaderSections} from './place-reader-sections.js';
 import { interfaceMode } from './interface-mode.js';
 
@@ -230,7 +230,10 @@ export function createReader(ui) {
     const variants = variantsFor(entity), filtered = packageId ? variants.filter(v => v.packageId === packageId) : variants;
     // Note: infoOpen defaults to false (collapsed) on Map & Diagnostics unless explicitly requested in view!
     active = { entity, variants, pathIds: view?.pathIds || [], infoOpen: Boolean(view?.infoOpen), boundOpen: Boolean(view?.boundOpen), introOpen: false };
-    bindVariant(filtered.find(v => v.slotKey === view?.slotKey) || filtered[0] || variants[0] || null);
+    if (view?.pointSwitch) {
+      const primary = primaryPlacePackage(engine().data,entity.id);
+      bindVariant(variants.find(v => v.packageId === primary?.id) || null);
+    } else bindVariant(filtered.find(v => v.slotKey === view?.slotKey) || filtered[0] || variants[0] || null);
     mode = simple && view?.mode === 'edit' ? 'read' : (view?.mode || 'read');
     compareReturn = view?.compareReturn || 'read';
     mount();
@@ -293,9 +296,14 @@ export function createReader(ui) {
   }
 
   async function toggleBody() {
-    if (!active.variant?.packageId) return;
-    const settings = engine().normalizeSettings(ui.bridge.store.read().livingJapanSettings);
-    settings.packages[active.variant.packageId] = settings.packages[active.variant.packageId] === false;
+    const raw = ui.bridge.store.read().livingJapanSettings || {};
+    const settings = engine().normalizeSettings(raw), packageId = active.variant?.packageId;
+    if (packageId) settings.packages[packageId] = settings.packages[packageId] === false;
+    else {
+      const id = placeStorageId(active.entity);
+      if (!id || !Object.hasOwn(raw.placeSwitches || {},id)) return;
+      settings.placeSwitches[id] = raw.placeSwitches[id] === false;
+    }
     await ui.bridge.session.runtime.saveSettings(settings); await ui.refresh(); render();
   }
 
@@ -571,7 +579,10 @@ export function createReader(ui) {
     const hasPlaceIdentity = isPlaceBodyPackage(p) || (!p && !entity.materialFragmentId);
     const identity = placeIdentityInfo(entity, p, engine().data);
 
-    let state = { own: true, reasons: [] };
+    const rawSettings = ui.bridge.store.read().livingJapanSettings || {};
+    const placeKey = !v?.packageId && hasPlaceIdentity && placeStorageId(entity);
+    const savedPointSwitch = placeKey && Object.hasOwn(rawSettings.placeSwitches || {},placeKey);
+    let state = { own: !savedPointSwitch || rawSettings.placeSwitches[placeKey] !== false, reasons: [] };
     if (p) {
       if (modelData !== engine().data) { modelData = engine().data; model = buildMaterialsModel(engine()); }
       const node = model.packageNodes.get(p.id);
@@ -630,11 +641,11 @@ export function createReader(ui) {
       : '';
     const info = `<details class="lj-reader-info-pop" data-reader-info data-category-id="${esc(categoryId)}" ${active.infoOpen ? 'open' : ''}><summary>资料信息</summary><section class="lj-reader-info-panel"><header class="lj-reader-info-head"><b>资料信息</b><button type="button" data-reader="info-close" aria-label="关闭资料信息">×</button></header><div class="lj-reader-identity">${identityMarkup}</div>${infoActionBtns ? `<div class="lj-reader-info-actions">${infoActionBtns}</div>` : ''}${userFragBtns}</section></details>`;
 
-    const rawSettings = ui.bridge.store.read().livingJapanSettings || {}, switchOwner = p && placeBodyTarget(engine().data, p.id, null);
+    const switchOwner = p && placeBodyTarget(engine().data, p.id, null);
     const manualSwitch = isPlaceBodyPackage(p) && !p.administrativeReferenceOnly && (Object.hasOwn(rawSettings.packages || {}, p.id) || Boolean(switchOwner && Object.hasOwn(rawSettings.placeSwitches || {}, switchOwner.id)));
     const restoreSwitch = !simple && manualSwitch ? `<button type="button" class="lj-reader-chip-btn" data-reader="restore-switch" title="恢复默认开关状态">恢复默认</button>` : '';
     const isAllowed = state.own && !state.reasons.length;
-    const ownControl = v?.packageId && !p?.administrativeReferenceOnly
+    const ownControl = (v?.packageId && !p?.administrativeReferenceOnly) || savedPointSwitch
       ? `<span class="lj-reader-head-switch"><span class="lj-reader-switch-badge ${isAllowed ? 'is-on' : 'is-off'}">${isAllowed ? '生效' : '暂停'}</span><button type="button" class="${desktop ? 'lj-switch' : 'switch' + (state.own ? ' on' : '')}" data-reader="toggle" aria-label="本级正文开关" aria-pressed="${state.own}"></button>${restoreSwitch}</span>`
       : '';
 

@@ -174,6 +174,7 @@ export function mountMap(ui, initialState = ui.state) {
   let state = initialState;
   const { bridge, esc } = ui, { catalog } = bridge, desktop = ui.layout === 'desktop';
   const viewportScope = state === ui.state ? 'map-viewport' : 'map-viewport-' + ui.layout;
+  const searchScope = 'map-search-' + ui.layout;
   const $ = selector => document.querySelector(selector), $$ = selector => [...document.querySelectorAll(selector)];
   const board = bridge.board?.id && bridge.board.id !== 'japan' ? bridge.board : null;
   let local = state.mapUi ||= { mode: 'detail', full: false, details: true, query: '', history: [] };
@@ -775,11 +776,35 @@ export function mountMap(ui, initialState = ui.state) {
   }
   function invalidateSearch() {
     if (timer !== null) clearTimeout(timer); timer = null; ++searchEpoch; ++searchPageRequest;
-    Promise.resolve(catalog.cancelSearch?.('map-search')).catch(error => { if (!dead) ui.notify(error.message, 'error'); });
+    Promise.resolve(catalog.cancelSearch?.(searchScope)).catch(error => { if (!dead) ui.notify(error.message, 'error'); });
     searchState = { query: '', queryId: null, result: null, progress: null, busy: false, paging: false, counts: {} };
     recenterButton.hidden = true;
     map?.setHoveredSearchEntity?.(null);
     map?.setSearchResults([]);
+  }
+  // LJ-R11-MAP-SEARCH-CLEANUP: each layout reconciles its own markers and search session with the shared map controls.
+  function ensureSearchCleared() {
+    if (!local.query.trim() && (timer !== null || searchState.query || searchState.result || searchState.busy ||
+        searchState.paging || !recenterButton.hidden || map?.hasSearchResults?.())) {
+      invalidateSearch();
+      return true;
+    }
+    return false;
+  }
+  function clearSearch() {
+    if (local.query || renderedQuery) setQuery('');
+    else ensureSearchCleared();
+  }
+  function matchesSearch(query, regionCode, categoryId) {
+    return local.query.trim() === query && local.regionCode === regionCode && (local.searchCategoryId || '') === categoryId;
+  }
+  function reconcileSearch() {
+    if (layoutActive && !dead && local.query.trim() && timer === null && !composingInput && !regionLoading &&
+        !matchesSearch(searchState.query, searchState.regionCode, searchState.categoryId)) {
+      invalidateSearch();
+      return search();
+    }
+    renderSearch();
   }
   function searchRegionSummary(found, regionCounts) {
     const labels = new Map(catalog.regions().map(region => [String(region.code), region.name || region.label || region.nameJa || String(region.code)]));
@@ -828,7 +853,9 @@ export function mountMap(ui, initialState = ui.state) {
     });
   }
   function renderSearch() {
-    const result = searchState.result, progress = searchState.progress || {}, active = Boolean(local.query.trim()), complete = result?.complete === true;
+    const active = Boolean(local.query.trim());
+    if (!active) ensureSearchCleared();
+    const result = searchState.result, progress = searchState.progress || {}, complete = result?.complete === true;
     const found = complete ? result.total : progress.matched ?? result?.matchedSoFar ?? 0;
     const regionCounts = progress.regionCounts ?? result?.regionCounts ?? {}, summaryText = searchRegionSummary(found, regionCounts), sameQuery = renderedQuery === local.query;
     const located = progress.located ?? result?.located ?? 0, near = progress.near ?? result?.near ?? 0;
@@ -950,14 +977,15 @@ export function mountMap(ui, initialState = ui.state) {
     if (timer !== null) clearTimeout(timer); timer = null;
     const epoch = searchEpoch, query = local.query.trim();
     if (!query || composingInput || dead) { renderSearch(); return; }
-    const region = regionRequest, current = () => epoch === searchEpoch && region === regionRequest && !dead;
-    searchState.query = query; searchState.busy = true; searchState.error = false;
+    const region = regionRequest, regionCode = local.regionCode, categoryId = local.searchCategoryId || '';
+    const current = () => layoutActive && !dead && epoch === searchEpoch && region === regionRequest && matchesSearch(query, regionCode, categoryId);
+    Object.assign(searchState,{query, regionCode, categoryId, busy:true, error:false});
     if (!priorityBounds) renderSearch();
     try { await regionLoading; await ensureMap(); }
     catch (error) { if (!current()) return; searchState.busy = false; searchState.error = true; renderSearch(); throw error; }
     if (!current()) return;
-    searchState.regionCode = local.regionCode; searchState.priorityBounds = priorityBounds || map.getSearchBounds();
-    const started = await catalog.startMapSearch(query, { categoryId:local.searchCategoryId, regionCode: searchState.regionCode, priorityBounds: searchState.priorityBounds, requestScope: 'map-search', pageSize: 40,
+    searchState.priorityBounds = priorityBounds || map.getSearchBounds();
+    const started = await catalog.startMapSearch(query, { categoryId, regionCode, priorityBounds: searchState.priorityBounds, requestScope: searchScope, pageSize: 40,
       onUpdate(event) {
         if (!current() || searchState.queryId && searchState.queryId !== event.queryId) return;
         searchState.queryId = event.queryId; searchState.requestVersion = event.requestVersion; searchState.counts = event.counts || {};
@@ -977,11 +1005,17 @@ export function mountMap(ui, initialState = ui.state) {
     searchState.paging = true; recenterButton.hidden = true; map?.setHoveredSearchEntity?.(null); renderSearch();
     try {
       const next = await catalog.mapSearchPage(queryId, { page: nextPage, pageSize: 40 });
-      if (epoch !== searchEpoch || ticket !== searchPageRequest || queryId !== searchState.queryId || dead) return;
+      if (epoch !== searchEpoch || ticket !== searchPageRequest || queryId !== searchState.queryId || dead || !layoutActive ||
+          !matchesSearch(searchState.query,searchState.regionCode,searchState.categoryId)) return;
       renderedQuery = ''; acceptSearchResult(next, next.counts || searchState.counts);
     } catch (error) { if (epoch === searchEpoch && ticket === searchPageRequest && queryId === searchState.queryId && !dead) { searchState.paging = false; renderSearch(); throw error; } }
   }
   function setQuery(value) {
+    if (!String(value || '').trim()) {
+      local.searchCategoryId = ''; local.query = ''; local.menu = '';
+      ensureSearchCleared(); renderControls(); renderSearch();
+      return;
+    }
     if (local.query === value && timer !== null) return;
     local.searchCategoryId = ''; local.query = value; if (value.trim()) { local.panelCollapsed = false; syncDesktopPanel(); } local.menu = ''; invalidateSearch(); searchState.busy = Boolean(value.trim()); renderControls(); renderSearch();
     if (value.trim()) timer = setTimeout(() => { timer = null; run(search); }, 400);
@@ -1268,7 +1302,7 @@ export function mountMap(ui, initialState = ui.state) {
     if (changeTarget && !focusCurrent(ticket)) return;
     if(cmd==='pick-confirm'||cmd==='pick-cancel'){await finishPositionPick(cmd==='pick-confirm');return;}
     if(state.placeEditor?.picker){if(['read','locate-region','append','origin','destination','depart','clear-route','swap-route'].includes(cmd))return;if(['full','normal'].includes(cmd)){await finishPositionPick(false);return;}if(cmd==='mode'&&node.dataset.mapMode==='schem')return;if(['choose','history','search-choose'].includes(cmd)){await locate(entity,ticket,false);return;}}
-    if (cmd === 'choose' || cmd === 'history' || cmd === 'search-choose') await choose(entity, Boolean(board) && cmd === 'search-choose', ticket, node.dataset.mapPath ? JSON.parse(node.dataset.mapPath) : []);
+    if (cmd === 'choose' || cmd === 'history' || cmd === 'search-choose') await choose(entity, cmd === 'history' && Boolean(local.query.trim()), ticket, node.dataset.mapPath ? JSON.parse(node.dataset.mapPath) : []);
     else if (cmd === 'toggle-favorite' && entity?.id && entity.id!=='admin:jp') {
       await bridge.store.update(draft=>{
         draft.livingJapanSettings ||= {};
@@ -1344,7 +1378,7 @@ export function mountMap(ui, initialState = ui.state) {
       const favorite = favorites()[index], target = favorite.entityId && (entities.get(favorite.entityId) || catalog.get(favorite.entityId) || await catalog.resolve(favorite.entityId, { regionCode: favorite.regionCode || local.regionCode }));
       if (!focusCurrent(ticket)) return;
       if (!target) { await saveEmptyFavoriteSlot(index, favorite.displayName); return; }
-      if (!(await choose(target, false, ticket))) return; await locate(target, ticket);
+      if (!(await choose(target, Boolean(local.query.trim()), ticket))) return; await locate(target, ticket);
     }
   }
   let touchedPlace = null;
@@ -1413,6 +1447,7 @@ export function mountMap(ui, initialState = ui.state) {
   document.defaultView?.addEventListener('blur', leaveMapWindow);
   async function render() {
     renderControls(); renderSelection(); applyFullMap(); await ensureMap();
+    ensureSearchCleared();
     if (!layoutActive || dead) return;
     if(!board){
       const {lineEdits}=syncRailInputs(),version=railKey;
@@ -1427,10 +1462,11 @@ export function mountMap(ui, initialState = ui.state) {
     syncPlaceMarks();
     if(state.placeEditor?.picker){local.full=true;if(local.mode==='schem')await map.setMode('detail');map.setPositionPick(true,state.placeEditor.picker.candidate);applyFullMap();renderPicker();}
     else{map.setPositionPick(false);surface.querySelector('[data-position-picker]')?.remove();document.body.classList.remove('lj-position-picking');}
-    if (local.query.trim() && searchState.query !== local.query.trim() && timer === null && !composingInput) await search(); else renderSearch();
+    await reconcileSearch();
     await refreshRoute();
   }
   function suspendLayout() {
+    ensureSearchCleared();
     if (!layoutActive) return;
     if (mapReady) state.mapView = map.getView();
     map?.setHoveredSearchEntity?.(null);
@@ -1439,6 +1475,7 @@ export function mountMap(ui, initialState = ui.state) {
     if (timer !== null || searchState.busy || searchState.paging) invalidateSearch();
   }
   async function activateLayout() {
+    const cleared = ensureSearchCleared();
     if (layoutActive) return;
     layoutActive = true;
     if (!map) return;
@@ -1448,6 +1485,11 @@ export function mountMap(ui, initialState = ui.state) {
       map.syncSelection(current());
       await map.setView(saved);
     }
+    if (layoutActive && !dead && (cleared || renderedQuery !== local.query ||
+        local.query.trim() && !matchesSearch(searchState.query,searchState.regionCode,searchState.categoryId))) {
+      renderControls();
+      await reconcileSearch();
+    }
   }
   async function prewarm() { await ensureMap(); map?.paintLayout?.(); }
   function useLiveState() {
@@ -1455,5 +1497,5 @@ export function mountMap(ui, initialState = ui.state) {
     state = ui.state; local = state.mapUi ||= local;
     if (splitter) splitter.useState(local.splitHeights ||= preparedHeights || {});
   }
-  return { render, select, locate, focusIntent, focusCurrent, setRegion, setFullMap, renderBrandControl, beginPositionPick, previewPosition, prewarm, useLiveState, suspendLayout, activateLayout, destroy() { touchEvents.abort(); ++focusRequest; dead = true; if (layoutActive) invalidateSearch(); composingInput = null; splitter?.destroy(); parentSelection.destroy(); relatedSelection.destroy(); routeRefresh.destroy(); if (map && layoutActive) state.mapView = map.getView(); map?.destroy(); document.defaultView?.removeEventListener('blur', leaveMapWindow); document.removeEventListener('click', handleClick); document.removeEventListener('dblclick', doubleClick); document.removeEventListener('change', pageChange); document.removeEventListener('keydown', pageKeyDown); } };
+  return { render, select, locate, clearSearch, focusIntent, focusCurrent, setRegion, setFullMap, renderBrandControl, beginPositionPick, previewPosition, prewarm, useLiveState, suspendLayout, activateLayout, destroy() { touchEvents.abort(); ++focusRequest; dead = true; if (layoutActive) invalidateSearch(); composingInput = null; splitter?.destroy(); parentSelection.destroy(); relatedSelection.destroy(); routeRefresh.destroy(); if (map && layoutActive) state.mapView = map.getView(); map?.destroy(); document.defaultView?.removeEventListener('blur', leaveMapWindow); document.removeEventListener('click', handleClick); document.removeEventListener('dblclick', doubleClick); document.removeEventListener('change', pageChange); document.removeEventListener('keydown', pageKeyDown); } };
 }

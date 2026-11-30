@@ -466,7 +466,10 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       });
       const reason = fragment.pendingCondition ? 'pending_condition' : !regionMatches ? 'region_mismatch' :
         (localEvent && plan && !planning || fragment.calendar && !phase || !window.matched) ? 'time_or_weather_mismatch' : null;
+      const conditionReason = fragment.pendingCondition ? 'pending_condition' : !regionMatches ? 'region_mismatch'
+        : (localEvent && plan && !planning || fragment.calendar && !phase) ? 'calendar_mismatch' : !window.matched ? window.reason : null;
       const evidence = { id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,
+        layer: category.layer, controlGroupIds: item.controlGroupIds || [], ...(conditionReason ? {conditionReason} : {}),
         attached, regional, keyword, calendar, matchMode: window.matchMode, overnightFromPreviousDay: window.overnightFromPreviousDay, ...(keyword ? { trigger: keywordMatch.trigger, source: keywordMatch.source } : {}),
         ...(regionMatchNote ? { regionMatchNote } : {}), universal: isUniversalMaterial(fragment),
         allowed: !blocker, blocker, conditionsMatched: !reason, reason: reason || blocker };
@@ -520,7 +523,9 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       if (!picked.has(item.id)) picked.set(item.id, { ...item, body, materialFragmentId: fragment.id,
         ...(effective.custom ? { textOverride: { custom: true, slotKey: effective.slotKey, calendarSegmentId: effective.calendarSegmentId, baseChanged: effective.baseChanged } } : {}) });
       diagnostics.selected.push({ id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,
-        attached: evidence.attached, regional: evidence.regional, keyword: evidence.keyword, calendar:evidence.calendar, matchMode:evidence.matchMode, overnightFromPreviousDay:evidence.overnightFromPreviousDay, ...(evidence.regionMatchNote ? { regionMatchNote: evidence.regionMatchNote } : {}), ...(phase?.label ? {phase:phase.label} : {}), bindingIds: links.filter(b => b.enabled !== false).map(b => b.id) });
+        attached: evidence.attached, regional: evidence.regional, keyword: evidence.keyword, calendar:evidence.calendar, matchMode:evidence.matchMode, overnightFromPreviousDay:evidence.overnightFromPreviousDay, ...(evidence.regionMatchNote ? { regionMatchNote: evidence.regionMatchNote } : {}),
+        ...(phase?.label ? {phase:phase.label,phaseStage:phase.stage} : {}), ...(Number.isFinite(phase?.daysUntil) ? {daysUntil:phase.daysUntil} : {}),
+        bindingIds: links.filter(b => b.enabled !== false).map(b => b.id) });
     }
   }
   function legacyAllowed(item) {
