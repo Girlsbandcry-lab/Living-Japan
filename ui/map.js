@@ -1,6 +1,6 @@
 import { boardCoordinateLabel, sheetId } from '../src/board-coordinates.js';
 import {readingAction} from '../src/place-reading.js';
-import { placeHeading } from './place-heading.js';
+import {focusHeading,focusMetadata,searchHeading,searchMetadata} from './place-heading.js';
 import { createMapRenderer } from '../src/map-renderer.js';
 import { createRelatedPanel } from './related-panel.js';
 import { createPlaceSummary } from './place-summary.js';
@@ -208,11 +208,12 @@ export function mountMap(ui, initialState = ui.state) {
   }
   function placePathMarkup(entity) {
     if (!entity) return '在地图点选场所、楼宇，或输入关键词搜索';
-    const links = ancestorLinks(parentSelection.rows(), (node, ids) => {
+    const trails=parentSelection.rows();
+    const links = ancestorLinks(trails, (node, ids) => {
       if (!board && node.kind === 'country') return '';
       return `<button type="button" data-admin-target="${esc(node.id)}" data-map-path="${esc(JSON.stringify(ids))}" data-lj-map="choose" data-map-entity="${esc(node.id)}">${esc(node.name || node.label || node.nameJa)}</button>`;
     });
-    return links;
+    return focusMetadata(entity,trails,links);
   }
   const summarize = createPlaceSummary(ui), summary = entity => summarize(entity).text;
   function proseButtonState(entity) {
@@ -679,7 +680,7 @@ export function mountMap(ui, initialState = ui.state) {
     $$('[data-map-title]').forEach(node => {
       node.classList.toggle('lj-title-favorite', Boolean(favorite));
       node.classList.toggle('lj-place-heading',Boolean(entity));
-      if(entity)node.innerHTML=placeHeading(entity.displayType || entity.type || '地点',name,favorite,bridge.placeReadingIndex.hasIndependentContent(entity));
+      if(entity)node.innerHTML=focusHeading(name,favorite,bridge.placeReadingIndex.hasIndependentContent(entity));
       else node.textContent=name;
       node.classList.toggle('is-placeholder-title', !entity);
       node.title = entity ? `${name} · 双击追加名称` : '点击地图上的地点或输入关键词搜索';
@@ -691,8 +692,8 @@ export function mountMap(ui, initialState = ui.state) {
     renderRelated(); renderRoute(); splitter?.refresh();
   }
   function renderControls() {
-    for (const controls of $$(desktop?'.zoom7':'.zoom')) {
-      if(!controls.querySelector('[data-reading-filter-host]')) controls.insertAdjacentHTML('beforeend','<span data-reading-filter-host><button type="button" data-lj-map="reading-filter" aria-pressed="false">只看有稿</button></span>');
+    for (const controls of $$(desktop?'.density7':'.zoom')) {
+      if(!controls.querySelector('[data-lj-map="reading-filter"]')) controls.insertAdjacentHTML(desktop?'beforeend':'afterbegin','<button type="button" data-lj-map="reading-filter" aria-pressed="false" aria-label="只看有稿" title="只看有稿：淡化无独立文稿且未收藏的普通点位">有稿</button>');
     }
     $$(`[data-lj-map="reading-filter"]`).forEach(button=>button.setAttribute('aria-pressed',String(local.readingFilter===true)));
     const modeHelp = !board && ['metro','11','12','13','14'].includes(String(local.regionCode)) ? CAPITAL_MODE_HELP : MODE_HELP;
@@ -772,9 +773,10 @@ export function mountMap(ui, initialState = ui.state) {
       if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
       const name = row.querySelector('b'), meta = row.querySelector('.lj-place-summary'), number = row.querySelector('.lj-search-number');
       name.classList.add('lj-place-heading');
-      const title=placeHeading(item.type,item.name,isFavoritePlace(item.entity,favoriteIds,ui.engine.data),indexOfReading.hasIndependentContent(item.entity));
+      const title=searchHeading(item.name,isFavoritePlace(item.entity,favoriteIds,ui.engine.data),indexOfReading.hasIndependentContent(item.entity));
       if (name.dataset.readingTitle!==title) { name.innerHTML=title; name.dataset.readingTitle=title; }
-      if (meta.textContent !== item.metaText) meta.textContent = item.metaText;
+      const metadata=searchMetadata(item.type,item.metaText);
+      if (meta.dataset.readingMeta!==metadata) { meta.innerHTML=metadata; meta.dataset.readingMeta=metadata; }
       if (number.textContent !== String(index + 1)) number.textContent = String(index + 1);
       const pin = row.querySelector('[data-lj-map="locate"]');
       pin.disabled = (board || item.entity.type !== '行政区') && !map?.hasAnchor(item.entity); pin.setAttribute('aria-label', `只定位${item.name}`);

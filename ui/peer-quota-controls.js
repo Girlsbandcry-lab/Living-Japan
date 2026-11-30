@@ -1,10 +1,11 @@
+import { clampPlaceCount } from '../src/place-expansion-options.js';
 import { editQuotaProfile, peerScenes, quotaDifferences, sceneQuota, switchQuotaScene } from '../src/peer-quota-profiles.js';
 
 export function quotaSceneControls(value,esc) {
   const options = [...peerScenes,...value.peerQuotaProfiles.map(p=>[p.id,p.name])];
   const select = (field,items,label) => '<label>' + label + '<select data-quota-field="' + field + '">' +
     items.map(([key,title])=>'<option value="' + esc(key) + '"' + (value[field]===key?' selected':'') + '>' + esc(title) + '</option>').join('') + '</select></label>';
-  const uniform = value.peerQuotaScene === 'uniform' ? '<label>每类<input type="number" min="0" max="20" data-quota-field="peerUniformQuota" value="'+value.peerUniformQuota+'"></label>' : '';
+  const uniform = value.peerQuotaScene === 'uniform' ? '<label>每类<input type="number" min="0" max="20" step="1" data-quota-field="peerUniformQuota" value="'+value.peerUniformQuota+'"></label>' : '';
   return '<div class="lj-quota-tools">'+select('peerQuotaScene',options,'场景倾向')+uniform+'<button type="button" class="lj-button" data-quota-manager>方案管理…</button>'+
     select('adultPlacesMode',[['hidden','不出现'],['preset','按当前方案'],['night_open','夜场多出']],'成人场所')+'</div>';
 }
@@ -12,15 +13,16 @@ export function quotaGroupControls(group,value,esc) {
   const changed = group.categoryIds.some(id => value.peerPlaceQuotas[id] !== undefined && value.peerPlaceQuotas[id] !== sceneQuota(value,id));
   const gid=esc(group.id);
   return '<div class="lj-quota-batch">'+(changed?'<button type="button" class="lj-quota-quiet" data-quota-restore="'+gid+'">恢复默认</button>':'')+
-    '<label>本组设为<input type="number" min="0" step="1" data-quota-group="'+gid+'" aria-label="本组名额"></label><button type="button" class="lj-button" data-quota-apply="'+gid+'">应用</button></div>';
+    '<label>本组设为<input type="number" min="0" max="20" step="1" data-quota-group="'+gid+'" aria-label="本组名额"></label><button type="button" class="lj-button" data-quota-apply="'+gid+'">应用</button></div>';
 }
 export function mountQuotaActions({content,settings,groups,esc,save,notify}) {
   let dialog;
   const groupIds = new Map(groups.map(g=>[g.id,g.categoryIds]));
   async function applyGroup(id,restore) {
     const input=content.querySelector('[data-quota-group="'+CSS.escape(id)+'"]');
-    const amount=input?.valueAsNumber;
-    if (!restore && !(Number.isSafeInteger(amount) && amount>=0)) return notify('请填写 0 或正整数','error');
+    if (!restore && !input?.value) return notify('请先填写本组名额','error');
+    const amount=clampPlaceCount(input?.value,20);
+    if (!restore) input.value=amount;
     const ids=groupIds.get(id) || [];
     await save(current=>({...current,peerPlaceQuotas:quotaDifferences(current,Object.fromEntries(ids.map(key=>[key,restore?sceneQuota(current,key):amount])))}),
       restore?'本组已恢复方案默认名额':'本组名额已保存');
@@ -63,13 +65,15 @@ export function mountQuotaActions({content,settings,groups,esc,save,notify}) {
   content.addEventListener('keydown',e=>{
     if(e.key==='Enter' && e.target.hasAttribute('data-quota-group')) {e.preventDefault();void applyGroup(e.target.dataset.quotaGroup,false);}
   });
+  content.addEventListener('input',e=>{
+    const input=e.target;
+    if (input.value!=='' && input.matches('[data-quota-group], [data-quota-field="peerUniformQuota"]')) input.value=clampPlaceCount(input.value,20);
+  });
   content.addEventListener('change',e=>{
     const input=e.target,field=input.dataset.quotaField;
     if(!field)return;
-    const value=field==='peerUniformQuota'?input.valueAsNumber:input.value;
-    if(field==='peerUniformQuota' && (!Number.isInteger(value)||value<0||value>20)) {
-      notify('每类名额请填写 0～20 的整数','error');input.value=settings().peerUniformQuota;return;
-    }
+    const value=field==='peerUniformQuota'?clampPlaceCount(input.value,20,settings().peerUniformQuota):input.value;
+    if (field==='peerUniformQuota') input.value=value;
     void save(current=>field==='peerQuotaScene'?switchQuotaScene(current,value):{...current,[field]:value},'设置已即时生效');
   });
 }

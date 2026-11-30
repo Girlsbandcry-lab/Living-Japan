@@ -45,6 +45,26 @@ function datedState(date, base, at, shift){
 const periodic = entry => entry.enabled!==false && !entry.withdrawn && entry.body?.trim() &&
   ['months','monthParts','weekdays','startDate','endDate','startTime','endTime'].some(key=>entry.conditions?.[key]?.length);
 
+function forecastDates(event, start, end, upcoming, story, shift, startsAfterAnchor) {
+  const schedule=event.eventPreview?.planning;
+  const conditions=Object.fromEntries(['months','monthParts','weekdays','startDate','endDate']
+    .filter(k=>event.dayConditions?.[k]?.length).map(k=>[k,event.dayConditions[k]]));
+  if (!schedule?.weekdays?.length && !Object.keys(conditions).length) return null;
+  const within=new Set(upcoming.map(key)), visible=[], nextRun=[];
+  let restricted=false, firstFutureEnded=false, inFuture=startsAfterAnchor;
+  for(let offset=0;offset<=366;offset++){
+    const day=shiftCalendarDate(start,offset);
+    const id=key(day),state=datedState(day,story,clock(720),shift);
+    if(within.has(id))inFuture=true;
+    const valid=(!schedule || eventPlanningWindow(schedule,{calendar:event.dateWindow,conditions},state)) &&
+      evaluateConditionWindow(conditions,state,{leadMinutes:0}).matched;
+    if(valid && within.has(id))visible.push(day);
+    if(valid && inFuture && !firstFutureEnded)nextRun.push(day);
+    if(!valid){restricted=true;if(nextRun.length)firstFutureEnded=true;}
+    if(id===key(end))break;
+  }
+  return restricted ? (visible.length?visible:nextRun) : null;
+}
 export function calendarForecast({month,anchor,story={},events=[],entries=[],calendarSegments=[]}){
   const shift=weekdayShift(story),grid=calendarMonth(month.year,month.month,shift),dots=new Set(),list=[];
   const dates=new Map(grid.days.map(d=>[key(d),d]));
@@ -60,26 +80,41 @@ export function calendarForecast({month,anchor,story={},events=[],entries=[],cal
       const schedule=f.eventPreview?.planning;
       const planning=schedule && eventPlanningWindow(schedule,{calendar:f.dateWindow,conditions:f.dayConditions},state);
       if(schedule && !planning)continue;
-      const phase=materialCalendarPhase(f.dateWindow,state,calendarSegments,f.title,Boolean(f.eventPreview)) || (planning?{stage:'before'}:null);
+      const window={...f.dateWindow,event:true};
+      let phase=materialCalendarPhase(window,state,calendarSegments,f.title,Boolean(f.eventPreview),true);
+      if(!phase && planning) {
+        phase=materialCalendarPhase({...window,leadDays:366,tailDays:0},state,calendarSegments,f.title,true,true);
+      }
       if(!phase || phase.stage==='after')continue;
-      if(phase.stage!=='before' && !evaluateConditionWindow(f.dayConditions,state,{leadMinutes:0}).matched)continue;
-      rows.push({id:f.id,title:f.title,location:f.location,priority:f.priority ?? 2,kind:phase.stage==='before'?'节前预告':f.priority===1?'本地节庆':'节庆活动'});
+      const preview=phase.stage==='before';
+      if(!preview && !evaluateConditionWindow(f.dayConditions,state,{leadMinutes:0}).matched)continue;
+      const start=shiftCalendarDate(day,phase.startOffset),end=shiftCalendarDate(day,phase.endOffset);
+      rows.push({id:f.id,title:f.title,location:f.location,priority:f.priority ?? 2,preview,start,end,startOffset:phase.startOffset,event:f,
+        kind:preview?'节前预告':f.priority===1?'本地节庆':'节庆活动'});
     }
     for(const entry of locals){
       const c=entry.conditions, when=c.startTime?stamp(c.startTime):clock(720);
       if(evaluateConditionWindow(c,{...state,clockEndpoint:when},{leadMinutes:0}).matched)
         rows.push({id:entry.id,title:entry.title,priority:0,kind:'本地点活动'});
     }
-    if(rows.length)dots.add(id);
+    if(rows.some(row=>!row.preview))dots.add(id);
     byDay.set(id,rows);
   }
   const scheduled=new Map();
   for(const date of upcoming){
     for(const item of byDay.get(key(date)) || []){
-      const id=JSON.stringify([item.kind,item.title,item.location]);
+      const id=JSON.stringify([item.start?key(item.start):'local',item.end && key(item.end),item.title,item.location]);
       const existing=scheduled.get(id);
-      if(existing){if(key(existing.dates.at(-1))!==key(date))existing.dates.push(date);continue;}
-      const row={...item,date,dates:[date]};
+      if(existing){
+        if(!item.preview && item.start) existing.kind=item.kind;
+        if(!item.start && key(existing.dates.at(-1))!==key(date))existing.dates.push(date);
+        continue;
+      }
+      const specific=item.start && forecastDates(item.event,item.start,item.end,upcoming,story,shift,
+        item.startOffset+upcoming.indexOf(date)>=0);
+      if(specific && !specific.length)continue;
+      const {event,startOffset,...display}=item;
+      const row={...display,specific:Boolean(specific),date:specific?.[0] || item.start || date,dates:specific || [item.start || date]};
       list.push(row);scheduled.set(id,row);
     }
   }
@@ -93,6 +128,7 @@ export function enabledCalendarEvents(engine,settings,place){
   const admin=placeAdministrativeIdentity(place,engine.data);
   const area=new Set([...(admin?.path || []).map(node=>node.name || node.label),
     ...(place?.adminNodes || []).map(node=>node.name || node.label),
+    ...(place?.adminPath || []).filter(node=>typeof node==='string'),
     ...(place?.isAdministrative?String(place.name || '').split(/\s+/):[])].filter(Boolean).map(name=>foldSmartKey(name)));
   const names=new Set([place?.name,place?.originalName,...(place?.aliases || []),...area].filter(Boolean).map(name=>foldSmartKey(name)));
   const rows=[];
@@ -169,10 +205,11 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     const weatherOptions=Object.entries(weatherLabels).map(([id,name])=>`<option value="${id}" ${now.weather?.type===id?'selected':''}>${esc(name)}</option>`).join('');
     const weekdays=['一','二','三','四','五','六','日'].map(t=>`<span>${t}</span>`).join('');
     const rows=list.map(row=>{
-      const labels=row.dates.map(date=>`${date.month}/${date.day}`);
+      const label=date=>`${date.month}月${date.day}日`;
+      const range=(start,end)=>key(start)===key(end)?label(start):label(start)+'–'+(start.month===end.month?end.day+'日':label(end));
       const consecutive=row.dates.every((date,i)=>!i||key(shiftCalendarDate(row.dates[i-1],1))===key(date));
-      const shown=labels.length>1&&consecutive?`${labels[0]}–${labels.at(-1)}`:labels.join('、');
-      return `<div><time>${shown}</time><span>${esc(row.title)}${row.location?`<small>（${esc(row.location)}）</small>`:''}</span><small>${row.kind}</small></div>`;
+      const shown=row.start&&!row.specific?range(row.start,row.end):consecutive?range(row.date,row.dates.at(-1)):row.dates.map(label).join('、');
+      return `<div><small>${row.kind}</small><span>${esc(row.title)}${row.location?`<small>（${esc(row.location)}）</small>`:''}</span><time>${shown}</time></div>`;
     }).join('');
     const empty=d.day?'这几天没有已启用的活动':'尚未读到故事日期，点选日期可试算';
     const titles=(result?.titles || []).slice(0,3).map(esc).join('、');
@@ -180,7 +217,7 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     if(result){
       const count=result.packageIds.length;
       const label=count?`这次试算带出 ${count} 项资料${titles?'（'+titles+(count>3?'等':'')+'）':''}`:'这次试算带出地点信息';
-      trialPreview=count || result.hasPlaceStructure?`<details class="lj-cal-output" ${expanded?'open':''}><summary class="lj-cal-trial-info">${label} · 点击展开全文</summary><pre>${full?esc(full.prompt || '这次没有资料输出。'):'正在提取正文…'}</pre></details>`:'<p class="lj-cal-trial-info">这次没有资料输出。</p>';
+      trialPreview=count || result.hasPlaceStructure?`<details class="lj-cal-output" ${expanded?'open':''}><summary class="lj-cal-trial-info">${label} · ${expanded?'点击收起全文':'点击展开全文'}</summary><pre>${full?esc(full.prompt || '这次没有资料输出。'):'正在提取正文…'}</pre></details>`:'<p class="lj-cal-trial-info">这次没有资料输出。</p>';
     }
     return `<section class="lj-calendar" aria-label="故事小日历">
       ${correction(active)}${settings.masterEnabled===false?'':overnight(active,local,trial?result?.diagnostics:diag)}
@@ -215,6 +252,8 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
   }
   async function toggleOutput(details){
     expanded=details.open;
+    const summary=details.querySelector?.('summary');
+    if(summary)summary.textContent=summary.textContent.replace(/点击(?:展开|收起)全文$/,expanded?'点击收起全文':'点击展开全文');
     if(!expanded || !request || full || pending)return;
     const token=serial;
     pending=true;

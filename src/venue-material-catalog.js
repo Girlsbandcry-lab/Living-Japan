@@ -1,9 +1,9 @@
-// Generated from 《日本本土场馆与店铺词条施工目标清单 01～16》 (16 L3 / 58 L4 / 464 L5) + IN prose tags.
+// Generated from 《日本本土场馆与店铺词条施工目标清单 01～16》 (16 L3 / 58 L4 / 466 L5) + IN prose tags.
 import { IN_PLACE_TAXONOMY_V3 } from './place-taxonomy-v3.js';
 
 export const VENUE_MATERIAL_SOURCE = {
   path: '日本本土场馆与店铺目标清单_01-16_v3',
-  canonicalPurposeCount: 538,
+  canonicalPurposeCount: 540,
   materialTagCount: 23,
   aliasCount: 0,
 };

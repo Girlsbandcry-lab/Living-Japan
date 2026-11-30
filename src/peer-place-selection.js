@@ -1,6 +1,6 @@
 import { METRO_POINT_CATEGORIES, METRO_POINT_GROUPS, metroPointCategoryIds } from './metro-point-categories.js';
 import { MAP_POINT_CATEGORIES, MAP_POINT_GROUPS, mapPointCategoryIds } from './map-point-categories.js';
-import { effectivePeerQuota } from './peer-quota-profiles.js';
+import { effectivePeerQuota, normalizeQuotaValues } from './peer-quota-profiles.js';
 import { placeIntroduction } from './place-metadata.js';
 import { chainPlaceIdentity } from './chain-place-names.js';
 import { isFavoritePlace, normalizeFavoritePlaceIds } from './place-favorites.js';
@@ -18,8 +18,7 @@ export const PEER_PLACE_GROUPS = [
 ];
 
 export function normalizePeerPlaceQuotas(value) {
-  return Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
-    .filter(([id, quota]) => id && typeof quota === 'number' && Number.isSafeInteger(quota) && quota >= 0));
+  return normalizeQuotaValues(value);
 }
 
 const categoryIds = new Set(PEER_PLACE_CATEGORIES.map(row => row.id));

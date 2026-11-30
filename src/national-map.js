@@ -9,7 +9,7 @@ import { deduplicateMapPoints, sameMapPoint } from './map-point-dedup.js';
 import { mapLevelPolicy, mapPointRole, mapRolePriority, capitalRailLevel, capitalRailVisible, capitalRailWidth, capitalPointPriority, capitalAnchorVisible, capitalEmphasizedVisible, capitalStationLineCount, capitalStationLabelVisible, capitalClusterThreshold, capitalZoomBand, CAPITAL_ZOOM_BANDS, CAPITAL_MAX_SCALE, CAPITAL_AREA_SUFFIX } from './map-levels.js';
 import { isLivingArea, livingAreaMapVisible, navigationCoordinates } from './living-area-map.js';
 import { isHiddenPlace } from './place-hidden.js';
-import { favoriteStarPoints, favoriteStarInnerRadius, bookmarkPoints, placeMarkIcon } from './favorite-star.js';
+import { favoriteStarPoints, bookmarkPoints, placeMarkGeometry, placeMarkIcon } from './favorite-star.js';
 
 const categoryColors = Object.fromEntries([
   [['食', '面', '摊'], '#b85c28'],
@@ -123,9 +123,7 @@ function roundedBox(ctx, left, top, right, bottom, radius = 5) {
   ctx.quadraticCurveTo(left, bottom, left, bottom - r); ctx.lineTo(left, top + r); ctx.quadraticCurveTo(left, top, left + r, top); ctx.closePath();
 }
 // LJ-MAP-FAVORITE-GOLD-20261129
-const starFootRoot = favoriteStarInnerRadius * Math.cos(Math.PI / 5);
-
-function paintMarkShape(ctx, x, y, radius, strokeWidth, palette, shape, fill) {
+function paintMarkShape(ctx, x, y, radius, strokeWidth, palette, shape, fill,outline) {
   ctx.save();
   ctx.beginPath();
   shape.forEach(([dx, dy], index) => {
@@ -134,13 +132,26 @@ function paintMarkShape(ctx, x, y, radius, strokeWidth, palette, shape, fill) {
     else ctx.lineTo(px, py);
   });
   ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.strokeStyle = palette.favoriteStroke;
-  ctx.lineWidth = strokeWidth;
   ctx.lineJoin = 'round';
+  ctx.strokeStyle=palette.markHalo;ctx.lineWidth=strokeWidth+1.05;ctx.stroke();
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.strokeStyle=outline;ctx.lineWidth=strokeWidth;
   ctx.stroke();
   ctx.restore();
+}
+function drawPlaceMark(ctx,b,pal){
+  if(!b)return;
+  if(b.content){
+    paintMarkShape(ctx,b.bookX,b.y,b.radius,b.stroke,pal,bookmarkPoints,pal.bookFill,pal.bookStroke);
+    ctx.save();ctx.beginPath();ctx.moveTo(b.bookX-b.radius*.46,b.y-b.radius*.51);ctx.lineTo(b.bookX+b.radius*.46,b.y-b.radius*.51);
+    ctx.strokeStyle=pal.bookFold;ctx.lineWidth=b.stroke;ctx.stroke();ctx.restore();
+  }
+  if(b.favorite)paintMarkShape(ctx,b.x,b.y,b.radius,b.stroke,pal,favoriteStarPoints,pal.favoriteFill,pal.favoriteStroke);
+}
+function drawCircleIcon(ctx,entity,x,y,radius,pal,color){
+  ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);
+  ctx.fillStyle=pal.land;ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=radius>=11?1.65:1.45;ctx.stroke();
+  drawMapPointIcon(ctx,mapPointIconId(entity),x,y,radius*2,color);
 }
 function capitalGroup(entity) {
   const category = metroMapPointAppearance(entity)?.category || mapPointCategoryIds(entity)[0];
@@ -210,7 +221,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   // The buildings of the view on screen and of the view being read stay in that cache whatever their number.
   let facilityGroupsShown = new Set(), facilityGroupsWanted = new Set();
   // Buildings that stand in for a saved member in the frame being drawn; facilityOccupancy names them.
-  let facilityStars = new Set();
+  let facilityStars = new Set(), facilityContents = new Set(), facilityMarkRevision=0;
   // LJ-AREA-BREADCRUMB-20261122: the breadcrumb names the small area whose outline holds the view center and the
   // large area that small area belongs to. Outlines and parents missing from the current anchors are read once and kept.
   const areaOutlines = new Map(), areaParents = new Map(), areaLoading = Symbol('loading');
@@ -240,9 +251,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const opacityOf = (entity,active=false) => readingFilter && entity && !active && entity.id!==selected?.id && !route.some(end=>end?.id===entity.id) && !leadingOf(entity) && ['ordinary','featured','station'].includes(roleOf(entity)) ? .24 : 1;
   const emphasizedOf = entity => favoriteOf(entity) || bodyOf(entity);
   const starOf = entity => favoriteOf(entity) || facilityStars.has(entity?.id);
-  const leadingOf = entity => starOf(entity) || bodyOf(entity);
+  const contentMarkOf=entity=>bodyOf(entity) || facilityContents.has(entity?.id);
+  const leadingOf = entity => starOf(entity) || contentMarkOf(entity);
   // LJ-STATION-MEMBER-STAR-20261124: a station can represent a saved member without becoming a saved place itself.
-  const stationContainer = row => row?.mapRole === 'station' && Boolean(row.capitalFavoriteContainer);
+  const holdsMarkedMember=row=>row?.capitalFavoriteContainer || row?.capitalContentContainer;
+  const stationContainer = row => row?.mapRole === 'station' && Boolean(holdsMarkedMember(row));
   const emphasizedStation = row => emphasizedOf(row) || stationContainer(row);
   const maxScale = () => map?.capitalRailVersion === 1 ? CAPITAL_MAX_SCALE : 120;
   const coarseLayout = () => globalThis.matchMedia?.('(pointer: coarse)')?.matches || width < 560;
@@ -326,9 +339,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const active = deduplicateMapPoints([selected, ...route].map(displayEntity).filter(eligible));
     const policy = mapLevelPolicy(mode,scale);
     const candidates = visible.map(displayEntity).filter(eligible).filter(entity => !capital || capitalLevelShown(entity, policy));
-    const occupancy = capital ? facilityOccupancy(policy) : { closed: new Set(), starred: new Set() };
+    const occupancy = capital ? facilityOccupancy(policy) : { closed:new Set(),starred:new Set(),contented:new Set() };
     facilityStars = occupancy.starred;
-    const available = candidates.filter(entity => !occupancy.closed.has(entity.id) || bodyOf(entity));
+    facilityContents=occupancy.contented;
+    const available = candidates.filter(entity => !occupancy.closed.has(entity.id));
     let ordinary = deduplicateMapPoints([...active, ...available]).slice(active.length);
     if (capital) {
       ordinary.sort((a,b) => capitalPointPriority(b,mode,scale)-capitalPointPriority(a,mode,scale) ||
@@ -355,7 +369,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   }
   // The band and mode rule that puts a place on the capital map. Saved, written and favorite-holding places enter two bands early.
   function capitalLevelShown(entity, policy = mapLevelPolicy(mode, scale), otherRoles = true) {
-    if (emphasizedOf(entity) || entity.capitalFavoriteContainer) return capitalEmphasizedVisible(entity, mode, scale);
+    if (emphasizedOf(entity) || holdsMarkedMember(entity)) return capitalEmphasizedVisible(entity, mode, scale);
     if (entity.mapPriority) return capitalAnchorVisible(entity, mode, scale);
     const role = roleOf(entity);
     if (role === 'ordinary') return policy.ordinary;
@@ -366,17 +380,15 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (!entity || (entity.kind !== 'facility' && !stationContainer(entity)) || hidden(entity) || !isMapPointVisible(entity, pointVisibility)) return false;
     return capitalLevelShown(entity, undefined, false);
   }
-  // LJ-FACILITY-OCCUPANCY-20261122: a building on screen that has not spread out keeps its members off the map and
-  // stands in for the saved ones: `closed` lists the members it keeps, `starred` the buildings that carry a star for
-  // a saved member that is not drawn as a place of its own. Stations, written members, the selection and route ends
-  // stay on the map wherever they have a position, and there they give their building no star; a saved one among
-  // them that cannot be drawn on its own is still carried by its building.
+  // LJ-FACILITY-OCCUPANCY-20261122: a visible building represents the favorites and prose of members hidden
+  // inside it. Independently drawn stations, anchors, the selection and route ends keep their own marks.
   function facilityOccupancy(policy) {
-    const closed = new Set(), starred = new Set(), current = new Map([...visible, ...viewportAnchors].map(row => [row.id, row]));
+    const closed = new Set(), starred = new Set(), contented=new Set(), current = new Map([...visible, ...viewportAnchors].map(row => [row.id, row]));
     // Building and landmark anchors are drawn from their own list and stay in place inside a collapsed building.
     const anchored = new Set(viewportAnchors.filter(row => ['facility', 'landmark'].includes(row.anchorRole || row.mapPriority)).map(row => row.id));
-    const picked = [selected, ...route].filter(Boolean), anySaved = favoritePlaceIds.size > 0;
-    const kept = row => anySaved && favoriteOf(row) && !hidden(row) && isMapPointVisible(row, pointVisibility) && !(xy(row) && picked.some(entity => sameMapPoint(entity, row)));
+    const picked = [selected, ...route].filter(Boolean);
+    const represented = row => emphasizedOf(row) && !hidden(row) && isMapPointVisible(row, pointVisibility) && !(xy(row) && picked.some(entity => sameMapPoint(entity, row)));
+    const inherit = (id,row)=>{if(favoriteOf(row))starred.add(id);if(bodyOf(row))contented.add(id);};
     const tops = [], representedSections = new Set();
     for (const [id, record] of facilityGroups) {
       const parent = current.get(id);
@@ -387,8 +399,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (record) tops.push({ id, record, shut: !facilityGroupOpen(record) });
       for (const section of parent.favoriteStationSections || []) {
         representedSections.add(section.place.id);
-        if (kept(section.place)) { starred.add(id); closed.add(section.place.id); }
-        const branch = section.hasFavoriteMembers && facilityGroups.get(section.place.id);
+        if (represented(section.place)) { inherit(id,section.place); closed.add(section.place.id); }
+        const branch = (section.hasFavoriteMembers||section.hasContentMembers) && facilityGroups.get(section.place.id);
         if (branch) tops.push({ id, record: branch, shut: !facilityGroupOpen(branch) });
       }
     }
@@ -398,35 +410,37 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const next = new Set(trail).add(record.parent.id);
       for (const member of record.members) {
         if (representedSections.has(member.id)) continue;
-        const row = current.get(member.id) || member, nested = facilityGroups.get(member.id), saved = top !== null && kept(row);
+        const row = current.get(member.id) || member, nested = facilityGroups.get(member.id), marked = top !== null && represented(row);
         const station = roleOf(row) === 'station';
-        if (shut && !station) closed.add(member.id);
-        if (!saved && !nested) continue;
+        if (shut && !station && !anchored.has(row.id)) closed.add(member.id);
+        if (!marked && !nested) continue;
         // Besides the members of a collapsed building, a member without a position and one that the current mode
         // or band leaves out are not drawn on their own either, so their building stands in for them as well.
-        const alone = (!shut || station || anchored.has(row.id) || bodyOf(row)) && Boolean(xy(row)) && capitalLevelShown(row, policy);
-        if (saved && !alone) starred.add(top);
+        const alone = (!shut || station || anchored.has(row.id)) && current.has(row.id) && Boolean(xy(row)) && capitalLevelShown(row, policy);
+        if (marked && !alone) inherit(top,row);
         // A collapsed building drawn inside this one carries the star for what it holds itself.
         if (nested && !station && (shut || !alone)) walk(nested, alone && shutIds.has(row.id) ? null : top, shut, next);
       }
     };
     for (const top of tops) walk(top.record, top.id, top.shut, new Set());
-    return { closed, starred };
+    return { closed,starred,contented };
   }
   function facilityLabelSuffix(entity, anchored = false) {
     const group = facilityGroups.get(entity?.id), count = group ? group.memberIds.size : anchored ? Number(entity?.childCount || 0) : 0;
     const facility = anchored ? (entity?.anchorRole || entity?.mapPriority) === 'facility' : entity?.kind === 'facility';
     return facility && count > 1 ? ' ·' + count + '处' : '';
   }
-  function facilityHasFavorite(target, trail = new Set()) {
+  function facilityHasMark(target,field,test,trail = new Set()) {
     const id = typeof target === 'string' ? target : target?.id;
     if (!id || trail.has(id)) return false;
-    if (typeof target === 'object' && target.capitalFavoriteContainer) return true;
+    if (typeof target === 'object' && target[field]) return true;
     const record = facilityGroups.get(id);
     if (!record) return false;
     const next = new Set(trail).add(id);
-    return record.members.some(member => favoriteOf(member) || facilityHasFavorite(member, next));
+    return record.members.some(member => test(member) || facilityHasMark(member,field,test,next));
   }
+  const facilityHasFavorite=entity=>facilityHasMark(entity,'capitalFavoriteContainer',favoriteOf);
+  const facilityHasContent=entity=>facilityHasMark(entity,'capitalContentContainer',bodyOf);
 
   // LJ-MAP-VISUAL-20261031: reference zoom bands share screen-size markers and matching hit targets.
   const markerRadius = (role, active, policy) => role === 'region' ? 0 : role === 'featured' || mode === 'ultra' && role === 'ordinary' ? policy.close ? 11 : 9 : active ? 7 :
@@ -462,11 +476,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (role === 'station' && !active) { ctx.fillStyle = palette.halo; ctx.fill(); ctx.strokeStyle = palette.station; ctx.lineWidth = 1.5; ctx.stroke(); }
       else { ctx.fill(); ctx.strokeStyle = palette.halo; ctx.lineWidth = 2; ctx.stroke(); }
     }
-    if(!capital && radius>0 && (starOf(entity)||bodyOf(entity))){
-      const pal=capitalMapPalette(theme),bx=x-radius*.86,by=y+radius*.65,r=Math.min(5,3+radius*.15),fav=starOf(entity);
-      if(fav)paintMarkShape(ctx,bx,by,r,.9,pal,favoriteStarPoints,pal.favoriteFill);
-      if(bodyOf(entity))paintMarkShape(ctx,bx+(fav ? .66:0)*r,by+(fav ? .64:0)*r,r*(fav ? .69:1),.9,pal,bookmarkPoints,theme==='night'?'#85d1ca':'#347c76');
-    }
+    if(!capital && radius>0)drawPlaceMark(ctx,placeMarkGeometry(starOf(entity),contentMarkOf(entity),x,y,radius),capitalMapPalette(theme));
     if (label || active) {
       const livingArea = entity.livingAreaRole === 'large';
       const fontSize = livingArea ? 16 : capital && entity.mapPriority==='smallArea' ? 13 : active ? 13 : role === 'region' ? 16 : policy.close ? role === 'ordinary' ? 14 : 15 : role === 'ordinary' ? 11 : role === 'station' ? 12 : 13;
@@ -553,19 +563,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const textWidth = (text, spacing = 0) => spacing ? spacedTextWidth(ctx, text, spacing) : ctx.measureText(text).width;
     const expand = (rect, padding) => ({ ...rect, left: rect.left - padding, top: rect.top - padding, right: rect.right + padding, bottom: rect.bottom + padding });
     const intersects = (left, right) => left.left < right.right && left.right > right.left && left.top < right.bottom && left.bottom > right.top;
-    function favoriteBadge(entity, x, y, radius, rim) {
-      const favorite=starOf(entity), content=bodyOf(entity);
-      if (!favorite && !content) return null;
-      const starRadius = Math.min(5.3, 3 + radius * 0.175);
-      const stroke = starRadius < 4.5 ? 0.85 : 1;
-      const reach = starRadius + stroke / 2;
-      // LJ-FAVORITE-RIM-20261129: the upper-right arm meets the rim from the marker’s lower left.
-      const [tipX, tipY] = favoriteStarPoints[2];
-      const distance = rim + starRadius * starFootRoot;
-      const badgeX = x - tipX * distance, badgeY = y - tipY * distance;
-      const extra=favorite && content ? starRadius*.4 : 0;
-      return {favorite,content,x:badgeX,y:badgeY,radius:starRadius,stroke,reach:reach+extra,left:badgeX-reach,right:badgeX+reach+extra,top:badgeY-reach,bottom:badgeY+reach+extra};
-    }
+    const favoriteBadge=(entity,x,y,radius,rim)=>placeMarkGeometry(starOf(entity),contentMarkOf(entity),x,y,rim);
     const square = (x, y, radius) => ({ left: x - radius, top: y - radius, right: x + radius, bottom: y + radius });
     const badgeBounds = (x, y, radius, badge) => {
       const rect = square(x, y, radius);
@@ -579,11 +577,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const iconBadge = (entity, x, y, radius, selected) => favoriteBadge(entity, x, y, radius, radius + (selected ? 3 : radius >= 11 ? 0.825 : 0.725));
     const ringBadge = (entity, x, y, radius, selected) => favoriteBadge(entity, x, y, radius, radius + (selected ? 1 : 0.75));
     const dotBadge = (entity, x, y, radius) => favoriteBadge(entity, x, y, radius, radius);
-    const paintBadge = b => {
-      if(!b)return;
-      if(b.favorite)paintMarkShape(ctx,b.x,b.y,b.radius,b.stroke,pal,favoriteStarPoints,pal.favoriteFill);
-      if(b.content)paintMarkShape(ctx,b.x+(b.favorite ? .66:0)*b.radius,b.y+(b.favorite ? .64:0)*b.radius,b.radius*(b.favorite ? .69:1),b.stroke,pal,bookmarkPoints,theme==='night'?'#85d1ca':'#347c76');
-    };
+    const paintBadge=b=>drawPlaceMark(ctx,b,pal);
     function addLabel(entity, text, x, y, options = {}, target = baseLabels) {
       const fs = options.fontSize || 11, weight = options.weight || 400, spacing = options.spacing || 0, radius = options.radius || 0;
       ctx.font = weight + ' ' + fs + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
@@ -671,7 +665,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     // The catalog hands back saved, written and favorite-holding places in every band and mode; their two-band head start is applied here.
     const anchors = (visible.anchors || []).filter(entity => !hidden(entity) && !activeIds.has(entity.id) && ['facility', 'landmark'].includes(entity.anchorRole || entity.mapPriority) && screenPoint(entity) &&
-      (!(emphasizedOf(entity) || entity.capitalFavoriteContainer) || capitalEmphasizedVisible(entity, mode, scale)));
+      (!(emphasizedOf(entity) || holdsMarkedMember(entity)) || capitalEmphasizedVisible(entity, mode, scale)));
     const anchorMarkers = new Map();
     for (const entity of anchors) { const point = screenPoint(entity), marker = addDot(entity, point[0], point[1], 2, baseDots); anchorMarkers.set(entity.id, marker); baseMarkers.push(marker); }
 
@@ -793,7 +787,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     const fixedMarkers = baseMarkers.slice();
     let ordinaryLabels = [], ordinaryIcons = [], ordinaryDots = [], ordinaryChips = [], ordinaryClusters = [], ordinaryMarkers = [];
-    const holdsFavorite = point => point.role === 'ordinary' && point.entity.capitalFavoriteContainer && !leadingOf(point.entity) && !anchorMarkers.has(point.entity.id);
+    const holdsFavorite = point => point.role === 'ordinary' && holdsMarkedMember(point.entity) && !leadingOf(point.entity) && !anchorMarkers.has(point.entity.id);
     function layoutOrdinary(fixed = [], removed = new Set()) {
       ordinaryLabels = []; ordinaryIcons = []; ordinaryDots = []; ordinaryChips = []; ordinaryClusters = []; ordinaryMarkers = [];
       const oldPlaced = placed, oldSolid = solid; placed = oldPlaced.fork(); solid = oldSolid.fork();
@@ -920,9 +914,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const paintIcon = icon => {
       ctx.save();ctx.globalAlpha=opacityOf(icon.entity,icon.selected);
       const color = icon.color || capitalCategoryColor(capitalGroup(icon.entity), pal);
-      ctx.beginPath(); ctx.arc(icon.x, icon.y, icon.radius, 0, Math.PI * 2);
-      ctx.fillStyle = pal.land; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = icon.radius >= 11 ? 1.65 : 1.45; ctx.stroke();
-      drawMapPointIcon(ctx, mapPointIconId(icon.entity), icon.x, icon.y, icon.radius * 2, color);
+      drawCircleIcon(ctx,icon.entity,icon.x,icon.y,icon.radius,pal,color);
       if (icon.selected) { ctx.beginPath(); ctx.arc(icon.x, icon.y, icon.radius + 2, 0, Math.PI * 2); ctx.strokeStyle = pal.accent; ctx.lineWidth = 2; ctx.stroke(); }
       paintBadge(icon.badge);ctx.restore();
     };
@@ -1021,15 +1013,23 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const typeName = entity.type || category?.label || MAP_POINT_GROUPS.find(group => group.id === capitalGroup(entity))?.label || '地点';
       const row = element('div', 'lj-map-pick-row'); row.dataset.id = entity.id; row.setAttribute('role', 'listitem');
       const choose = button('lj-map-pick-choice', '', () => { hideCapitalPickList(); selectLocal(entity); }, 'entity-' + entity.id);
-      choose.title = name; choose.setAttribute('aria-label', [name, typeName, favoriteOf(entity) ? '收藏' : '', bodyOf(entity) ? '正文' : ''].filter(Boolean).join('，'));
-      const icon=element('canvas','lj-map-pick-icon');icon.setAttribute('aria-hidden','true');icon.width=icon.height=24;
-      const iconContext=icon.getContext?.('2d');if(iconContext)drawMapPointIcon(iconContext,mapPointIconId(entity),12,12,18,capitalCategoryColor(capitalGroup(entity),palette));
-      choose.appendChild(icon);
+      const fav=favoriteOf(entity) || facilityHasFavorite(entity), content=bodyOf(entity) || facilityHasContent(entity);
+      choose.title=name;choose.setAttribute('aria-label',[name,typeName,fav?'收藏':'',content?'有稿':''].filter(Boolean).join('，'));
+      const iconHost=element('span','lj-map-pick-icon-wrap'),icon=element('canvas','lj-map-pick-icon');
+      icon.setAttribute('aria-hidden','true');
+      const dpr=doc.defaultView?.devicePixelRatio || 1;
+      icon.width=icon.height=Math.max(1,Math.round(26*dpr));
+      const iconContext=icon.getContext?.('2d');
+      if(iconContext){
+        iconContext.setTransform(icon.width/26,0,0,icon.height/26,0,0);
+        const pal=capitalMapPalette(theme);
+        drawCircleIcon(iconContext,entity,13,13,11.5,pal,capitalCategoryColor(capitalGroup(entity),pal));
+      }
+      iconHost.appendChild(icon);iconHost.insertAdjacentHTML('beforeend',placeMarkIcon(fav,content));choose.appendChild(iconHost);
       const copy=element('span','lj-map-pick-copy'),nameLine=element('span','lj-map-pick-name',name);
-      nameLine.insertAdjacentHTML('afterbegin',placeMarkIcon(favoriteOf(entity),bodyOf(entity)));copy.appendChild(nameLine);
+      copy.appendChild(nameLine);
       const locHint=state.kind==='generic'?(entity.areaName||entity.adminNodes?.at?.(-1)?.name||entity.adminPath?.at?.(-1)||''):'';
       const meta=element('span','lj-map-pick-meta',typeName+(locHint&&locHint!==name?' · '+locHint:''));
-      if(!favoriteOf(entity)&&facilityHasFavorite(entity))meta.textContent+=' · 含收藏';
       copy.appendChild(meta);choose.appendChild(copy);
       row.appendChild(choose);
       const nested = facilityGroups.get(entity.id), canDrill = entity.kind === 'facility' && (nested === undefined || nested?.members.length);
@@ -1067,13 +1067,24 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (!pickLayer || !pickState) return;
     const style = pickLayer.style, shown = Math.min(height, viewportHeight);
     if (pickLayer.className.includes('lj-map-pick-sheet')) {
-      // The canvas of a portrait page runs on beneath the panel under the map; the drawer stays above that panel.
-      if (shown < height) { style.bottom = height - shown + 8 + 'px'; style.maxHeight = Math.max(160, Math.min(640, shown - 52)) + 'px'; }
+      // Portrait keeps the list between the search bar and the currently visible part of the place dock.
+      const controls = getPickObstacles(width,height) || [];
+      const strips = controls.filter(r=>r.right-r.left>width*.5 && r.top<shown && r.bottom>0).sort((a,b)=>a.top-b.top);
+      let start=0, upper=0, lower=0;
+      for (const block of [...strips,{top:shown,bottom:shown}]) {
+        if (block.top-start>lower-upper) {upper=start;lower=block.top;}
+        start=Math.max(start,block.bottom);
+      }
+      style.bottom=height-lower+8+'px';
+      style.maxHeight=Math.max(0,Math.min(640,lower-upper-16))+'px';
+      const top=lower-8-Math.min(pickLayer.offsetHeight || 320,lower-upper-16);
+      const leftControls=controls.filter(r=>r.left<12 && r.right<width*.5 && r.bottom>top && r.top<lower);
+      style.left=Math.max(8,...leftControls.map(r=>r.right+4))+'px';
       return;
     }
     const point = pickState.point, edge = 8, tallest = Math.max(120, Math.min(640, shown - edge * 2));
     style.maxHeight = tallest + 'px';
-    const w = pickLayer.offsetWidth || 292, natural = pickLayer.offsetHeight || 320;
+    const w = pickLayer.offsetWidth || 316, natural = pickLayer.offsetHeight || 320;
     const blocks = (getPickObstacles(width, height) || []).filter(block => block.right > block.left && block.bottom > block.top);
     const covered = (x, y, h) => blocks.reduce((sum, block) => sum + Math.max(0, Math.min(x + w, block.right) - Math.max(x, block.left)) * Math.max(0, Math.min(y + h, block.bottom) - Math.max(y, block.top)), 0);
     const clampX = x => Math.max(edge, Math.min(Math.max(edge, width - w - edge), x));
@@ -1412,10 +1423,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (!fresh && facilityGroups.has(id)) { const record = facilityGroups.get(id); keepFacilityGroup(id, record); return Promise.resolve(record); }
     const pending = facilityGroupReads.get(id), complete = fresh || !owner;
     if (pending && (pending.complete || !fresh)) return pending.reading;
-    const readingRegion = regionEpoch, readRevision = lastPlaceEditRevision;
+    const readingRegion = regionEpoch, readRevision = facilityMarkRevision;
     const reading = (async () => {
       let group;
-      if (catalog.requestFacilityGroup) group = await catalog.requestFacilityGroup(id, { favoriteIds: [...favoritePlaceIds], ...(complete ? {} : { owner }) });
+      if (catalog.requestFacilityGroup) group = await catalog.requestFacilityGroup(id, { favoriteIds: [...favoritePlaceIds], bodyIds:[...bodyPlaceIds], ...(complete ? {} : { owner }) });
       else {
         const parent = await catalog.resolveRequestPlace(id);
         const ids = parent?.kind === 'facility' || (stationContainer(owner) && parent?.kind === 'station') ? [...new Set((parent.related || []).filter(edge => edge.kind === 'contains' && edge.membershipKind === 'facility_member').map(edge => edge.id))] : [];
@@ -1425,7 +1436,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const parentKind = group?.parent?.kind;
       const record = (parentKind === 'facility' || (stationContainer(owner) && parentKind === 'station')) && group.members.length
         ? { parent: group.parent, members: group.members, memberIds: new Set(group.memberIds || group.members.map(row => row.id)) } : null;
-      if (readingRegion === regionEpoch && readRevision === lastPlaceEditRevision) keepFacilityGroup(id, record);
+      if (readingRegion === regionEpoch && readRevision === facilityMarkRevision) keepFacilityGroup(id, record);
       return record;
     })().finally(() => { if (facilityGroupReads.get(id)?.reading === reading) facilityGroupReads.delete(id); });
     facilityGroupReads.set(id, { reading, complete });
@@ -1434,13 +1445,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   async function prepareFacilityGroups(result, epoch) {
     if (map?.capitalRailVersion !== 1 || epoch !== viewEpoch) return null;
     const drawBuildings = mode === 'ultra' || mode === 'detail';
-    // Only a building that this band and mode put on the map is read, and only where its members can matter: for the
-    // favorites it holds, which the viewport marks on its row, and for the places of this view it would keep off the
-    // map. An anchor is drawn inside a collapsed building all the same, a written place stays out of it and an
-    // unmarked ordinary place is not drawn before the fifth band, so a view of anchors and marked places alone, as
-    // the wide bands of the closest mode return, reads the buildings that hold a favorite. So does the detailed mode,
-    // which draws no ordinary member. A saved or written building that is no anchor is read as well, for the member
-    // count beside its name, which an anchor has on its own row.
+    // Read visible buildings that may hide ordinary members or carry a marked member. A marked building
+    // outside the anchor list also needs a group read for the member count beside its own name.
     const anchorIds = new Set((result.anchors || []).map(row => row.id));
     // LJ-STATION-GROUP-READ-20261124: a non-anchor station stays independent when the surrounding buildings close.
     const bandShowsOrdinary = capitalZoomBand(scale) >= 5;
@@ -1449,28 +1455,28 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const owners = new Map();
     for (const row of [...(result.entities || []), ...(result.anchors || [])]) {
       if (owners.has(row.id)) continue;
-      const readBuilding = drawBuildings && row.kind === 'facility' && (loose || row.capitalFavoriteContainer || emphasizedOf(row) && !anchorIds.has(row.id));
+      const readBuilding = drawBuildings && row.kind === 'facility' && (loose || holdsMarkedMember(row) || emphasizedOf(row) && !anchorIds.has(row.id));
       if ((stationContainer(row) || readBuilding) && capitalLevelShown(row, undefined, false)) owners.set(row.id, row);
     }
     const wanted = facilityGroupsWanted = new Set(owners.keys());
-    const favoriteContainers = new Set(result.favoriteContainerIds || []);
-    const stationBranches = new Set();
-    async function readOwner(row, followStationMembers, id = row.id) {
+    const markedContainers = new Set([...(result.favoriteContainerIds || []),...(result.contentContainerIds || [])]);
+    const expandedBranches = new Set();
+    async function readOwner(row, id = row.id) {
       const group = await facilityGroup(id, false, row).catch(() => null);
-      if (!followStationMembers || !group || epoch !== viewEpoch || !favoriteContainers.size || stationBranches.has(id)) return;
-      stationBranches.add(id);
-      // A shop inside a station building still needs a representative when this mode does not draw the building.
-      const children = group.members.filter(child => child.kind === 'facility' && favoriteContainers.has(child.id));
+      if (!group || epoch !== viewEpoch || !markedContainers.size || expandedBranches.has(id)) return;
+      expandedBranches.add(id);
+      // A nested building can be absent from this band while a member inside still needs a representative.
+      const children = group.members.filter(child => child.kind === 'facility' && markedContainers.has(child.id));
       for (const child of children) wanted.add(child.id);
-      await Promise.all(children.map(child => readOwner(child, true)));
+      await Promise.all(children.map(child => readOwner(child)));
     }
     const reads = [];
     for (const row of owners.values()) {
-      reads.push(readOwner(row, stationContainer(row)));
+      reads.push(readOwner(row));
       for (const section of row.favoriteStationSections || []) {
-        if (!section.hasFavoriteMembers) continue;
+        if (!section.hasFavoriteMembers && !section.hasContentMembers) continue;
         wanted.add(section.place.id);
-        reads.push(readOwner(row, true, section.place.id));
+        reads.push(readOwner(row, section.place.id));
       }
     }
     await Promise.all(reads);
@@ -1496,7 +1502,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const capital = map.capitalRailVersion === 1, limit = capital ? capitalZoomBand(scale) >= 5 ? 4000 : 1200 : detail === 'detailed' ? 1000 : detail === 'fine' ? 700 : 350;
       const priorityIds = capital ? [...new Set([...favoritePlaceIds, ...bodyPlaceIds])] : [];
       const favoriteIds = capital ? [...favoritePlaceIds] : [];
-      const result = await catalog.viewport(region, rect, { detail, mode, focusRegionCode, scale, pointVisibility, requestScope: viewportScope, limit, ...(capital && priorityIds.length ? { priorityIds } : {}), ...(capital && favoriteIds.length ? { favoriteIds } : {}) });
+      const result = await catalog.viewport(region, rect, { detail, mode, focusRegionCode, scale, pointVisibility, requestScope: viewportScope, limit, ...(capital && priorityIds.length ? { priorityIds } : {}), ...(capital && favoriteIds.length ? { favoriteIds } : {}), ...(capital && bodyPlaceIds.size ? {bodyIds:[...bodyPlaceIds]} : {}) });
       if (dead || epoch !== viewEpoch || region !== code) return;
       const groupsWanted = await prepareFacilityGroups(result, epoch);
       if (dead || epoch !== viewEpoch || region !== code) return;
@@ -1783,7 +1789,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const same = (a, b) => a.size === b.size && [...a].every(id => b.has(id));
       const edited=placeEditRevision!==lastPlaceEditRevision;
       if (!edited && same(favoritePlaceIds, nextFavorites) && same(bodyPlaceIds, nextBodies)) return;
-      if (edited) { lastPlaceEditRevision=placeEditRevision; facilityGroups.clear(); facilityGroupReads.clear(); }
+      lastPlaceEditRevision=placeEditRevision;facilityMarkRevision++;facilityGroups.clear();facilityGroupReads.clear();
       favoritePlaceIds = nextFavorites; bodyPlaceIds = nextBodies;
       if (!map || map.capitalRailVersion !== 1) { schedule(); return; }
       ++viewEpoch; clearRefreshTimer();
@@ -1801,7 +1807,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     getSearchBounds: () => geographicView() ? bounds(viewportHeight) : null,
     hasAnchor: entity => isLivingArea(entity) ? Boolean(project(navigationCoordinates(entity)) || catalog.hasLivingAreaBoundaryPart?.(entity)) : Boolean(xy(entity)),
     setReadingFilter(value){if(readingFilter!==value){readingFilter=value;schedule();}},
-    setTheme(value) { const next = value === 'night' ? 'night' : 'day'; if (next === theme) return; theme = next; palette = map?.capitalRailVersion === 1 ? capitalMapPalette(next) : mapPalette(next); schedule(); },
+    setTheme(value) { const next = value === 'night' ? 'night' : 'day'; if (next === theme) return; theme = next; palette = map?.capitalRailVersion === 1 ? capitalMapPalette(next) : mapPalette(next); if(pickState)renderCapitalPick();schedule(); },
     setRoute(origin, destination, estimate = null) { route = [origin, destination]; routeEstimate = estimate; schedule(); }, zoom, fit,
     setDetail(value) { const names = { 0: 'overview', 1: 'standard', 2: 'fine', 3: 'detailed' }; detail = names[value] || (['overview', 'standard', 'fine', 'detailed'].includes(value) ? value : 'standard'); changed(); },
     getView,

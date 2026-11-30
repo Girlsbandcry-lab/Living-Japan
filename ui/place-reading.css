@@ -1,15 +1,12 @@
-.lj-place-medal{display:inline-block;box-sizing:border-box;width:14px;height:14px;flex:0 0 14px;margin-inline-end:3px;vertical-align:-2px;overflow:visible;pointer-events:none;color:#20170f}
-.lj-place-medal polygon{stroke:currentColor;stroke-width:.19}
-.lj-place-medal .lj-mark-star{fill:#f2b83f}
-.lj-place-medal .lj-mark-book{fill:#347c76}
-body[data-theme="night"] .lj-place-medal{color:#d9e8f7}
-body[data-theme="night"] .lj-mark-star{fill:#e5a43a}
-body[data-theme="night"] .lj-mark-book{fill:#85d1ca}
-.lj-board-marker>.lj-place-medal{position:absolute;right:60%;top:55%;width:9px;height:9px;margin:0}
-body[data-layout] :is(.zoom7,.zoom):has([data-reading-filter-host]){overflow:visible!important}
-[data-reading-filter-host]{position:absolute;inset-inline-end:calc(100% + 5px);inset-block-end:0;width:max-content}
-body[data-layout] :is(.zoom7,.zoom) [data-reading-filter-host]>button[data-lj-map="reading-filter"]{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:62px!important;height:26px!important;min-width:62px;min-height:26px!important;white-space:nowrap;padding:0 5px!important;border-radius:5px;border:1px solid var(--control-line);background:var(--panel);color:var(--ink);font:600 12px/1.2 "LJ Sans",sans-serif!important;cursor:pointer}
-body[data-layout] :is(.zoom7,.zoom) [data-reading-filter-host]>button[data-lj-map="reading-filter"][aria-pressed=true]{color:var(--on-accent);border-color:var(--accent);background:var(--accent)}
+.lj-place-medal{--mark-star:#F6B728;--star-line:#7C4D08;--mark-book:#2B847E;--book-line:#11423F;--book-fold:#B8ECE7;--mark-halo:#FBF9F4;display:inline-block;box-sizing:border-box;width:14px;height:14px;flex:none;vertical-align:-2px;overflow:visible;pointer-events:none}
+.lj-place-medal[data-place-mark="both"]{width:21px}
+.lj-place-medal .lj-mark-halo{fill:var(--mark-halo);stroke:var(--mark-halo);stroke-width:.31}
+.lj-place-medal .lj-mark-star{fill:var(--mark-star);stroke:var(--star-line);stroke-width:.14}
+.lj-place-medal .lj-mark-book{fill:var(--mark-book);stroke:var(--book-line);stroke-width:.14}
+.lj-place-medal .lj-mark-fold{fill:none;stroke:var(--book-fold);stroke-width:.14;stroke-linecap:round}
+body[data-theme="night"] .lj-place-medal{--mark-star:#FFD147;--star-line:#4A2C02;--mark-book:#4FD6CA;--book-line:#093330;--book-fold:#0E4A45;--mark-halo:#0F1B29}
+.lj-board-marker>.lj-place-medal{position:absolute;right:calc(86% - 4px);left:auto;top:calc(14% - 7px);bottom:auto;width:11px;height:11px;margin:0}
+.lj-board-marker>.lj-place-medal[data-place-mark="both"]{width:17px}
 .lj-reader-main article.lj-place-reading{min-height:0;min-width:0;overflow:auto;white-space:normal;overflow-wrap:anywhere;padding:0 2px;font:inherit}
 .lj-place-reading [data-place-reading-section]{border-bottom:1px solid var(--line);padding:7px 0}
 .lj-place-reading [data-place-reading-section]:first-child{padding-top:0}
@@ -21,34 +18,42 @@ body[data-layout] :is(.zoom7,.zoom) [data-reading-filter-host]>button[data-lj-ma
 .lj-reading-generic{margin-top:4px}
 .lj-reading-generic>summary{cursor:pointer;font-weight:600;padding:4px 0}
 
-body[data-layout] .lj-place-heading .lj-place-type {
-  position: relative;
-  display: inline-block;
-  box-sizing: border-box;
-  max-inline-size: calc(100% - 8px);
-  margin-inline-end: 8px;
-  vertical-align: 1px;
-  font: 500 11px/1.35 var(--lj-font-ui, sans-serif);
-}
-body[data-layout] .lj-place-heading .lj-place-chip {
-  display: inline-block;
-  box-sizing: border-box;
-  max-inline-size: 100%;
+body[data-layout] .lj-place-chip {
+  display: inline;
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--lj-tag-bg);
   color: var(--lj-tag-ink);
-  font: inherit;
+  font: 500 11px/1.35 var(--lj-font-ui, sans-serif);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-body[data-layout] .lj-place-type>.lj-place-medal {
+body[data-layout] .lj-list-chip { margin-inline-end:6px }
+body[data-layout] .lj-list-chip.is-marked { margin-inline-end:14px }
+body[data-layout] .lj-list-chip[data-medal-width="both"] { margin-inline-end:19px }
+.lj-chip-end { position:relative; font:inherit; white-space:nowrap }
+body[data-layout] .lj-chip-end>.lj-place-medal {
   position: absolute;
-  inset-inline-start: calc(100% - 1px);
-  inset-block-start: -3px;
-  width: 10px;
-  height: 10px;
+  inset-inline-start: calc(100% + 1px);
+  inset-block-start:-2.5px;
+  width:13.5px;
+  height:13.5px;
   margin: 0;
+}
+body[data-layout] .lj-chip-end>.lj-place-medal[data-place-mark="both"] { width:19px }
+.lj-title-medal { display:inline-block; height:15px; margin-inline-start:5px; vertical-align:-.12em; line-height:0; white-space:nowrap }
+body[data-layout] .lj-title-medal>.lj-place-medal { width:15px; height:15px; margin:0; vertical-align:top }
+body[data-layout] .lj-title-medal>.lj-place-medal[data-place-mark="both"] { width:21px }
+body[data-layout] .lj-search-copy>.lj-place-heading>.lj-place-medal { width:13.5px; height:13.5px; margin:0 4px 0 0; vertical-align:-.12em }
+body[data-layout] .lj-search-copy>.lj-place-heading>.lj-place-medal[data-place-mark="both"] { width:19px }
+body[data-layout] .lj-search-copy .lj-search-location { margin-inline-start:6px; font:inherit }
+body[data-layout] :is(.side7 .eyebrow7,#mapCompact7 .lj-full-path,#mainPlaceKind,#dockPlaceMeta),
+body[data-layout] .lj-compact-search-row .search-result-name .lj-search-copy>.lj-place-summary,
+body[data-layout] .map-search-name7 .lj-search-copy>.lj-place-summary {
+  white-space:normal!important; overflow:visible!important; text-overflow:clip!important;
+  -webkit-line-clamp:unset!important;line-clamp:unset!important;
 }
 body[data-layout] .lj-place-heading>.lj-place-label {
   display: inline !important;

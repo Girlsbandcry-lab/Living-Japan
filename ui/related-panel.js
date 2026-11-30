@@ -1,4 +1,4 @@
-import {placeHeading} from './place-heading.js';
+import {listHeading} from './place-heading.js';
 const size = 24;
 
 export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, mapListName, mapListType, placeMarks, marksRevision, selectOnChildren = false, escape, redraw, onError, preferOwnChildren = false }) {
@@ -80,7 +80,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
       const typeTag = mapListType ? mapListType(row) : '';
       const labelText = mapListName ? mapListName(row) : name;
       const state=marks?.(row);
-      const titleLine = `<span class="lj-related-titleline lj-place-heading">${placeHeading(typeTag,labelText,state?.favorite,state?.hasContent,'lj-map-list-name')}</span>`;
+      const titleLine = `<span class="lj-related-titleline lj-place-heading">${listHeading(typeTag,labelText,state?.favorite,state?.hasContent,'lj-map-list-name')}</span>`;
       const open = `<button type="button" class="lj-related-open" data-related-action="choose" data-related-id="${escape(row.id)}" title="${escape([labelText, typeTag].filter(Boolean).join(' · '))}">${titleLine}${note ? `<small title="${escape(note)}">${escape(note)}</small>` : ''}</button>`;
       const childLabel = Number(row.childCount) > 0 ? `${row.childCount} ›` : '下级 ›';
       const children = row.hasChildren ? button('children', escape(childLabel), row.id, '进入' + name + '并查看下属地点') : '';

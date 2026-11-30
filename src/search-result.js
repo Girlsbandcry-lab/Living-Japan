@@ -13,5 +13,5 @@ export function searchResultLocation(entity) {
 export function createSearchResultItem(entity) {
   const name = entity?.name || entity?.label || '', type = entity?.displayType || entity?.type || '地点';
   const location = searchResultLocation(entity);
-  return { id: entity?.id, entity, name, type, location, metaText: location };
+  return { id: entity?.id, entity, name, type, location, metaText: location===type ? '' : location };
 }

@@ -33,12 +33,12 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     return [...board.groups,...board.places].reduce((max,p)=>p.id>max?p.id:max,'00003');
   }});
   async function loadBundledPlaces() {
-    const [work, stars] = await Promise.all(['japan-metro-places-SDQ20261128-v2.json', 'japan-metro-place-favorites-v2.json'].map(async filename => {
+    const [work, stars] = await Promise.all(['japan-metro-places-SDQ20261128-v3.json', 'japan-metro-place-favorites-v2.json'].map(async filename => {
       const response = await fetch(new URL('data/materials/' + filename,root));
       if (!response.ok) throw new Error('日本板块内置地点资料读取失败：' + response.status);
       return response.json();
     }));
-    return { work, favoriteIds:stars.targetIds };
+    return { work, favoriteIds:stars.targetIds, previousReleaseHashes:['405c4803c4174a1b3db624a3839e291b96d3d027bd22823b8081f5ffc09353af'] };
   }
   let authorIndex = await library.list();
   profiles.registerMaps(authorIndex.maps);

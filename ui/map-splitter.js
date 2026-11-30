@@ -2,6 +2,7 @@
 export function mountMapSplitter({ page, map, feed, related, route, state, layout, onCommit = () => {} }) {
   const document = page.ownerDocument, view = document.defaultView;
   const handle = document.createElement('div'), originalGrid = page.style.gridTemplateRows;
+  const level = map.querySelector('.level'), zoom = map.querySelector('.zoom');
   handle.className = 'lj-map-splitter'; handle.tabIndex = 0;
   handle.setAttribute('role', 'separator'); handle.setAttribute('aria-orientation', 'horizontal');
   handle.setAttribute('aria-controls', 'mapCanvas mapFeed');
@@ -17,7 +18,7 @@ export function mountMapSplitter({ page, map, feed, related, route, state, layou
     const routeOutside = route && route.parentElement === page && !route.hidden ? route.getBoundingClientRect().height / scale : 0;
     const available = Math.max(0, page.clientHeight - routeOutside);
     if (!available) return null;
-    const min = Math.round(Math.min(104, available * 0.34));
+    const min = Math.max(104, level.offsetTop + level.offsetHeight + zoom.offsetHeight + 5);
     const minFeedFloor = feed.classList.contains('is-searching') ? 164 : 140;
     const max = Math.round(Math.max(min + 36, available - minFeedFloor));
     const height = map.getBoundingClientRect().height / scale;
@@ -45,9 +46,9 @@ export function mountMapSplitter({ page, map, feed, related, route, state, layou
   function refresh() {
     if (dead || drag) return;
     const limits = measure(); if (!limits) return;
+    page.style.setProperty('--lj-map-tools-floor', limits.min + 'px');
     if (Number.isFinite(state[layout])) {
-      const clamped = apply(state[layout], false);
-      if (clamped !== undefined && Math.abs(clamped - state[layout]) > 1) state[layout] = clamped;
+      apply(state[layout], false);
     } else {
       position(limits);
     }
@@ -134,7 +135,7 @@ export function mountMapSplitter({ page, map, feed, related, route, state, layou
   handle.addEventListener('keydown', key);
 
   const observer = view?.ResizeObserver ? new view.ResizeObserver(refresh) : null;
-  for (const node of [page, map, route].filter(Boolean)) observer?.observe(node);
+  for (const node of [page, map, route, level, zoom].filter(Boolean)) observer?.observe(node);
   view?.addEventListener('resize', refresh);
   refresh();
 
@@ -151,6 +152,7 @@ export function mountMapSplitter({ page, map, feed, related, route, state, layou
       handle.removeEventListener('dblclick', resetDefault);
       handle.removeEventListener('keydown', key);
       page.style.gridTemplateRows = originalGrid;
+      page.style.removeProperty('--lj-map-tools-floor');
       handle.remove();
     },
   };

@@ -72,6 +72,7 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
       }
       generation = next;
     }
+    let omitted = false;
     function select(scope, candidates, internal) {
       if (!peerPlans.has(scope)) {
         const selected = selectPeerPlaces(candidates.filter(row => !directIds.has(row.id) && !placeTextBlockReason(settings, row)), {
@@ -82,7 +83,9 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
         });
         peerPlans.set(scope, { parentId: scope, ...selected });
       }
-      return peerPlans.get(scope).rows;
+      const plan = peerPlans.get(scope);
+      if (expansion.showOmitted && plan.groups.some(g => g.quota > 0 && g.candidateIds.length > g.selectedIds.length)) omitted = true;
+      return plan.rows;
     }
     let members = [];
     if (expandInternalPlaces(entity, expansion) && expansion.memberLimit) {
@@ -111,7 +114,7 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
     const peerAreas = large && settings.expandPeerLivingAreas && expansion.parentScope !== 'off'
       ? (largeParents.length ? unique(largeParents.flatMap(children)) : Object.values(rows).filter(row => row.adminNodeId === large.adminNodeId))
         .filter(row => row.livingAreaRole === 'large' && row.id !== large.id && !directIds.has(row.id)) : [];
-    return { entity, members, peerLists, peerIntroIds, displayParents, peerAreas, materialParents, showPlaceText };
+    return { entity, omitted, members, peerLists, peerIntroIds, displayParents, peerAreas, materialParents, showPlaceText };
   });
   return { entries, directIds, expansion, placeTextBlockers, placeTextSettings: {
     masterEnabled: settings.masterEnabled, namedPlaceBodiesEnabled: settings.namedPlaceBodiesEnabled,
@@ -249,6 +252,7 @@ export function renderLivingAreaExpansion(data, plan, packages, materialResult) 
     const own = block(entity, true, showSummary && visiblePlaceText(entity) ? placeIntroduction(entity, data).trim() : '');
     const memberIntros = new Set(entry.members.filter(row => placeIntroduction(row, data).trim()).slice(0, options.memberSummaries).map(row => row.id));
     appendList(own, entry.members, memberIntros);
+    if (entry.omitted) own.lists.push('还有未列出的地点。');
   }
   const sections = output.map(entry => {
     if (typeof entry === 'string') return entry;

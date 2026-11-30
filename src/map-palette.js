@@ -1,3 +1,5 @@
+import {placeMarkColors} from './favorite-star.js';
+
 export const palettes = {
   day: {
     sea: '#c5e0f3', land: '#f5f2eb', border: '#8c9eae', road: '#d2cfc5',
@@ -31,7 +33,7 @@ export const palettes = {
 const capitalOverrides = {
   day: {
     road: '#fffefb', boundary: '#88a0b5', minorBoundary: '#c3cfd9', rail: '#7996b2',
-    favoriteFill: '#f2b83f', favoriteStroke: '#20170f',
+    ...placeMarkColors.day,
     station: '#1f354d', text: '#213549', textStrong: '#192a3b', textSoft: '#596e82',
     ordinary: '#64798c', shop: '#3464b0', restaurant: '#b8681f', cafe: '#b8681f',
     bar: '#825ab5', konbini: '#3464b0', shopping: '#3464b0', 'food-drink': '#b8681f',
@@ -40,7 +42,7 @@ const capitalOverrides = {
   },
   night: {
     road: '#243850', boundary: '#547596', minorBoundary: '#314963', rail: '#6ca6df',
-    favoriteFill: '#e5a43a', favoriteStroke: '#d9e8f7',
+    ...placeMarkColors.night,
     station: '#e4dfd4', text: '#d8e2ee', textStrong: '#ebe5d9', textSoft: '#91a8c2',
     ordinary: '#98aec6', shop: '#86b6f6', restaurant: '#ebb064', cafe: '#ebb064',
     bar: '#c29ced', konbini: '#86b6f6', shopping: '#86b6f6', 'food-drink': '#ebb064',

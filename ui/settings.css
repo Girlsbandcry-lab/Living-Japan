@@ -276,7 +276,7 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-float-save
 }
 
 .lj-quota-tools,.lj-quota-batch,.lj-quota-tools label,.lj-quota-batch label{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
-.lj-quota-tools{gap:6px;margin-bottom:6px}
+.lj-quota-tools{padding:10px 14px;gap:10px 14px;border-bottom:1px solid var(--control-line);box-sizing:border-box}
 .lj-quota-tools select,.lj-quota-tools button,.lj-quota-tools input,.lj-quota-batch input,.lj-quota-batch button,.lj-peer-quota-mode .lj-map-point-search>label select{height:30px}
 .lj-quota-tools label:last-child{margin-inline-start:auto}
 .lj-quota-tools input,.lj-quota-batch input{box-sizing:border-box;width:52px}
@@ -300,4 +300,15 @@ body[data-theme="night"] .lj-quota-dialog .lj-quota-delete{color:#ffaca6}
 .lj-expand-fields select,.lj-expand-fields input[type="number"]{max-width:100%;height:var(--lj-action-size,28px);min-width:0;border:1px solid var(--control-line);border-radius:4px;color:var(--ink);background:var(--panel)}
 .lj-expand-fields .lj-quota-quiet{border:0;background:transparent;color:var(--muted);cursor:pointer}
 body:not([data-layout="desktop"]) .lj-expand-fields{justify-content:flex-start}
-.lj-expansion-card>.set12-row,.lj-expansion-card>.set-row{padding-inline:10px}
+body[data-layout="desktop"] #ljSettingsPage .lj-expansion-card>.set12-row,
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live .lj-expansion-card>.set-row{padding:12px 16px;min-width:0;box-sizing:border-box}
+.lj-expansion-card>.set12-row{display:grid;grid-template-columns:minmax(120px,2fr) minmax(0,3fr);align-items:start;gap:8px 16px}
+.lj-expansion-card .set12-control,.lj-expansion-card .set-control{min-width:0;max-width:100%}
+.lj-expand-fields{display:grid;width:100%;gap:8px;justify-content:stretch}
+.lj-expand-fields>div{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.lj-expand-fields label{white-space:normal}
+.lj-expand-checks input{margin:0;flex-shrink:0}
+.lj-expand-preview{padding:0 16px 12px}
+.lj-quota-group>summary:focus-visible,.lj-peer-quota-mode .lj-map-point-groups button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:6px}
+.lj-peer-quota-mode .lj-map-point-row{padding:6px 4px;box-sizing:border-box}
+@media(max-width:520px){.lj-expansion-card>.set12-row{grid-template-columns:minmax(0,1fr)}.lj-expand-fields>div{justify-content:flex-start}.lj-quota-tools label:last-child{margin-inline-start:0}}
