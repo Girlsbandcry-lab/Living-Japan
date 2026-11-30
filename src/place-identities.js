@@ -340,12 +340,15 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
   prepare.nameSurfaceVersion = index.canonicalPlaces?.nameSurfaceVersion;
   const contextBrands = new Set((index.canonicalPlaces?.contextBrandNames || []).map(compactBrandKey));
   prepare.browseNode = id => catalog.browseNode(id);
-  if (overture) prepare.prepareRequest = async (messages, settings, { engine, requestType = 'normal', peerPlaceSelectionCache = {}, timeNode = false } = {}) => {
+  if (overture) prepare.prepareRequest = async (messages, settings, { engine, requestType = 'normal', peerPlaceSelectionCache = {}, timeNode = false, focusPlaceId, matchOnly = false, calendarLocation } = {}) => {
     const before = revision;
     if (settings.masterEnabled === false) return { directPlaceIds: [], changed: false,
       placeMatchDiagnostics: { directPlaceIds: [], matches: [], stopReason: 'master_disabled' } };
     const entries = engine.collectChannelEntries(messages, 'EX', settings.historyDepth, requestType, settings);
-    const recalled = await catalog.activationCandidates(entries.map(entry => entry.text));
+    const currentEntry = entries[0]?.source === 'current_user' ? entries[0] : null;
+    const sharedEntry = timeNode?.sharedPlaceText && currentEntry ? {...currentEntry,text:timeNode.sharedPlaceText} : null;
+    if (timeNode && currentEntry) currentEntry.itineraryDestination = true;
+    const recalled = await catalog.activationCandidates([...entries.map(entry => entry.text),...(sharedEntry ? [sharedEntry.text] : [])]);
     const candidates = await completePersonalMatchParents(guardPersonalActivationNames(recalled,contextBrands),catalog);
     let storyState = null, timeEntries;
     if (candidates.some(row => row.dateConditionalTriggers?.length)) {
@@ -374,9 +377,16 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       if (row?.id && row.bodyStatus && row.bodyStatus !== 'empty') authoredBodyPlaceIds.add(row.id);
     }
     const matchOptions = { favoritePlaceIds, authoredBodyPlaceIds: [...authoredBodyPlaceIds], adminNodes: contexts.adminNodes };
-    const matchDiagnostics = engine.resolveCanonicalPlaceMatchDetailed
-      ? engine.resolveCanonicalPlaceMatchDetailed(entries, candidates, storyState, matchOptions)
-      : { directPlaceIds: engine.resolveCanonicalPlaceMatches(entries, candidates), matches: [] };
+    const resolveEntries = list => engine.resolveCanonicalPlaceMatchDetailed
+      ? engine.resolveCanonicalPlaceMatchDetailed(list, candidates, storyState, matchOptions)
+      : { directPlaceIds: engine.resolveCanonicalPlaceMatches(list, candidates), matches: [] };
+    let matchDiagnostics = resolveEntries(entries);
+    if (sharedEntry && matchDiagnostics.selectedEntry?.source !== 'current_user' &&
+        matchDiagnostics.activeAdministrativeContext?.evidence?.source !== 'current_user' &&
+        !matchDiagnostics.administrativeRejections?.some(row=>row.source?.source==='current_user') &&
+        !matchDiagnostics.ambiguousPlaceIds?.length) {
+      matchDiagnostics = resolveEntries([currentEntry,sharedEntry,...entries.slice(1)]);
+    }
     const placeMatchDiagnostics = await applyStreetRange(matchDiagnostics, engine);
     const admin = placeMatchDiagnostics.activeAdministrativeContext;
     const explicitAdministrativePlace = !placeMatchDiagnostics.directPlaceIds.length && admin && authoredBodyPlaceIds.has(admin.id) ? admin : null;
@@ -385,7 +395,10 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       placeMatchDiagnostics.directPlaceIds = [admin.id];
       placeMatchDiagnostics.selectedEntry = selectedEntry ? { source: selectedEntry.source, historyIndex: selectedEntry.historyIndex, messageIndex: selectedEntry.messageIndex } : null;
     }
-    const directPlaceIds = unique(placeMatchDiagnostics.directPlaceIds);
+    const directPlaceIds = unique([focusPlaceId, ...placeMatchDiagnostics.directPlaceIds]);
+    if (focusPlaceId) placeMatchDiagnostics.directPlaceIds = directPlaceIds;
+    if (matchOnly) return {directPlaceIds, placeMatchDiagnostics, changed:revision!==before,
+      focusPlace:candidates.find(row=>row.id===directPlaceIds[0]) || admin};
     // LJ-030: use the same canonical resolver on each relevant older floor, with the context available at that point.
     if (directPlaceIds.some(id => mergedExclusive[id]?.some(entry => entry.enabled !== false && entry.activationKeywords?.length))) {
       const stayDirectLocations = [];
@@ -399,7 +412,13 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       }
       placeMatchDiagnostics.stayDirectLocations = stayDirectLocations;
     }
-    const livingExpansion = await prepareLivingRequest(directPlaceIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace);
+    const spatialKey=calendarLocation && focusPlaceId ? JSON.stringify([focusPlaceId,directPlaceIds,explicitAdministrativePlace?.id]) : null;
+    let livingExpansion;
+    if(spatialKey && calendarLocation.key===spatialKey && calendarLocation.contextRevision===revision)livingExpansion=calendarLocation.expansion;
+    else{
+      livingExpansion=await prepareLivingRequest(directPlaceIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace);
+      if(spatialKey)Object.assign(calendarLocation,{key:spatialKey,contextRevision:revision,expansion:livingExpansion});
+    }
     const current = !timeNode && entries[0]?.source === 'current_user' ? messages[entries[0].messageIndex] : null;
     if (current && storyDatesIn(String(current.mes ?? current.content ?? current.text ?? ''),2).length === 2) {
       timeEntries ||= engine.collectChannelEntries(messages,'TN',settings.historyDepth,requestType,settings);
@@ -410,7 +429,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
           const messagesForNode = messages.slice(), last = messagesForNode.at(-1);
           if (!last || typeof last !== 'object') continue;
           messagesForNode[messagesForNode.length-1] = {...last,mes:node.text,content:node.text,text:node.text};
-          const result = await prepare.prepareRequest(messagesForNode,settings,{engine,requestType,peerPlaceSelectionCache,timeNode:true});
+          const result = await prepare.prepareRequest(messagesForNode,settings,{engine,requestType,peerPlaceSelectionCache,timeNode:node});
           livingExpansion.timeNodePlaces[node.key] = {directPlaceIds:result.directPlaceIds,placeMatchDiagnostics:result.placeMatchDiagnostics,livingExpansion:result.livingExpansion};
         }
       }

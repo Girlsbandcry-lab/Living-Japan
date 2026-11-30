@@ -331,6 +331,7 @@ const PEEK_STOP_REASONS = {
   ambiguous_named_place: '同区有多个同名地点。请补上更完整的名称。',
 };
 let storyPeekNode = null, storyPeekBusy = false, storyPeekAnchor = null;
+let calendarContext = null, calendarOpening = 0;
 const storyCalendar = createStoryCalendar(ui, PEEK_WEATHER, renderStoryPeek);
 function isStoryPeekOpen() { return Boolean(storyPeekNode && !storyPeekNode.hidden); }
 function syncStoryPeekButtons() {
@@ -362,6 +363,9 @@ function positionStoryPeek(anchorBtn = storyPeekAnchor) {
 function closeStoryPeek() {
   if (!storyPeekNode || storyPeekNode.hidden) return;
   storyPeekNode.hidden = true;
+  storyPeekNode.replaceChildren();
+  calendarOpening++;
+  calendarContext=null;
   storyCalendar.reset();
   syncStoryPeekButtons();
 }
@@ -377,7 +381,7 @@ function renderStoryPeek() {
   const actualRec = bridge.session.runtime.getLastActualInjection();
   const rec = previewRec && (!actualRec || (previewRec.completedAt || 0) >= (actualRec.completedAt || 0)) ? previewRec : (actualRec || previewRec);
   const isPreview = rec && rec === previewRec;
-  const diag = rec?.diagnostics || {};
+  const diag = rec?.diagnostics || calendarContext || {};
   const liveState = diag.restoredStoryState ?? diag.channels?.TN?.state;
   const state = storyCalendar.trial || liveState;
   const date = state?.date, wk = state?.weekday;
@@ -389,8 +393,9 @@ function renderStoryPeek() {
   const timeText = startClock && endClock ? `${startClock}–${endClock}` : endClock;
   const w = state?.weather;
   const weatherText = PEEK_WEATHER[w?.type] || w?.trigger || (w?.type ? '已识别天气' : '');
-  const match = diag.placeMatch;
-  const ids = [...new Set(match?.directPlaceIds ?? diag.livingAreaExpansion?.directPlaceIds ?? [])];
+  const scene = storyCalendar.trial ? storyCalendar.result?.diagnostics : diag;
+  const match = scene?.placeMatch;
+  const ids = [...new Set(match?.directPlaceIds ?? scene?.livingAreaExpansion?.directPlaceIds ?? [])];
   const contexts = ui.engine.data.canonicalPlaceContexts || {};
   const places = ids.map(id => {
     const ev = match?.matches?.find(r => r.id === id);
@@ -398,10 +403,10 @@ function renderStoryPeek() {
     return { id, name };
   });
   const adminClimateName = !places.length && masterOn && match?.activeAdministrativeContext?.name ? match.activeAdministrativeContext.name : '';
-  const placeFallback = !masterOn ? '自动注入已暂停' : !rec ? '点下方试算读取聊天' : PEEK_STOP_REASONS[match?.stopReason] || '未命中具体地点';
+  const placeFallback = !masterOn ? '自动注入已暂停' : !rec && !calendarContext ? '正在读取聊天环境' : PEEK_STOP_REASONS[match?.stopReason] || '未命中具体地点';
   const count = rec?.packageIds?.length || 0;
   const trialLabel = diag.previewInput === 'draft' ? '草稿试算' : '聊天试算';
-  const badgeText = !masterOn ? '注入暂停' : storyPeekBusy ? '试算中…' : !rec ? '待试算' : isPreview ? `${trialLabel} · ${count}项` : `上轮实际 · ${count}项`;
+  const badgeText = !masterOn ? '注入暂停' : storyPeekBusy ? '试算中…' : !rec ? '聊天实况' : isPreview ? `${trialLabel} · ${count}项` : `上轮实际 · ${count}项`;
   const badgeClass = !masterOn ? 'is-warn' : count > 0 ? 'is-ok' : 'is-muted';
 
   const cell = (label, val) => `<div class="lj-peek-cell${val ? '' : ' is-empty'}"><dt>${label}</dt><dd>${(label === '故事日期' && wk?.label && baseDateText ? esc(baseDateText) + '<span class="lj-weekday-pill">（' + esc(wk.label) + '）</span>' : esc(val || (!masterOn ? '已暂停' : '未读到')))}</dd></div>`;
@@ -441,6 +446,10 @@ async function toggleStoryPeek(triggerBtn = null) {
     storyPeekNode.dataset.storyPeekPopover = 'true';
     storyPeekNode.setAttribute('aria-label', '故事小日历');
     storyPeekNode.hidden = true;
+    storyPeekNode.addEventListener('toggle',event=>{
+      if(event.target.matches('.lj-cal-output') && storyPeekNode.contains(event.target))
+        storyCalendar.toggleOutput(event.target).catch(error=>ui.notify(error.message,'error'));
+    },true);
     document.body.append(storyPeekNode);
     window.addEventListener('resize', () => positionStoryPeek());
   }
@@ -455,7 +464,9 @@ async function toggleStoryPeek(triggerBtn = null) {
   positionStoryPeek(storyPeekAnchor);
   renderStoryPeek();
   if (!bridge.session.runtime.getLastPreview() && !bridge.session.runtime.getLastActualInjection()) {
-    void refreshStoryPeek(true);
+    const ticket=++calendarOpening;
+    const state=await bridge.session.preview(undefined,{calendarContext:true});
+    if(ticket===calendarOpening){calendarContext=state;renderStoryPeek();}
   }
 }
 

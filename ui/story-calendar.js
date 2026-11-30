@@ -1,7 +1,9 @@
 import { esc } from './dom.js';
-import { materialCalendarPhase } from '../src/material-leaf-import.js';
+import { eventPlanningWindow, materialCalendarPhase } from '../src/material-leaf-import.js';
 import { evaluateConditionWindow } from '../src/material-conditions.js';
 import { listPlaceExclusiveEntries } from '../src/place-exclusive-entries.js';
+import { placeAdministrativeIdentity } from '../src/place-admin-context.js';
+import { foldSmartKey } from '../src/smart-name-folding.js';
 
 // LJ-R2-STORY-CALENDAR: the calendar's trial belongs only to its visible window.
 const WEEK = ['周日','周一','周二','周三','周四','周五','周六'];
@@ -55,15 +57,18 @@ export function calendarForecast({month,anchor,story={},events=[],entries=[],cal
     for(const f of events){
       if(f.eventPreview?.requiresYear&&!day.year)continue;
       // A day in the calendar includes the evening as well as the morning.
-      const phase=materialCalendarPhase(f.dateWindow,state,calendarSegments,f.title,Boolean(f.eventPreview));
+      const schedule=f.eventPreview?.planning;
+      const planning=schedule && eventPlanningWindow(schedule,{calendar:f.dateWindow,conditions:f.dayConditions},state);
+      if(schedule && !planning)continue;
+      const phase=materialCalendarPhase(f.dateWindow,state,calendarSegments,f.title,Boolean(f.eventPreview)) || (planning?{stage:'before'}:null);
       if(!phase || phase.stage==='after')continue;
       if(phase.stage!=='before' && !evaluateConditionWindow(f.dayConditions,state,{leadMinutes:0}).matched)continue;
-      rows.push({id:f.id,title:f.title,location:f.location,kind:phase.stage==='before'?'节前预告':'节庆活动'});
+      rows.push({id:f.id,title:f.title,location:f.location,priority:f.priority ?? 2,kind:phase.stage==='before'?'节前预告':f.priority===1?'本地节庆':'节庆活动'});
     }
     for(const entry of locals){
       const c=entry.conditions, when=c.startTime?stamp(c.startTime):clock(720);
       if(evaluateConditionWindow(c,{...state,clockEndpoint:when},{leadMinutes:0}).matched)
-        rows.push({id:entry.id,title:entry.title,kind:'本地点活动'});
+        rows.push({id:entry.id,title:entry.title,priority:0,kind:'本地点活动'});
     }
     if(rows.length)dots.add(id);
     byDay.set(id,rows);
@@ -78,28 +83,51 @@ export function calendarForecast({month,anchor,story={},events=[],entries=[],cal
       list.push(row);scheduled.set(id,row);
     }
   }
+  list.sort((a,b)=>a.priority-b.priority);
   return {grid,dots,list};
 }
 
-export function enabledCalendarEvents(engine,settings){
+export function enabledCalendarEvents(engine,settings,place){
   const library=engine.data.materialLibrary;
   if(!library||settings.masterEnabled===false||settings.layers?.EV===false)return [];
+  const admin=placeAdministrativeIdentity(place,engine.data);
+  const area=new Set([...(admin?.path || []).map(node=>node.name || node.label),
+    ...(place?.adminNodes || []).map(node=>node.name || node.label),
+    ...(place?.isAdministrative?String(place.name || '').split(/\s+/):[])].filter(Boolean).map(name=>foldSmartKey(name)));
+  const names=new Set([place?.name,place?.originalName,...(place?.aliases || []),...area].filter(Boolean).map(name=>foldSmartKey(name)));
   const rows=[];
   for(const item of engine.data.packages){
     if(item.layer!=='EV'||!item.materialFragmentId||!engine.packageEnabled(item,settings))continue;
     const f=library.fragments[item.materialFragmentId];
-    if(!f?.calendar?.start||f.pendingCondition)continue;
+    if(!f?.calendar?.start||f.pendingCondition||(!f.dateTrigger&&!f.eventPreview))continue;
+    const scopes=f.eventPreview?.venueScopes || [], venues=f.eventPreview?.placeNames || [];
+    const regionName=library.regions?.[f.regionId]?.name;
+    const national=f.dateTrigger && !scopes.length && !venues.length && (!f.regionId || f.regionId==='@any');
+    let location=national?'全国':null;
+    if(!national){
+      if(!place)continue;
+      for(const scope of scopes){
+        const region=(scope.area || []).map(name=>foldSmartKey(name));
+        const sameArea=region.length && region.every(part=>area.has(part));
+        const anchored=(scope.anchors || []).find(name=>names.has(foldSmartKey(name)));
+        const named=sameArea && (scope.names || []).find(name=>names.has(foldSmartKey(name)));
+        if(anchored && (!region.length || !area.size || area.has(region[0])) || named){location=anchored || named;break;}
+        if(sameArea && !location)location=scope.area.at(-1);
+      }
+      if(!scopes.length)location=venues.find(name=>names.has(foldSmartKey(name))) || (!venues.length && regionName && area.has(foldSmartKey(regionName))?regionName:null);
+      if(!location)continue;
+    }
     const {dayPart,timeWindows,...dateWindow}=f.calendar;
     const {startTime,endTime,...dayConditions}=f.conditions || {};
-    const location=f.eventPreview?.placeNames?.[0] || library.regions?.[f.regionId]?.name || (f.regionId==='@any'?'不限地域':'');
-    rows.push({id:f.id,title:f.title,location,eventPreview:f.eventPreview,dateWindow,dayConditions});
+    rows.push({id:f.id,title:f.title,location,priority:national?2:1,eventPreview:f.eventPreview,dateWindow,dayConditions});
   }
   return rows;
 }
 
 export function createStoryCalendar(ui,weatherLabels,redraw){
-  let trial=null, result=null, page=null, serial=0, cache=null;
-  const reset=()=>{serial++;trial=result=page=cache=null;};
+  let trial=null, result=null, page=null, serial=0, cache=null, eventCache=null, request=null, full=null, pending=false, expanded=false;
+  let scope={};
+  const reset=()=>{serial++;trial=result=page=cache=eventCache=request=full=null;pending=expanded=false;scope={};};
   let live={},activePlace=null;
   function current(){return trial || {date:live.date || {},clockEndpoint:live.clockEndpoint || live.timeRange?.endPoint,weather:live.weather};}
   function month(){return page || {year:current().date?.year || null,month:current().date?.month || new Date().getMonth()+1,day:1};}
@@ -120,14 +148,18 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     return `<p class="lj-cal-note" data-calendar-overnight>${WEEK[w]} ${pad(at.hour)}:${pad(at.minute)} · 夜场归属前夜${WEEK[(w+6)%7]}</p>`;
   }
   function markup(state,settings,diag){
-    live=state || {};activePlace=ui.state.selected || null;
+    live=state || {};
+    const matchedId=diag?.placeMatch?.directPlaceIds?.[0] || diag?.livingAreaExpansion?.directPlaceIds?.[0];
+    activePlace=ui.state.selected || diag?.focusPlace || (matchedId && (ui.engine.data.canonicalPlaceContexts?.rows?.[matchedId] || ui.bridge.catalog?.get?.(matchedId))) || diag?.placeMatch?.activeAdministrativeContext || null;
     const now=current(), d=now.date || {}, visibleMonth=month(), active=trial?{...live,...trial,weekdayCorrected:false,weekday:null,...datedState(trial.date,{},trial.clockEndpoint,weekdayShift(live))}:live;
     const local=entries(), textLocal=JSON.stringify(local.map(v=>[v.id,v.title,v.enabled,v.conditions,Boolean(v.body?.trim())]));
-    const signature=JSON.stringify([visibleMonth,d.year,d.month,d.day,now.weather?.type,weekdayShift(active),textLocal]);
-    const saved=ui.bridge.store.read(),context=ui.engine.data.materialLibrary;
-    if(!cache||cache.signature!==signature||cache.library!==context||cache.settings!==saved.livingJapanSettings){
-      const events=enabledCalendarEvents(ui.engine,settings);
-      cache={signature,library:context,settings:saved.livingJapanSettings,value:calendarForecast({month:visibleMonth,anchor:d,story:active,events,entries:settings.masterEnabled===false?[]:local,calendarSegments:ui.engine.data.calendarSegments})};
+    const signature=JSON.stringify([visibleMonth,d.year,d.month,d.day,now.weather?.type,weekdayShift(active),activePlace?.id,textLocal]);
+    const revision=ui.bridge.viewRevision,context=ui.engine.data.materialLibrary;
+    if(!eventCache || eventCache.library!==context || eventCache.revision!==revision || eventCache.place!==activePlace?.id){
+      eventCache={library:context,revision,place:activePlace?.id,events:enabledCalendarEvents(ui.engine,settings,activePlace)};
+    }
+    if(!cache||cache.signature!==signature||cache.source!==eventCache){
+      cache={signature,source:eventCache,value:calendarForecast({month:visibleMonth,anchor:d,story:active,events:eventCache.events,entries:settings.masterEnabled===false?[]:local,calendarSegments:ui.engine.data.calendarSegments})};
     }
     const {grid,dots,list}=cache.value;
     const label=visibleMonth.year?`${visibleMonth.year}年${visibleMonth.month}月`:`${visibleMonth.month}月`;
@@ -143,8 +175,13 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
       return `<div><time>${shown}</time><span>${esc(row.title)}${row.location?`<small>（${esc(row.location)}）</small>`:''}</span><small>${row.kind}</small></div>`;
     }).join('');
     const empty=d.day?'这几天没有已启用的活动':'尚未读到故事日期，点选日期可试算';
-    const computed=result?.prompt?.trim();
-    const trialPreview=result?`<details class="lj-cal-output"><summary class="lj-cal-trial-info">这次试算带出 ${result.packageIds.length} 项资料 · 查看内容</summary><pre>${esc(computed || '这次没有资料输出。')}</pre></details>`:'<p class="lj-cal-trial-info">正在试算…</p>';
+    const titles=(result?.titles || []).slice(0,3).map(esc).join('、');
+    let trialPreview='<p class="lj-cal-trial-info">正在试算…</p>';
+    if(result){
+      const count=result.packageIds.length;
+      const label=count?`这次试算带出 ${count} 项资料${titles?'（'+titles+(count>3?'等':'')+'）':''}`:'这次试算带出地点信息';
+      trialPreview=count || result.hasPlaceStructure?`<details class="lj-cal-output" ${expanded?'open':''}><summary class="lj-cal-trial-info">${label} · 点击展开全文</summary><pre>${full?esc(full.prompt || '这次没有资料输出。'):'正在提取正文…'}</pre></details>`:'<p class="lj-cal-trial-info">这次没有资料输出。</p>';
+    }
     return `<section class="lj-calendar" aria-label="故事小日历">
       ${correction(active)}${settings.masterEnabled===false?'':overnight(active,local,trial?result?.diagnostics:diag)}
       <div class="lj-cal-controls"><div aria-label="试算时段">${controls}</div><label>天气<select data-cal-weather><option value="">未指定</option>${weatherOptions}</select></label></div>
@@ -160,13 +197,14 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     const at=time?stamp(time):previous.clockEndpoint || clock(720);
     const weatherId=weather===undefined?previous.weather?.type:weather;
     trial={date,clockEndpoint:at,weather:weatherId?{type:weatherId}:null};
-    result=null;page=null;
+    result=page=full=null;pending=expanded=false;
     const token=++serial;
-    const place=activePlace,placeName=place?[...(place.adminPath||[]).filter(v=>typeof v==='string'),place.name].filter(Boolean).join(' '):'';
+    const place=activePlace,placeName=place?[placeAdministrativeIdentity(place,ui.engine.data)?.label,place.name].filter(Boolean).join(' '):'';
     const weatherText=weatherId==='not_raining'?'雨停了':weatherLabels[weatherId] || '';
     const text=`${date.year?date.year+'年':''}${date.month}月${date.day}日 ${pad(at.hour)}:${pad(at.minute)} ${weatherText} ${placeName}`;
     redraw();
-    const next=await ui.bridge.session.preview(undefined,{calendarTrial:{text,placeId:place?.id}});
+    request={text,placeId:place?.id,includeBodies:false,scope};
+    const next=await ui.bridge.session.preview(undefined,{calendarTrial:request});
     if(token===serial){result=next;redraw();}
   }
   async function action(target){
@@ -175,5 +213,16 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     if(target.dataset.calDay||target.dataset.calTime){await choose({day:target.dataset.calDay,time:target.dataset.calTime});return true;}
     return false;
   }
-  return {get trial(){return trial;},get result(){return result;},reset,markup,action,changeWeather:value=>choose({weather:value})};
+  async function toggleOutput(details){
+    expanded=details.open;
+    if(!expanded || !request || full || pending)return;
+    const token=serial;
+    pending=true;
+    try{
+      request.includeBodies=true;
+      const next=await ui.bridge.session.preview(undefined,{calendarTrial:request});
+      if(token===serial){full=next;redraw();}
+    }finally{if(token===serial)pending=false;}
+  }
+  return {get trial(){return trial;},get result(){return result;},reset,markup,action,toggleOutput,changeWeather:value=>choose({weather:value})};
 }

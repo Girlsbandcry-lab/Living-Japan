@@ -1,7 +1,5 @@
 .lj-place-medal{display:inline-block;box-sizing:border-box;width:14px;height:14px;flex:0 0 14px;margin-inline-end:3px;vertical-align:-2px;overflow:visible;pointer-events:none;color:#20170f}
 .lj-place-medal polygon{stroke:currentColor;stroke-width:.19}
-.lj-reading-type{display:inline-block;vertical-align:1px;max-width:7em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 3px;margin-inline-end:3px;border-radius:3px;color:var(--muted);border:1px solid var(--control-line);font:500 10px/1.05 "LJ Sans",sans-serif}
-body[data-layout] .lj-search-copy b>.lj-reading-type{max-width:4.5em;vertical-align:0}
 .lj-place-medal .lj-mark-star{fill:#f2b83f}
 .lj-place-medal .lj-mark-book{fill:#347c76}
 body[data-theme="night"] .lj-place-medal{color:#d9e8f7}
@@ -22,3 +20,62 @@ body[data-layout] :is(.zoom7,.zoom) [data-reading-filter-host]>button[data-lj-ma
 .lj-reading-entry{margin-top:7px}
 .lj-reading-generic{margin-top:4px}
 .lj-reading-generic>summary{cursor:pointer;font-weight:600;padding:4px 0}
+
+body[data-layout] .lj-place-heading .lj-place-type {
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  max-inline-size: calc(100% - 8px);
+  margin-inline-end: 8px;
+  vertical-align: 1px;
+  font: 500 11px/1.35 var(--lj-font-ui, sans-serif);
+}
+body[data-layout] .lj-place-heading .lj-place-chip {
+  display: inline-block;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--lj-tag-bg);
+  color: var(--lj-tag-ink);
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body[data-layout] .lj-place-type>.lj-place-medal {
+  position: absolute;
+  inset-inline-start: calc(100% - 1px);
+  inset-block-start: -3px;
+  width: 10px;
+  height: 10px;
+  margin: 0;
+}
+body[data-layout] .lj-place-heading>.lj-place-label {
+  display: inline !important;
+  font: inherit !important;
+  color: inherit;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+body[data-layout] .lj-row-head.lj-place-heading,
+body[data-layout] .lj-search-copy:has(>.lj-place-heading),
+body[data-layout] .lj-compact-search-row .search-result-name .lj-search-copy:has(>.lj-place-heading),
+body[data-layout] .lj-search-copy>.lj-place-heading,
+body[data-layout] .lj-compact-search-row .search-result-name b.lj-place-heading,
+body[data-layout] .lj-related-open .lj-related-titleline.lj-place-heading,
+body[data-layout] :is(#mainPlaceName,.place7h,#mapCompact7 .map-compact-title strong).lj-place-heading,
+body[data-layout] #placeDock[data-collapsed] #dockPlaceName.lj-place-heading {
+  display: block !important;
+  height: auto !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  -webkit-line-clamp: unset !important;
+  line-clamp: unset !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+body[data-layout] .lj-row-head.lj-place-heading>.lj-row-badge { margin-inline-start: 4px }
+body[data-layout] .lj-compact-search-row .search-result-name b.lj-place-heading {
+  line-height: 1.52 !important;
+}

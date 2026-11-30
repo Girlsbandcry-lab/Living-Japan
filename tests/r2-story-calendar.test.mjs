@@ -20,9 +20,9 @@ test('节前预告、跨月与本地点周期活动共用日历；暂停的活�
   const local={id:'night',title:'周六放映',body:'影片',enabled:true,conditions:{weekdays:[6],startTime:'22:00',endTime:'05:00'}};
   const unscheduled={...local,id:'weatherOnly',conditions:{weatherTypes:['rain']}};
   const r=calendarForecast({anchor,month,story:{weather:{type:'rain'}},events:[festival],entries:[local,{...local,id:'paused',enabled:false},unscheduled]});
-  assert.deepEqual(r.list.map(a=>[a.id,a.date.month,a.date.day,a.kind]),[['festival',4,30,'节前预告'],['festival',5,2,'节庆活动'],['night',5,2,'本地点活动']]);
+  assert.deepEqual(r.list.map(a=>[a.id,a.date.month,a.date.day,a.kind]),[['night',5,2,'本地点活动'],['festival',4,30,'节前预告'],['festival',5,2,'节庆活动']]);
   assert.ok(r.dots.has('2026-4-30')); assert.ok(r.dots.has('2026-5-2'));
-  const frag={id:'a',title:'活动',calendar:{start:{month:5,day:2},dayPart:'night'},conditions:{startTime:'20:00',endTime:'23:00'}};
+  const frag={id:'a',title:'活动',dateTrigger:true,calendar:{start:{month:5,day:2},dayPart:'night'},conditions:{startTime:'20:00',endTime:'23:00'}};
   const engine={data:{materialLibrary:{fragments:{a:frag}},packages:[{id:'on',layer:'EV',materialFragmentId:'a'},{id:'off',layer:'EV',materialFragmentId:'a'}]},packageEnabled:item=>item.id==='on'};
   const enabled=enabledCalendarEvents(engine,{layers:{EV:true}});assert.equal(enabled.length,1);assert.equal(enabled[0].dateWindow.dayPart,undefined);
   assert.equal(enabledCalendarEvents(engine,{layers:{EV:false}}).length,0);

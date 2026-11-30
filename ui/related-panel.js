@@ -1,6 +1,7 @@
+import {placeHeading} from './place-heading.js';
 const size = 24;
 
-export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, mapListName, mapListType, selectOnChildren = false, escape, redraw, onError, preferOwnChildren = false }) {
+export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, mapListName, mapListType, placeMarks, marksRevision, selectOnChildren = false, escape, redraw, onError, preferOwnChildren = false }) {
   let subject, revision, view, page, sequence = 0, stack = [], pending = false, initialFailure = false, hasOwnChildren = false;
   const blank = () => ({ offset: 0, owner: null, scroll: 0 });
   async function load(current = view, nextStack = stack) {
@@ -73,11 +74,13 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     const switchList = page.ownChildren ? button('peers','看同级','','查看当前地点的同级地点') : view.peers ? button('own','看下属','','返回当前地点的下属地点') : '';
     const head = `<div class="lj-related-toolbar">${stack.length ? button('back','‹ 返回') : ''}<b>${escape(label)}${count}</b>${switchList}${pager}</div>`;
     if (!page.items.length) return head;
+    const marks=placeMarks?.();
     const rows = page.items.map(row => {
       const name = row.name || row.label, note = summary(row);
       const typeTag = mapListType ? mapListType(row) : '';
       const labelText = mapListName ? mapListName(row) : name;
-      const titleLine = `<span class="lj-related-titleline">${typeTag ? `<em class="lj-related-type">${escape(typeTag)}</em>` : ''}<b class="lj-map-list-name">${escape(labelText)}</b></span>`;
+      const state=marks?.(row);
+      const titleLine = `<span class="lj-related-titleline lj-place-heading">${placeHeading(typeTag,labelText,state?.favorite,state?.hasContent,'lj-map-list-name')}</span>`;
       const open = `<button type="button" class="lj-related-open" data-related-action="choose" data-related-id="${escape(row.id)}" title="${escape([labelText, typeTag].filter(Boolean).join(' · '))}">${titleLine}${note ? `<small title="${escape(note)}">${escape(note)}</small>` : ''}</button>`;
       const childLabel = Number(row.childCount) > 0 ? `${row.childCount} ›` : '下级 ›';
       const children = row.hasChildren ? button('children', escape(childLabel), row.id, '进入' + name + '并查看下属地点') : '';
@@ -143,12 +146,16 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     }
   }
   function render(host) {
-    if (!host || (page && host.firstElementChild && rendered.get(host) === page)) return;
-    rendered.set(host, page);
+    if (!host) return;
+    const previous=rendered.get(host), stamp=marksRevision?.();
+    if (page && host.firstElementChild && previous?.page===page && previous.stamp===stamp) return;
+    const oldList=page && previous?.page===page ? host.querySelector('.lj-related-page-list') : null;
+    const scroll=oldList ? scrollArea(oldList).scrollTop : view?.scroll;
+    rendered.set(host, {page,stamp});
     host.innerHTML = markup();
     const list = host.querySelector('.lj-related-page-list');
     fitSidebar(host, list);
-    if (list) scrollArea(list).scrollTop = view.scroll;
+    if (list) scrollArea(list).scrollTop = scroll || 0;
   }
   return { select, render, act, showOwnChildren, hasOwnChildren: () => hasOwnChildren,
     destroy() { ++sequence; subject = null; sidebarResize?.disconnect(); } };

@@ -1,6 +1,6 @@
 import { boardCoordinateLabel, sheetId } from '../src/board-coordinates.js';
 import {readingAction} from '../src/place-reading.js';
-import { placeMarkIcon } from '../src/favorite-star.js';
+import { placeHeading } from './place-heading.js';
 import { createMapRenderer } from '../src/map-renderer.js';
 import { createRelatedPanel } from './related-panel.js';
 import { createPlaceSummary } from './place-summary.js';
@@ -212,7 +212,7 @@ export function mountMap(ui, initialState = ui.state) {
       if (!board && node.kind === 'country') return '';
       return `<button type="button" data-admin-target="${esc(node.id)}" data-map-path="${esc(JSON.stringify(ids))}" data-lj-map="choose" data-map-entity="${esc(node.id)}">${esc(node.name || node.label || node.nameJa)}</button>`;
     });
-    return `<span>${esc(entity.displayType || entity.type || '地点')}</span>${links ? '<span> · </span>' + links : ''}`;
+    return links;
   }
   const summarize = createPlaceSummary(ui), summary = entity => summarize(entity).text;
   function proseButtonState(entity) {
@@ -609,6 +609,12 @@ export function mountMap(ui, initialState = ui.state) {
     favoriteIds: () => effectiveFavoritePlaceIds(bridge.store.read().livingJapanSettings, bridge.session?.engine?.data),
     summary: row => summarize(row, {selected:true}).text,
     mapListType: row => row.displayType || row.type || '',
+    marksRevision: () => bridge.viewRevision,
+    placeMarks: () => {
+      const data=bridge.session.engine.data, ids=new Set(effectiveFavoritePlaceIds(bridge.store.read().livingJapanSettings,data));
+      const index=bridge.placeReadingIndex;
+      return row=>({favorite:isFavoritePlace(row,ids,data),hasContent:index.hasIndependentContent(row)});
+    },
     escape: esc,
     redraw: () => { if (!dead) { renderRelated(); renderSummary(); splitter?.refresh(); } }, onError: error => ui.notify(error.message, 'error')
   });
@@ -672,8 +678,9 @@ export function mountMap(ui, initialState = ui.state) {
     }
     $$('[data-map-title]').forEach(node => {
       node.classList.toggle('lj-title-favorite', Boolean(favorite));
-      node.textContent = name;
-      if(entity)node.insertAdjacentHTML('afterbegin', readingTypeTag(entity)+placeMarkIcon(favorite,bridge.placeReadingIndex.hasIndependentContent(entity)));
+      node.classList.toggle('lj-place-heading',Boolean(entity));
+      if(entity)node.innerHTML=placeHeading(entity.displayType || entity.type || '地点',name,favorite,bridge.placeReadingIndex.hasIndependentContent(entity));
+      else node.textContent=name;
       node.classList.toggle('is-placeholder-title', !entity);
       node.title = entity ? `${name} · 双击追加名称` : '点击地图上的地点或输入关键词搜索';
     });
@@ -740,10 +747,6 @@ export function mountMap(ui, initialState = ui.state) {
     const regions = Object.entries(regionCounts).filter(([, count]) => count > 0).sort(([left], [right]) => left.localeCompare(right));
     return [`已搜到 ${found}`, ...regions.map(([code, count]) => `${code === '00' ? '其他' : (labels.get(code) || code).replace(/[都府县県]$/, '')}${count}`)].join(' · ');
   }
-  function readingTypeTag(entity) {
-    const type=entity?.displayType || entity?.type;
-    return type ? `<i class="lj-reading-type" title="${esc(type)}">${esc(type)}</i>` : '';
-  }
   function renderSearchRows(host, list, items, page, empty) {
     const key = `${searchEpoch}:${page}`;
     let rendered = renderedSearchRows.get(host);
@@ -768,8 +771,8 @@ export function mountMap(ui, initialState = ui.state) {
       }
       if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
       const name = row.querySelector('b'), meta = row.querySelector('.lj-place-summary'), number = row.querySelector('.lj-search-number');
-      const mark=placeMarkIcon(isFavoritePlace(item.entity,favoriteIds,ui.engine.data),indexOfReading.hasIndependentContent(item.entity));
-      const title=readingTypeTag(item.entity)+mark+esc(item.name);
+      name.classList.add('lj-place-heading');
+      const title=placeHeading(item.type,item.name,isFavoritePlace(item.entity,favoriteIds,ui.engine.data),indexOfReading.hasIndependentContent(item.entity));
       if (name.dataset.readingTitle!==title) { name.innerHTML=title; name.dataset.readingTitle=title; }
       if (meta.textContent !== item.metaText) meta.textContent = item.metaText;
       if (number.textContent !== String(index + 1)) number.textContent = String(index + 1);

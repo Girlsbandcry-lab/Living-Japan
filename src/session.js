@@ -102,7 +102,11 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     if (baselineChanged || sharedChanged) refreshCaches(true);
     return Boolean(baselineChanged || sharedChanged);
   }
-  async function prepareGenerationBodies(chat, selectedSettings, options) {
+  async function prepareGenerationBodies(chat, selectedSettings, options, plannedIds) {
+    if (plannedIds) {
+      if (plannedIds.length) await ensureBodies(plannedIds);
+      return;
+    }
     if (textResources && (!textResources.isGenerationReady || !textResources.isGenerationReady())) await prepareText('ensureAllBodies');
     if (!engine.data.packages.some(item => item.sharedBodyRef || item.authorBodyRef)) return;
     const plan = engine.runEngine(chat, selectedSettings, {...options, placeExclusiveEntries: store.read()?.[PLACE_EXCLUSIVE_STORAGE_KEY], planBodies:true});
@@ -150,11 +154,11 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     await store.update(()=>candidate,{expectedRevision:before.revision});refreshCaches(true);return clone(textOverrides);
   }
 
-  async function preparePlaceRequest(requestType, selectedSettings = settings, chat = messages(), peerPlaceSelectionCache = {}) {
-    if (!prepareUserData?.prepareRequest) return {};
-    const prepared = await prepareUserData.prepareRequest(chat, selectedSettings, { engine, requestType, peerPlaceSelectionCache });
+  async function preparePlaceRequest(requestType, selectedSettings = settings, chat = messages(), peerPlaceSelectionCache = {}, focus = {}) {
+    if (!prepareUserData?.prepareRequest) return focus.focusPlaceId ? {directPlaceIds:[focus.focusPlaceId]} : {};
+    const prepared = await prepareUserData.prepareRequest(chat, selectedSettings, { engine, requestType, peerPlaceSelectionCache, ...focus });
     if (prepared.changed) refreshCaches(true);
-    return { directPlaceIds: prepared.directPlaceIds, placeMatchDiagnostics: prepared.placeMatchDiagnostics, livingExpansion: prepared.livingExpansion };
+    return { directPlaceIds: prepared.directPlaceIds, placeMatchDiagnostics: prepared.placeMatchDiagnostics, livingExpansion: prepared.livingExpansion, ...(prepared.focusPlace ? {focusPlace:prepared.focusPlace} : {}) };
   }
 
   async function handleGeneration(type = 'normal', options = {}, dryRun = false) {
@@ -279,15 +283,43 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     notify('chat-changed');
   }
 
-  async function previewCurrent(settingsOverride, { calendarTrial } = {}) {
+  const calendarPlans = new WeakMap();
+  const calendarLocations = new WeakMap();
+  async function previewCurrent(settingsOverride, { calendarTrial, calendarContext } = {}) {
     if (calendarTrial) {
+      let job = calendarPlans.get(calendarTrial);
+      if (!job) {
+        const selectedSettings = engine.normalizeSettings(settingsOverride || settings);
+        const chat = [{is_user:false, mes:calendarTrial.text}];
+        const saved=store.read(),scope=calendarTrial.scope;
+        let spatial=scope && calendarLocations.get(scope);
+        if(scope && (!spatial || spatial.engine!==engine || spatial.revision!==saved.revision || spatial.settings!==settingsOverride)){
+          spatial={engine,revision:saved.revision,settings:settingsOverride};
+          calendarLocations.set(scope,spatial);
+        }
+        const peerPlaceSelectionCache = {};
+        const places = await preparePlaceRequest('preview',selectedSettings,chat,peerPlaceSelectionCache,{focusPlaceId:calendarTrial.placeId,calendarLocation:spatial});
+        const options = {...places,requestType:'preview',textOverrides,placeExclusiveEntries:saved?.[PLACE_EXCLUSIVE_STORAGE_KEY],
+          parentStationSelectionCache:{},interestSelectionCache:{},peerPlaceSelectionCache};
+        const plan = engine.runEngine(chat,selectedSettings,{...options,planBodies:true,calendarPlan:true});
+        job = {chat,selectedSettings,options,plan};
+        calendarPlans.set(calendarTrial,job);
+      }
+      if (!calendarTrial.includeBodies) return job.plan;
+      await prepareGenerationBodies(job.chat,job.selectedSettings,job.options,job.plan.packageIds);
+      return engine.runEngine(job.chat,job.selectedSettings,job.options);
+    }
+    if (calendarContext) {
       const selectedSettings = engine.normalizeSettings(settingsOverride || settings);
-      const placeId = calendarTrial.placeId;
-      return engine.runEngine([{ is_user: false, mes: calendarTrial.text }], selectedSettings, {
-        requestType: 'preview', directPlaceIds: placeId ? [placeId] : [], textOverrides,
-        placeExclusiveEntries: store.read()?.[PLACE_EXCLUSIVE_STORAGE_KEY],
-        parentStationSelectionCache: {}, interestSelectionCache: {}, peerPlaceSelectionCache: {},
-      });
+      const chat = messages();
+      const composer = globalThis.document?.getElementById('send_textarea');
+      if (!composer?.readOnly && !selectedSettings.skipUserLocationInput && composer?.value?.trim()) chat.push({is_user:true,mes:composer.value.trim()});
+      const entries = engine.collectChannelEntries(chat,'TN',selectedSettings.historyDepth,'preview',selectedSettings)
+        .map(entry=>({...entry,text:engine.maskTrafficDurationForTimeChannel(entry.text)}));
+      const timeline = entries[0]?.source==='current_user' ? engine.plannedStoryTime?.(entries) : null;
+      const state = (timeline?.anchor || engine.resolveTimeStateDetailed(entries)).state;
+      const places = chat.length && selectedSettings.masterEnabled!==false ? await preparePlaceRequest('preview',selectedSettings,chat,{},{matchOnly:true}) : {};
+      return {restoredStoryState:state,placeMatch:places.placeMatchDiagnostics,focusPlace:places.focusPlace};
     }
     // LJ-PREVIEW-SNAPSHOT-20261103: one chat input, and an obsolete trial cannot publish a record.
     const serial = ++previewSerial;
