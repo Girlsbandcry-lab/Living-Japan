@@ -163,8 +163,7 @@ body[data-layout] [data-map-path]{max-width:100%;white-space:normal;overflow-wra
 .lj-row .lj-enter,.lj-button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:var(--lj-action-size);padding:4px 8px;gap:5px;border:1px solid var(--control-line)!important;border-radius:4px;background:transparent;font-size:var(--lj-action-font);line-height:1.3;white-space:normal}
 .lj-button.primary{color:var(--accent);background:var(--soft);border-color:var(--accent)!important;font-weight:600}.lj-button:disabled{opacity:.45;cursor:default}
 .lj-namebutton{flex:1;min-width:0;padding:4px 0;min-height:34px}.lj-arrow{width:var(--lj-mini-size);height:var(--lj-mini-size);min-height:var(--lj-mini-size);flex:none;padding:0;font-size:12px;line-height:1.35;text-align:center!important}
-.lj-favorite-star{width:15px;height:15px;flex:none;fill:transparent;stroke:var(--muted);stroke-width:.16}
-.lj-favorite-star.lj-map-pick-favorite{stroke-width:.18}
+.lj-favorite-star{width:15px;height:15px;flex:none;fill:transparent;stroke:var(--muted);stroke-width:.16;paint-order:stroke fill;stroke-linejoin:round}
 .lj-place-favorite{flex:none;gap:4px}
 .lj-place-favorite.compact:not(.is-favorite){background:transparent;border-color:transparent}
 .lj-place-favorite.compact:not(.is-favorite):hover{background:var(--hover);border-color:var(--control-line)}
@@ -584,8 +583,7 @@ button.lj-map-pick-title:hover { color: var(--lj-map-overlay-focus); }
 }
 .lj-map-pick-icon-wrap{position:relative;display:inline-block;flex:none;width:26px;height:26px;margin-inline-start:4px}
 .lj-map-pick-icon{display:block;width:26px;height:26px}
-.lj-map-pick-icon-wrap>.lj-place-medal{position:absolute;right:calc(86% - 6px);left:auto;top:calc(14% - 6px);bottom:auto;width:12px;height:12px;margin:0}
-.lj-map-pick-icon-wrap>.lj-place-medal[data-place-mark="both"]{width:18.4px}
+.lj-map-pick-icon-wrap>.lj-place-medal{position:absolute;right:calc(86% - 7.5px);left:auto;top:calc(14% - 7.5px);bottom:auto;width:15.5px;height:15.5px;margin:0}
 .lj-map-pick-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 1px; }
 .lj-map-pick-name {
   display: -webkit-box;
@@ -603,12 +601,12 @@ button.lj-map-pick-title:hover { color: var(--lj-map-overlay-focus); }
   overflow-wrap: anywhere;
 }
 .lj-map-pick-favorite {
-  fill: #F6B728;
-  stroke: #7C4D08;
-  stroke-width: .13;
+  fill: #F7B928;
+  stroke: #9A5B08;
+  stroke-width: .22;
   stroke-linejoin: round;
 }
-body[data-theme="night"] .lj-map-pick-favorite { fill: #FFD147; stroke: #4A2C02; }
+body[data-theme="night"] .lj-map-pick-favorite { fill: #FFD84D; stroke: #C87D12; stroke-width: .22; }
 .lj-map-pick-body {
   flex: none;
   padding: 1px 4px;
@@ -803,7 +801,7 @@ body[data-layout="desktop"] .lj-search-selected-bar{display:flex;align-items:cen
 body[data-layout="desktop"] .lj-search-selected-bar b{color:var(--ink)}
 body[data-layout="desktop"] .lj-search-selected-bar button{border:0;background:transparent;color:var(--accent);font-size:12px;font-weight:600;padding:0}
 body[data-layout="desktop"] .map-search-row7{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--line)}
-body[data-layout="desktop"] .map-search-name7{padding:2px 0;text-align:left}
+body[data-layout="desktop"] .map-search-name7{padding:2px 0 2px 5px;text-align:left}
 body[data-layout="desktop"] .map-search-name7 b{display:block;font-size:13.5px;line-height:1.35}
 body[data-layout="desktop"] .map-search-name7 small{font-size:11.5px;color:var(--muted);line-height:1.35}
 body[data-layout="desktop"] .map-search-actions7{display:flex;align-items:center;gap:4px}
@@ -819,11 +817,12 @@ body[data-layout="desktop"] #work7.side-off #ljMapRouteTools.is-route-idle .lj-r
 .fav7 button.is-empty-fav,.map .fav button.is-empty-fav{color:var(--muted);border-style:dashed}
 
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed .place-head{padding:6px 10px 4px;border-bottom:0}
-body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed .place-mainline{display:grid;grid-template-columns:minmax(0,1fr) var(--lj-icon-size);gap:0 6px;align-items:center}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed .place-mainline{display:grid;grid-template-columns:minmax(0,1fr) var(--lj-icon-size) var(--lj-icon-size);gap:0 6px;align-items:center}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed .place-copy,
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed .place-ident{display:contents}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mainPlaceName{grid-area:1/1;display:flex;align-items:center;min-width:0;min-height:26px;margin:0;padding:0;font-size:17px;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
-body:is([data-layout="portrait"],[data-layout="mobile"]) #mainPlaceLocate{grid-area:1/2;align-self:center;margin:0}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed .lj-focus-favorite{grid-area:1/2}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #mainPlaceLocate{grid-area:1/3;align-self:center;margin:0}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mainPlaceKind{grid-area:2/1/3/-1;display:block;font-size:12px;line-height:1.4;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mainPlaceIntro{grid-area:3/1/4/-1;margin:2px 0 0;font-size:12px;line-height:1.4}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed .lj-place-actions{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr) auto;gap:5px;padding:3px 10px 4px}
@@ -848,7 +847,7 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-map-search-results 
   padding:3px 6px 3px 8px;
   border-bottom:1px solid var(--line);
 }
-body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-compact-search-row .search-result-name{padding:2px 0!important;min-width:0}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-compact-search-row .search-result-name{padding:2px 0 2px 5px!important;min-width:0}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-compact-search-row .search-result-name b{font-size:13.5px!important;line-height:1.25!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-compact-search-row .search-result-name span{display:block!important;-webkit-line-clamp:1!important;line-clamp:1!important;margin-top:1px!important;font-size:11px!important;line-height:1.25!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-inline-search-actions{display:flex;align-items:center;gap:3px;flex:none}
@@ -1676,6 +1675,22 @@ body[data-layout="desktop"] #mapCompact7 .map-compact-title{
   flex:1;
   min-width:0;
 }
+body[data-layout="desktop"] #mapCompact7 .map-compact-head :is(.current-map-locate7,.lj-search-pin){margin-inline-start:0}
+body[data-layout] button.lj-focus-favorite{
+  box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:var(--lj-icon-size);height:var(--lj-icon-size);min-width:var(--lj-icon-size);min-height:var(--lj-icon-size);
+  padding:5px;border:1px solid var(--control-line)!important;border-radius:5px;background:transparent;color:var(--ink);
+}
+body[data-layout] button.lj-focus-favorite>svg{position:static;inset:auto;width:17px;height:17px;margin:0;flex:none}
+body[data-layout] button.lj-focus-favorite:not(:disabled):hover{background:color-mix(in srgb,#F7B928 10%,var(--panel))}
+body[data-layout] button.lj-focus-favorite.has-content:not(.is-favorite){
+  border-color:color-mix(in srgb,#D4382D 38%,var(--control-line))!important;background:color-mix(in srgb,#D4382D 8%,var(--panel));
+}
+body[data-layout] button.lj-focus-favorite.is-favorite{
+  border-color:color-mix(in srgb,#D48A15 55%,var(--control-line))!important;background:color-mix(in srgb,#F7B928 15%,var(--panel));
+}
+body[data-layout] button.lj-focus-favorite:disabled{opacity:.42}
+body[data-layout] button.lj-focus-favorite:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 body[data-layout="desktop"] #mapCompact7 .map-compact-title strong{
   font-size:15.5px!important;
   font-weight:720!important;
@@ -1778,12 +1793,16 @@ body[data-layout="mobile"] #placeDock .dock-route-actions .btn{
   padding:3px 7px!important;
 }
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock .dock-head{
-  display:flex!important;
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) auto var(--lj-icon-size) var(--lj-icon-size) auto;
   align-items:center!important;
   gap:5px!important;
   min-height:38px;
   padding:4px 8px!important;
   border-bottom:1px solid color-mix(in srgb,var(--line) 75%,transparent);
+}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock .dock-head:has([data-dock-hud][hidden]){
+  grid-template-columns:minmax(0,1fr) var(--lj-icon-size) var(--lj-icon-size) auto;
 }
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] .dock-head{
   border-bottom:0;
@@ -3958,18 +3977,26 @@ body[data-layout] .lj-cross-jump-btn:hover:not(:disabled) {
   color: var(--copper, #b5582a) !important;
 }
 
-/* 13C. Desktop Region 3-Column Proportions & Admin Tree Capping Indicators */
+/* LJ-R9-REGION-SCALE — 地区工作台的栏宽、行距与操作尺寸 */
+body[data-layout="desktop"] #ljLocationsPage .loc10-pagehead {
+  height: 48px !important;
+}
+body[data-layout="desktop"] #ljLocationsPage .loc10-pagetitle strong {
+  font-size: 18px !important;
+}
 body[data-layout="desktop"] #ljLocationsPage .loc10-columns {
-  grid-template-columns: 196px minmax(280px, 0.94fr) minmax(380px, 1.12fr) !important;
+  height: calc(100% - 48px) !important;
+  grid-template-columns: 224px minmax(300px, 0.96fr) minmax(390px, 1.12fr) !important;
 }
 @media (max-width: 1120px) {
   body[data-layout="desktop"] #ljLocationsPage .loc10-columns {
-    grid-template-columns: 176px minmax(240px, 0.92fr) minmax(340px, 1.08fr) !important;
+    grid-template-columns: 204px minmax(256px, 0.94fr) minmax(340px, 1.08fr) !important;
   }
 }
 body[data-layout="desktop"] #ljLocationsPage #loc10AdminHead {
-  height: 38px !important;
-  min-height: 38px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  max-height: 42px !important;
   padding: 0 12px !important;
   display: flex !important;
   align-items: center !important;
@@ -3977,12 +4004,105 @@ body[data-layout="desktop"] #ljLocationsPage #loc10AdminHead {
   gap: 6px;
 }
 body[data-layout="desktop"] #ljLocationsPage #loc10AdminHead b {
-  font-size: 13.5px;
+  font-size: 14px;
+  white-space: nowrap;
   color: var(--ink);
 }
 body[data-layout="desktop"] #ljLocationsPage #loc10AdminHead small {
   font-size: 11px;
   color: var(--muted);
+}
+body[data-layout] :is(#ljLocationsPage, [data-page-root="region"])
+  :is(.loc10-pagehead, .region-search) :is(.loc10-search, .search, .lj-modified-filter, .modified-filter, .lj-browse-add, #openRegionDrawer) {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 10px !important;
+  font-size: 13px !important;
+}
+body[data-layout] :is(#ljLocationsPage, [data-page-root="region"]) :is(#loc10Search, #regionSearch) {
+  font-size: 13px !important;
+}
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-crumb-link { font-size: 13.5px; }
+#ljLocationsPage .loc10-tree .lj-row { min-height: 40px; }
+#ljLocationsPage .loc10-tree .lj-name { font-size: 14px; }
+#ljLocationsPage .loc10-tree .lj-tree-count { font-size: 12px; }
+#ljLocationsPage .loc10-tree .lj-tree-subtag { height: 19px; font-size: 11px !important; }
+
+:is(#ljLocationsPage #loc10List, [data-page-root="region"] #regionList) > .lj-row {
+  min-height: 56px;
+  padding: 9px 12px;
+  gap: 9px;
+}
+:is(#ljLocationsPage #loc10List, [data-page-root="region"] #regionList) > .lj-row :is(.lj-row-head, .lj-name) {
+  font-size: 15px;
+  line-height: 1.42;
+}
+:is(#ljLocationsPage #loc10List, [data-page-root="region"] #regionList) > .lj-row .lj-place-chip {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+:is(#ljLocationsPage #loc10List, [data-page-root="region"] #regionList) > .lj-row .lj-list-chip.is-marked {
+  margin-inline-end: 15px;
+}
+:is(#ljLocationsPage #loc10List, [data-page-root="region"] #regionList) > .lj-row .lj-chip-end > .lj-place-medal {
+  width: 14.5px;
+  height: 14.5px;
+}
+:is(#ljLocationsPage #loc10List, [data-page-root="region"] #regionList) > .lj-row .lj-row-badge {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11.5px;
+}
+:is(#ljLocationsPage #loc10List, [data-page-root="region"] #regionList) > .lj-row .lj-meta {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-place-favorite.compact {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 6px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--control-line) 55%, transparent);
+  background: color-mix(in srgb, var(--surface-alt) 42%, transparent);
+}
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-place-favorite.compact.is-favorite {
+  background: color-mix(in srgb, #F7B928 16%, var(--panel));
+  border-color: color-mix(in srgb, #D48A15 55%, var(--control-line)) !important;
+}
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-place-favorite.compact > svg {
+  width: 20px;
+  height: 20px;
+}
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-row .lj-drill-down-btn,
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-detail-actions > .lj-button {
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 10px !important;
+  font-size: 13px !important;
+}
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-row .lj-drill-down-btn { padding: 0 12px !important; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-detail-actions { gap: 7px; margin-top: 10px; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-detail-actions .lj-favorite-star { width: 17px; height: 17px; }
+
+#ljLocationsPage #loc10DetailKind { font-size: 12.5px; }
+[data-page-root="region"] .lj-mobile-detail-head h3 { font-size: 17.5px; }
+[data-page-root="region"] .lj-mobile-detail-head .lj-cat-tag { height: 20px; padding: 0 6px; font-size: 11.5px; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-solid-washi-detail { padding: 12px 16px 20px; gap: 11px; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-detail-path { font-size: 13px; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-detail-meta-strip { font-size: 12.5px; line-height: 1.55; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-detail-summary { padding: 9px 12px; font-size: 13.5px; line-height: 1.65; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-detail-card-head { padding: 8px 12px; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-detail-card-title strong { font-size: 13.5px; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-detail-card-title > small.lj-meta { font-size: 12px; }
+:is(#ljLocationsPage, [data-page-root="region"]) :is(.lj-detail-card-empty, .lj-detail-bind-name) { font-size: 13px; }
+:is(#ljLocationsPage, [data-page-root="region"]) .lj-mini-act {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 10px !important;
+  font-size: 12.5px !important;
 }
 .lj-tree-subtag {
   flex: none;
@@ -4075,13 +4195,13 @@ body[data-layout="desktop"] #ljLocationsPage .loc10-detailpane {
 body[data-layout="desktop"] #ljLocationsPage #loc10DetailHead {
   flex: none;
   min-height: 44px;
-  padding: 8px 14px !important;
+  padding: 10px 16px !important;
   background: var(--surface-alt);
   border-bottom: 1px solid var(--line);
 }
 body[data-layout="desktop"] #ljLocationsPage #loc10DetailHead h2 {
   font-family: var(--lj-font-display, Georgia, serif) !important;
-  font-size: 17.5px !important;
+  font-size: 20px !important;
   line-height: 1.35 !important;
 }
 body[data-layout="desktop"] #ljLocationsPage #loc10DetailBody {
@@ -4103,7 +4223,6 @@ body[data-layout="desktop"] #ljLocationsPage #loc10DetailBody {
 }
 body:is([data-layout="portrait"], [data-layout="mobile"]) #regionList > .lj-solid-washi-detail {
   margin: 0;
-  padding: 10px 12px 14px;
   border-bottom: 1px solid var(--line);
   border-left: 3px solid var(--accent);
   background: color-mix(in srgb, var(--surface-alt) 35%, var(--panel)) !important;
@@ -4440,9 +4559,9 @@ body:is([data-layout="portrait"], [data-layout="mobile"]) #regionCrumb {
   overflow: hidden !important;
 }
 body[data-layout="desktop"] #ljLocationsPage #loc10ListHead {
-  height: 38px !important;
-  min-height: 38px !important;
-  max-height: 38px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  max-height: 42px !important;
   padding: 0 10px !important;
 }
 body[data-layout] :is(#loc10ListHead, #regionCrumb) > .lj-crumb-strip {
@@ -4455,11 +4574,11 @@ body[data-layout] :is(#loc10ListHead, #regionCrumb) > .lj-region-head-tools {
   display: inline-flex !important;
   align-items: center !important;
 }
-body[data-layout] :is(#loc10ListHead, #regionCrumb) .lj-bulk-trigger {
-  min-height: 25px !important;
-  height: 25px !important;
-  padding: 0 8px !important;
-  font-size: 11.5px !important;
+body[data-layout] :is(#ljLocationsPage, [data-page-root="region"]) .lj-bulk-trigger {
+  min-height: 30px !important;
+  height: 30px !important;
+  padding: 0 10px !important;
+  font-size: 12.5px !important;
   white-space: nowrap !important;
 }
 body[data-layout="desktop"] #ljLocationsPage .loc10-detailpane:has(.lj-place-editor) > #loc10DetailHead {
@@ -4541,7 +4660,6 @@ body[data-layout="mobile"] :is(#mapFeed .lj-place-actions,#dockActions)>button {
 body[data-layout="desktop"] .v7 #work7 .fav7 button>.lj-fav-label,
 body[data-layout="portrait"] .map .fav button>.lj-fav-label {width:22px!important;max-width:none!important;text-align:center;line-height:22px!important}
 
-.lj-title-favorite>.lj-favorite-star{display:inline-block;width:14px;height:14px;vertical-align:middle;margin-inline-start:.35em}
 body:is([data-layout="mobile"],[data-layout="portrait"]) .map :is(.fav,.search-float>.search,.level,.zoom) {background:var(--lj-solid-map-panel)!important}
 body[data-layout="desktop"] #work7:has(.lj-board-viewport) .zoom7 {transition:none!important}
 

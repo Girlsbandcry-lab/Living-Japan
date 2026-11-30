@@ -52,8 +52,8 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
   function select(entity, version) {
     if ((entity?.id || null) === (subject?.id || null) && version === revision) return;
     const changed = entity?.id !== subject?.id;
-    subject = entity; revision = version; page = null; initialFailure = false; ++sequence;
-    if (changed || !view) { stack = []; view = blank(); hasOwnChildren = false; }
+    subject = entity; revision = version; initialFailure = false; ++sequence;
+    if (changed || !view) { page = null; stack = []; view = blank(); hasOwnChildren = false; }
     if (entity) void load();
   }
   function showOwnChildren() {
@@ -89,6 +89,10 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     return head + `<div class="lj-related-page-list" role="list" aria-label="${escape(title)}">${rows}</div>`;
   }
   function scrollArea(list) {
+    if (list?.scrollHeight > list.clientHeight) {
+      const overflow = list.ownerDocument.defaultView.getComputedStyle(list).overflowY;
+      if (overflow === 'auto' || overflow === 'scroll') return list;
+    }
     const outer = list?.closest?.('#mapFeed, .lj-full-detail, .lj-dock-scroll');
     if (outer) {
       const ov = outer.ownerDocument?.defaultView?.getComputedStyle?.(outer)?.overflowY;
@@ -149,9 +153,9 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     if (!host) return;
     const previous=rendered.get(host), stamp=marksRevision?.();
     if (page && host.firstElementChild && previous?.page===page && previous.stamp===stamp) return;
-    const oldList=page && previous?.page===page ? host.querySelector('.lj-related-page-list') : null;
+    const oldList=page && previous?.view===view ? host.querySelector('.lj-related-page-list') : null;
     const scroll=oldList ? scrollArea(oldList).scrollTop : view?.scroll;
-    rendered.set(host, {page,stamp});
+    rendered.set(host, {page,view,stamp});
     host.innerHTML = markup();
     const list = host.querySelector('.lj-related-page-list');
     fitSidebar(host, list);

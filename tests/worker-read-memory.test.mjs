@@ -1,3 +1,4 @@
+import { deferred } from './helpers/deferred.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createWorkerReadMemory } from '../src/worker-read-memory.js';
@@ -5,7 +6,7 @@ import { createWorkerReadMemory } from '../src/worker-read-memory.js';
 // The browser stores cloned values under compound keys and commits each write transaction together.
 function installMemoryDatabase(t) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
-  let records = new Map(), keyPath, nextWrite = Promise.withResolvers();
+  let records = new Map(), keyPath, nextWrite = deferred();
   const connection = {
     close() {},
     createObjectStore(_name, options) { keyPath = options.keyPath; },
@@ -25,7 +26,7 @@ function installMemoryDatabase(t) {
         if (mode === 'readwrite') {
           records = contents;
           nextWrite.resolve();
-          nextWrite = Promise.withResolvers();
+          nextWrite = deferred();
         }
         transaction.oncomplete();
       });

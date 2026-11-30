@@ -2,17 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createSearchResultItem} from '../src/search-result.js';
-import {searchHeading,searchMetadata} from '../ui/place-heading.js';
+import {searchNumber,searchMetadata} from '../ui/place-heading.js';
 import {createRelatedPanel} from '../ui/related-panel.js';
 
 const shop={id:'test-cafe',name:'店名很长的机场点心铺',displayType:'甜甜圈与华夫饼连锁店',adminNodes:[{id:'admin:jp',name:'日本'},{id:'ward',name:'大田区'}]};
 test('a search row displays the whole category once and keeps its administrative subtitle',()=>{
-  const item=createSearchResultItem(shop),title=searchHeading(item.name,true,true),meta=searchMetadata(item.type,item.metaText);
+  const item=createSearchResultItem(shop),title=item.name,meta=searchMetadata(item.type,item.metaText);
   assert.equal(item.metaText,'大田区');
   assert.equal(createSearchResultItem({...shop,adminNodes:[]}).metaText,'');
   assert.equal((title+meta).split(item.type).length,2);
   assert.ok(meta.indexOf(item.type)<meta.indexOf('大田区'));
-  assert.ok(title.indexOf('data-place-mark="both"')<title.indexOf(item.name));
+  assert.equal(title, shop.name);
+  assert.match(searchNumber(12,true,true), /^<span>12<\/span><svg[^>]*data-place-mark="both"/);
 });
 test('the related list correctly projects all three marks while keeping its navigation and append actions',async()=>{
   const rows=['favorite','content','both','none'].map((type,i)=>({...shop,id:type,name:shop.name+i}));

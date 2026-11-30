@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCatalog } from '../src/catalog.js';
-import { placeMarkGeometry, placeMarkIcon, placeMarkColors } from '../src/favorite-star.js';
+import { placeMarkGeometry, placeMarkIcon, placeMarkColors, placeMarkLayers } from '../src/favorite-star.js';
 import {readFile} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -13,16 +13,30 @@ test('画布实绘验证日夜骑边、筛选下父楼保持清晰、展开后�
   await promisify(execFile)(process.execPath,[fileURLToPath(new URL('./map-favorite-star.test.mjs',import.meta.url))]);
 });
 
-test('地图/自定义板共用左上单标、左书签右星与两套日夜细描边',async()=>{
- for(const [f,b] of [[true,false],[false,true],[true,true]]){
-  const mark=placeMarkGeometry(f,b,33,45,13);
-  assert.ok(Math.abs(33-mark.x-13*.72)<.001);assert.ok(Math.abs(45-mark.y-13*.72)<.001);
-  if(f&&b){assert.ok(mark.bookX<mark.x-mark.radius*1.5);assert.ok(mark.left<mark.bookX);assert.ok(placeMarkIcon(f,b).indexOf('lj-mark-book')<placeMarkIcon(f,b).indexOf('lj-mark-star'));}
-  else assert.equal(mark.bookX,mark.x);
- }
+test('三态共用方形章：夹页在星后，远景居中、近景骑边，夜间关闭底晕',async()=>{
  const css=await read('ui/place-reading.css');
- for(const pal of Object.values(placeMarkColors))for(const value of Object.values(pal))assert.ok(css.includes(value));
- assert.ok(css.includes('.lj-board-marker>.lj-place-medal{position:absolute;right:calc(86%'));
+ for(const [fav,body] of [[true,false],[false,true],[true,true]]){
+  for(const micro of [true,false]){
+   const layers=placeMarkLayers(fav,body,micro),svg=placeMarkIcon(fav,body,{micro});
+   assert.equal(layers.length,Number(fav)+Number(body));
+   assert.equal(svg.includes('lj-mark-fold'),body&&!micro);
+   if(fav&&body){
+    assert.deepEqual(layers.map(x=>x.kind),['book','star']);
+    assert.ok(layers[0].pts[0][1]>layers[0].pts[1][1],'书签上沿向左倾斜');
+    assert.ok(layers[1].sep && svg.includes('lj-mark-sep'));
+    assert.ok(svg.indexOf('lj-mark-book')<svg.indexOf('lj-mark-star'));
+   }
+  }
+  const far=placeMarkGeometry(fav,body,33,45,2,{centered:true}),near=placeMarkGeometry(fav,body,33,45,13);
+  assert.deepEqual([far.x,far.y,far.radius,far.micro],[33,45,4.35,true]);
+  assert.equal(near.micro,false);assert.equal(near.x,33-13*.74);assert.equal(near.y,45-13*.74);assert.equal(near.bookX,near.x);
+ }
+ for(const pal of Object.values(placeMarkColors))for(const value of Object.values(pal).filter(Boolean))assert.ok(css.includes(value));
+ assert.equal(placeMarkColors.night.markHalo,'');assert.match(css,/body\[data-theme="night"\] .lj-place-medal .lj-mark-halo\s*\{\s*display:\s*none/);
+ assert.ok(!css.includes('[data-place-mark="both"]'));
+ assert.match(css,/\.lj-board-marker>\.lj-place-medal\{[^}]*width:12\.5px;height:12\.5px/);
+ const runtime=await read('ui/runtime.css');
+ assert.match(runtime,/\.lj-map-pick-icon-wrap>\.lj-place-medal\{[^}]*width:15\.5px;height:15\.5px/);
  const src=await read('src/national-map.js');
  assert.ok(src.includes('drawCircleIcon(iconContext,entity,13,13,11.5'));
  assert.ok(src.includes("iconHost.insertAdjacentHTML('beforeend',placeMarkIcon(fav,content))"));

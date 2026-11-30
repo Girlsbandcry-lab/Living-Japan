@@ -1,7 +1,8 @@
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {focusHeading,focusMetadata,listHeading,searchHeading,searchMetadata} from '../ui/place-heading.js';
+import {focusHeading,focusMetadata,listHeading,searchNumber,searchMetadata,updateFocusFavorite} from '../ui/place-heading.js';
+import {effectiveFavoritePlaceIds,isFavoritePlace,toggleFavoriteInSettings} from '../src/place-favorites.js';
 import {createSearchResultItem} from '../src/search-result.js';
 import {mountMapSplitter} from '../ui/map-splitter.js';
 
@@ -9,20 +10,53 @@ const read=file=>readFile(new URL('../ui/'+file,import.meta.url),'utf8');
 const [mapSource,styles,layout]=await Promise.all(['map.js','place-reading.css','runtime.css'].map(read));
 const type='繁华街商业杂居大楼',name='川崎LA CITTADELLA',anchors='<button data-map-path="[]">川崎区</button>';
 
-test('the focus name precedes its medal; the entire type shares the path with clickable ancestors',()=>{
-  const title=focusHeading(name,true,true),path=focusMetadata({type},[],anchors);
-  assert.ok(title.startsWith(name));assert.doesNotMatch(title,/lj-place-chip/);
-  assert.match(title,/lj-title-medal.*data-place-mark="both"/);
-  assert.equal(focusHeading(name,false,false),name);
+test('the focus name is pure text; type and clickable ancestors remain together in the path',()=>{
+  const path=focusMetadata({type},[],anchors);
+  assert.equal(focusHeading(name),name);
+  assert.equal(focusHeading('店 <A>'),'店 &lt;A&gt;');
   assert.equal(path,'<span class="lj-place-chip">'+type+'</span><span aria-hidden="true"> · </span>'+anchors);
   assert.equal(focusMetadata({},[],anchors),anchors);
   assert.equal(focusMetadata({isAdministrative:true,type:'行政区'},[[{type:'行政区',name:'川崎市'}]],anchors),anchors);
-  assert.match(mapSource,/node\.innerHTML=focusHeading\(name,/);
+  assert.match(mapSource,/node\.innerHTML=focusHeading\(name\)/);
+  assert.match(mapSource,/classList\.toggle\('lj-title-favorite', Boolean\(favorite\)\)/);
 });
-test('all map searches put only the name and leading medal on the first line, and a full chip then location on the second',async()=>{
-  const heading=searchHeading(name,true,true),metadata=searchMetadata(type,'川崎区');
-  assert.doesNotMatch(heading,/lj-place-chip/);assert.ok(heading.endsWith(name));
-  assert.match(heading,/data-place-mark="both"/);
+test('the focus favorite button toggles each place without removing its own manuscript or other favorites',()=>{
+  const attrs=new Map(),classes=new Set();
+  const button={dataset:{},classList:{toggle:(k,v)=>v?classes.add(k):classes.delete(k)},setAttribute:(k,v)=>attrs.set(k,v)};
+  for(const e of [null,{id:'admin:jp'}]){
+    updateFocusFavorite(button,e,true,true);
+    assert.equal(button.disabled,true);assert.equal(attrs.get('aria-pressed'),'false');assert.match(button.innerHTML,/lj-favorite-star/);
+  }
+  const entity={id:'051XQ',name:'东京铁塔展望台'},data={defaultSettings:{builtinFavoritePlaceIds:[entity.id,'other']}};
+  const settings={};
+  for(const hasContent of [true,false]){
+    for(const starred of [true,false]){
+      assert.equal(isFavoritePlace(entity,effectiveFavoritePlaceIds(settings,data),data),starred);
+      updateFocusFavorite(button,entity,starred,hasContent);
+      const expected=starred?(hasContent?'both':'favorite'):(hasContent?'content':'none');
+      assert.equal(button.dataset.focusMark,expected);
+      assert.equal(classes.has('is-favorite'),starred);
+      assert.equal(button.disabled,false);assert.equal(attrs.get('aria-pressed'),String(starred));
+      assert.equal(button.title,(starred?'取消收藏':'收藏')+'「东京铁塔展望台」'+(hasContent?starred?'（含正文）':'（当前有正文）':''));
+      if(expected==='none')assert.match(button.innerHTML,/lj-favorite-star/);
+      else assert.ok(button.innerHTML.includes('data-place-mark="'+expected+'"'));
+      toggleFavoriteInSettings(settings,entity,data);
+      assert.ok(effectiveFavoritePlaceIds(settings,data).includes('other'));
+    }
+  }
+  assert.match(mapSource,/toggleFavoriteInSettings\(draft.livingJapanSettings,entity,ui.engine.data\)/);
+  assert.doesNotMatch(mapSource,/compactCard\.innerHTML/);
+});
+test('all map searches attach the mark to the number, keep the name clear and put the full chip and location on the second line',async()=>{
+  const metadata=searchMetadata(type,'川崎区');
+  for (const rank of [1,12]) {
+    assert.equal(searchNumber(rank,false,false),'<span>'+rank+'</span>');
+    for (const [favorite,content,state] of [[true,true,'both'],[false,true,'content'],[true,false,'favorite']]) {
+      const number=searchNumber(rank,favorite,content);
+      assert.ok(number.startsWith('<span>'+rank+'</span><svg'));
+      assert.ok(number.includes('data-place-mark="'+state+'"'));
+    }
+  }
   assert.match(metadata,/lj-place-chip.*繁华街商业杂居大楼.*lj-search-location.*川崎区/);
   for(const location of ['',type])assert.doesNotMatch(searchMetadata(type,location),/lj-search-location/);
   assert.equal(createSearchResultItem({name,displayType:type,adminNodes:[{name:type}]}).metaText,'');
@@ -31,16 +65,17 @@ test('all map searches put only the name and leading medal on the first line, an
     assert.match(template,/\.map\s*>\s*svg\s*\{[^}]*position:\s*absolute/);
   }
 });
-test('the directory and region chips attach to the last letter and reserve separate single or double medal space',()=>{
-  for(const [favorite,content,kind,w] of [[true,false,'favorite','single'],[false,true,'content','single'],[true,true,'both','both']]){
+test('directory and region chips attach one square emblem to their final letter for all three states',()=>{
+  for(const [favorite,content,kind] of [[true,false,'favorite'],[false,true,'content'],[true,true,'both']]){
     const html=listHeading(type,name,favorite,content);
-    assert.ok(html.includes('data-medal-width="'+w+'"'));
+    assert.doesNotMatch(html,/data-medal-width/);
     assert.match(html,new RegExp('lj-chip-end">楼<svg[^>]+data-place-mark="'+kind+'"'));
     assert.ok(html.indexOf(type.slice(0,-1))<html.indexOf(name));
   }
   assert.doesNotMatch(listHeading(type,name,false,false),/is-marked|data-place-mark/);
-  for(const n of [6,14,19])assert.match(styles,new RegExp('margin-inline-end:\\s*'+n+'px'));
-  assert.match(styles,/height:13\.5px/);
+  for(const n of [6,14])assert.match(styles,new RegExp('margin-inline-end:\\s*'+n+'px'));
+  assert.doesNotMatch(styles,/data-medal-width/);
+  assert.match(styles,/height:\s*14px/);
 });
 test('the manuscript switch is a direct member of the correct right-edge tools',()=>{
   assert.doesNotMatch(mapSource+styles,/data-reading-filter-host/);
@@ -51,17 +86,24 @@ test('the manuscript switch is a direct member of the correct right-edge tools',
   assert.match(layout,/top:calc\(var\(--lj-body-top\) \+ 241px\)/);
 });
 
-test('the recorded search medals each occupy their own name line in all twelve browser views',async()=>{
-  for(const layout of ['desktop','portrait','mobile'])for(const mode of ['normal','full'])for(const theme of ['day','night']){
+test('the recorded search medals retain their archived Round 8 position and ride on their numbered pins in Round 9',async()=>{
+  for(const round of ['round8','round9'])for(const layout of ['desktop','portrait','mobile'])for(const mode of ['normal','full'])for(const theme of ['day','night']){
     const scene=`8964-${layout}-${mode}-${theme}-search`;
-    const data=JSON.parse(await readFile(new URL(`../docs/轮次交接/assets/round8/${scene}.json`,import.meta.url),'utf8'));
+    const data=JSON.parse(await readFile(new URL(`../docs/轮次交接/assets/${round}/${scene}.json`,import.meta.url),'utf8'));
     assert.equal(data.installed_metro,'SDQ20261130.1',scene);
     assert.equal(data.search_complete,true,scene);
     const marked=data.rows.filter(row=>row.mark_rect);
     assert.ok(marked.length>1,scene);
-    assert.equal(new Set(marked.map(row=>row.mark_rect[1])).size,marked.length,scene);
+    assert.equal(new Set(marked.map(row=>round==='round9'?row.content_y:row.mark_rect[1])).size,marked.length,scene);
     for(const row of marked){
       const [x,y,width,height]=row.mark_rect,[charX,charY,,charHeight]=row.first_char,[hx,hy,hw,hh]=row.heading_rect;
+      if (round==='round9') {
+        const [left,top,w,h]=row.number_rect;
+        assert.deepEqual([width,height],[12,12],scene);
+        assert.ok(Math.abs((x+width/2-left)/w-.14)<.06 && Math.abs((y+height/2-top)/h-.14)<.06,scene);
+        assert.ok(row.number_centered && row.medal_visible && row.title_plain,scene);
+        continue;
+      }
       assert.ok(x>=hx-.15&&y>=hy-.15&&x+width<=hx+hw+.15&&y+height<=hy+hh+.15,scene+' '+row.id);
       assert.ok(Math.abs(charX-(x+width)-4)<=.2,scene+' '+row.id);
       assert.ok(Math.abs(y+height/2-(charY+charHeight/2))<=2.5,scene+' '+row.id);

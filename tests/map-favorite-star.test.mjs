@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 const extension = new URL('../', import.meta.url);
 const { createNationalMap } = await import(new URL('src/national-map.js', extension));
 const { capitalMapPalette } = await import(new URL('src/map-palette.js', extension));
+const { placeMarkGeometry,placeMarkLayers }=await import(new URL('src/favorite-star.js',extension));
 const css = await readFile(new URL('ui/runtime.css', extension), 'utf8');
 
 let path = [], marks = [], wideLabels = true;
@@ -22,7 +23,8 @@ const ctx = {
     states.push({ globalAlpha:this.globalAlpha, fillStyle: this.fillStyle, strokeStyle: this.strokeStyle, lineWidth: this.lineWidth, lineJoin: this.lineJoin });
   },
   restore() { Object.assign(this, states.pop()); },
-  setTransform() {}, clearRect() {}, fillRect() {}, setLineDash() {}, strokeText() {}, fillText() {},
+  setTransform() {}, clearRect() {}, fillRect() {}, setLineDash() {}, strokeText() {},
+  fillText(text,x,y) { marks.push({action:'text',text,x,y,path:[]}); },
   quadraticCurveTo() {}, scale() {}, translate() {}, rect() {}, clip() {}, drawImage() {},
 };
 const frames = new Map();
@@ -62,24 +64,31 @@ function verifyFoot(commands, theme, entity, arcRadius, kind, label) {
   const center = { x: entity.coordinates.x - view.center[0] + 400, y: entity.coordinates.y - view.center[1] + 250 };
   const isArc = mark => mark.path.length === 1 && mark.path[0].radius === arcRadius && distance(mark.path[0], center) < 0.01;
   const rim = commands.find(mark => mark.action === kind && isArc(mark) && !(entity === garden && arcRadius === 5 && mark.color === pal.land));
-  assert.ok(rim, label + ' 应绘制对应点位的圆');
-  const actualRim = arcRadius + (rim.width || 0) / 2;
-  const stars = commands.filter(mark => mark.action === 'fill' && mark.color === pal.favoriteFill && mark.path.length === 10);
-  assert.equal(stars.length, 2, label + ' 两个收藏地点应各有一颗星');
-  const star = stars.find(mark => distance(mark.path[0], center) < 32);
-  assert.ok(star, label + ' 应在该点的左上方绘制星');
-  const outline = commands.find(mark => mark.action === 'stroke' && mark.color === pal.favoriteStroke &&
-    mark.path.length === star.path.length && mark.path.every((point, index) => distance(point, star.path[index]) < 0.001));
-  assert.ok(outline?.width > 0 && outline.width <= 1.2 && outline.join === 'round', label + ' 金星应有统一圆角细边');
-  const midpoint = star.path.reduce((sum, p) => ({ x: sum.x + p.x / 10, y: sum.y + p.y / 10 }), { x: 0, y: 0 });
-  const size = distance(star.path[0], midpoint);
-  const dx=center.x-midpoint.x,dy=center.y-midpoint.y;
-  assert.ok(dx>0 && dy>0 && Math.abs(dx-dy)<.02,label+' 星心应骑在左上边沿');
-  assert.ok(Math.abs(dx-actualRim*.72)<.53,label+' 星心位置按外圈半径缩放');
-  assert.ok(star.path.some(point=>distance(point,center)<actualRim) && star.path.some(point=>distance(point,center)>actualRim),label+' 星脚骑边');
-  assert.ok(commands.some(mark=>mark.action==='stroke' && mark.color===pal.markHalo && mark.path.length===10),label+' 薄光晕隔开圆环');
-  cases.push({label,stroke:outline.color,rim:actualRim,starRadius:+size.toFixed(3),offset:[dx,dy]});
-  return size;
+  const centered = arcRadius===2;
+  if(centered)assert.ok(!rim,label+' 远景有标记点省去底色圆点');
+  else assert.ok(rim,label+' 车站和大点保留圆环');
+  const actualRim = arcRadius + (rim?.width || 0) / 2;
+  const dual=commands.some(m=>m.action==='fill'&&m.color===pal.bookFill&&distance(m.path[0],center)<30);
+  const geo=placeMarkGeometry(true,dual,center.x,center.y,actualRim,{centered});
+  const layers=placeMarkLayers(true,dual,geo.micro);
+  const match=(path,pts)=>path.length===pts.length&&pts.every(([x,y],i)=>Math.abs(path[i].x-(geo.x+x*geo.radius))<.002&&Math.abs(path[i].y-(geo.y+y*geo.radius))<.002);
+  const stars=commands.filter(mark=>mark.action==='fill'&&mark.color===pal.favoriteFill&&mark.path.length===10);
+  assert.equal(stars.length,2,label+' 每个标记有一颗金星');
+  for(const layer of layers){
+   const path=layer.pts,fill=layer.kind==='star'?pal.favoriteFill:pal.bookFill,stroke=layer.kind==='star'?pal.favoriteStroke:pal.bookStroke;
+   const shape=commands.findIndex(m=>m.action==='fill'&&m.color===fill&&match(m.path,path));
+   const border=commands.findIndex(m=>m.action==='stroke'&&m.color===stroke&&match(m.path,path));
+   assert.ok(shape>border&&border>=0,label+' 勋章按规定位置、形状先描外边再填色');
+   assert.equal(commands[border].width,geo.stroke);
+   const strokes=commands.filter(m=>m.action==='stroke'&&match(m.path,path)).map(m=>m.color);
+   const expectedStrokes=[pal.markHalo,layer.sep?pal.markSep:null,stroke].filter(Boolean);
+   assert.deepEqual(strokes,expectedStrokes,label+' 日间先画底晕、夜间完全省去底晕；组合金星含分隔线');
+   if(layer.fold)assert.ok(commands.some(m=>m.action==='stroke'&&m.color===pal.bookFold&&match(m.path,layer.fold)),label+' 近景夹页折线');
+  }
+  if(!pal.markHalo)assert.ok(!commands.some(m=>m.action==='stroke'&&m.color===capitalMapPalette('day').markHalo&&m.path.length>=7),label+' 夜间无底晕');
+  if(geo.micro&&dual)assert.ok(!commands.some(m=>m.action==='stroke'&&m.color===pal.bookFold&&distance(m.path[0],center)<15),label+' 远景省去细线');
+  cases.push({label,rim:actualRim,centered,micro:geo.micro,radius:geo.radius});
+  return geo.radius;
 }
 
 function overlayColor(name, night) {
@@ -101,7 +110,7 @@ function checkThemePalette() {
   const day = capitalMapPalette('day'), night = capitalMapPalette('night');
   assert.notEqual(night.favoriteStroke, day.favoriteStroke, '夜间边缘须能区别于白天深边');
   const [r, g, b] = colorChannels(night.favoriteStroke);
-  assert.ok(r>g && g>b && r<100,'夜间金星使用深琥珀细边');
+  assert.ok(r===200 && g===125 && b===18,'夜间金星使用暖琥珀外描边');
 }
 
 try {
@@ -178,6 +187,21 @@ try {
   commands=paint();
   assert.ok(nestedReads.includes(nested.id),'未单独画出的下级楼宇也按需读取标记成员');
   assert.ok(bookAt(commands,400,250),'孙成员没有独立绘出时由可见父楼代持书签');
+  const searchRows=Array.from({length:12},(_,i)=>({id:'store'+i,name:'店铺'+i,kind:'poi',coordinates:{x:270+i*50,y:450},regionCode:'13'}));
+  catalog.viewport=async()=>({entities:[],anchors:[]});
+  renderer.setPlaceMarks({favoriteIds:[searchRows[0].id,searchRows[9].id]});
+  renderer.setSearchResults(searchRows);await renderer.setView(view);
+  commands=paint();
+  for(const n of ['1','10']){
+    const number=commands.find(m=>m.action==='text'&&m.text===n);
+    assert.ok(number,'地图绘出编号'+n);
+    const pin=commands.find(m=>m.action==='fill'&&m.color===capitalMapPalette('night').searchPin&&m.path[0]?.radius===12&&distance(m.path[0],number)<.001);
+    assert.ok(pin,'编号仍居圆内中央');
+    const badge=placeMarkGeometry(true,false,number.x,number.y,12+1);
+    const pts=placeMarkLayers(true,false,badge.micro)[0].pts;
+    assert.ok(commands.some(m=>m.action==='fill'&&m.color===capitalMapPalette('night').favoriteFill&&m.path.length===10&&
+      pts.every(([x,y],i)=>distance(m.path[i],{x:badge.x+x*badge.radius,y:badge.y+y*badge.radius})<.001)),'编号用相同外圈商店坐标挂左上勋章');
+  }
   checkThemePalette();
   console.log(JSON.stringify({ renderer: 'national-map', cases, cancelFavorite: true, overlayThemeMatch: true }, null, 2));
 } finally {

@@ -1,3 +1,4 @@
+import { deferred } from './helpers/deferred.mjs';
 import assert from 'node:assert/strict';
 import { parseMaterialLeaves } from '../src/material-leaf-import.js';
 import { createTextSearchSession } from '../src/text-search-session.js';
@@ -44,7 +45,7 @@ test('LJ-043 切目录重扫，同目录不同顺序复用', async () => {
     onUpdate: ({type,result})=>{ if(type==='complete') complete.resolve(result); else if(type==='error') complete.reject(new Error(result.message)); },
   });
   const request = paths => {
-    complete = Promise.withResolvers();
+    complete = deferred();
     session.start('测试',{directoryPaths:paths});
     return complete.promise;
   };

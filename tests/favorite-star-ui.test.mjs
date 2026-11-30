@@ -8,7 +8,7 @@ test('收藏与未收藏按钮共用画布的十个顶点，切换内容不改�
   for (const marked of [false, true]) {
     const svg = favoriteStarIcon(marked);
     assert.ok(svg.includes('points="' + geometry + '"'));
-    assert.ok(svg.includes('viewBox="-1.4 -1.4 2.8 2.8"'));
+    assert.ok(svg.includes('viewBox="-1.15 -1.12 2.30 2.24"'));
     assert.equal(svg.includes('lj-map-pick-favorite'), marked);
     assert.ok(svg.includes('aria-hidden="true"'));
   }

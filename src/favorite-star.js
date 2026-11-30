@@ -1,31 +1,145 @@
-// LJ-FAVORITE-STAR-20261130: map markers and interface icons share the same ten vertices.
+// LJ-FAVORITE-STAR-R9-20261130: 1:1 composite vermilion-book + gold-star emblem with far-zoom micro LOD.
 export const favoriteStarInnerRadius = 0.46;
-export const favoriteStarPoints = Array.from({ length: 10 }, (_, index) => {
-  const angle = -Math.PI / 2 + index * Math.PI / 5;
-  const radius = index % 2 ? favoriteStarInnerRadius : 1;
-  return [Math.cos(angle) * radius, Math.sin(angle) * radius];
-});
-const points = favoriteStarPoints.map(point => point.join(',')).join(' ');
-export const bookmarkPoints = [[-.55,-.93],[.55,-.93],[.64,-.84],[.64,.94],[0,.51],[-.64,.94],[-.64,-.84]];
-const bookmark = bookmarkPoints.map(point=>point.join(',')).join(' ');
-export const bookmarkOffset = 1.65;
-export const placeMarkColors={
-  day:{favoriteFill:'#F6B728',favoriteStroke:'#7C4D08',bookFill:'#2B847E',bookStroke:'#11423F',bookFold:'#B8ECE7',markHalo:'#FBF9F4'},
-  night:{favoriteFill:'#FFD147',favoriteStroke:'#4A2C02',bookFill:'#4FD6CA',bookStroke:'#093330',bookFold:'#0E4A45',markHalo:'#0F1B29'},
+
+export function makeStarPoints(cx = 0, cy = 0, rOuter = 1, rInner = favoriteStarInnerRadius) {
+  return Array.from({ length: 10 }, (_, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI) / 5;
+    const radius = index % 2 ? rInner : rOuter;
+    return [+(cx + Math.cos(angle) * radius).toFixed(4), +(cy + Math.sin(angle) * radius).toFixed(4)];
+  });
+}
+
+export function makeBookmarkPoints(cx = 0, cy = 0, hw = 0.64, hh = 0.92, notch = 0.40, tiltDeg = 0) {
+  const bevel = Math.min(hw * 0.22, 0.09);
+  const raw = [
+    [-hw + bevel, -hh],
+    [hw - bevel, -hh],
+    [hw, -hh + bevel],
+    [hw, hh],
+    [0, hh - notch],
+    [-hw, hh],
+    [-hw, -hh + bevel],
+  ];
+  const rad = (tiltDeg * Math.PI) / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  return raw.map(([dx, dy]) => [
+    +(cx + dx * cos - dy * sin).toFixed(4),
+    +(cy + dx * sin + dy * cos).toFixed(4),
+  ]);
+}
+
+function makeFoldSegment(cx, cy, hw, hh, tiltDeg = 0) {
+  const y = -hh + hh * 0.42, w = hw * 0.66;
+  const rad = (tiltDeg * Math.PI) / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  return [
+    [+(cx - w * cos - y * sin).toFixed(4), +(cy - w * sin + y * cos).toFixed(4)],
+    [+(cx + w * cos - y * sin).toFixed(4), +(cy + w * sin + y * cos).toFixed(4)],
+  ];
+}
+
+export const favoriteStarPoints = makeStarPoints(0, 0.03, 0.98, favoriteStarInnerRadius);
+export const bookmarkPoints = makeBookmarkPoints(0, 0.02, 0.64, 0.92, 0.40, 0);
+const starAttr = favoriteStarPoints.map(p => p.join(',')).join(' ');
+const ptsToAttr = pts => pts.map(p => p.join(',')).join(' ');
+
+export const placeMarkColors = {
+  day: {
+    favoriteFill: '#F7B928',
+    favoriteStroke: '#9A5B08',
+    bookFill: '#D4382D',
+    bookStroke: '#7A1710',
+    bookFold: '#FFE5E0',
+    markSep: '#FFFDF8',
+    markHalo: '#FBF9F4',
+  },
+  night: {
+    favoriteFill: '#FFD84D',
+    favoriteStroke: '#C87D12',
+    bookFill: '#FF5A4E',
+    bookStroke: '#9E1E16',
+    bookFold: '#FFF0EE',
+    markSep: '#5C2208',
+    markHalo: '',
+  },
 };
-export function placeMarkGeometry(favorite,content,x,y,markerR){
-  if(!favorite&&!content)return null;
-  const radius=Math.min(5.3,3+markerR*.175),stroke=radius<4.5?.7:.85,reach=radius+stroke;
-  const bx=x-markerR*.72,by=y-markerR*.72, bookX=bx-(favorite&&content?radius*bookmarkOffset:0);
-  return {favorite,content,x:bx,y:by,bookX,radius,stroke,reach,left:Math.min(bx-reach,bookX-.64*radius-stroke),top:by-reach,right:bx+reach,bottom:by+reach};
+
+export function placeMarkLayers(favorite, content, micro = false) {
+  if (!favorite && !content) return [];
+  if (favorite && !content) {
+    return [{ kind: 'star', sep: false, pts: makeStarPoints(0, 0.03, 0.98, micro ? 0.49 : 0.46) }];
+  }
+  if (!favorite && content) {
+    return [{
+      kind: 'book',
+      sep: false,
+      pts: makeBookmarkPoints(0, 0.02, micro ? 0.68 : 0.64, 0.92, micro ? 0.34 : 0.40, 0),
+      fold: micro ? null : makeFoldSegment(0, 0.02, 0.64, 0.92, 0),
+    }];
+  }
+  if (micro) {
+    return [
+      { kind: 'book', sep: false, pts: makeBookmarkPoints(-0.54, -0.38, 0.46, 0.60, 0.22, -16), fold: null },
+      { kind: 'star', sep: true, pts: makeStarPoints(0.12, 0.10, 0.92, 0.48) },
+    ];
+  }
+  return [
+    {
+      kind: 'book',
+      sep: false,
+      pts: makeBookmarkPoints(-0.48, -0.32, 0.40, 0.56, 0.26, -16),
+      fold: makeFoldSegment(-0.48, -0.32, 0.40, 0.56, -16),
+    },
+    { kind: 'star', sep: true, pts: makeStarPoints(0.11, 0.09, 0.91, 0.44) },
+  ];
 }
-export function placeMarkIcon(favorite,content) {
-  if(!favorite && !content)return '';
-  const kind=favorite ? content?'both':'favorite' : 'content';
-  const shape=(name,coords)=>`<polygon class="lj-mark-halo" points="${coords}"/><polygon class="lj-mark-${name}" points="${coords}"/>`;
-  const book=content?`<g transform="translate(${favorite?-bookmarkOffset:0} 0)">${shape('book',bookmark)}<path class="lj-mark-fold" d="M-.46,-.51 H.46"/></g>`:'';
-  return `<svg class="lj-place-medal" data-place-mark="${kind}" viewBox="${kind==='both'?'-2.48 -1.2 3.68 2.4':'-1.2 -1.2 2.4 2.4'}" aria-hidden="true" focusable="false" stroke-linejoin="round">${book}${favorite?shape('star',points):''}</svg>`;
+
+export function placeMarkGeometry(favorite, content, x, y, markerR, { centered = false } = {}) {
+  if (!favorite && !content) return null;
+  const radius = centered ? 4.35 : Math.min(6.05, 3.55 + markerR * 0.205);
+  const micro = radius < 4.8;
+  const stroke = micro ? 1.15 : 1.45;
+  const bx = centered ? x : x - markerR * 0.74;
+  const by = centered ? y : y - markerR * 0.74;
+  const reach = radius * 1.16 + stroke * 0.65;
+  return {
+    favorite: Boolean(favorite),
+    content: Boolean(content),
+    centered,
+    micro,
+    x: bx,
+    y: by,
+    bookX: bx,
+    radius,
+    stroke,
+    reach,
+    left: bx - reach,
+    top: by - reach,
+    right: bx + reach,
+    bottom: by + reach,
+  };
 }
+
+export function placeMarkIcon(favorite, content, { micro = false } = {}) {
+  if (!favorite && !content) return '';
+  const kind = favorite ? (content ? 'both' : 'favorite') : 'content';
+  const layers = placeMarkLayers(favorite, content, micro);
+  const viewBox = kind === 'both'
+    ? (micro ? '-1.22 -1.18 2.36 2.30' : '-1.18 -1.14 2.32 2.26')
+    : '-1.14 -1.12 2.28 2.24';
+  const halos = layers.map(layer => `<polygon class="lj-mark-halo" points="${ptsToAttr(layer.pts)}"/>`).join('');
+  const shapes = layers.map(layer => {
+    const coords = ptsToAttr(layer.pts);
+    const sep = layer.sep ? `<polygon class="lj-mark-sep" points="${coords}"/>` : '';
+    const main = `<polygon class="lj-mark-${layer.kind}" points="${coords}"/>`;
+    const fold = layer.fold
+      ? `<line class="lj-mark-fold" x1="${layer.fold[0][0]}" y1="${layer.fold[0][1]}" x2="${layer.fold[1][0]}" y2="${layer.fold[1][1]}"/>`
+      : '';
+    return sep + main + fold;
+  }).join('');
+  return `<svg class="lj-place-medal" data-place-mark="${kind}" viewBox="${viewBox}" aria-hidden="true" focusable="false" stroke-linejoin="round">${halos}${shapes}</svg>`;
+}
+
 export function favoriteStarIcon(marked) {
-  return `<svg class="lj-favorite-star${marked ? ' lj-map-pick-favorite' : ''}" viewBox="-1.4 -1.4 2.8 2.8" aria-hidden="true" focusable="false" stroke-linejoin="round"><polygon points="${points}"/></svg>`;
+  return `<svg class="lj-favorite-star${marked ? ' lj-map-pick-favorite' : ''}" viewBox="-1.15 -1.12 2.30 2.24" aria-hidden="true" focusable="false" stroke-linejoin="round"><polygon points="${starAttr}"/></svg>`;
 }

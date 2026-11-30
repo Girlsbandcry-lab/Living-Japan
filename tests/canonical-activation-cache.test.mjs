@@ -7,7 +7,12 @@ const rows=Array.from({length:5010},(_,index)=>({
   name:'实体'+index, nameSurfaceVersion:1, kind:'poi', regionCode:'13',
 }));
 const path='canonical/test-rows.json';
-const buckets=Map.groupBy(rows,row=>canonicalAliasBucket(row.id));
+const buckets = new Map();
+for (const row of rows) {
+  const key = canonicalAliasBucket(row.id);
+  if (!buckets.has(key)) buckets.set(key, []);
+  buckets.get(key).push(row);
+}
 const payload=new Map([
   ['manifest.json',{adminNodes:[],regions:[{code:'13'}],canonicalPlaces:{
     parts:[{path,count:rows.length,regionCodes:['13']}],

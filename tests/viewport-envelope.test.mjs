@@ -1,3 +1,4 @@
+import { deferred } from './helpers/deferred.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCatalog, createRegionService } from '../src/catalog.js';
@@ -50,7 +51,7 @@ test('a smaller sampling grid, changed inputs and superseded scopes keep their o
 });
 
 test('eight exact views retain the most recently used one and a cancelled read never fills a slot', async () => {
-  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  const gate = deferred(), started = deferred();
   const catalog = service({}, () => { started.resolve(); return gate.promise; });
   const move = i => [i, 0, i + 1, 1];
   const pending = catalog.viewport('13', move(0), { ...opts, requestScope: 'map', requestVersion: 1 });
