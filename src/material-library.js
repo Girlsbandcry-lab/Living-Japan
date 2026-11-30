@@ -501,9 +501,9 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
         const when = fragment.eventPreview.timingNote || ('距' + phase.startLabel + '开始还有' + phase.daysUntil + '天。');
         body = '【活动预告 · ' + fragment.title + '】' + when + '以下是届时的活动资料，可供写作参考。\n' + body;
       } else if (!effective.custom && phase && (phase.stage==='before' || phase.stage==='after')) {
-        const selected = phase.paragraphs ?? phaseParagraphs(body)[phase.stage];
+        const selected = phase.paragraphs ?? (effective.metadataOnly ? [0] : phaseParagraphs(body)[phase.stage]);
         const paragraphs = body.split(/\r?\n\s*\r?\n/).map(p=>p.trim()).filter(Boolean);
-        body = selected.map(n=>paragraphs[n]).filter(Boolean).join('\n\n');
+        body = effective.metadataOnly && selected.length ? body : selected.map(n=>paragraphs[n]).filter(Boolean).join('\n\n');
         if (!body) {
           evidence.reason='no_phase_text';
           diagnostics.skipped.push({id:fragment.id,entityId:context.entityId,reason:evidence.reason});

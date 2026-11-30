@@ -317,7 +317,8 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
       const card = cards.get(focusId);
       if (boards.length && (!options.focusId || required || !isJapanBoard())) boardSelect.focus?.();
       else { card?.root.scrollIntoView?.({ block: 'nearest' }); card?.root.focus(); }
-      if (isJapanBoard() && (state.updates?.checking || (!options.required && !state.catalog))) await refreshCatalog();
+      // LJ-R7-FIRST-INSTALL: the required download dialog also needs a current catalog.
+      if (isJapanBoard() && (state.updates?.checking || !state.catalog)) await refreshCatalog();
     },
     destroy,
   };

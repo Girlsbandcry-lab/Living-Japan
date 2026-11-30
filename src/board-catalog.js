@@ -216,7 +216,7 @@ export function createBoardCatalog(board, {data} = {}) {
     return out;
   }
 
-  if ((board.activationRule || 'folder') === 'folder') prepare.prepareRequest = async (messages, settings, {engine, requestType}) => {
+  if ((board.activationRule || 'folder') === 'folder') prepare.prepareRequest = async (messages, settings, {engine, requestType, focusPlaceId}) => {
     const entries = engine.collectChannelEntries(messages, 'EX', settings.historyDepth, requestType, settings);
     let result = { directPlaceIds:[], matches:[], stopReason: settings.masterEnabled ? 'no_place_match' : 'master_disabled' };
     if (settings.masterEnabled) for (const [index, entry] of entries.entries()) {
@@ -297,7 +297,8 @@ export function createBoardCatalog(board, {data} = {}) {
       }
       break;
     }
-    return { changed:false, directPlaceIds:result.directPlaceIds, placeMatchDiagnostics:result };
+    if (settings.masterEnabled && focusPlaceId && rows.has(focusPlaceId)) result.directPlaceIds = [...new Set([focusPlaceId,...result.directPlaceIds])];
+    return { changed:false, directPlaceIds:result.directPlaceIds, placeMatchDiagnostics:result, focusPlace:rows.get(result.directPlaceIds[0]) };
   };
 
   prepare.resolve = async id => rows.get(id);

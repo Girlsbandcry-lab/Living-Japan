@@ -3397,6 +3397,14 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
 
   function runEngine(rawMessages, rawSettings, options) {
     var bodyPlan = options && options.planBodies ? new Set() : null;
+    var calendarPlan = Boolean(bodyPlan && options.calendarPlan);
+    function bodyForRun(item) {
+      var effective = resolveEffectiveBody(item, restoredTimeState, textOverrides);
+      if (!calendarPlan || effective.custom || effective.body?.trim()) return effective;
+      if (!item.sharedBodyRef?.hasText && !item.authorBodyRef?.hasText && !DATA.runtimeTextManifest?.bodies?.[item.id]) return effective;
+      // Only an internal occupancy key for the same grouping/deduplication path. Never emitted as text.
+      return {...effective, body:item.authorBodyRef?.hash || item.sharedBodyRef?.hash || item.bodySha256 || item.id, metadataOnly:true};
+    }
     var settings = normalizeSettings(rawSettings);
     var textOverrides = normalizeTextOverrides(options && options.textOverrides);
     var livingExpansion = options && Array.isArray(options.directPlaceIds)
@@ -3727,7 +3735,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       var parentSources = new Map();
       matched.forEach(function (item) {
         if (item.layer !== 'IN' || !item.sourceObjectId) return;
-        var sourceBody = resolveEffectiveBody(item, restoredTimeState, textOverrides);
+        var sourceBody = bodyForRun(item);
         if (!String(sourceBody.body || '').trim() && !(bodyPlan && item.authorBodyRef?.hasText && !sourceBody.custom)) return;
         if (!parentSources.has(item.sourceObjectId)) parentSources.set(item.sourceObjectId, []);
         parentSources.get(item.sourceObjectId).push(item);
@@ -3821,7 +3829,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       return left.order - right.order;
     });
     var effectiveSorted = sorted.map(function (item) {
-      var effective = resolveEffectiveBody(item, restoredTimeState, textOverrides);
+      var effective = bodyForRun(item);
       var runtimeItem = effective.body === item.body ? item : Object.assign({}, item, { body: effective.body });
       if (effective.custom) {
         matchDetails[item.id] = Object.assign({}, matchDetails[item.id], {
@@ -3853,11 +3861,13 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     var unique = effectiveSorted.filter(function (item) {
       if (livingExpansion || hiddenOwnPackage(item)) return true;
       if (!String(item.body || '').trim()) return true;
-      if (seenBodies.has(item.body)) {
+      var contentKey = calendarPlan && !item.textOverride?.custom && !item.activation?.kind
+        ? item.authorBodyRef?.hash || item.bodySha256 || item.body : item.body;
+      if (seenBodies.has(contentKey)) {
         diagnostics.duplicatesRemoved.push({ id: item.id, displayName: item.displayName });
         return false;
       }
-      seenBodies.add(item.body);
+      seenBodies.add(contentKey);
       return true;
     });
     var locationTimeState = resolveLocationTimeFocusState(restoredTimeState);
@@ -3983,8 +3993,8 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       keywordMatches: materialKeywordMatches.map(function (match) { var { entry, ...evidence } = match; return evidence; }),
       recognizedPackages: livingExpansion ? [] : Array.from(recognized.values()),
       placeContexts: livingExpansion ? livingExpansion.materialContexts : [], storyState: restoredTimeState,
-      resolveBody: function (item) { return resolveEffectiveBody(item, restoredTimeState, textOverrides); },
-      blockReason: placeAwareBlockReason, bodyPlan,
+      resolveBody: bodyForRun,
+      blockReason: placeAwareBlockReason, bodyPlan:calendarPlan ? null : bodyPlan,
       activeExclusivePlaceIds: activeExclusivePlaceIds });
     function runTimeNode(node) {
       const context = options?.livingExpansion?.timeNodePlaces?.[node.key];
@@ -3993,7 +4003,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       if (last && typeof last === 'object') messages[messages.length-1] = {...last,mes:node.text,content:node.text,text:node.text};
       return runEngine(messages,settings,{...options,...context,timeNodeState:node.state});
     }
-    if (bodyPlan) {
+    if (bodyPlan && !calendarPlan) {
       for (const node of timeNodes) for (const id of runTimeNode(node).packageIds) bodyPlan.add(id);
       for (const item of focusedUnique) {
         if (item.authorBodyRef?.hasText && !item.textOverride?.custom && !hiddenOwnPackage(item)) bodyPlan.add(item.id);
@@ -4027,6 +4037,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     if (livingOutput) {
       actualPackages = actualPackages.filter(function (item) { return livingOutput.emittedPackageIds.includes(item.id); });
       diagnostics.livingAreaExpansion = { directPlaceIds: [...livingExpansion.directIds], placedPackageIds: livingOutput.placedPackageIds, placedMaterials: livingOutput.placedMaterials, duplicatePackageIds: livingOutput.duplicatePackageIds, peerSelections: livingExpansion.peerSelections };
+    }
+    if (calendarPlan) {
+      diagnostics.materialPipeline = materialResult.diagnostics;
+      return {packageIds:actualPackages.map(item=>item.id),titles:actualPackages.map(item=>item.displayName || DATA.materialLibrary?.fragments?.[item.materialFragmentId]?.title).filter(Boolean),
+        hasPlaceStructure:Boolean(livingOutput?.text?.trim()),diagnostics};
     }
     // LJ-054: link diagnostics reflect the same nonempty packages that actually entered the prompt.
     var actualPackageIds = new Set(actualPackages.map(function (item) { return item.id; }));

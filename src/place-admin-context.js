@@ -243,6 +243,15 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
         }
         if (latest.ids[0] === identity.id) selected = latest;
       }
+      if (!selected && entry.itineraryDestination && match.triggerTier === 'full' &&
+          !entity.chainBrand && !entity.surfaceNeedsContext &&
+          /(?:去|去往|前往|到|来到|抵达)\s*$/u.test(text.slice(0,position)) &&
+          /^(?:$|[\s，,。！？!?；;：（(]|逛|看|参观|参加|欣赏|游览|游玩|吃|买|购物|集合|散步|过夜|是在|是(?:周|星期|礼拜))/u.test(text.slice(end))) {
+        const sameSpan = fullNameSpans.filter(span => span.entry === entry && span.position === position && span.end === end);
+        if (sameSpan.length && sameSpan.every(span => span.item.id === entity.id)) {
+          return {matched:true,reason:'itinerary_destination',administrativeId:identity.id,administrativeLabel:identity.label};
+        }
+      }
       if (!selected) return { matched: false, reason: 'administrative_context_missing', administrativeId: identity.id };
       if (selected.ids.length !== 1) return { matched: false, reason: 'administrative_context_ambiguous', administrativeId: identity.id, evidence: selected.evidence };
       return { matched: selected.ids[0] === identity.id, reason: selected.ids[0] === identity.id ? 'administrative_pair' : 'administrative_context_mismatch',
