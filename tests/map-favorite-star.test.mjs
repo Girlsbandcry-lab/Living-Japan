@@ -16,6 +16,7 @@ const ctx = {
   lineTo(x, y) { path.push({ x, y }); },
   closePath() {},
   arc(x, y, radius) { path.push({ x, y, radius }); },
+  ellipse(x, y, rx, ry) { path.push({x,y,rx,ry}); },
   fill() { marks.push({ action: 'fill', color: this.fillStyle, alpha:this.globalAlpha, path: path.slice() }); },
   stroke() { marks.push({ action: 'stroke', color: this.strokeStyle, width: this.lineWidth, join: this.lineJoin, path: path.slice() }); },
   measureText(text) { return { width: wideLabels ? 900 : text.length * 12 }; },
@@ -195,13 +196,34 @@ try {
   for(const n of ['1','10']){
     const number=commands.find(m=>m.action==='text'&&m.text===n);
     assert.ok(number,'地图绘出编号'+n);
-    const pin=commands.find(m=>m.action==='fill'&&m.color===capitalMapPalette('night').searchPin&&m.path[0]?.radius===12&&distance(m.path[0],number)<.001);
-    assert.ok(pin,'编号仍居圆内中央');
-    const badge=placeMarkGeometry(true,false,number.x,number.y,12+1);
+    const pin=commands.find(m=>m.action==='fill'&&m.color===capitalMapPalette('night').searchPin&&m.path[0]?.radius===10.8&&
+      m.path.length===2&&Math.abs(m.path[0].x-number.x)<.001&&Math.abs(number.y-m.path[0].y-11.8*.72/2)<.001);
+    assert.ok(pin,'水滴编号使用共同文字基线，水平居中');
+    assert.equal(pin.path[1].x, searchRows[Number(n)-1].coordinates.x-view.center[0]+400);
+    assert.equal(pin.path[1].y, searchRows[Number(n)-1].coordinates.y-view.center[1]+250);
+    const badge=placeMarkGeometry(true,false,pin.path[0].x,pin.path[0].y,10.8+1);
     const pts=placeMarkLayers(true,false,badge.micro)[0].pts;
     assert.ok(commands.some(m=>m.action==='fill'&&m.color===capitalMapPalette('night').favoriteFill&&m.path.length===10&&
       pts.every(([x,y],i)=>distance(m.path[i],{x:badge.x+x*badge.radius,y:badge.y+y*badge.radius})<.001)),'编号用相同外圈商店坐标挂左上勋章');
   }
+  const crowded=Array.from({length:40},(_,i)=>({...searchRows[0],id:'dense-'+i,coordinates:{x:600,y:450}}));
+  renderer.setSearchResults(crowded);
+  renderer.setPlaceMarks({favoriteIds:[crowded[1].id],bodyIds:[crowded[8].id]});
+  await renderer.setView(view); commands=paint();
+  const capsule=commands.find(c=>c.action==='text'&&c.text==='#1 · 40处');
+  assert.ok(capsule);
+  const width=capsule.text.length*6.8+14,headY=250-20;
+  const union=placeMarkGeometry(true,true,capsule.x-width/2+23/2,headY,23/2+1);
+  for(const layer of placeMarkLayers(true,true,union.micro)){
+    const color=layer.kind==='star'?capitalMapPalette('night').favoriteFill:capitalMapPalette('night').bookFill;
+    assert.ok(commands.some(cmd=>cmd.action==='fill'&&cmd.color===color&&cmd.path.length===layer.pts.length&&
+      layer.pts.every(([x,y],i)=>distance(cmd.path[i],{x:union.x+x*union.radius,y:union.y+y*union.radius})<.001)), '聚合章汇总不同成员的收藏和有稿');
+  }
+  assert.equal(renderer.getVisibleSearchCount(),40);
+  renderer.setHoveredSearchEntity(crowded[9].id);commands=paint();
+  assert.ok(commands.some(c=>c.action==='fill'&&c.color===capitalMapPalette('night').searchPinActive&&c.path[0].radius===12));
+  renderer.setHoveredSearchEntity(crowded[9].id);assert.equal(frames.size,0,'同一行悬停不触发重复绘图');
+  renderer.setSearchResults([], 'new-page');assert.equal(renderer.getVisibleSearchCount(),0);
   checkThemePalette();
   console.log(JSON.stringify({ renderer: 'national-map', cases, cancelFavorite: true, overlayThemeMatch: true }, null, 2));
 } finally {

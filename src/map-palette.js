@@ -4,7 +4,9 @@ export const palettes = {
   day: {
     sea: '#c5e0f3', land: '#f5f2eb', border: '#8c9eae', road: '#d2cfc5',
     river: '#9fcbe8', park: '#dcead9', route: '#1b6cb8', selected: '#c43b2b',
-    searchPin: '#3b49df', clusterBg: '#e6eff8', clusterBorder: '#3a6289',
+    searchPin: '#9B4B22', searchPinText: '#FFFFFF', searchPinRim: '#FBF9F4', searchPinInnerRim: 'rgba(255, 255, 255, 0.24)',
+    searchPinActive: '#234B82', searchPinActiveRim: '#FFFDF8', searchClusterAura: 'rgba(155, 75, 34, 0.14)',
+    clusterBg: '#e6eff8', clusterBorder: '#3a6289',
     text: '#22364a', textStrong: '#192a3b', textSoft: '#5c7084', station: '#1e3650',
     ink: '#1f3347', secondaryInk: '#596d80', subtle: '#98aab8', accent: '#c43b2b',
     rail: '#7d98b3', region: '#738ca1', smallArea: '#7c92a4', landmark: '#b04476', facility: '#1f6da6',
@@ -17,7 +19,9 @@ export const palettes = {
   night: {
     sea: '#070e18', land: '#0c1624', border: '#3d5672', road: '#1e3046',
     river: '#10243b', park: '#0e2023', route: '#6eb6f5', selected: '#f29d52',
-    searchPin: '#7c8cf8', clusterBg: '#15263b', clusterBorder: '#6d9cd0',
+    searchPin: '#D4713B', searchPinText: '#FFFFFF', searchPinRim: '#0B1421', searchPinInnerRim: 'rgba(255, 220, 195, 0.40)',
+    searchPinActive: '#4A8FE7', searchPinActiveRim: '#0B1421', searchClusterAura: 'rgba(212, 113, 59, 0.20)',
+    clusterBg: '#15263b', clusterBorder: '#6d9cd0',
     text: '#cbd8e6', textStrong: '#ebe5d9', textSoft: '#889fb8', station: '#dce7f3',
     ink: '#e5e0d5', secondaryInk: '#93a9c2', subtle: '#536b85', accent: '#f29d52',
     rail: '#5d88b8', region: '#7498be', smallArea: '#6d8fb4', landmark: '#e58ec0', facility: '#6db2eb',

@@ -160,6 +160,16 @@ export function livingAreaFitFrame(surface, spanX, spanY, width, height) {
   return best;
 }
 
+// LJ-SEARCH-RECENTER-20261130: compare the interactive viewport to the one that ordered this query.
+export function shouldRecenterSearch(result, bounds, visibleCount) {
+  const previous = result?.priorityBounds;
+  if (!result?.complete || result.total <= 1 || !previous || !bounds) return false;
+  if (bounds.every((value, index) => Math.abs(value - previous[index]) < 0.000001)) return false;
+  const dx = Math.abs(bounds[0] + bounds[2] - previous[0] - previous[2]) / 2;
+  const dy = Math.abs(bounds[1] + bounds[3] - previous[1] - previous[3]) / 2;
+  return dx > (bounds[2] - bounds[0]) * 0.4 || dy > (bounds[3] - bounds[1]) * 0.4 || result.total > 10 && visibleCount < 3;
+}
+
 export function mountMap(ui, initialState = ui.state) {
   let state = initialState;
   const { bridge, esc } = ui, { catalog } = bridge, desktop = ui.layout === 'desktop';
@@ -181,6 +191,10 @@ export function mountMap(ui, initialState = ui.state) {
   const interactionViewport = ui.layout === 'portrait' ? hosts[0] : null;
   const normalSurfaceHost = interactionViewport?.parentElement || hosts[0];
   const surface = document.createElement('div'); surface.className = 'lj-map-surface'; surface.style.position = 'absolute'; if (desktop) surface.style.right = 'var(--edge,0px)';
+  const recenterButton = document.createElement('button');
+  let recenterPlacementPending = false;
+  recenterButton.type = 'button'; recenterButton.className = 'lj-search-recenter-btn';
+  recenterButton.dataset.ljMap = 'search-recenter'; recenterButton.textContent = '↻ 按当前视野重排本页'; recenterButton.hidden = true;
   const remember = entity => { if (entity?.id) entities.set(entity.id, entity); return entity; };
   const current = () => catalog.get(state.selected?.id || state.selectedId) || state.selected || null;
   function focusIntent(id = null) { map?.releaseLivingFocus(id); return ++focusRequest; }
@@ -324,6 +338,10 @@ export function mountMap(ui, initialState = ui.state) {
     const pins = desktop ? '.side7 [data-current-map-locate],#mapCompact7 .lj-search-pin' : '#mainPlaceLocate,#dockPlaceLocate';
     for (const locate of $$(pins)) locate.insertAdjacentHTML('beforebegin','<button type="button" class="lj-focus-favorite" data-lj-map="toggle-favorite" disabled></button>');
     if(!board){
+      for (const host of $$('[data-map-results]')) {
+        host.addEventListener('pointerover', event => map?.setHoveredSearchEntity?.(event.target.closest('[data-map-search-row]')?.dataset.mapSearchRow || null));
+        host.addEventListener('pointerleave', () => map?.setHoveredSearchEntity?.(null));
+      }
       const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('./rail-line-editor.css',import.meta.url).href;document.head.append(css);
       const groups=desktop?$$('.side7 .route-set7,#ljMapRouteTools .lj-route-summary,[data-route-idle-strip]'):$$('.route-actions,.full-route-line');
       for(const group of groups)group.insertAdjacentHTML('beforeend','<button type="button" class="lj-edit-rail-launch" data-lj-map="edit-rail-lines">电车线</button>');
@@ -383,10 +401,10 @@ export function mountMap(ui, initialState = ui.state) {
           return {width,height,viewportHeight};
         },
         getLivingAreaFrame: (...args) => livingAreaFitFrame(interactionViewport && !local.full ? interactionViewport : surface, ...args),
-        onSelect(entity) {
+        onSelect(entity, origin) {
           if (state.placeEditor?.picker) return;
           const ticket = focusIntent(entity.id);
-          run(() => choose(entity, Boolean(local.query.trim()), ticket));
+          run(() => choose(entity, Boolean(local.query.trim()) && !origin?.searchResult, ticket));
         },
         onEmptyClick: () => focusIntent(),
         onDeselect: () => run(clearSelection),
@@ -394,11 +412,16 @@ export function mountMap(ui, initialState = ui.state) {
         onAppend(entity) { if (!state.placeEditor?.picker) ui.append(entity); },
         onPickPosition: position => previewPosition(position, false),
         onError: error => ui.notify(error.message || String(error), 'error'),
-        onViewChange(view) {
+        onViewChange(view, userNavigated = false) {
           if (!layoutActive) return;
+          const prior = state.mapView;
+          if (!board && (userNavigated || prior?.scale !== view.scale || prior?.center?.[0] !== view.center?.[0] || prior?.center?.[1] !== view.center?.[1])) {
+            searchState.userNavigated = userNavigated && searchState.result?.complete && !searchState.busy;
+          }
           state.mapView = view;
           local.regionCode = view.regionCode;
           local.mode = view.mode;
+          syncSearchRecenter();
         },
       });
       map.setTheme(document.body.dataset.theme);
@@ -654,6 +677,7 @@ export function mountMap(ui, initialState = ui.state) {
   }
   function renderSelection() {
     const entity = remember(current()); relatedSelection.select(entity, catalog.relatedDisplayRevision());
+    if (local.query) for (const row of $$('[data-map-search-row]')) row.classList.toggle('is-active-search-row', row.dataset.mapSearchRow === entity?.id);
     parentSelection.select(entity, JSON.stringify([catalog.relatedDisplayRevision(), entity && parentContext(entity)]));
     const name = entity?.name || '未选地点', meta = placePathMarkup(entity), preview = summarize(entity, { selected: true });
     const favorite = entity && isFavoritePlace(entity, effectiveFavoritePlaceIds(bridge.store.read().livingJapanSettings, ui.engine.data), ui.engine.data);
@@ -753,6 +777,8 @@ export function mountMap(ui, initialState = ui.state) {
     if (timer !== null) clearTimeout(timer); timer = null; ++searchEpoch; ++searchPageRequest;
     Promise.resolve(catalog.cancelSearch?.('map-search')).catch(error => { if (!dead) ui.notify(error.message, 'error'); });
     searchState = { query: '', queryId: null, result: null, progress: null, busy: false, paging: false, counts: {} };
+    recenterButton.hidden = true;
+    map?.setHoveredSearchEntity?.(null);
     map?.setSearchResults([]);
   }
   function searchRegionSummary(found, regionCounts) {
@@ -768,6 +794,7 @@ export function mountMap(ui, initialState = ui.state) {
     }
     const favoriteIds=effectiveFavoritePlaceIds(bridge.store.read().livingJapanSettings,ui.engine.data);
     const indexOfReading=bridge.placeReadingIndex;
+    const selectedId = current()?.id;
     const visibleIds = new Set(items.map(item => item.id));
     for (const [id,row] of rendered.rows) if (!visibleIds.has(id)) { row.remove();rendered.rows.delete(id); }
     if (!items.length) {
@@ -783,6 +810,7 @@ export function mountMap(ui, initialState = ui.state) {
         row = list.lastElementChild; rendered.rows.set(item.id, row);
       }
       if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
+      row.classList.toggle('is-active-search-row', item.id === selectedId);
       const name = row.querySelector('b'), meta = row.querySelector('.lj-place-summary'), number = row.querySelector('.lj-search-number');
       name.classList.add('lj-place-heading');
       if (name.textContent !== item.name) name.textContent = item.name;
@@ -867,22 +895,68 @@ export function mountMap(ui, initialState = ui.state) {
       if (wasSearching !== normalSearching) splitter?.refresh();
     }
   }
+  function syncSearchRecenter() {
+    if (board || !map || !searchState.userNavigated || !searchState.result?.complete || searchState.busy || searchState.paging) {
+      recenterButton.hidden = true;
+      return;
+    }
+    const show = shouldRecenterSearch(searchState.result, map.getSearchBounds(), map.getVisibleSearchCount());
+    const wasHidden = recenterButton.hidden;
+    recenterButton.hidden = !show;
+    if (show && wasHidden) positionRecenterButton();
+    if (show && !recenterPlacementPending) {
+      recenterPlacementPending = true;
+      queueMicrotask(() => requestAnimationFrame(() => {
+        recenterPlacementPending = false;
+        if (!dead && !recenterButton.hidden) positionRecenterButton();
+      }));
+    }
+  }
+  function positionRecenterButton() {
+    const host = hosts[Number(!desktop && local.full)];
+    const box = host.getBoundingClientRect();
+    const edge = desktop && !local.full && !local.panelCollapsed ? $('.side7').getBoundingClientRect().left : box.right;
+    const center = (box.left + Math.min(box.right, edge)) / 2;
+    const fullResults = !desktop && local.full && host.querySelector('[data-map-results]');
+    if (fullResults) {
+      if (recenterButton.parentElement !== fullResults) fullResults.prepend(recenterButton);
+      if (!fullResults.offsetParent) return;
+      const list = fullResults.getBoundingClientRect();
+      const crumb = surface.querySelector('.lj-map-breadcrumb:not([hidden]),.lj-area-breadcrumb:not([hidden])')?.getBoundingClientRect();
+      const naturalTop = fullResults.offsetParent.getBoundingClientRect().top + fullResults.offsetTop;
+      const gap = crumb && crumb.top < naturalTop + 90 ? Math.max(0, Math.ceil(crumb.bottom - naturalTop + 1)) : 0;
+      fullResults.style.setProperty('--lj-search-recenter-gap',gap+'px');
+      recenterButton.style.left = (center - (list.left + list.width / 2)) + 'px';
+      return;
+    }
+    const half = recenterButton.offsetWidth / 2;
+    let top = box.top + 8;
+    const obstacles = $$('.search7,.search-float>.search,.search-float>[data-map-results],.lj-map-breadcrumb,.lj-area-breadcrumb').map(node => ({
+      rect:node.getBoundingClientRect(), crumb:node.matches('.lj-map-breadcrumb,.lj-area-breadcrumb'),
+    })).filter(({rect}) => rect.width && rect.left < center + half && rect.right > center - half).sort((a,b) => a.rect.top - b.rect.top);
+    for (const {rect,crumb} of obstacles) {
+      if (rect.bottom > top && (rect.top < top + recenterButton.offsetHeight || crumb && rect.top < box.top + 120)) top = rect.bottom + 4;
+    }
+    recenterButton.style.left = (center - box.left) + 'px';
+    recenterButton.style.top = (top - box.top) + 'px';
+  }
   function acceptSearchResult(result, counts = {}) {
     searchState.queryId = result.queryId; searchState.result = result; searchState.progress = null;
     searchState.busy = !result.complete; searchState.paging = false; searchState.error = false; searchState.counts = counts;
     const entities = (result.items || []).map(item => remember(item.entity || item));
-    map?.setSearchResults(entities); renderSearch(); renderRoute();
+    map?.setSearchResults(entities, `${searchEpoch}:${result.page ?? 0}`); renderSearch(); renderRoute(); syncSearchRecenter();
   }
-  async function search() {
+  async function search(priorityBounds = null) {
     if (timer !== null) clearTimeout(timer); timer = null;
     const epoch = searchEpoch, query = local.query.trim();
     if (!query || composingInput || dead) { renderSearch(); return; }
     const region = regionRequest, current = () => epoch === searchEpoch && region === regionRequest && !dead;
-    searchState.query = query; searchState.busy = true; searchState.error = false; renderSearch();
+    searchState.query = query; searchState.busy = true; searchState.error = false;
+    if (!priorityBounds) renderSearch();
     try { await regionLoading; await ensureMap(); }
     catch (error) { if (!current()) return; searchState.busy = false; searchState.error = true; renderSearch(); throw error; }
     if (!current()) return;
-    searchState.regionCode = local.regionCode; searchState.priorityBounds = map.getSearchBounds();
+    searchState.regionCode = local.regionCode; searchState.priorityBounds = priorityBounds || map.getSearchBounds();
     const started = await catalog.startMapSearch(query, { categoryId:local.searchCategoryId, regionCode: searchState.regionCode, priorityBounds: searchState.priorityBounds, requestScope: 'map-search', pageSize: 40,
       onUpdate(event) {
         if (!current() || searchState.queryId && searchState.queryId !== event.queryId) return;
@@ -895,12 +969,12 @@ export function mountMap(ui, initialState = ui.state) {
     if (current() && started && !started.cancelled) { searchState.queryId = started.queryId; searchState.requestVersion = started.requestVersion; }
   }
   async function searchPage(change, absolute = false) {
-    const result = searchState.result; if (!result?.complete || searchState.paging) return;
+    const result = searchState.result; if (!result?.complete || searchState.busy || searchState.paging) return;
     const nextPage = Math.max(0, Math.min(result.pages - 1, absolute ? Math.trunc(Number(change) || 1) - 1 : result.page + change));
     if (absolute) $$('[data-map-search-page]').forEach(input => input.value = String(nextPage + 1));
     if (nextPage === result.page) { renderSearch(); return; }
     const epoch = searchEpoch, queryId = searchState.queryId, ticket = ++searchPageRequest;
-    searchState.paging = true; renderSearch();
+    searchState.paging = true; recenterButton.hidden = true; map?.setHoveredSearchEntity?.(null); renderSearch();
     try {
       const next = await catalog.mapSearchPage(queryId, { page: nextPage, pageSize: 40 });
       if (epoch !== searchEpoch || ticket !== searchPageRequest || queryId !== searchState.queryId || dead) return;
@@ -991,6 +1065,7 @@ export function mountMap(ui, initialState = ui.state) {
     renderRoute(); await refreshRoute();
   }
   async function setFullMap(value) {
+    map?.setHoveredSearchEntity?.(null);
     if (!(await ui.reader.close())) return;
     if (state.page !== 'map') { await ui.showPage('map'); if (state.page !== 'map') return; }
     local.full = Boolean(value); applyFullMap(); renderSelection(); renderSearch(); await ensureMap();
@@ -1063,6 +1138,10 @@ export function mountMap(ui, initialState = ui.state) {
     if (handle) handle.hidden = !folded;
   }
   function applyFullMap() {
+    if (!board) {
+      const host = hosts[Number(!desktop && local.full)];
+      if (!host.contains(recenterButton)) host.append(recenterButton);
+    }
     syncDesktopPanel();
     if (desktop) {
       $('#work7').classList.toggle('side-off', local.full);
@@ -1171,6 +1250,14 @@ export function mountMap(ui, initialState = ui.state) {
     const cmd = node.dataset.ljMap;
     if(cmd==='edit-rail-lines'){if(interfaceMode(ui)==='simple')return;await openRailLineEditor({ui,service:await transitService(),afterSave:render});return;}
     if(cmd==='reading-filter'){local.readingFilter=!local.readingFilter;map?.setReadingFilter?.(local.readingFilter);renderControls();return;}
+    if (cmd === 'search-recenter' && !recenterButton.hidden) {
+      const bounds = map.getSearchBounds();
+      recenterButton.hidden = true;
+      ++searchEpoch; ++searchPageRequest; searchState.queryId = null; renderedQuery = '';
+      searchState.userNavigated = false;
+      map.setHoveredSearchEntity?.(null);
+      await search(bounds); return;
+    }
     if (cmd === 'search-category') {
       invalidateSearch(); local.searchCategoryId = node.dataset.categoryId; local.query = node.dataset.categoryName;
       renderControls(); await search(); return;
@@ -1181,7 +1268,7 @@ export function mountMap(ui, initialState = ui.state) {
     if (changeTarget && !focusCurrent(ticket)) return;
     if(cmd==='pick-confirm'||cmd==='pick-cancel'){await finishPositionPick(cmd==='pick-confirm');return;}
     if(state.placeEditor?.picker){if(['read','locate-region','append','origin','destination','depart','clear-route','swap-route'].includes(cmd))return;if(['full','normal'].includes(cmd)){await finishPositionPick(false);return;}if(cmd==='mode'&&node.dataset.mapMode==='schem')return;if(['choose','history','search-choose'].includes(cmd)){await locate(entity,ticket,false);return;}}
-    if (cmd === 'choose' || cmd === 'history' || cmd === 'search-choose') await choose(entity, cmd === 'search-choose', ticket, node.dataset.mapPath ? JSON.parse(node.dataset.mapPath) : []);
+    if (cmd === 'choose' || cmd === 'history' || cmd === 'search-choose') await choose(entity, Boolean(board) && cmd === 'search-choose', ticket, node.dataset.mapPath ? JSON.parse(node.dataset.mapPath) : []);
     else if (cmd === 'toggle-favorite' && entity?.id && entity.id!=='admin:jp') {
       await bridge.store.update(draft=>{
         draft.livingJapanSettings ||= {};
@@ -1346,6 +1433,7 @@ export function mountMap(ui, initialState = ui.state) {
   function suspendLayout() {
     if (!layoutActive) return;
     if (mapReady) state.mapView = map.getView();
+    map?.setHoveredSearchEntity?.(null);
     layoutActive = false; ++focusRequest; ++regionRequest;
     map?.suspendLayout?.();
     if (timer !== null || searchState.busy || searchState.paging) invalidateSearch();

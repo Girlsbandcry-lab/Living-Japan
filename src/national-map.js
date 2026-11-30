@@ -10,6 +10,7 @@ import { mapLevelPolicy, mapPointRole, mapRolePriority, capitalRailLevel, capita
 import { isLivingArea, livingAreaMapVisible, navigationCoordinates } from './living-area-map.js';
 import { isHiddenPlace } from './place-hidden.js';
 import { placeMarkLayers, placeMarkGeometry, placeMarkIcon } from './favorite-star.js';
+import { layoutSearchPins, drawSearchPin, hitSearchPin } from './search-pins.js';
 
 const categoryColors = Object.fromEntries([
   [['食', '面', '摊'], '#b85c28'],
@@ -217,7 +218,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   let overlays = null, overviewLand = [], overviewPromise, theme = 'day', palette = mapPalette(theme);
   const paintLandSeams = createJapanLandSeamPainter(() => { if (!dead) schedule(); }, onError);
   let pointVisibility = normalizeMapPointVisibility(), visibilityKey = JSON.stringify(pointVisibility);
-  let hasSize = false, pendingFit = null, outline = null, locateEpoch = 0;
+  let hasSize = false, pendingFit = null, pendingFitAvoidControls = false, outline = null, locateEpoch = 0;
   // LJ-LIVING-AREA-FOCUS-20261118: only explicit location owns a temporary outline, independent of the details selection.
   let livingFocusId = null;
   const outlinePaths = new Map();
@@ -233,8 +234,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       schedule();
     }
   }
-  let searchResults = [], searchHits = [], pendingSearchResults = null, searchLayout = null;
-  const searchNumberOffsets = new Map();
+  let searchResults = [], searchHits = [], pendingSearchResults = null, hoveredSearchId = null;
+  let expandedSearch = null;
+  let overviewPage = '', previousCore = null;
   // LJ-PLACE-MAP-EDIT-20261102: hidden markers stay out of every point layer; picks remain draft-only.
   let hiddenIds=[],hiddenData={},positionPicking=false,pickedPosition=null;
   const hidden=entity=>isHiddenPlace(entity,hiddenIds,hiddenData)||isHiddenPlace(pairOf(entity)?.region,hiddenIds,hiddenData)||isHiddenPlace(pairOf(entity)?.anchor,hiddenIds,hiddenData);
@@ -669,15 +671,12 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     markActive(selected); route.forEach((endpoint, index) => markActive(endpoint, [index ? '终点' : '起点']));
     if (searchResults.length) {
-      const protectedRects = activeLabels.map(label => label.rect);
-      if (breadcrumbRect) protectedRects.push(breadcrumbRect);
-      for (const marker of baseMarkers) {
-        const reach = Math.max(12, marker.radius);
-        protectedRects.push(badgeBounds(marker.x, marker.y, reach, marker.badge));
-      }
-      searchHits = layoutSearchResults(protectedRects);
-      for (const {entity, x, y, radius} of searchHits) {
-        solid.add({ ...badgeBounds(x,y,radius+2,searchBadge(entity,x,y,radius)), id:entity.id, kind:'search' });
+      searchHits = layoutSearchResults();
+      for (const v of searchHits) {
+        const halfW = v.w / 2 || v.radius + 2, halfH = v.h / 2 || v.radius + 2;
+        solid.add({left: Math.min(v.x-halfW,v.tipX,v.badge?.left ?? Infinity), right: Math.max(v.x+halfW,v.tipX),
+          top: Math.min(v.y-halfH,v.tipY,v.badge?.top ?? Infinity), bottom: Math.max(v.y+halfH,v.tipY),
+          id: v.entity?.id || v.members[0].entity.id, kind:'search'});
       }
     }
     const stations = points.filter(point => point.role === 'station' && !activeIds.has(point.entity.id)).sort((a, b) => Number(emphasizedStation(b.entity)) - Number(emphasizedStation(a.entity)) || capitalStationLineCount(b.entity) - capitalStationLineCount(a.entity));
@@ -957,10 +956,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     };
     for (const icon of [...baseIcons, ...ordinaryIcons]) paintIcon(icon);
     for (const label of [...baseLabels, ...ordinaryLabels]) paintLabel(label);
-    drawSearchResults();
     for (const ring of activeRings) paintRing(ring);
     for (const icon of activeIcons) paintIcon(icon);
     for (const label of activeLabels) paintLabel(label);
+    drawSearchResults();
     labelHits = [...baseLabels, ...ordinaryLabels, ...activeLabels].filter(label => label.entity && !label.watermark).map(label => ({ ...label.rect, entity: label.entity }));
   }
   function fillCapitalPick(focusKey = null) {
@@ -989,7 +988,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       header.appendChild(backBtn);
     }
     const parent = state.record?.parent || state.parent;
-    const titleText = state.kind === 'generic' ? '此处重叠 · ' + state.members.length + ' 处' : (parent?.name || parent?.n || '设施清单') + (state.record ? ' · ' + state.record.members.length + ' 处' : '');
+    const titleText = state.kind === 'search' ? '搜索结果 · ' + state.members.length + ' 处'
+      : state.kind === 'generic' ? '此处重叠 · ' + state.members.length + ' 处' : (parent?.name || parent?.n || '设施清单') + (state.record ? ' · ' + state.record.members.length + ' 处' : '');
     const title = state.kind === 'facility' && state.status === 'ready'
       ? button('lj-map-pick-title', titleText, () => { hideCapitalPickList(); selectLocal(parent); }, 'title')
       : element('div', 'lj-map-pick-title', titleText);
@@ -1000,6 +1000,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const headAppend = button('lj-map-pick-head-append', '＋追加', () => onAppend(parent), 'head-append');
       headAppend.title = '直接追加本楼名称到输入框'; header.appendChild(headAppend);
     }
+    if (state.kind === 'search') header.appendChild(button('lj-map-pick-self lj-map-pick-spread', '放大散开', () => spreadSearchGroup(state), 'spread'));
     const closeBtn = button('lj-map-pick-close', '×', hideCapitalPickList, 'close');
     closeBtn.title = '关闭清单'; closeBtn.setAttribute('aria-label', '关闭');
     header.appendChild(closeBtn);
@@ -1013,7 +1014,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       root.appendChild(button('lj-map-pick-retry', '重新读取', () => showCapitalFacilityList(state.parent, state.point, state.stack, state.restore), 'retry'));
       root.focus?.(); return;
     }
-    const source = state.kind === 'generic' ? state.members : state.record.members.filter(entity => !hidden(entity) && isMapPointVisible(entity, pointVisibility));
+    const source = state.kind === 'facility' ? state.record.members.filter(entity => !hidden(entity) && isMapPointVisible(entity, pointVisibility)) : state.members;
     const members = state.kind === 'facility' ? source.map((entity, index) => ({ entity, index })).sort((a, b) => {
       const rank = row => favoriteOf(row.entity) ? 0 : facilityHasFavorite(row.entity) ? 1 : 2;
       return rank(a) - rank(b) || a.index - b.index;
@@ -1042,7 +1043,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const name = entity.name || entity.n || entity.id, category = MAP_POINT_CATEGORIES.find(row => row.id === mapPointCategoryIds(entity)[0]);
       const typeName = entity.type || category?.label || MAP_POINT_GROUPS.find(group => group.id === capitalGroup(entity))?.label || '地点';
       const row = element('div', 'lj-map-pick-row'); row.dataset.id = entity.id; row.setAttribute('role', 'listitem');
-      const choose = button('lj-map-pick-choice', '', () => { hideCapitalPickList(); selectLocal(entity); }, 'entity-' + entity.id);
+      const choose = button('lj-map-pick-choice', '', () => { hideCapitalPickList(); selectLocal(entity,state.kind === 'search'); }, 'entity-' + entity.id);
+      if (state.kind === 'search') choose.appendChild(element('span','lj-map-pick-index','#' + state.numbers.get(entity.id)));
       const fav=favoriteOf(entity) || facilityHasFavorite(entity), content=bodyOf(entity) || facilityHasContent(entity);
       choose.title=name;choose.setAttribute('aria-label',[name,typeName,fav?'收藏':'',content?'有稿':''].filter(Boolean).join('，'));
       const iconHost=element('span','lj-map-pick-icon-wrap'),icon=element('canvas','lj-map-pick-icon');
@@ -1064,7 +1066,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       row.appendChild(choose);
       const nested = facilityGroups.get(entity.id), canDrill = entity.kind === 'facility' && (nested === undefined || nested?.members.length);
       const nestedCount = nested?.members.length || Number(entity.childCount || 0);
-      if (canDrill) row.appendChild(button('lj-map-pick-members', (nestedCount ? nestedCount + ' 处' : '下级') + ' ›', () => {
+      if (canDrill && state.kind !== 'search') row.appendChild(button('lj-map-pick-members', (nestedCount ? nestedCount + ' 处' : '下级') + ' ›', () => {
         const previous = { record: state.record, filter: state.filter, page: state.page };
         showCapitalFacilityList(entity, state.point, [...(state.stack || []), ...(state.kind === 'facility' ? [previous] : [])]);
       }, 'members-' + entity.id));
@@ -1176,124 +1178,117 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const searchPoints = (rows = searchResults) => rows.map((entity, index) => ({ entity, number: index + 1,
     point: geographicView() ? xy(entity) : project(entity?.displayAnchorCoordinates) || project(entity?.coordinates) }))
     .filter(row => row.point && !hidden(row.entity) && !isLivingArea(row.entity) && isMapPointVisible(row.entity, pointVisibility));
-  function setSearchResults(rows = []) {
+  function setSearchResults(rows = [], pageKey = '') {
     const next = [...rows];
-    if (touches.size && next.length) pendingSearchResults = next;
+    if (touches.size && next.length) pendingSearchResults = { rows: next, pageKey };
     else {
       const append = next.length >= searchResults.length && searchResults.every((entity, index) => entity.id === next[index]?.id);
+      const pageChanged = !next.length || !append || overviewPage !== pageKey;
+      overviewPage = pageKey;
       pendingSearchResults = null; searchResults = next;
-      if (!next.length || !append) { searchLayout = null; searchHits = []; canvas.dataset.searchMarkerCount = '0'; }
+      if (pageChanged) {
+        previousCore = null;
+        expandedSearch = null;
+        searchHits = []; hoveredSearchId = null;
+        canvas.dataset.searchMarkerCount = canvas.dataset.searchVisualCount = '0';
+        if (pickState?.kind === 'search') hideCapitalPickList();
+      }
       schedule();
     }
     return { total: next.length, located: searchPoints(next).length };
   }
   async function fitSearchResults() {
+    expandedSearch = null;
     releaseLivingFocus();
     const rows = searchPoints(); if (!rows.length || !map) return false;
     if (!geographicView()) setMode('detail');
-    const xs = rows.map(row => row.point[0]), ys = rows.map(row => row.point[1]);
-    outline = null; fit([Math.min(...xs) - 1, Math.min(...ys) - 1, Math.max(...xs) + 1, Math.max(...ys) + 1]);
+    // LJ-R10-SEARCH-OVERVIEW: the first overview fits the local majority; a repeat can include distant islands.
+    const points = rows.map(row => row.point);
+    const pointBounds = group => {
+      const xs = group.map(p => p[0]), ys = group.map(p => p[1]);
+      return [Math.min(...xs) - 1, Math.min(...ys) - 1, Math.max(...xs) + 1, Math.max(...ys) + 1];
+    };
+    let area = pointBounds(points);
+    if (points.length >= 4) {
+      const middle = axis => {
+        const sorted = points.map(p => p[axis]).sort((a, b) => a - b);
+        return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+      };
+      const x = middle(0), y = middle(1);
+      const distances = points.map(p => Math.hypot(p[0] - x, p[1] - y));
+      const sorted = [...distances].sort((a, b) => a - b);
+      const cutoff = Math.max(12, 3.5 * sorted[Math.floor((sorted.length - 1) * 0.8)]);
+      const core = points.filter((_, i) => distances[i] <= cutoff);
+      if (core.length < points.length && core.length >= Math.ceil(points.length * 0.75)) {
+        const key = JSON.stringify(rows.map(({entity, point}) => [entity.id, ...point]));
+        const local = pointBounds(core);
+        if (previousCore !== key) area = local;
+        else {
+          const frame = getLivingAreaFrame(local[2] - local[0], local[3] - local[1], width, viewportHeight);
+          const view = frame ? [...world([frame.x - frame.width / 2, frame.y - frame.height / 2]),
+            ...world([frame.x + frame.width / 2, frame.y + frame.height / 2])] : bounds(viewportHeight);
+          if (view[0] > local[0] || view[1] > local[1] || view[2] < local[2] || view[3] < local[3]) area = local;
+        }
+        previousCore = key;
+      } else previousCore = null;
+    } else previousCore = null;
+    outline = null; fit(area, 100, true);
     scale = Math.min(maxScale(), scale); changed(); await refresh(); return true;
   }
-  // LJ-SEARCH-BADGE-20261124: the badge is drawn and picked at its label position; its leader ends at the geographic anchor.
-  function layoutSearchResults(protectedRects = []) {
-    const rows = [];
-    for (const {entity, number, point} of geographicView() ? searchPoints() : []) {
-      const [anchorX, anchorY] = screen(point);
-      const radius = Math.max(12, String(number).length * 4 + 4);
-      if (anchorX < -radius || anchorX > width + radius || anchorY < -radius || anchorY > height + radius) continue;
-      // The lower part of the portrait canvas is painted behind the detail sheet.
-      const behindSheet = viewportHeight < height && anchorY > viewportHeight;
-      const top = behindSheet ? viewportHeight : 0, bottom = behindSheet ? height : viewportHeight;
-      const badge = searchBadge(entity, 0, 0, radius);
-      const upperLeftReach = badge ? Math.max(radius, -badge.left, -badge.top) : radius;
-      rows.push({entity, number, radius, upperLeftReach, anchorX, anchorY, top, bottom, x:anchorX, y:anchorY});
+  function viewportSearchRows() {
+    if (!geographicView()) return [];
+    return searchPoints().map(row => {
+      const [x,y] = screen(row.point);
+      return {...row,x,y};
+    }).filter(row => row.x >= 0 && row.x <= width && row.y >= 0 && row.y <= viewportHeight);
+  }
+  function getVisibleSearchCount() { return viewportSearchRows().length; }
+  function setHoveredSearchEntity(id) {
+    const next = id && searchResults.some(row => row.id === id) ? id : null;
+    if (next === hoveredSearchId) return;
+    hoveredSearchId = next;
+    schedule();
+  }
+  function layoutSearchResults() {
+    const rows = viewportSearchRows();
+    canvas.dataset.searchMarkerCount = String(rows.length);
+    const visuals = layoutSearchPins(rows, width, viewportHeight, selected?.id, hoveredSearchId, expandedSearch);
+    canvas.dataset.searchVisualCount = String(visuals.length);
+    for (const v of visuals) {
+      if (v.kind === 'pin') v.badge = searchBadge(v.entity, v.x, v.y, v.radius + (v.active ? 1.2 : 0));
+      else v.badge = placeMarkGeometry(v.members.some(row => starOf(row.entity)), v.members.some(row => contentMarkOf(row.entity)),
+        v.x - v.w / 2 + v.h / 2, v.y, v.h / 2 + 1);
     }
-    const boundsKey = [width, height, viewportHeight, ...protectedRects.flatMap(r => [r.left, r.top, r.right, r.bottom])].join(',');
-    const previous = searchLayout?.rows;
-    if (searchLayout?.boundsKey === boundsKey && previous.length === rows.length && rows.every((r, i) => {
-      const p = previous[i];
-      return r.entity === p.entity && r.number === p.number && r.upperLeftReach === p.upperLeftReach && r.anchorX === p.anchorX && r.anchorY === p.anchorY;
-    })) return previous;
-
-    const near = (x, y, px, py, gap) => (x - px) ** 2 + (y - py) ** 2 < gap ** 2;
-    function fits(row, x, y) {
-      const {radius, upperLeftReach, top, bottom} = row;
-      return x >= upperLeftReach + 1 && x <= width - radius - 1 && y >= top + upperLeftReach + 1 && y <= bottom - radius - 1 &&
-        !protectedRects.some(rect => x + radius >= rect.left && x - upperLeftReach <= rect.right &&
-          y + radius >= rect.top && y - upperLeftReach <= rect.bottom);
-    }
-    const fixed = [], moving = [];
-    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    for (const row of rows) {
-      const needed = row.upperLeftReach + row.radius + 2;
-      if (width < needed || row.bottom - row.top < needed) { fixed.push(row); continue; }
-      const neighbours = rows.filter(other => other !== row &&
-        near(row.x, row.y, other.anchorX, other.anchorY, row.upperLeftReach + other.upperLeftReach + 3));
-      if (!neighbours.length && fits(row, row.x, row.y)) { fixed.push(row); continue; }
-      let dx = 0, dy = 0;
-      for (const other of neighbours) { dx += row.x - other.anchorX; dy += row.y - other.anchorY; }
-      // Coincident locations fan out in page order; nearby distinct locations prefer the outward direction.
-      moving.push({ row, direction:dx || dy ? Math.atan2(dy, dx) : row.number * goldenAngle });
-    }
-    for (const {row, direction} of moving) {
-      const {anchorX, anchorY, radius} = row;
-      const limit = Math.hypot(width, height) + radius;
-      let found = false;
-      for (let distance = radius + 7; !found && distance <= limit; distance += radius) {
-        const samples = Math.max(8, Math.ceil(2 * Math.PI * distance / radius));
-        for (let i = 0; i < samples; i++) {
-          const step = (i % 2 ? 1 : -1) * Math.ceil(i / 2);
-          const angle = direction + step * 2 * Math.PI / samples;
-          const x = anchorX + Math.cos(angle) * distance, y = anchorY + Math.sin(angle) * distance;
-          if (!fits(row, x, y) || fixed.some(p => near(x, y, p.x, p.y, row.upperLeftReach + p.upperLeftReach + 3))) continue;
-          if (rows.some(p => near(x, y, p.anchorX, p.anchorY, radius + 3))) continue;
-          row.x = x; row.y = y; found = true; break;
-        }
-      }
-      fixed.push(row);
-    }
-    searchLayout = {boundsKey, rows};
-    return rows;
+    return visuals;
   }
   function drawSearchResults() {
-    if (!searchHits.length) return;
-    const pinColor = palette.searchPin || palette.selected;
-    ctx.save();
-    ctx.lineWidth = 1.25; ctx.strokeStyle = pinColor;
-    ctx.beginPath();
-    for (const {x, y, anchorX, anchorY} of searchHits) {
-      if (x === anchorX && y === anchorY) continue;
-      ctx.moveTo(anchorX, anchorY); ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-    ctx.font = '600 12px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const markPalette = capitalMapPalette(theme);
-    for (const {entity, x, y, radius, number} of searchHits) {
-      ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fillStyle = pinColor; ctx.fill();
-      ctx.strokeStyle = palette.halo; ctx.lineWidth = 2; ctx.stroke();
-      // LJ-SEARCH-NUMERAL-INK-20261124: center the visible digit strokes inside the circle.
-      const label = String(number);
-      let offset = searchNumberOffsets.get(number);
-      if (!offset) {
-        const ink = ctx.measureText(label);
-        offset = {
-          x: ((ink.actualBoundingBoxLeft ?? 0) - (ink.actualBoundingBoxRight ?? 0)) / 2,
-          y: ((ink.actualBoundingBoxAscent ?? 0) - (ink.actualBoundingBoxDescent ?? 0)) / 2,
-        };
-        searchNumberOffsets.set(number, offset);
-      }
-      ctx.fillStyle = palette.halo;
-      ctx.fillText(label, x + offset.x, y + offset.y);
-      drawPlaceMark(ctx,searchBadge(entity,x,y,radius),markPalette);
+    for (const visual of searchHits) if (visual.expanded) drawSearchPin(ctx, visual, palette, theme, roundedBox, true);
+    for (const visual of searchHits) {
+      drawSearchPin(ctx, visual, palette, theme, roundedBox);
+      drawPlaceMark(ctx, visual.badge, markPalette);
     }
-    ctx.restore();
-    canvas.dataset.searchMarkerCount = String(searchHits.length);
+  }
+  function showSearchGroup(visual, point) {
+    startCapitalPick({kind:'search', status:'ready', members:visual.members.map(row => row.entity),
+      numbers:new Map(visual.members.map(row => [row.entity.id,row.number])), points:visual.members.map(row => row.point), point});
+  }
+  function spreadSearchGroup({points,members}) {
+    hideCapitalPickList();
+    releaseLivingFocus();
+    outline = null;
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const area = [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
+    fit(area, 0, true);
+    const frame = getLivingAreaFrame(Math.max(1,area[2]-area[0]),Math.max(1,area[3]-area[1]),width,viewportHeight)
+      || {x:width/2,y:viewportHeight/2,width,height:viewportHeight};
+    expandedSearch = {ids:new Set(members.map(row=>row.id)),frame};
+    schedule();
   }
   function render() {
     frame = null; framePreview = false; if (dead) return;
     if (dragPreview) canvas.style.transform = '';
-    labelHits = []; labelCandidates = []; markerRects = []; searchHits = []; canvas.dataset.searchMarkerCount = '0'; renderedRegionIds.clear();
+    labelHits = []; labelCandidates = []; markerRects = []; searchHits = []; canvas.dataset.searchMarkerCount = canvas.dataset.searchVisualCount = '0'; renderedRegionIds.clear();
     const ratio = Math.min(globalThis.devicePixelRatio || 1, 2);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, width, height); ctx.fillStyle = palette.sea; ctx.fillRect(0, 0, width, height);
     if (!map) return;
@@ -1548,10 +1543,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     finally { if (readingView === epoch) readingView = null; }
   }
   function getView() { return { regionCode: code, center: [...center], scale, detail, mode, selectedId: selected?.id || null, outlineId: outline?.id || null, ...(outline?.livingArea ? {outlineKind: 'livingArea', ...(livingFocusId !== outline.id ? {outlineFocusId:livingFocusId} : {})} : {}) }; }
-  function changed(draw = true, delay = 100, eventTime = performance.now()) {
+  function changed(draw = true, delay = 100, eventTime = performance.now(), userNavigated = false) {
     if (!layoutActive) { refreshOnReturn = true; return; }
     hideCapitalPickList();
-    ++viewEpoch; if (map && hasSize) onViewChange(getView()); if (draw) schedule(Boolean(dragPreview));
+    ++viewEpoch; if (map && hasSize) onViewChange(getView(), userNavigated); if (draw) schedule(Boolean(dragPreview));
     clearRefreshTimer();
     if (readingView !== null) { catalog.cancelViewport?.(viewportScope); readingView = null; }
     if (touches.size) { refreshDeferred = true; return; }
@@ -1569,33 +1564,39 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const upper = interactionViewport && interactionViewport.parentElement === container.parentElement ? interactionViewport.getBoundingClientRect() : null;
     const nextViewportHeight = box.viewportHeight ?? (upper?.width > 0 && upper.height > 0 ? upper.height : box.height);
     if (hasSize && width === box.width && height === box.height && viewportHeight === nextViewportHeight && canvas.width === Math.round(width * ratio) && canvas.height === Math.round(height * ratio)) return;
+    if (width !== box.width || viewportHeight !== nextViewportHeight) expandedSearch = null;
     endDragPreview(); paintedView = null;
     width = box.width; height = box.height; viewportHeight = nextViewportHeight; hasSize = true;
     const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
-    if (pendingFit) { const area = pendingFit; pendingFit = null; fit(area); } else changed();
+    if (pendingFit) { const area = pendingFit; pendingFit = null; fit(area, 100, pendingFitAvoidControls); } else changed();
   }
   // LJ-MAP-TOKYO-HOME-20261031: Tokyo is the subject; nearby Kawasaki and the edges of Yokohama and Chiba remain in the frame.
-  function fit(area, delay = 100) {
+  function fit(area, delay = 100, avoidControls = false) {
     if (!map) return;
+    if (!area) expandedSearch = null;
     endDragPreview();
     area ||= mode === 'schem' && map.schematic && map.schematic.coordinateSystem !== 'national-projection' ? map.schematic.bounds : code === 'metro' ? [14, -222, 1125, 1077] : map.defaultBounds || map.bounds || [0, 0, 1000, 1000];
-    if (!hasSize) { pendingFit = area; return; }
+    if (!hasSize) { pendingFit = area; pendingFitAvoidControls = avoidControls; return; }
     const [x1, y1, x2, y2] = area;
     const spanX = Math.max(1, x2 - x1), spanY = Math.max(1, y2 - y1);
-    const frame = outline?.livingArea && area === outline.b ? getLivingAreaFrame(spanX, spanY, width, viewportHeight) : null;
+    const frame = avoidControls || (outline?.livingArea && area === outline.b) ? getLivingAreaFrame(spanX, spanY, width, viewportHeight) : null;
     scale = Math.max(0.0001, Math.min(maxScale(), Math.min((frame?.width ?? width) / spanX, (frame?.height ?? viewportHeight) / spanY) * 0.92));
     center = [(x1 + x2) / 2, (y1 + y2) / 2];
     if (frame) { center[0] += (width / 2 - frame.x) / scale; center[1] += (viewportHeight / 2 - frame.y) / scale; }
     changed(true, delay);
   }
   function zoom(delta, anchor = [width / 2, viewportHeight / 2], eventTime = performance.now()) {
+    if (delta < 0) expandedSearch = null;
     endDragPreview();
     const before = world(anchor); scale = Math.max(0.0001, Math.min(maxScale(), scale * Math.exp(delta * 0.25)));
-    const after = world(anchor); center[0] += before[0] - after[0]; center[1] += before[1] - after[1]; changed(true, 100, eventTime);
+    const after = world(anchor); center[0] += before[0] - after[0]; center[1] += before[1] - after[1]; changed(true, 100, eventTime, true);
   }
   function hit(point) {
+    const head = expandedSearch && searchHits.findLast(v => v.expanded && Math.hypot(v.x-point[0],v.y-point[1]) <= v.radius + (v.active ? 2.7 : 1.5));
+    const pin = head || searchHits.findLast(v => hitSearchPin(v,point[0],point[1]));
+    if (pin) return {searchVisual:pin};
     if (map?.capitalRailVersion === 1) {
       const deferredEntities = new Map();
       const deferFacility = entity => { if (entity?.kind === 'facility') { deferredEntities.set(entity.id, entity); return true; } return false; };
@@ -1607,7 +1608,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const active = capitalMarkers.filter(marker => sameMapPoint(marker.entity, selected) || Object.values(route).some(endpoint => sameMapPoint(marker.entity, endpoint)));
       for (const marker of active.reverse()) if (hitsMarker(marker, 12) && !deferFacility(marker.entity)) return marker.entity;
       for (let i = labelHits.length - 1; i >= 0; i--) { const label = labelHits[i]; if ((sameMapPoint(label.entity, selected) || Object.values(route).some(endpoint => sameMapPoint(label.entity, endpoint))) && point[0] >= label.left && point[0] <= label.right && point[1] >= label.top && point[1] <= label.bottom && !deferFacility(label.entity)) return label.entity; }
-      for (let i = searchHits.length - 1; i >= 0; i--) { const row = searchHits[i]; if (Math.hypot(row.x - point[0], row.y - point[1]) <= row.radius) return row.entity; }
       for (let i = labelHits.length - 1; i >= 0; i--) { const label = labelHits[i]; if (point[0] >= label.left && point[0] <= label.right && point[1] >= label.top && point[1] <= label.bottom) deferredEntities.set(label.entity.id, label.entity); }
       const found = new Map(), touch = coarseLayout() ? 14 : 8;
       for (const cluster of capitalClusters) if (point[0] >= cluster.rect.left - 3 && point[0] <= cluster.rect.right + 3 && point[1] >= cluster.rect.top - 3 && point[1] <= cluster.rect.bottom + 3) for (const entity of cluster.members) found.set(entity.id, entity);
@@ -1616,9 +1616,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (found.size === 1) return found.values().next().value;
       if (found.size > 1) return { capitalPickList: [...found.values()], capitalPickPoint: point };
       return null;
-    }
-    for (let i = searchHits.length - 1; i >= 0; i--) {
-      const row = searchHits[i]; if (Math.hypot(row.x - point[0], row.y - point[1]) <= row.radius) return row.entity;
     }
     const displayed = displayPoints().filter(entry => entry.active || roleOf(entry.entity) !== 'region' || renderedRegionIds.has(entry.entity.id)).reverse();
     for (const { entity: e, active } of displayed) {
@@ -1673,7 +1670,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     cancelDeselect();
     pendingDeselect = setTimeout(() => { pendingDeselect = null; if (!dead && selected?.id === id) deselectLocal(); }, 350);
   }
-  function selectLocal(entity) { cancelDeselect(); releaseLivingFocus(entity?.id); syncSelection(entity); onSelect(entity); }
+  function selectLocal(entity, searchResult = false) {
+    cancelDeselect(); releaseLivingFocus(entity?.id); syncSelection(entity);
+    if (searchResult) onSelect(entity,{searchResult:true}); else onSelect(entity);
+  }
   const listen = (name, handler, options) => { canvas.addEventListener(name, handler, options); handlers.push([name, handler, options]); };
   listen('wheel', event => { event.preventDefault(); wheelActive = true; zoom(-Math.sign(event.deltaY), localPoint(event), event.timeStamp); }, { passive: false });
   listen('pointerdown', event => {
@@ -1691,7 +1691,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (p[0] === drag.point[0] && p[1] === drag.point[1]) return;
     beginDragPreview();
     if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 4) drag.moved = true;
-    center[0] -= (p[0] - drag.point[0]) / scale; center[1] -= (p[1] - drag.point[1]) / scale; drag.point = p; changed();
+    center[0] -= (p[0] - drag.point[0]) / scale; center[1] -= (p[1] - drag.point[1]) / scale; drag.point = p; changed(true, 100, event.timeStamp, drag.moved);
   });
   const pointerEnd = event => {
     const was = drag; touches.delete(event.pointerId); canvas.releasePointerCapture?.(event.pointerId); if (touches.size < 2) pinch = null;
@@ -1700,25 +1700,35 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       // With a pick list open, the click that lands outside it only closes the list and touches nothing beneath.
       if (was.pickOpen) { hideCapitalPickList(); suppressDoubleClickUntil = Date.now() + 500; }
       else if(positionPicking){const projection=catalog.projection(),[x,y]=world(localPoint(event));if(geographicView()&&projection?.xScale&&projection?.yScale){pickedPosition={longitude:(x-projection.xOffset)/projection.xScale,latitude:(y-projection.yOffset)/projection.yScale};schedule();onPickPosition({...pickedPosition});}}
-      else {const entity = hit(localPoint(event)); if (entity?.capitalPickList) {
+      else {const point = localPoint(event), target = hit(point), pin = target?.searchVisual, entity = pin?.entity || target;
+      if (pin?.kind === 'cluster') showSearchGroup(pin,point);
+      else if (entity?.capitalPickList) {
         showCapitalPickList(entity.capitalPickList, entity.capitalPickPoint);
-      } else if (map?.capitalRailVersion === 1 && entity?.kind === 'facility') {
+      } else if (!pin && map?.capitalRailVersion === 1 && entity?.kind === 'facility') {
         if (!selected) selectLocal(entity);
         showCapitalFacilityList(entity, localPoint(event));
       } else if (entity) {
         hideCapitalPickList();
         const now = Date.now(), second = event.pointerType === 'touch' && lastTouch?.id === entity.id && now - lastTouch.time < 350;
-        if (!second && !event.button && deselectable() && sameMapPoint(entity, selected)) scheduleDeselect(selected.id); else selectLocal(entity);
+        if (!pin && !second && !event.button && deselectable() && sameMapPoint(entity, selected)) scheduleDeselect(selected.id); else selectLocal(entity,Boolean(pin));
         if (second) { onAppend(entity); suppressDoubleClickUntil = now + 500; lastTouch = null; }
         else if (event.pointerType === 'touch') lastTouch = { id: entity.id, time: now };
       } else { hideCapitalPickList(); releaseLivingFocus(); onEmptyClick(); if (!event.button && deselectable() && selected) deselectLocal(); }}
     }
     drag = null; canvas.style.cursor = 'grab';
     if (!touches.size && (was?.moved || refreshDeferred || committed)) { refreshDeferred = false; changed(!committed, 0); }
-    if (!touches.size && pendingSearchResults !== null) { const rows = pendingSearchResults; pendingSearchResults = null; setSearchResults(rows); }
+    if (!touches.size && pendingSearchResults !== null) {
+      const { rows, pageKey } = pendingSearchResults;
+      pendingSearchResults = null; setSearchResults(rows, pageKey);
+    }
   };
   listen('pointerup', pointerEnd); listen('pointercancel', pointerEnd);
-  listen('dblclick', event => { event.preventDefault(); cancelDeselect(); if (positionPicking||Date.now() < suppressDoubleClickUntil) return; const point = localPoint(event), entity = hit(point); if (entity?.capitalPickList) showCapitalPickList(entity.capitalPickList, entity.capitalPickPoint); else if (map?.capitalRailVersion === 1 && entity?.kind === 'facility') { if (!selected) selectLocal(entity); showCapitalFacilityList(entity, point); } else if (entity) { hideCapitalPickList(); selectLocal(entity); onAppend(entity); } });
+  listen('dblclick', event => { event.preventDefault(); cancelDeselect(); if (positionPicking||Date.now() < suppressDoubleClickUntil) return;
+    const point = localPoint(event), target = hit(point), pin = target?.searchVisual, entity = pin?.entity || target;
+    if (pin?.kind === 'cluster') showSearchGroup(pin,point);
+    else if (entity?.capitalPickList) showCapitalPickList(entity.capitalPickList, entity.capitalPickPoint);
+    else if (!pin && map?.capitalRailVersion === 1 && entity?.kind === 'facility') { if (!selected) selectLocal(entity); showCapitalFacilityList(entity, point); }
+    else if (entity) { hideCapitalPickList(); selectLocal(entity,Boolean(pin)); onAppend(entity); } });
   const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null; observer?.observe(container);
   if (interactionViewport) observer?.observe(interactionViewport);
   resize();
@@ -1729,6 +1739,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     fontSet.addEventListener?.('loadingdone', onFontLoaded);
   }
   async function setRegion(nextCode, locateTicket = null, deferRefresh = false) {
+    expandedSearch = null;
     endDragPreview(); paintedView = null;
     const epoch = ++regionEpoch, requested = String(nextCode).padStart(2, '0');
     cancelDeselect(); facilityGroups.clear(); facilityGroupReads.clear();
@@ -1837,7 +1848,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       selectLocal(entity);
       if (shouldLocate) return locate(entity);
     },
-    locate, syncSelection, releaseLivingFocus, setMode, setPointVisibility, setSearchResults, fitSearchResults,
+    locate, syncSelection, releaseLivingFocus, setMode, setPointVisibility, setSearchResults, setHoveredSearchEntity, getVisibleSearchCount, fitSearchResults,
     getSearchBounds: () => geographicView() ? bounds(viewportHeight) : null,
     hasAnchor: entity => isLivingArea(entity) ? Boolean(project(navigationCoordinates(entity)) || catalog.hasLivingAreaBoundaryPart?.(entity)) : Boolean(xy(entity)),
     setReadingFilter(value){if(readingFilter!==value){readingFilter=value;schedule();}},
@@ -1846,6 +1857,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     setDetail(value) { const names = { 0: 'overview', 1: 'standard', 2: 'fine', 3: 'detailed' }; detail = names[value] || (['overview', 'standard', 'fine', 'detailed'].includes(value) ? value : 'standard'); changed(); },
     getView,
     suspendLayout() {
+      hoveredSearchId = expandedSearch = null;
       layoutActive = false;
       refreshOnReturn ||= readingView !== null || pendingRefresh !== null;
       ++viewEpoch; clearRefreshTimer(); cancelDeselect();
@@ -1881,5 +1893,5 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (outline?.livingArea) livingFocusId = value.outlineFocusId || value.outlineId;
       changed(true, null); await refresh();
     },
-    destroy() { fontSet?.removeEventListener?.('loadingdone', onFontLoaded); endDragPreview(); cancelDeselect(); dead = true; ++regionEpoch; ++viewEpoch; observer?.disconnect(); if (frame != null) frameCancel(frame); if (pendingRefresh) clearTimeout(pendingRefresh); for (const args of handlers) canvas.removeEventListener(...args); canvas.remove(); pickLayer?.remove(); pickBackdrop?.remove(); breadcrumb?.remove(); pickLayer = null; pickBackdrop = null; pickState = null; breadcrumb = null; paths.clear(); overlayPaths.clear(); areaOutlines.clear(); areaParents.clear(); overlays = null; visible = []; viewportAnchors = []; contextAreas = []; capitalMarkers = []; capitalClusters = []; searchResults = []; searchHits = []; searchLayout = null; pendingSearchResults = null; map = null; } };
+    destroy() { fontSet?.removeEventListener?.('loadingdone', onFontLoaded); endDragPreview(); cancelDeselect(); dead = true; ++regionEpoch; ++viewEpoch; observer?.disconnect(); if (frame != null) frameCancel(frame); if (pendingRefresh) clearTimeout(pendingRefresh); for (const args of handlers) canvas.removeEventListener(...args); canvas.remove(); pickLayer?.remove(); pickBackdrop?.remove(); breadcrumb?.remove(); pickLayer = null; pickBackdrop = null; pickState = null; breadcrumb = null; paths.clear(); overlayPaths.clear(); areaOutlines.clear(); areaParents.clear(); overlays = null; visible = []; viewportAnchors = []; contextAreas = []; capitalMarkers = []; capitalClusters = []; searchResults = []; searchHits = []; hoveredSearchId = null; pendingSearchResults = null; map = null; } };
 }
