@@ -40,7 +40,7 @@ test('横版目录显示当前真实数量，搜索与地点目录页签反映�
     current:()=>({name:'中野百老汇'}),$:s=>nodes[s],$$:()=>tabPairs,relatedSelection:{
       directory:opened=>opened?{own:false,total:28}:{own:true,total:128},render:host=>scopes.push(host),
     }});
-  render();assert.equal(drawer.hidden,true);assert.equal(detail.textContent,'下属 128');assert.equal(tabPairs[0].buttons[0]['aria-pressed'],'true');
+  render();assert.equal(drawer.hidden,true);assert.equal(detail.textContent,'下级 128');assert.equal(tabPairs[0].buttons[0]['aria-pressed'],'true');
   local.fullRelatedOpen=true;render();assert.equal(drawer.hidden,false);assert.equal(detail['aria-expanded'],'true');
   assert.equal(detail.textContent,'同级 28');assert.equal(title.textContent,'中野百老汇 · 目录');assert.deepEqual(scopes,[content]);
   for(const tabs of tabPairs){assert.equal(tabs.hidden,false);assert.equal(tabs.buttons[0]['aria-pressed'],'false');assert.equal(tabs.buttons[1]['aria-pressed'],'true');}

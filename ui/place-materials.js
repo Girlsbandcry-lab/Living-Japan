@@ -193,7 +193,7 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
   function contentMetaBadges(info) {
     if (!info) return '';
     const pills = [];
-    if (info.ownHasProse) pills.push('<span class="lj-pm-meta-pill is-own">本级有稿</span>');
+    if (info.ownHasProse) pills.push('<span class="lj-pm-meta-pill is-own">本篇有稿</span>');
     if (info.subCount > 0) pills.push(`<span class="lj-pm-meta-pill is-sub">片段×${info.subCount}</span>`);
     return pills.join('');
   }

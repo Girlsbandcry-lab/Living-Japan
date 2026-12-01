@@ -33,7 +33,9 @@ test('search and list surfaces retain complete category text; directory corner m
   const modules=await Promise.all(['map.js','browse.js','related-panel.js','place-reading.css'].map(name=>readFile(new URL('../ui/'+name,import.meta.url),'utf8')));
   const [map,browse,related,css]=modules;
   assert.match(map,/searchMetadata\(item.type,/);
-  assert.match(browse,/listHeading\(type,/);assert.match(related,/listHeading\(typeTag,/);
+  assert.match(browse,/class="lj-name">\$\{esc\(name\)\}<\/span><span class="lj-place-subline">/);
+  assert.match(browse,/focusFavoriteIcon\(mark\)/);assert.doesNotMatch(browse,/listHeading\(/);
+  assert.match(related,/listHeading\(typeTag,/);
   assert.doesNotMatch(css,/\.lj-reading-type/);
   assert.doesNotMatch(css.match(/\.lj-place-chip\s*\{[^}]+/)[0],/ellipsis|max-width:\s*[47]/);
   assert.match(css,/\.lj-chip-end>\.lj-place-medal\s*\{\s*position:\s*absolute/);

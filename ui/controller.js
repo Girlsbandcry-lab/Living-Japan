@@ -310,12 +310,7 @@ ui.materialEditor=createMaterialEditor(ui);
 ui.placeEditor=createPlaceEditor(ui);
 // LJ-APPROVED-WINDOW-CLOSE-20261030: connect the confirmed narrow × control to the real leave-aware close.
 for(const button of $$('.top .win button[aria-label="关闭说明"]')){button.dataset.windowClose='true';button.title='关闭';button.setAttribute('aria-label','关闭');}
-// LJ-WINDOW-GRIP-20261102: reserve a visible drag target on every movable page header.
-const unmountWindowDrags=layout==='mobile'?[]:$$('.top7,.top').map(header=>{
-  const grip=document.createElement('span');grip.dataset.windowGrip='true';grip.title='按住此处拖动窗口';grip.setAttribute('aria-label',grip.title);
-  grip.innerHTML='<svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/><circle cx="3" cy="10" r="1.5"/><circle cx="9" cy="10" r="1.5"/><circle cx="3" cy="16" r="1.5"/><circle cx="9" cy="16" r="1.5"/></svg>';
-  header.prepend(grip);return bridge.mountWindowDrag(header);
-});
+const unmountWindowDrags=layout==='mobile'?[]:$$('.top7,.top').map(header=>bridge.mountWindowDrag(header));
 modules.region=mountBrowser(ui);modules.package=mountMaterials(ui);
 modules.settings=mountSettings(ui,{renderInitially:!secondaryLayout});
 modules.diagnostic=mountDiagnostics(ui,{renderInitially:!secondaryLayout});

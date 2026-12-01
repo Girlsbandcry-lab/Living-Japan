@@ -40,7 +40,7 @@ export const WORKFLOW_CHAPTERS = [
     summary: '沿着地点的归属找店，看看正文和地图上的收藏标记。',
     steps: [
       step('hall', '先看店开在哪座会馆', '「地区」里选到的是庭院会馆。看名称上方的路径，知道这座会馆在林荫庭院里。', 'browse.locate', { entity: 'hall' }),
-      step('children', '打开会馆里有哪些地方', '点「下属」，会馆里两家咖啡店就会列出来。写楼里的一处店或房间时，也可以这样一层层进去找。', 'browse.children', { entity: 'hall' }),
+      step('children', '打开会馆里有哪些地方', '点「下级」，会馆里两家咖啡店就会列出来。写楼里的一处店或房间时，也可以这样一层层进去找。', 'browse.children', { entity: 'hall' }),
       step('cafe', '这家就是木窗咖啡店', '看店名旁的归属，确认它就在刚才那座会馆里。遇到同名店，也可以用这行信息分清是哪一家。', 'browse.locate', { entity: 'cafe' }),
       step('read', '写进门的场景前，先读读这家店', '这里能看到入口、长桌和座位的安排。地图上的一句话帮你认地点，店铺正文才有这些可以写进故事的细节。', 'place.read', { entity: 'cafe' }),
       step('return', '读完回到会馆看看', '沿着路径点回庭院会馆，还能继续看同一座楼里的另一家店。', 'browse.locate', { entity: 'hall' }),
@@ -55,7 +55,7 @@ export const WORKFLOW_CHAPTERS = [
     summary: '从一个空白地点开始，放上地图，再写下平时能用的描写。',
     steps: [
       step('new', '我们来给会馆添一间小书屋', '在作者模式的「地区」里打开新地点。这是空白草稿。可以在画面里亲手试，也可以用小窗的蓝色按钮操作。看完结果再点「下一步」。', 'place.open', { isNew: true, tab: 'data' }),
-      step('identity', '书屋叫什么，开在什么地方', '名字写「临街小书屋」，类型选书店，把庭院会馆选作「直接上级」。保存后就能从会馆的「下属」找到它。', 'place.fill', { fields: { name: '临街小书屋', fullNames: '临街小书屋' }, parent: 'hall', type: '书店' }),
+      step('identity', '书屋叫什么，开在什么地方', '名字写「临街小书屋」，类型选书店，把庭院会馆选作「直接上级」。保存后就能从会馆的「下级」找到它。', 'place.fill', { fields: { name: '临街小书屋', fullNames: '临街小书屋' }, parent: 'hall', type: '书店' }),
       step('pick', '把书屋的位置指给地图', '在「地图落点」点「选点」。放大看清临街的一侧，再落一个点。选偏了可以重新点。', 'place.pick'),
       step('back', '把刚选的位置带回草稿', '点「确认此位置」回到书屋，看看「地图落点」是不是填上了。刚才写好的名字和归属会随草稿保留。', 'place.confirmPosition', { longitude: 139.7042, latitude: 35.6899 }, { practice: true }),
       step('text', '给自己留一句介绍，再写进门会看到什么', '一句话可写「临街、靠窗有座」。平时一直能看到的书架、走道、桌子，可以放进「常驻正文」，写到这里时就能取用。', 'place.fill', { fields: { summary: '会馆临街一侧的小书屋，靠窗设有阅读座位。', body: '临街小书屋在会馆一层，书架沿墙排开，中央留出通道。玻璃窗旁放着两张阅读桌，门口与会馆走廊相接。' }, tab: 'text' }),

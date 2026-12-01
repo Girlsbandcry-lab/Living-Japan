@@ -76,7 +76,7 @@ test('地图目录只给正数成员显示下钻，点名字选本尊，窄版�
     const host={ownerDocument:doc,classList:{add(){}},innerHTML:'',closest:()=>null,querySelector:()=>null,querySelectorAll:()=>[]};
     panel.render(host);
     assert.match(host.innerHTML,/data-related-action="children" data-related-id="floor"/);
-    assert.match(host.innerHTML,/查看下属（2 处）/);
+    assert.match(host.innerHTML,/查看下级（2 处）/);
     assert.doesNotMatch(host.innerHTML,/data-related-action="children" data-related-id="empty"|某行政区|data-page-menu/);
     assert.match(host.innerHTML,/B1/);assert.equal(host.innerHTML.includes('data-related-action="detail"'),detailButton);
     const click=(action,id)=>panel.act({dataset:{relatedAction:action,relatedId:id},closest:()=>null},row=>opened.push(row.id),()=>{},{drillContainers:false});

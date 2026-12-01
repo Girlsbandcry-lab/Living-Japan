@@ -24,7 +24,7 @@ import { createMapSearchSession } from './map-search-session.js';
 import { createTextSearchSession } from './text-search-session.js';
 import { createSearchResultItem } from './search-result.js';
 import { normalizeSearchText as normalize, matchesSearchFields, matchesPreparedSearchFields, prepareSearchFields, tokenizeSearchQuery,canMatchOwn,isLivingAreaSearchParent } from './search-text.js';
-import { applyPlaceEdit, normalizePlaceEdits, placeEditRecord, placeEditIdentityIds, placeEditPackageId } from './place-edits.js';
+import { applyPlaceEdit, isEditableRailStationType, normalizePlaceEdits, placeEditRecord, placeEditIdentityIds, placeEditPackageId } from './place-edits.js';
 import { effectiveFavoritePlaceIds } from './place-favorites.js';
 import { personalPlaceSnapshots } from './personal-place-data.js';
 import { createWorkerReadMemory } from './worker-read-memory.js';
@@ -1313,7 +1313,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const records = await run('mapStationChoices');
     const stations = new Map(records.map(r=>[r.id,r]));
     for (const [id, patch] of Object.entries(personalState.placeEdits.created)) {
-      if (patch.typeId === 'in.transport.station') stations.set(id, { ...patch, id });
+      if (isEditableRailStationType(patch.typeId)) stations.set(id, { ...patch, id });
     }
     const regions = new Map((index.regions || []).map(r=>[r.code,r.name]));
     return [...stations.values()].map(row=>({ ...row,name:getEntity(row.id)?.name || row.name,regionName:regions.get(row.regionCode) || '' }))
@@ -2045,7 +2045,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       }
       // Both directly owned members and explicitly linked station sections need a real ring in this view.
       const hasStationRing = id => result.editedPriorities?.[id]?.mapRole === 'station' ||
-        personalState.placeEdits.created[id]?.typeId === 'in.transport.station' && !personalState.placeEdits.created[id].mapStationId;
+        isEditableRailStationType(personalState.placeEdits.created[id]?.typeId) && !personalState.placeEdits.created[id].mapStationId;
       const asRings=containers=>new Set([...containers].filter(([id,kind])=>kind==='facility'||hasStationRing(id)).map(([id])=>id));
       const favoriteContainerIds=asRings(favoriteContainers),contentContainerIds=asRings(contentContainers);
       const ringSections = new Map();

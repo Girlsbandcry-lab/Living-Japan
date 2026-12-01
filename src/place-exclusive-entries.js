@@ -258,15 +258,15 @@ export function exclusiveEntryConditionText(entry) {
   return parts.length ? parts.join(' · ') : '命中本地点时按设定条件触发';
 }
 
-export function renderPlaceExclusiveSection(ui, entity, { context = 'detail', simple = false } = {}) {
+export const exclusiveBodyChars = entry => String(entry.body || '').trim().length;
+export function renderPlaceExclusiveSection(ui, entity, { context = 'detail', simple = false, entries = listPlaceExclusiveEntries(ui, entity) } = {}) {
   if (!entity || entity.browseOnly) return '';
-  const entries = listPlaceExclusiveEntries(ui, entity);
   if (simple && !entries.length) return '';
   const cap = placeExclusiveCapability(ui);
   const placeId = resolveExclusivePlaceId(ui, entity);
 
   const badgeHTML = entries.length
-    ? `<span class="lj-exclusive-badge is-count">${entries.length} 条</span>`
+    ? `<span class="lj-exclusive-badge is-count">${entries.length} 条 · 共 ${entries.reduce((sum, item) => sum + exclusiveBodyChars(item), 0)}字</span>`
     : cap.ready
       ? '<span class="lj-exclusive-badge">暂无</span>'
       : '<span class="lj-exclusive-badge is-reserved" title="前端数据契约与展示槽位已就绪，待底层引擎接入点位专属条件词条判定逻辑后自动开放">接口预留 · 待引擎接入</span>';
@@ -280,16 +280,16 @@ export function renderPlaceExclusiveSection(ui, entity, { context = 'detail', si
   const listHTML = entries.length
     ? `<ul class="lj-exclusive-list">${entries.map(item => {
       const condText = exclusiveEntryConditionText(item);
-      const bodyLen = String(item.body || '').trim().length;
+      const bodyLen = exclusiveBodyChars(item);
       const editBtn = !simple && cap.ready
         ? `<button type="button" class="lj-button lj-mini-act" data-exclusive-action="edit" data-place-id="${esc(placeId)}" data-entry-id="${esc(item.id)}">编辑</button>`
         : '';
-      const sourceTag = item.source === 'author' ? (item.customized ? ' · 自带（已改）' : ' · 自带') : '';
+      const sourcePrefix = item.source === 'author' ? (item.customized ? '自带已改 · ' : '自带 · ') : '个人 · ';
       const controls = editBtn && context==='detail'
         ? editBtn + '<button type="button" class="lj-button lj-mini-act" data-exclusive-action="toggle" data-entry-id="'+esc(item.id)+'">'+(item.enabled===false?'恢复':'暂停')+'</button>' : editBtn;
       const pills = condText.split(' · ').map(text=>'<span class="lj-exclusive-cond">'+esc(text)+'</span>').join('');
       const body = context==='detail' ? '<p class="lj-exclusive-prose">'+esc(item.body || '尚无正文')+'</p>' : '';
-      return '<li class="lj-exclusive-item'+(item.enabled===false?' is-paused':'')+'" data-exclusive-entry="'+esc(item.id)+'" tabindex="-1"><div class="lj-exclusive-item-main"><strong>'+esc(item.title)+'</strong><span class="lj-exclusive-tools">'+controls+'</span></div><div class="lj-exclusive-conditions">'+pills+'</div>'+(context==='editor'?'<small>'+bodyLen+' 字'+esc(sourceTag)+'</small>':'')+(item.enabled===false?'<small>已暂停</small>':'')+body+'</li>';
+      return '<li class="lj-exclusive-item'+(item.enabled===false?' is-paused':'')+'" data-exclusive-entry="'+esc(item.id)+'" tabindex="-1"><div class="lj-exclusive-item-main"><span class="lj-exclusive-item-caption"><strong>'+esc(item.title)+'</strong><span class="lj-exclusive-char-tag">'+sourcePrefix+bodyLen+'字</span></span><span class="lj-exclusive-tools">'+controls+'</span></div><div class="lj-exclusive-conditions">'+pills+'</div>'+(item.enabled===false?'<small>已暂停</small>':'')+body+'</li>';
     }).join('')}</ul>`
     : `<p class="lj-exclusive-note">非常驻 · 仅命中本地点且满足前置时段／天气／触发词时生效，留在本地点名下，不混入公共「词条」库${cap.ready ? '。' : '（前端接口已预留，待引擎接入判定后启用）。'}</p>`;
 

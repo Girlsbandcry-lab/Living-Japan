@@ -7,6 +7,7 @@ import { canonicalPlaceContext, placeParentContexts } from '../src/place-identit
 import { normalizeSearchText, tokenizeSearchQuery, prepareSearchFields, matchesPreparedSearchFields } from '../src/search-text.js';
 import { fragmentConditionText } from './material-editor.js';
 import { materialReceiptDialog } from './material-receipts.js';
+import { renderDrillButton } from './drill-button.js';
 import { interfaceMode } from './interface-mode.js';
 
 // LJ-EXT-MATERIALS
@@ -194,7 +195,7 @@ function stateAlongPath(node, settings, path, scope, includeLayer=true) {
     const branch = part.branchControl || (part.control.kind !== 'package' ? part.control : null);
     if (branch && !controlValue(settings, branch)) reasons.push(part.name + '分支已暂停');
   }
-  if ((scope === 'body' || node.kind === 'package') && node.packageId && !bodyOn) reasons.push(node.name + '本级正文已关闭');
+  if ((scope === 'body' || node.kind === 'package') && node.packageId && !bodyOn) reasons.push(node.name + '本篇正文已关闭');
   if (isPlaceBodyPackage(node.package) && settings.namedPlaceBodiesEnabled === false) reasons.push('具名地点正文已暂停');
   if (node.package) {
     for (const id of node.package.controlGroupIds || []) {
@@ -236,7 +237,7 @@ export function mountMaterials(ui) {
       navigation.classList.add('lj-material-navigation');
       const branch = doc.createElement('span');
       branch.className = 'lj-material-current-branch';
-      branch.textContent = '整支';
+      branch.textContent = '全组';
       currentSwitch.before(branch);
       branch.append(currentSwitch);
     }
@@ -267,7 +268,7 @@ export function mountMaterials(ui) {
     const context = root.querySelector('.pkg10-context'); context.classList.add('lj-material-identity');
     const dock = doc.createElement('section'); dock.id = 'ljPackageTextDock'; dock.className = 'pkg10-textdock';
     dock.setAttribute('aria-label', '词条正文读写');
-    dock.innerHTML = '<div class="pkg10-reader-empty"><strong>点击左侧词条阅读正文</strong><p>行尾直接控制「整支」与「本级」开关；含下级分类的词条可点右侧「下级 N ▾」继续下钻。</p></div>';
+    dock.innerHTML = '<div class="pkg10-reader-empty"><strong>点击左侧词条阅读正文</strong><p>行尾直接控制「全组」与「本篇」开关；点右侧的数字按钮可进入下级词条。</p></div>';
     const table = list.closest('.pkg10-table');
     context.before(workspace); manager.append(context, toolbar, list, footer); workspace.append(manager, dock); table?.remove();
   }
@@ -295,7 +296,7 @@ export function mountMaterials(ui) {
     rest = rest.replace(/\bclass="([^"]*)"/g, (_, c) => { cls += ' ' + c; return ''; }).trim();
     return `<button type="button" class="${cls.trim()}" data-material-action="${action}"${rest ? ' ' + rest : ''}>${text}</button>`;
   };
-  const switchHTML = (node, on, scope) => `<button type="button" class="${desktop ? 'pkg10-switch' : 'switch'} ${on ? 'on' : ''}" data-material-toggle="${esc(node.id)}" data-material-scope="${scope}" aria-pressed="${on}" aria-label="${esc(node.name)}${scope === 'body' ? '本级' : '整支'}开关"></button>`;
+  const switchHTML = (node, on, scope) => `<button type="button" class="${desktop ? 'pkg10-switch' : 'switch'} ${on ? 'on' : ''}" data-material-toggle="${esc(node.id)}" data-material-scope="${scope}" aria-pressed="${on}" aria-label="${esc(node.name)}${scope === 'body' ? '本篇' : '全组'}开关"></button>`;
   let stickyViewKey = '';
   const stickyBranchIds = new Set();
   function syncStickyKey() {
@@ -311,8 +312,8 @@ export function mountMaterials(ui) {
   const textState = (node, settings) => materialState(node, settings, model, node.canOwnBody ? 'body' : 'branch');
   function pauseLabel(node, status) {
     if (status.effective) return '';
-    if (node.canOwnBody && !status.bodyOn) return '本级关';
-    if (node.branchControl && !status.branchOn) return '本支暂停';
+    if (node.canOwnBody && !status.bodyOn) return '本篇关';
+    if (node.branchControl && !status.branchOn) return '全组暂停';
     return '上级暂停';
   }
   function rowStateClasses(node, control) {
@@ -335,7 +336,7 @@ export function mountMaterials(ui) {
       effective.removeAttribute('tabindex');
       return;
     }
-    const label = !status.branchOn ? '⏸ 本支暂停' : status.effective ? '✓ 允许取用' : current.canOwnBody && !status.bodyOn ? '⏸ 本级已关' : '⏸ 上级暂停';
+    const label = !status.branchOn ? '⏸ 全组暂停' : status.effective ? '✓ 允许取用' : current.canOwnBody && !status.bodyOn ? '⏸ 本篇已关' : '⏸ 上级暂停';
     effective.textContent = label;
     effective.title = status.reasons.length ? `${status.reasons.join('；')}（点击查看详情）` : '当前分支与上级开关均允许取用';
     effective.classList.toggle('is-ok', status.effective);
@@ -370,46 +371,43 @@ export function mountMaterials(ui) {
     return false;
   }
 
-  function nodeProseBadge(node, saved, records) {
-    const ownProse = hasOwnNodeProse(node, saved, records);
-    if (!ownProse && node.children.length > 0) {
-      let count = node.descendantProseCount;
-      if (saved.size) {
-        const pending = [...node.children], seen = new Set([node.id]); count = 0;
-        while (pending.length) {
-          const child = model.nodes.get(pending.pop());
-          if (!child || seen.has(child.id)) continue;
-          seen.add(child.id);
-          if (hasOwnNodeProse(child, saved, records)) count++;
-          pending.push(...child.children);
-        }
-      }
-      return count > 0
-        ? `<span class="lj-material-prose-tag" data-prose-src="branch">含 ${count} 段</span>`
-        : '';
+  // LJ-R20-MATERIAL-ROWS: include personal additions and cleared text in the group count.
+  function groupProseCount(node, ownProse, saved, records) {
+    if (!node.children.length) return 0;
+    let count = ownProse ? 1 : 0;
+    if (!saved.size) return count + node.descendantProseCount;
+    const pending = [...node.children], seen = new Set([node.id]);
+    while (pending.length) {
+      const child = model.nodes.get(pending.pop());
+      if (!child || seen.has(child.id)) continue;
+      seen.add(child.id);
+      if (hasOwnNodeProse(child, saved, records)) count++;
+      pending.push(...child.children);
     }
+    return count;
+  }
+
+  function nodeProseBadge(node, ownProse, saved, records) {
     if (!node.canOwnBody || !node.package) return '';
+    if (!ownProse) return node.children.length ? '' : '<span class="lj-material-prose-tag is-empty" data-prose-src="empty">空 · 0字</span>';
     const variants = ui.engine.editableVariantsForPackage(node.packageId);
-    let maxLen = 0, loaded = false;
+    let maxLen = 0;
     for (const v of variants) {
-      const ov = records[v.slotKey]?.body;
-      if (ov !== undefined) { loaded = true; maxLen = Math.max(maxLen, String(ov).trim().length); }
-      else if (v.body != null) { loaded = true; maxLen = Math.max(maxLen, String(v.body).trim().length); }
+      const text = records[v.slotKey]?.body ?? v.body;
+      maxLen = Math.max(maxLen, String(text ?? '').trim().length);
     }
     const hasOverride = saved.has(node.packageId);
     const hasShared = Boolean(node.package.sharedBodyRef?.hasText);
-    const hasBuiltin = Boolean(node.package.hasBody || node.package.body);
-    const src = hasOverride ? '修改稿' : hasShared ? '收稿' : hasBuiltin ? '内置' : '空';
-    const srcKind = hasOverride ? 'override' : hasShared ? 'shared' : hasBuiltin ? 'builtin' : 'empty';
-    if (maxLen > 0) return `<span class="lj-material-prose-tag" data-prose-src="${srcKind}">${esc(src)} · ${maxLen}字</span>`;
+    const src = hasOverride ? '修改稿' : hasShared ? '收稿' : '内置';
+    const srcKind = hasOverride ? 'override' : hasShared ? 'shared' : 'builtin';
+    if (!hasOverride && !maxLen) maxLen = String(node.package.body ?? '').trim().length;
+    if (maxLen) return '<span class="lj-material-prose-tag" data-prose-src="' + srcKind + '">' + src + ' · ' + maxLen + '字</span>';
     // LJ-SHARED-BODY-COUNT-20261129: a known body can still be waiting for its first read.
     if (hasShared && !hasOverride) {
       const count = node.package.sharedBodyRef.charCount;
       const size = Number.isSafeInteger(count) && count > 0 ? count + '字' : '有正文';
       return `<span class="lj-material-prose-tag" data-prose-src="shared">${esc(src)} · ${size}</span>`;
     }
-    if (src === '空') return '<span class="lj-material-prose-tag is-empty" data-prose-src="empty">空 · 0字</span>';
-    if (loaded) return `<span class="lj-material-prose-tag is-empty" data-prose-src="${srcKind}">${esc(src)} · 0字</span>`;
     return `<span class="lj-material-prose-tag" data-prose-src="${srcKind}">${esc(src)}</span>`;
   }
 
@@ -422,25 +420,27 @@ export function mountMaterials(ui) {
     const library = ui.engine.data.materialLibrary;
     const fragment = node.fragmentId && library?.fragments[node.fragmentId];
     const condition = fragment ? fragmentConditionText(library, fragment, { compact: true }) : '';
-    const details = [node.type, node.children.length ? `${node.children.length} 项下属` : '', ancestry].filter(Boolean).join(' · ');
+    const details = [node.type, ancestry].filter(Boolean).join(' · ');
+    const count = groupProseCount(node, ownProse, saved, records);
+    const branchCount = count ? '<span class="lj-material-branch-count">共含 ' + count + ' 段正文</span>' : '';
     const conditionHTML = condition ? `<span class="lj-material-list-condition">${esc(condition)}</span>` : '';
     const action = pick ? 'data-material-pick' : showOwnBodyControls ? 'data-material-read' : 'data-material-enter';
-    const pickHTML = pick ? `<input class="lj-material-pick" type="checkbox" data-material-pick="${esc(node.id)}" ${selected ? 'checked' : ''} aria-label="选择${esc(node.name)}本级正文">` : '';
+    const pickHTML = pick ? `<input class="lj-material-pick" type="checkbox" data-material-pick="${esc(node.id)}" ${selected ? 'checked' : ''} aria-label="选择${esc(node.name)}本篇正文">` : '';
     const regionLabel = currentMode === 'search' ? nodeRegionBadge(node) : '';
     const regionPill = regionLabel ? `<span class="lj-material-region-pill">${esc(regionLabel)}</span>` : '';
     const autoPill = node.kind === 'material-category' && autoIds.has(node.categoryId) ? '<span class="lj-material-prose-tag">自动</span>' : '';
-    const prosePill = autoPill + nodeProseBadge(node, saved, records);
+    const prosePill = autoPill + nodeProseBadge(node, ownProse, saved, records);
     const pLabel = pauseLabel(node, control);
     const inlinePause = `<span class="lj-material-paused" data-material-reason="${esc(node.id)}" title="${esc(control.reasons.join('；'))}" ${control.effective ? 'hidden' : ''}>${esc(pLabel)}</span>`;
 
-    const hasBranch = showBranch(node, settings);
-    const branchSwitch = hasBranch ? `<span class="lj-material-switch-cell" data-switch-cell="branch"><span>整支</span>${multi ? `<small data-multi-branch>${control.branchOn ? '开' : '关'}</small>` : switchHTML(node, control.branchOn, 'branch')}</span>` : '';
-    const bodySwitch = showOwnBodyControls && !multi ? `<span class="lj-material-switch-cell" data-switch-cell="body"><span>本级</span>${switchHTML(node, control.bodyOn, 'body')}</span>` : '';
-    const bodyMultiState = showOwnBodyControls && multi ? `<span class="lj-material-switch-cell" data-switch-cell="body"><span>本级</span><small data-multi-body>${control.bodyOn ? '开' : '关'}</small></span>` : '';
-    const drillPill = node.children.length ? `<button type="button" class="lj-enter lj-count-pill lj-drill-down-btn" data-material-enter="${esc(node.id)}" aria-label="进入${esc(node.name)}下级" title="展开 ${node.children.length} 项下级词条（本页下钻）">下级 ${node.children.length} ▾</button>` : '';
-    const actionsHTML = `<div class="lj-material-actions">${branchSwitch}${bodySwitch}${bodyMultiState}${drillPill}</div>`;
+    const hasBranch = node.children.length > 0 && node.branchControl;
+    const branchSwitch = hasBranch ? `<span class="lj-material-switch-cell" data-switch-cell="branch"><span>全组</span>${multi ? `<small data-multi-branch>${control.branchOn ? '开' : '关'}</small>` : switchHTML(node, control.branchOn, 'branch')}</span>` : '';
+    const bodySwitch = showOwnBodyControls ? `<span class="lj-material-switch-cell" data-switch-cell="body"><span>本篇</span>${multi ? `<small data-multi-body>${control.bodyOn ? '开' : '关'}</small>` : switchHTML(node, control.bodyOn, 'body')}</span>` : '';
+    const switches = branchSwitch || bodySwitch ? `<div class="lj-material-switch-stack">${branchSwitch}${bodySwitch}</div>` : '';
+    const drillPill = renderDrillButton(node.children.length, `data-material-enter="${esc(node.id)}"`);
+    const actionsHTML = `<div class="lj-material-actions">${switches}${drillPill}</div>`;
     const folder = node.kind === 'material-region' ? '<span class="lj-material-folder" aria-hidden="true"></span>' : '';
-    const titleInner = `<span class="lj-material-title-line">${folder}<span class="${desktop ? 'pkg10-name' : 'lj-name'}">${esc(node.name)}</span>${regionPill}${prosePill}</span><span class="lj-meta"><span class="lj-meta-text">${esc(details)}</span>${inlinePause}</span>${conditionHTML}`;
+    const titleInner = `<span class="lj-material-title-line">${folder}<span class="${desktop ? 'pkg10-name' : 'lj-name'}">${esc(node.name)}</span>${regionPill}${prosePill}</span><span class="lj-meta"><span class="lj-meta-text">${esc(details)}</span>${branchCount}${inlinePause}</span>${conditionHTML}`;
     const stateCls = rowStateClasses(node, control).join(' ');
 
     if (desktop) {
@@ -492,7 +492,7 @@ export function mountMaterials(ui) {
       }
     });
     const count = select(desktop ? 'pkg10ListCount' : 'packageOffCount');
-    if (count) count.textContent = materialBodySelection(allRows).filter(node => !materialState(node, settings, model, 'body').own).length + ' 项本级关闭';
+    if (count) count.textContent = materialBodySelection(allRows).filter(node => !materialState(node, settings, model, 'body').own).length + ' 项本篇关闭';
   }
 
   function patchSelectionInPlace() {
@@ -537,11 +537,11 @@ export function mountMaterials(ui) {
       sibling.title = current.name;
     }
     back.disabled = (!current.parentId && !state.source) || currentMode === 'search';
-    back.textContent = state.source ? '← 返回' + (state.source.mode === 'search' ? '搜索' : '修改稿') : '← 上一级';
-    const status = textState(current, settings); currentSwitch.classList.toggle('on', status.branchOn); currentSwitch.setAttribute('aria-pressed', String(status.branchOn)); currentSwitch.setAttribute('aria-label', current.name + '整支开关'); currentSwitch.disabled = false;
+    back.textContent = state.source ? '← 返回' + (state.source.mode === 'search' ? '搜索' : '修改稿') : desktop ? '← 上一级' : '← 上级';
+    const status = textState(current, settings); currentSwitch.classList.toggle('on', status.branchOn); currentSwitch.setAttribute('aria-pressed', String(status.branchOn)); currentSwitch.setAttribute('aria-label', current.name + '全组开关'); currentSwitch.disabled = false;
     syncEffectiveBadge(current, status, currentMode);
     currentSwitch.hidden = !showBranch(current, settings) || currentMode === 'search';
-    const currentGroup = currentSwitch.closest('.pkg10-current,.lj-material-current-branch'); if (currentGroup) { currentGroup.hidden = currentSwitch.hidden; const label = currentGroup.querySelector('b'); if (label) label.textContent = '整支'; }
+    const currentGroup = currentSwitch.closest('.pkg10-current,.lj-material-current-branch'); if (currentGroup) { currentGroup.hidden = currentSwitch.hidden; const label = currentGroup.querySelector('b'); if (label) label.textContent = '全组'; }
     const selected = state.selected.filter(id => materialBodySelection(allRows).some(node => node.id === id));
     const authorMode = interfaceMode(ui) !== 'simple';
     const canAdd = authorMode && ui.engine.data.materialLibrary && ['layer', 'material-region', 'material-category'].includes(current.kind);
@@ -552,11 +552,20 @@ export function mountMaterials(ui) {
       : isUserReg
         ? button('改名', 'rename-region') + button('删除', 'delete-region', 'class="lj-button is-danger"')
         : '';
+    let bodyTools = '';
+    if (current.canOwnBody && currentMode === 'normal') {
+      const target = `data-material-id="${esc(current.id)}"`;
+      if (hasOwnNodeProse(current, saved, records) || !current.children.length) {
+        bodyTools = `<span class="lj-material-currentbody"><span>本篇</span>${switchHTML(current, status.bodyOn, 'body')}${button('查看本篇正文', 'read', target)}</span>`;
+      } else if (authorMode) {
+        bodyTools = button('＋写本篇正文', 'write', target);
+      }
+    }
     toolbar.innerHTML = currentMode === 'search'
       ? (state.multi
         ? `<span data-selected-count>已选 ${selected.length} 项</span>${button('全选', 'all')}${button('清空', 'none')}${button('开启所选', 'bulk-on', `class="lj-button is-accent" ${selected.length && !busy ? '' : 'disabled'}`)}${button('关闭所选', 'bulk-off', selected.length && !busy ? '' : 'disabled')}${button('完成', 'multi')}`
         : `<span>全库 · ${allRows.length} 项匹配</span>${button('批量开关', 'multi', 'class="lj-button is-accent"')}`)
-      : `<span>${currentMode === 'modified' ? '全部修改稿' : esc(current.name)} · ${allRows.length} 项</span>${current.canOwnBody && currentMode === 'normal' && (authorMode || hasOwnNodeProse(current, saved, records) || !current.children.length) ? `<span class="lj-material-currentbody"><span>本级</span>${switchHTML(current, status.bodyOn, 'body')}${button('查看本级正文', 'read', `data-material-id="${esc(current.id)}"`)}</span>` : ''}${authorMode && current.categoryId && currentMode === 'normal' ? button('独立有效词', 'keywords') : ''}${userNodeBtns}${canAdd && currentMode === 'normal' ? `<button type="button" class="lj-button lj-material-add" data-material-action="add">＋新增</button>` : ''}`;
+      : `<span>${currentMode === 'modified' ? '全部修改稿' : esc(current.name)} · ${allRows.length} 项</span>${bodyTools}${authorMode && current.categoryId && currentMode === 'normal' ? button('独立有效词', 'keywords') : ''}${userNodeBtns}${canAdd && currentMode === 'normal' ? `<button type="button" class="lj-button lj-material-add" data-material-action="add">＋新增</button>` : ''}`;
     if (authorMode && currentMode === 'normal' && ui.bridge.sharedMaterials) toolbar.insertAdjacentHTML('beforeend', button('词条收稿', 'receipts'));
     if (tnToolbar && !state.tnDraft) {
       const policy = normalizeTnAutoRegional(settings.tnAutoRegional);
@@ -572,14 +581,14 @@ export function mountMaterials(ui) {
     list.innerHTML = page.rows.map(node => {
       let heading = '';
       if (regionGroups) {
-        const group = node.kind === 'material-region' ? '下属适用地域' : '本级通用分类';
+        const group = node.kind === 'material-region' ? '下级适用地域' : '当前地域通用分类';
         if (group !== previousGroup) heading = `<h4 class="lj-material-group-title">${group}</h4>`;
         previousGroup = group;
       }
       return heading + rowHTML(node, settings, saved, records, autoIds);
     }).join('') || emptyMarkup;
     footer.innerHTML = `<span>${page.total ? page.offset + 1 : 0}–${Math.min(page.offset + pageSize, page.total)} / ${page.total}</span>${button('上一页', 'prev', page.hasPrevious ? '' : 'disabled')}${button('下一页', 'next', page.hasNext ? '' : 'disabled')}`;
-    const count = select(desktop ? 'pkg10ListCount' : 'packageOffCount'); if (count) count.textContent = materialBodySelection(allRows).filter(node => !materialState(node, settings, model, 'body').own).length + ' 项本级关闭';
+    const count = select(desktop ? 'pkg10ListCount' : 'packageOffCount'); if (count) count.textContent = materialBodySelection(allRows).filter(node => !materialState(node, settings, model, 'body').own).length + ' 项本篇关闭';
     searchBar.querySelector('button').hidden = !state.query;
     if (modified) { modified.checked = state.modified; modified.closest('label').hidden = Boolean(state.query); }
     const picking = tnToolbar && Boolean(state.tnDraft);
@@ -655,7 +664,7 @@ export function mountMaterials(ui) {
         const nextSettings = applyMaterialSelection(baseNow, nodes, value, scope);
         await ui.bridge.session.runtime.saveSettings(nextSettings);
         await ui.bridge.session.refresh();
-        ui.notify(nodes.length === 1 ? scope === 'body' || nodes[0].kind === 'package' ? '已' + (value ? '开启' : '关闭') + '本级正文' : '已' + (value ? '开放' : '暂停') + '当前分支，下级选择保留' : `所选 ${nodes.length} 项正文，实际改动 ${changed} 项；未改分支开关`);
+        ui.notify(nodes.length === 1 ? scope === 'body' || nodes[0].kind === 'package' ? '已' + (value ? '开启' : '关闭') + '本篇正文' : '已' + (value ? '开放' : '暂停') + '当前分支，下级选择保留' : `所选 ${nodes.length} 项正文，实际改动 ${changed} 项；未改分支开关`);
       } catch (error) {
         ui.notify(error.message, 'error');
       } finally {
@@ -669,7 +678,7 @@ export function mountMaterials(ui) {
     });
     return saveQueue;
   }
-  async function read(id) { const node = model.nodes.get(id); if (!node?.packageId) return; const entity = await ui.getEntityForPackage(node.packageId); if (await ui.openReader(entity || { id: node.package.placeId || node.packageId, name: node.name, packageIds: [node.packageId] }, node.packageId) !== false) { state.highlighted = id; list.querySelectorAll('[data-material-node]').forEach(el => el.classList.toggle('selected', el.dataset.materialNode === id || state.selected.includes(el.dataset.materialNode))); } }
+  async function read(id, editing = false) { const node = model.nodes.get(id); if (!node?.packageId) return; const entity = await ui.getEntityForPackage(node.packageId); if (await ui.openReader(entity || { id: node.package.placeId || node.packageId, name: node.name, packageIds: [node.packageId] }, node.packageId, editing) !== false) { state.highlighted = id; list.querySelectorAll('[data-material-node]').forEach(el => el.classList.toggle('selected', el.dataset.materialNode === id || state.selected.includes(el.dataset.materialNode))); } }
   root.addEventListener('click', async event => {
     const reasonBadge = event.target.closest('[data-material-reason]');
     if (reasonBadge && !reasonBadge.hidden) {
@@ -714,7 +723,7 @@ export function mountMaterials(ui) {
         if (action === 'delete-node') { const cur = model.nodes.get(state.currentId); await ui.materialEditor.deleteCategory?.(cur?.categoryId, cur?.regionId); }
         if (action === 'rename-region') await ui.materialEditor.renameRegion?.(model.nodes.get(state.currentId)?.regionId);
         if (action === 'delete-region') await ui.materialEditor.deleteRegion?.(model.nodes.get(state.currentId)?.regionId);
-        if (action === 'read') await read(target.dataset.materialId);
+        if (action === 'read' || action === 'write') await read(target.dataset.materialId, action === 'write');
         if (action === 'clear') { input.value = ''; queryChanged(); }
         if (action === 'clear-modified') { state.modified = false; if (modified) modified.checked = false; state.offset = 0; render(); }
         if (action === 'multi') { state.multi = !state.multi; render(); }

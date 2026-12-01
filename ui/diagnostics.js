@@ -30,9 +30,9 @@ export function diagnosticReadingHtml(record, {tab, recordKind, desktop, expande
   const label = recordKind === 'calendar' ? '日历沙盘试算' : recordKind === 'preview' ? '预览' : '实际';
   const title = prompt ? label+'注入提示词全文' : '原始诊断 JSON';
   const long = !prompt && text.length > RAW_LIMIT, gated = long && expandedRawRecord !== record;
-  const button = (action,label) => `<button type="button" class="${desktop ? 'check11-action' : 'btn text'}" data-lj-diag-action="${action}">${label}</button>`;
+  const button = (action,label) => `<button type="button" class="${desktop ? 'check11-action' : 'btn lj-diag-read-btn'}" data-lj-diag-action="${action}">${label}</button>`;
   const body = gated ? `<div class="lj-raw-json-gate"><strong>原始诊断 JSON 较长（共 ${text.length.toLocaleString('zh-CN')} 字符，约 ${Math.ceil(text.length/1024)} KB）</strong><p>里面包含这轮全部内部评估快照，直接展开几万行文字容易让页面顿卡，已默认收起。你可以直接一键复制，或者点确认在页内展开。</p><div>${button('copy-page','复制诊断 JSON')}${button('expand-raw','确认展开查看')}</div></div>`
-    : `<pre class="${desktop ? '' : 'code'}">${esc(text || '本记录没有提示词正文。')}</pre>`;
+    : `<pre${!desktop && !prompt ? ' class="code"' : ''}>${esc(text || '本记录没有提示词正文。')}</pre>`;
   return `<section class="${desktop ? 'check11-reading' : 'lj-diagnostic-reading'} ${prompt ? 'is-prompt' : 'is-raw'}"><div class="${desktop ? 'check11-readinghead' : 'lj-diagnostic-readinghead'}"><strong>${title}</strong><span>${text.length} 字符</span>${long && !gated ? button('collapse-raw','收起') : ''}${gated ? '' : button('copy-page',prompt?'复制注入提示词':'复制诊断 JSON')}</div>${body}</section>`;
 }
 
@@ -187,10 +187,10 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     const section = (key,control) => `data-lj-diag-settings="${key}" data-diag-control="${e(control)}"`;
     if (!primary && item.isMaterial) return [`data-lj-diag-package="${e(item.id)}"`,'去查看 ›'];
     if (item.rawBlocker==='master_off') return [section('common','masterEnabled'),'去开启 ›'];
-    if (item.rawBlocker==='named_places_off') return [section('common','namedPlaceBodiesEnabled'),'去开启整支 ›'];
-    if (item.rawBlocker==='layer_off') return [section('common','layer:'+item.layer),'去开启整支 ›'];
+    if (item.rawBlocker==='named_places_off') return [section('common','namedPlaceBodiesEnabled'),'去开启全组 ›'];
+    if (item.rawBlocker==='layer_off') return [section('common','layer:'+item.layer),'去开启全组 ›'];
     if (item.adminId) return [place(item.adminId,'admin'),'去开启该区 ›'];
-    if (item.groupId) return [`data-lj-diag-group="${e(item.groupId)}"`,'去开启整支 ›'];
+    if (item.groupId) return [`data-lj-diag-group="${e(item.groupId)}"`,'去开启全组 ›'];
     if (item.rawBlocker==='binding_off' && item.boundPlaceId) return [place(item.boundPlaceId,'binding'),simple?'去查看 ›':'恢复挂接 ›'];
     const location=item.placeId || item.boundPlaceId;
     if (item.exclusiveId && location) {

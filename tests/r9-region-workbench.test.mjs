@@ -13,14 +13,18 @@ const properties = selector => {
 const page = ':is(#ljLocationsPage, [data-page-root="region"])';
 const list = ':is(#ljLocationsPage #loc10List, [data-page-root="region"] #regionList) > .lj-row';
 
-test('地区页目录行收藏与下属同高，详情六项使用同一高度', () => {
+test('地区页目录行收藏与分支计数同高，详情六项使用同一高度', () => {
   const button = properties(page + ' .lj-place-favorite.compact');
-  for (const key of ['width', 'min-width', 'height', 'min-height']) assert.equal(button[key], '34px');
-  assert.deepEqual(properties(page + ' .lj-place-favorite.compact > svg'), { width: '20px', height: '20px' });
-  const actions = properties(page + ' .lj-row .lj-drill-down-btn,\n' + page + ' .lj-detail-actions > .lj-button');
+  for (const key of ['width', 'min-width']) assert.equal(button[key], '30px');
+  for (const key of ['height', 'min-height']) assert.equal(button[key], '28px');
+  const icon = properties(page + ' .lj-place-favorite > svg');
+  assert.equal(icon.width, '17px'); assert.equal(icon.height, '17px');
+  const count = properties('body[data-layout] :is(#ljLocationsPage, #pkg10Window, [data-page-root="region"], [data-page-root="package"]) button.lj-drill-count-button');
+  assert.equal(count.height, '28px !important'); assert.equal(count.width, '54px');
+  assert.equal(count.padding, '0 5px !important');
+  const actions = properties(page + ' .lj-detail-actions > .lj-button');
   assert.equal(actions.height, '34px !important');
   assert.equal(actions['min-height'], '34px !important');
-  assert.equal(properties(page + ' .lj-row .lj-drill-down-btn').padding, '0 12px !important');
   assert.deepEqual(properties(page + ' .lj-detail-actions .lj-favorite-star'), { width: '17px', height: '17px' });
 });
 
@@ -30,7 +34,8 @@ test('地区页两档桌面栏宽和两窄版目录行使用各自的阅读尺�
   assert.deepEqual(widths, ['224px minmax(300px, 0.96fr) minmax(390px, 1.12fr) !important',
     '204px minmax(256px, 0.94fr) minmax(340px, 1.08fr) !important']);
   assert.equal(properties(list)['min-height'], '56px');
-  assert.equal(properties(list + ' :is(.lj-row-head, .lj-name)')['font-size'], '15px');
-  assert.equal(properties(list + ' .lj-chip-end > .lj-place-medal').width, '14.5px');
-  assert.equal(properties(list + ' .lj-list-chip.is-marked')['margin-inline-end'], '15px');
+  assert.equal(properties(list + ' .lj-name')['font-size'], '14.5px');
+  assert.equal(properties(list + ' .lj-name')['-webkit-line-clamp'], '2');
+  assert.equal(properties(list + ' .lj-place-subline > .lj-place-chip')['max-width'], '132px');
+  assert.equal(properties(list + ' .lj-place-summary')['text-overflow'], 'ellipsis');
 });

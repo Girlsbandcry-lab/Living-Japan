@@ -417,7 +417,15 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     else if(action==='place.open'){if(p.isNew){await page('region');await ui().placeEditor.open(null,{isNew:true,parentId:DEMO_IDS.city,tab:p.tab||'data'});lastNewId=ui().state.placeEditor.id;}else await ui().placeEditor.open(await entity(p.entity||'cafe'),{tab:p.tab||'data'});anchor=await target('.lj-place-editor');}
     else if(action==='place.fill'){
       for(const [key,value]of Object.entries(p.fields||{})){if(key==='body'){if(ui().state.placeEditor.tab!=='text')await click('[data-place-edit="tab"][data-tab="text"]');await field('[data-place-body]',value);}else{const textFields=['summary'];if(textFields.includes(key)&&ui().state.placeEditor.tab!=='text')await click('[data-place-edit="tab"][data-tab="text"]');await field(`[data-place-field="${key}"]`,value);}}
-      if(p.type){const select=await target('[data-place-type]');const option=[...select.options].find(row=>row.value===p.type||row.textContent.includes(p.type)||(p.type==='in.dining.cafe-sweets.boutique-cafe'||p.type==='in.food.cafe')&&/咖啡/.test(row.textContent));if(!option)throw new Error('没有示例类型 '+p.type);await field('[data-place-type]',option.value);}
+      if(p.type){
+        const trigger=await target('.lj-place-type-trigger');
+        const select=trigger.parentElement.querySelector('[data-place-type]'), options=[...select.options];
+        const id=p.type==='in.food.cafe'?'in.dining.cafe-sweets.boutique-cafe':p.type;
+        const option=options.find(row=>row.value===id)||options.find(row=>row.textContent.includes(p.type))
+          ||(id==='in.dining.cafe-sweets.boutique-cafe' && options.find(row=>/咖啡/.test(row.textContent)));
+        if(!option)throw new Error('没有示例类型 '+p.type);
+        select.value=option.value;select.dispatchEvent(new select.ownerDocument.defaultView.Event('change',{bubbles:true}));
+      }
       if(p.parent){const parent=await entity(p.parent);await field('[data-place-parent-query]',parent.name||parent.label);await click('[data-place-edit="parent-search"]');await click(`[data-place-edit="parent"][data-id="${parent.id}"]`);}
       anchor=await target('.lj-place-content');
     }

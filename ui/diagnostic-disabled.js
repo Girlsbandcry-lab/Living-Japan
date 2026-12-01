@@ -34,7 +34,7 @@ export function currentDisabledScopes(settings={},data={},placeById=()=>null) {
     else {
       for (const key of closed.filter(id=>id.startsWith(adminPrefix))) {
         const id=key.slice(adminPrefix.length), node=admin(id);
-        if (!insideClosedAdmin(node?.parentId)) rows.push({kind:'admin',id,title:(node?.name || node?.label || '行政区 '+id)+'的地点整支已关闭',action:'去开启 ›'});
+        if (!insideClosedAdmin(node?.parentId)) rows.push({kind:'admin',id,title:(node?.name || node?.label || '行政区 '+id)+'的地点全组已关闭',action:'去开启 ›'});
       }
       for (const [id,on] of Object.entries(settings.placeSwitches || {})) {
         if (on!==false) continue;
@@ -67,7 +67,7 @@ export function currentDisabledScopes(settings={},data={},placeById=()=>null) {
         let parent=group.parentControlGroupId;
         while (parent && !ancestors.includes(parent)) { ancestors.push(parent);parent=catalog.get(parent)?.parentControlGroupId; }
       }
-      if (!ancestors.some(key=>closedSet.has(key))) rows.push({kind:'group',id,title:name+'整支已关闭',action:'去开启 ›'});
+      if (!ancestors.some(key=>closedSet.has(key))) rows.push({kind:'group',id,title:name+'全组已关闭',action:'去开启 ›'});
     }
   }
   const mode=normalizeTnAutoRegional(settings.tnAutoRegional).mode;

@@ -177,7 +177,7 @@ test('真实地点输出与行政区用当轮证据命名；没有输出不根�
   const d={placeMatch:{directPlaceIds:['cafe']},blockedPlaces:[{placeId:'cafe',displayName:'木窗咖啡店',adminPath:['13','101'],
     adminNames:['东京都','千代田区'],controlGroupIds:['LJ_ADMIN_PLACE_13','LJ_ADMIN_PLACE_101'],blocker:'control_group_off:LJ_ADMIN_PLACE_101'}]};
   let rows=r11Entries({diagnostics:d});
-  assert.equal(rows.length,1);assert.equal(rows[0].name,'千代田区（整支）');assert.match(rows[0].reason,/木窗咖啡店/);
+  assert.equal(rows.length,1);assert.equal(rows[0].name,'千代田区（全组）');assert.match(rows[0].reason,/木窗咖啡店/);
   d.switchSnapshot={groups:{LJ_ADMIN_PLACE_13:false,LJ_ADMIN_PLACE_101:false}};
   assert.equal(r11Entries({diagnostics:d})[0].adminId,'13');
   d.blockedPlaces=[];assert.equal(r11Entries({diagnostics:d}).length,0);

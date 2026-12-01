@@ -646,7 +646,7 @@ export function createReader(ui) {
     const restoreSwitch = !simple && manualSwitch ? `<button type="button" class="lj-reader-chip-btn" data-reader="restore-switch" title="恢复默认开关状态">恢复默认</button>` : '';
     const isAllowed = state.own && !state.reasons.length;
     const ownControl = (v?.packageId && !p?.administrativeReferenceOnly) || savedPointSwitch
-      ? `<span class="lj-reader-head-switch"><span class="lj-reader-switch-badge ${isAllowed ? 'is-on' : 'is-off'}">${isAllowed ? '生效' : '暂停'}</span><button type="button" class="${desktop ? 'lj-switch' : 'switch' + (state.own ? ' on' : '')}" data-reader="toggle" aria-label="本级正文开关" aria-pressed="${state.own}"></button>${restoreSwitch}</span>`
+      ? `<span class="lj-reader-head-switch"><span class="lj-reader-switch-badge ${isAllowed ? 'is-on' : 'is-off'}">${isAllowed ? '生效' : '暂停'}</span><button type="button" class="${desktop ? 'lj-switch' : 'switch' + (state.own ? ' on' : '')}" data-reader="toggle" aria-label="本篇正文开关" aria-pressed="${state.own}"></button>${restoreSwitch}</span>`
       : '';
 
     const baseModes = docked
@@ -669,7 +669,7 @@ export function createReader(ui) {
       ? (ui.state.page !== 'region' ? `<button type="button" class="lj-reader-chip-btn is-accent lj-cross-jump-btn" data-reader="region" title="跳转到「地区」页定位此点位">${simple ? '去地区 ↗' : '定位地区 ↗'}</button>` : '')
       : (ui.state.page !== 'package' ? `<button type="button" class="lj-reader-chip-btn is-accent lj-cross-jump-btn" data-reader="material" ${v?.packageId ? '' : 'disabled'} title="跳转到「词条」页定位此词条">去词条 ↗</button>` : '');
     const surfaceActions = hasPlaceIdentity
-      ? `<button type="button" class="lj-reader-chip-btn" data-reader="children" hidden title="跳转至地区页下属列表">下属 ↗</button>` +
+      ? `<button type="button" class="lj-reader-chip-btn" data-reader="children" hidden title="跳转至地区页下级列表">下级 ↗</button>` +
         (!simple ? `<button type="button" class="lj-reader-chip-btn${active.introOpen ? ' on' : ''}" data-reader="toggle-intro" title="原地修改一句话介绍">简介</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-materials" title="跳转到地区页挂接词条">挂词条 ↗</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-data" title="跳转到地区页编辑点位资料">点位资料 ↗</button>` : '')
       : (!simple && fragment ? `<button type="button" class="lj-reader-chip-btn" data-reader="conditions">适用条件</button><button type="button" class="lj-reader-chip-btn" data-reader="keywords">有效词${keywords.length ? `(${keywords.length})` : ''}</button>` : '') +
         boundShortcut;

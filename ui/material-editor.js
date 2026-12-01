@@ -151,7 +151,7 @@ export function createMaterialEditor(ui) {
     while (true) {
       const result = await ui.ask({
         title: category.name + ' · 独立有效词',
-        message: '选填，每行一个。命中后取用本词条的本级正文与直接适用情况，仍按条件和开关筛选。留空时保留原有挂接取用。',
+        message: '选填，每行一个。命中后取用本词条的本篇正文与直接适用情况，仍按条件和开关筛选。留空时保留原有挂接取用。',
         fields: [{ id: 'activationKeywords', label: '独立有效词（每行一个）', multiline: true, value: draft }],
         confirmDiscard: true,
         choices: [cancel, saveChoice],
@@ -268,7 +268,7 @@ export function createMaterialEditor(ui) {
     if (!category) return;
     const result = await ui.ask({
       title: '改名自建词条分类',
-      message: '修改名称后，已挂接此词条的地点与下属片段会自动沿用新名称。',
+      message: '修改名称后，已挂接此词条的地点与下级片段会自动沿用新名称。',
       fields: [{ id: 'name', label: '分类名称', value: category.name }],
       confirmDiscard: true,
       choices: [cancel, saveChoice],

@@ -1,3 +1,4 @@
+import {renderCategoryStrip as renderSearchCategoryStrip, updateCategoryOverflow} from './search-category-strip.js';
 import {paintEntityCircleIcon} from '../src/national-map.js';
 import { boardCoordinateLabel, sheetId } from '../src/board-coordinates.js';
 import {readingAction} from '../src/place-reading.js';
@@ -799,7 +800,7 @@ export function mountMap(ui, initialState = ui.state) {
     const returnFocus = !opened && drawer.contains(document.activeElement);
     if (local.full) list?.replaceChildren(); else relatedSelection.render(list);
     control.disabled = !total;
-    control.textContent = total ? (directory.own ? '下属 ' : '同级 ') + total + (desktop ? '' : ' ▾') : '目录';
+    control.textContent = total ? (directory.own ? '下级 ' : '同级 ') + total + (desktop ? '' : ' ▾') : '目录';
     control.setAttribute('aria-expanded',String(opened));
     drawer.hidden = !opened;
     if (desktop) {
@@ -927,7 +928,7 @@ export function mountMap(ui, initialState = ui.state) {
     const content = `<button type="button" class="${nameClass}" data-lj-map="search-choose" ${attr(entity)}><i class="lj-search-number" aria-hidden="true"></i><span class="lj-search-copy"><b>${esc(name)}</b><${metaTag} class="lj-place-summary">${esc(metaText)}</${metaTag}></span></button>`;
     const count = Number(entity.childCount) || 0;
     const firstAction = count > 0
-      ? action('search-children',count+'›',entity,`title="查看下属（${count} 处）" aria-label="查看「${esc(name)}」下属（${count} 处）"`)
+      ? action('search-children',count+'›',entity,`title="查看下级（${count} 处）" aria-label="查看「${esc(name)}」下级（${count} 处）"`)
       : desktop ? action('search-open-detail','详',entity,`title="打开「${esc(name)}」焦点详情卡片"`) : '';
     const actions = firstAction
       + action('origin','起',entity,'aria-label="设为起点"')
@@ -935,37 +936,8 @@ export function mountMap(ui, initialState = ui.state) {
       + action('append','＋',entity,'aria-label="追加地点名称" title="追加地点名称"');
     return `<div class="${desktop ? 'map-search-row7' : 'search-result lj-compact-search-row'}" data-map-search-row="${esc(entity.id)}" data-child-count="${count}">${content}<div class="${desktop ? 'result-actions7 map-search-actions7 lj-result-actions' : 'lj-inline-search-actions'}">${actions}</div></div>`;
   }
-  function updateCategoryOverflow(strip) {
-    const track=strip?.querySelector('.lj-category-query'), arrows=strip?.lastElementChild;
-    if (!track || !track.clientWidth) return;
-    const available=track.clientWidth+(arrows.hidden ? 0 : arrows.offsetWidth+4);
-    arrows.hidden=track.scrollWidth<=available+1;
-    arrows.firstElementChild.disabled=track.scrollLeft<=1;
-    arrows.lastElementChild.disabled=track.scrollLeft+track.clientWidth>=track.scrollWidth-1;
-  }
-  function renderCategoryStrip(strip,spec) {
-    strip.hidden=!spec.length;
-    if (!spec.length) return;
-    if (!strip.firstElementChild) {
-      strip.innerHTML='<small></small><div class="lj-category-query"></div><span class="lj-category-arrows" hidden><button type="button" aria-label="向左浏览分类">‹</button><button type="button" aria-label="向右浏览分类">›</button></span>';
-      const track=strip.querySelector('.lj-category-query'), arrows=strip.lastElementChild;
-      track.addEventListener('wheel',e=>{
-        if (track.scrollWidth>track.clientWidth && Math.abs(e.deltaY)>Math.abs(e.deltaX)) {
-          e.preventDefault();track.scrollLeft+=e.deltaY;
-        }
-      },{passive:false});
-      track.addEventListener('scroll',()=>updateCategoryOverflow(strip),{passive:true});
-      arrows.addEventListener('click',e=>{
-        if(e.target.tagName==='BUTTON')track.scrollBy({left:(e.target===arrows.firstElementChild?-1:1)*track.clientWidth*.75});
-      });
-    }
-    strip.firstElementChild.textContent=local.searchCategoryId?'名称':'分类';
-    const buttons=spec.map(item=>`<button type="button" class="lj-button" data-lj-map="search-category" data-category-id="${esc(item.id)}" data-category-name="${esc(item.name)}">${esc(item.name)}</button>`).join('');
-    if (strip.dataset.options!==buttons) {
-      const track=strip.querySelector('.lj-category-query');
-      track.innerHTML=buttons;track.scrollLeft=0;strip.dataset.options=buttons;
-    }
-    updateCategoryOverflow(strip);
+  function renderCategoryStrip(strip, spec) {
+    renderSearchCategoryStrip(strip, spec, local.searchCategoryId ? '名称' : '分类', item => `<button type="button" class="lj-button" data-lj-map="search-category" data-category-id="${esc(item.id)}" data-category-name="${esc(item.name)}">${esc(item.name)}</button>`);
   }
   function syncSearchTapHints() {
     const tap=local.lastSearchTap;

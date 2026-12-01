@@ -1129,7 +1129,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if(canDrill || showDetailButton) {
         const mainAction=canDrill ? button('lj-map-pick-members',nestedCount+'›',drill,'members-'+entity.id)
           : button('lj-map-pick-detail','详',()=>open(true),'detail-'+entity.id);
-        mainAction.title=canDrill?'查看下属（'+nestedCount+' 处）':'打开「'+name+'」详情';
+        mainAction.title=canDrill?'查看下级（'+nestedCount+' 处）':'打开「'+name+'」详情';
         mainAction.setAttribute('aria-label',mainAction.title);actions.appendChild(mainAction);
       }
       for(const kind of ['origin','destination']) {
