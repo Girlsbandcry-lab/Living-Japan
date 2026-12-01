@@ -46,3 +46,61 @@ test('横版目录显示当前真实数量，搜索与地点目录页签反映�
   for(const tabs of tabPairs){assert.equal(tabs.hidden,false);assert.equal(tabs.buttons[0]['aria-pressed'],'false');assert.equal(tabs.buttons[1]['aria-pressed'],'true');}
   local.query='';local.fullRelatedOpen=false;render();assert.ok(tabPairs.every(tabs=>tabs.hidden));assert.equal(drawer.hidden,true);
 });
+
+test('普通图目录书签恢复原地点、第二页和滚动，无选点的书签能清掉大图第三页', async () => {
+  const ordinary = { id: 'ordinary', name: '原先选中的商店街' };
+  const hatagaya = { id: 'hatagaya', name: '幡谷商店街' };
+  const merchants = root => Array.from({length:50}, (_,index) => ({
+    id: root.id + '-' + index,
+    name: root === hatagaya && index >= 48 ? ['Roca Spes','RocaSpes Eye'][index-48] : root.name + '下属' + (index+1),
+  }));
+  const inventory = new Map([[ordinary.id,merchants(ordinary)],[hatagaya.id,merchants(hatagaya)]]);
+  const ownerDocument = {defaultView:{getComputedStyle:()=>({overflowY:'auto'})}};
+  let list, markup, page;
+  const host = {
+    matches:()=>false, querySelector:selector=>selector==='.lj-related-page-list' ? list : null,
+    get firstElementChild(){ return list; },
+    set innerHTML(html){
+      markup=html;
+      list=html ? {ownerDocument,clientHeight:200,scrollHeight:900,scrollTop:0,closest:()=>null} : null;
+    },
+  };
+  const panel=createRelatedPanel({
+    catalog:{async browsePage(id,{offset,limit}){
+      const rows=inventory.get(id);
+      page=rows.slice(offset,offset+limit);
+      return {items:page,total:rows.length};
+    }},
+    preferOwnChildren:true, favoriteIds:()=>[], summary:()=>'', escape:String,
+    redraw:()=>panel.render(host), onError:error=>{throw error;},
+  });
+  const redraw = ()=>new Promise(resolve=>setImmediate(resolve));
+  const next = ()=>panel.act({dataset:{relatedAction:'next'},closest:()=>null});
+  async function select(subject){panel.select(subject,1);panel.render(host);await redraw();}
+  async function restore(saved,subject){
+    await panel.restoreBookmark(saved,subject,1);
+    await redraw();
+    panel.render(host);
+  }
+  try{
+    await select(null);
+    const empty=panel.bookmark(host);
+    await select(ordinary);
+    await next();
+    assert.equal(page[0].id,'ordinary-24');
+    list.scrollTop=91;
+    const saved=panel.bookmark(host);
+    await select(hatagaya);
+    await next(); await next();
+    assert.deepEqual(page.map(row=>row.name),['Roca Spes','RocaSpes Eye']);
+    await restore(saved,ordinary);
+    assert.equal(page[0].id,'ordinary-24');
+    assert.equal(page.length,24);
+    assert.equal(list.scrollTop,91);
+    assert.ok(markup.includes(ordinary.name+'下属25'));
+    assert.ok(!markup.includes('Roca Spes'));
+    await restore(empty,null);
+    assert.equal(markup,'');
+    assert.equal(panel.directory(),null);
+  }finally{panel.destroy();}
+});

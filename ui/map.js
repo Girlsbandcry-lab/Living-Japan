@@ -14,7 +14,7 @@ import { isAdministrativeEndpoint, loadTransitService } from '../src/transit-ser
 import { canAppendRoute, isSameStationWalk } from '../src/traffic-comment.js';
 import { createSearchResultItem } from '../src/search-result.js';
 import { prepareInjectionEndpoints } from '../src/injection-names.js';
-import { navigationCoordinates } from '../src/living-area-map.js';
+import { isLivingArea, navigationCoordinates } from '../src/living-area-map.js';
 import { effectiveFavoritePlaceIds, isFavoritePlace, normalizeFavoritePlaceIds, toggleFavoriteInSettings } from '../src/place-favorites.js';
 import { openRailLineEditor } from './rail-line-editor.js';
 import { isRailStation } from '../src/station-presentation.js';
@@ -134,6 +134,13 @@ function mapControlBlocks(surface, width, height) {
   return blocks;
 }
 
+// LJ-DESKTOP-POINT-LOCATE: place a single target slightly right of the visible map's midpoint.
+export function desktopPointViewportRatio(surface, side) {
+  const mapBox = surface.getBoundingClientRect(), sideBox = side?.getBoundingClientRect();
+  if (!sideBox?.width || sideBox.left <= mapBox.left || sideBox.left >= mapBox.right) return null;
+  return 0.55 * (sideBox.left - mapBox.left) / mapBox.width;
+}
+
 export function livingAreaFitFrame(surface, spanX, spanY, width, height) {
   const blocks = mapControlBlocks(surface, width, height);
   if (!blocks) return null;
@@ -180,16 +187,18 @@ export function mountMap(ui, initialState = ui.state) {
   const { bridge, esc } = ui, { catalog } = bridge, desktop = ui.layout === 'desktop';
   const narrowRouteDetails = desktop ? null : mountNarrowRouteDetails(document);
   const viewportScope = state === ui.state ? 'map-viewport' : 'map-viewport-' + ui.layout;
-  const searchScope = 'map-search-' + ui.layout;
+  let searchScope = 'map-search-' + ui.layout, normalMapCache = null;
   const $ = selector => document.querySelector(selector), $$ = selector => [...document.querySelectorAll(selector)];
   const board = bridge.board?.id && bridge.board.id !== 'japan' ? bridge.board : null;
   let local = state.mapUi ||= { mode: 'detail', full: false, details: true, query: '', history: [] };
+  if (!desktop && local.full && local.normalMapReturn) searchScope += '-full';
   local.mode ||= 'detail'; local.history ||= []; state.regionCode ||= 'metro';
   local.regionCode ||= state.mapView?.regionCode || state.regionCode;
   let renderedQuery = '', splitter, bottomSheet, packageNotice, lastRouteIdle = null, lastReadyRouteKey = '', lastBothSet = false;
   let sideRailButton, idleRailButton, fullRailButton;
   let map, mounting, dead = false, focusRequest = 0, timer = null, searchEpoch = 0, searchPageRequest = 0, composingInput = null, transitPromise, estimates = {}, routeStatus = '', selectedEndpoints = null;
-  let regionRequest = 0, regionLoading = null;
+  let regionRequest = 0, regionLoading = null, returningPathFocus = null;
+  let desktopPointFocus = null;
   let layoutActive = true, mapReady = false;
   const endpointRequests = { origin:0, destination:0 };
   let searchState = { query: '', queryId: null, result: null, progress: null, busy: false, paging: false, counts: {} };
@@ -236,8 +245,12 @@ export function mountMap(ui, initialState = ui.state) {
   const parentSelection = createRelatedSelection(
     entity => catalog.ancestorPaths(entity.id, {pathIds:parentContext(entity)}),
     () => {
+      const feed = !local.full && returningPathFocus === focusRequest ? $('#mapFeed') : null;
+      const top = feed?.scrollTop;
+      returningPathFocus = null;
       const html = placePathMarkup(current());
       for (const node of $$('.side7 .eyebrow7, #mapCompact7 .lj-full-path, #mainPlaceKind, #dockPlaceMeta')) updatePath(node, html);
+      if (feed) feed.scrollTop = top;
     },
     error => ui.notify(error.message, 'error')
   );
@@ -443,6 +456,7 @@ export function mountMap(ui, initialState = ui.state) {
     }
     $$('[data-map-region]').forEach(select => select.addEventListener('change', () => run(async()=>{
       if(!board) return setRegion(select.value);
+      desktopPointFocus = null;
       await ensureMap();map.showSheet(select.value);renderControls();
     })));
   }
@@ -496,7 +510,8 @@ export function mountMap(ui, initialState = ui.state) {
         onError: error => ui.notify(error.message || String(error), 'error'),
         onViewChange(view, userNavigated = false) {
           if (!layoutActive) return;
-          if (userNavigated) {
+          if (userNavigated) desktopPointFocus = null;
+          if (userNavigated && !board) {
             local.userNavEpoch = (local.userNavEpoch || 0) + 1;
             if (local.lastSearchTap) {
               local.lastSearchTap = null;
@@ -1247,6 +1262,16 @@ export function mountMap(ui, initialState = ui.state) {
     searchState.busy = !result.complete; searchState.paging = false; searchState.error = false; searchState.counts = counts;
     const entities = (result.items || []).map(item => remember(item.entity || item));
     map?.setSearchResults(entities, `${searchEpoch}:${result.page ?? 0}`); renderSearch(); renderRoute(); syncSearchRecenter();
+    if (result.complete && searchState.returnPosition) {
+      const {page,top} = searchState.returnPosition;
+      const target = Math.min(page,Math.max(0,(result.pages || 1)-1));
+      if (target !== (result.page || 0)) run(() => searchPage(target + 1,true));
+      else {
+        delete searchState.returnPosition;
+        const list = $('#mapFeed [data-map-search-list]');
+        if (list) list.scrollTop = top;
+      }
+    }
   }
   async function search(priorityBounds = null) {
     if (timer !== null) clearTimeout(timer); timer = null;
@@ -1277,7 +1302,8 @@ export function mountMap(ui, initialState = ui.state) {
     if (absolute) $$('[data-map-search-page]').forEach(input => input.value = String(nextPage + 1));
     if (nextPage === result.page) { renderSearch(); return; }
     const epoch = searchEpoch, queryId = searchState.queryId, ticket = ++searchPageRequest;
-    searchState.paging = true; recenterButton.hidden = true; map?.setHoveredSearchEntity?.(null); renderSearch();
+    searchState.paging = true; searchState.requestedPage = nextPage;
+    recenterButton.hidden = true; map?.setHoveredSearchEntity?.(null); renderSearch();
     try {
       const next = await catalog.mapSearchPage(queryId, { page: nextPage, pageSize: 40 });
       if (epoch !== searchEpoch || ticket !== searchPageRequest || queryId !== searchState.queryId || dead || !layoutActive ||
@@ -1349,17 +1375,29 @@ export function mountMap(ui, initialState = ui.state) {
     const ticket = options.focusTicket ?? focusIntent(entity?.id);
     local.dockDetailLayout = null;
     local.parentContext = options.pathIds?.length ? {id:entity.id, pathIds:options.pathIds} : null;
+    const handoff = options.showMap && local.full && local.normalMapReturn;
+    if (handoff) {
+      Object.assign(handoff,{selectedId:entity?.id || null,parentContext:local.parentContext,directory:null,
+        query:'',category:'',focus:null,suspended:false,searchPage:0,searchTop:0,feedTop:0,
+        region:local.regionCode,bounds:null,mapView:null});
+      normalMapCache = {saved:handoff,subject:entity,search:{}};
+    }
     remember(entity); renderSelection(); await ensureMap();
     if (!focusCurrent(ticket)) return;
     map.syncSelection(entity);
     if (options.locate === true) await locate(entity, ticket, true, options.animate === true);
+    if (!focusCurrent(ticket)) return;
     state.mapView = map.getView(); local.mode = state.mapView.mode; renderControls();
   }
   async function locate(entity, ticket = focusIntent(entity?.id), showAreaOutline = true, animate = false) {
     if (!entity) return; await ensureMap();
     if (!focusCurrent(ticket)) return;
     if (!map.hasAnchor(entity) && (board || entity.type !== '行政区')) { ui.notify('此地点暂无可定位坐标'); return; }
-    const result = await map.locate(entity, { showAreaOutline, animate, isCurrent: () => focusCurrent(ticket) });
+    desktopPointFocus = desktop && !state.placeEditor?.picker && !isLivingArea(entity) && !isAdministrativeEndpoint(entity)
+      ? {entity,ticket} : null;
+    const pointViewportRatio = desktopPointFocus && !local.full
+      ? desktopPointViewportRatio(board ? surface.querySelector('.lj-board-viewport') : surface, $('#work7 .side7')) : null;
+    const result = await map.locate(entity, { showAreaOutline, animate, pointViewportRatio, isCurrent: () => focusCurrent(ticket) });
     if (!focusCurrent(ticket)) return;
     if (showAreaOutline && result === 'area-anchor') ui.notify('此生活带暂无轮廓，已定位到现有参考点附近');
     if (result === 'admin-reference') ui.notify('已定位到辖区参考位置，此行政区暂无完整边界');
@@ -1391,11 +1429,82 @@ export function mountMap(ui, initialState = ui.state) {
       await map.locate(entity,{showAreaOutline:true, avoidControls:true, isCurrent});
     }
   }
+  // LJ-NARROW-NORMAL-RETURN: the normal map owns its place, directory and search position.
+  function rememberNormalMap() {
+    const subject = current(), feed = $('#mapFeed');
+    const searchPage = searchState.result?.page || 0;
+    const previousScroll = local.searchListScroll?.['narrow-normal'];
+    const scrollKey = [searchEpoch,local.query,local.regionCode,local.searchCategoryId,searchPage].join('/');
+    const saved = local.normalMapReturn = {
+      selectedId:subject?.id || null, parentContext:local.parentContext, directory:relatedSelection.bookmark($('#mapRelated')),
+      feedTop:feed.scrollTop, query:local.query, category:local.searchCategoryId, focus:local.searchFocusId,
+      suspended:local.normalSearchSuspended, searchPage:searchState.paging ? searchState.requestedPage : searchPage,
+      searchTop:searchState.paging ? 0 : feed.querySelector('[data-map-search-list]')?.scrollTop ?? (previousScroll?.key === scrollKey ? previousScroll.top : 0),
+      region:local.regionCode, bounds:searchState.priorityBounds, mapView:local.query ? map?.getView() : null,
+    };
+    normalMapCache = {saved, subject, search:{...searchState}};
+    ++focusRequest; ++searchEpoch; ++searchPageRequest;
+    searchScope = 'map-search-' + ui.layout + '-full';
+    if (searchState.result?.complete && !searchState.busy) searchState = {...searchState,paging:false};
+    else invalidateSearch();
+  }
+  function restoreNormalMap(saved) {
+    const cache = normalMapCache?.saved === saved ? normalMapCache : null;
+    normalMapCache = null; delete local.normalMapReturn;
+    const ticket = ++focusRequest;
+    returningPathFocus = ticket;
+    map?.releaseLivingFocus?.(saved.selectedId);
+    const changingRegion = Boolean(saved.query && regionLoading);
+    if (saved.query) { ++regionRequest; regionLoading = null; }
+    invalidateSearch();
+    searchScope = 'map-search-' + ui.layout;
+    Object.assign(local,{query:saved.query, searchCategoryId:saved.category, searchFocusId:saved.focus,
+      normalSearchSuspended:saved.suspended, lastSearchTap:null, parentContext:saved.parentContext});
+    if (saved.query) state.regionCode = local.regionCode = saved.region;
+    const subject = saved.selectedId ? catalog.get(saved.selectedId) || cache?.subject || entities.get(saved.selectedId) ||
+      local.history.find(row => row.id === saved.selectedId) || null : null;
+    state.selected = subject; state.selectedId = saved.selectedId;
+    relatedSelection.restoreBookmark(saved.directory,subject,catalog.relatedDisplayRevision());
+    map?.syncSelection(subject);
+    const validSearch = saved.query && cache?.search.result?.complete && cache.search.rankVersion === catalog.rankingRevision?.();
+    if (validSearch) {
+      searchState = {...cache.search, paging:false, busy:false};
+      map?.setSearchResults(searchState.result.items.map(item=>item.entity || item), `${searchEpoch}:${searchState.result.page}`);
+    }
+    if (saved.query) {
+      const key = [searchEpoch,saved.query,saved.region,saved.category,saved.searchPage].join('/');
+      (local.searchListScroll ||= {})['narrow-normal'] = {key,top:saved.searchTop};
+    }
+    renderControls();
+    return async () => {
+      const active = () => focusCurrent(ticket) && !local.full && state.page === 'map';
+      if (!active()) return;
+      if (saved.query && saved.mapView && (changingRegion || saved.mapView.regionCode !== map.getView().regionCode)) {
+        await map.setView(saved.mapView); if (!active()) return;
+        state.mapView = map.getView(); local.mode = state.mapView.mode;
+      }
+      if (saved.selectedId && !subject) {
+        const resolved = await resolve(saved.selectedId); if (!active()) return;
+        state.selected = resolved || null; state.selectedId = resolved?.id || null;
+        relatedSelection.restoreBookmark(saved.directory,resolved,catalog.relatedDisplayRevision());
+        map.syncSelection(resolved); renderSelection();
+      }
+      if (!saved.query || saved.query !== local.query || saved.category !== local.searchCategoryId) return;
+      if (!validSearch) {
+        searchState.returnPosition = {page:saved.searchPage || 0,top:saved.searchTop};
+        await search(saved.bounds);
+      } else if (saved.searchPage !== searchState.result.page) await searchPage(saved.searchPage + 1,true);
+    };
+  }
   async function setFullMap(value) {
     map?.setHoveredSearchEntity?.(null);
     if (!(await ui.reader.close())) return;
     if (state.page !== 'map') { await ui.showPage('map'); if (state.page !== 'map') return; }
     const entering = Boolean(value) && !local.full;
+    const leaving = !value && local.full;
+    const point = desktop && (entering || leaving) && desktopPointFocus;
+    const saved = !desktop && !value && local.normalMapReturn;
+    if (!desktop && entering && !state.placeEditor?.picker) rememberNormalMap();
     if (entering || !value) {
       local.dockDetailLayout = null;
       local.dockYielded = false;
@@ -1405,15 +1514,25 @@ export function mountMap(ui, initialState = ui.state) {
       map?.closePickList?.();
     }
     local.full = Boolean(value);
+    const finish = saved ? restoreNormalMap(saved) : null;
     applyFullMap();
     renderSelection();
     renderSearch();
     if (!desktop && !local.full) {
       splitter?.refresh();
+      if (saved) $('#mapFeed').scrollTop = saved.feedTop;
       document.defaultView?.requestAnimationFrame(() => splitter?.refresh());
     }
+    if (!desktop && (entering || leaving)) map?.paintLayout?.({measure:true});
     await ensureMap();
-    if (entering && !desktop && local.query.trim() && !state.placeEditor?.picker) await refreshFullSearchViewport();
+    if (point && desktopPointFocus === point && focusCurrent(point.ticket)) {
+      await locate(point.entity, focusIntent(point.entity.id));
+    }
+    if (finish) await finish();
+    if (entering && local.full && !desktop && local.query.trim() && !state.placeEditor?.picker) {
+      await reconcileSearch();
+      await refreshFullSearchViewport();
+    }
   }
   async function beginPositionPick(position){
     const draft=state.placeEditor;if(!draft)return;
@@ -1706,6 +1825,7 @@ export function mountMap(ui, initialState = ui.state) {
         splitter?.refresh();
         return;
       }
+      desktopPointFocus = null;
       local.mode = node.dataset.mapMode;
       await ensureMap();
       await map.setMode(local.mode);
@@ -1838,6 +1958,7 @@ export function mountMap(ui, initialState = ui.state) {
   const leaveMapWindow = () => focusIntent();
   document.defaultView?.addEventListener('blur', leaveMapWindow);
   async function render() {
+    if (local.normalMapReturn && !local.full && !desktop && state.page === 'map') await setFullMap(false);
     renderControls(); applyFullMap(); renderSelection(); await ensureMap();
     ensureSearchCleared();
     if (!layoutActive || dead) return;

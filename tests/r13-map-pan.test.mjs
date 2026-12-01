@@ -9,6 +9,7 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
   globalThis.requestAnimationFrame=f=>{frames.set(++seq,f);return seq};globalThis.cancelAnimationFrame=id=>frames.delete(id);
   const ctx=new Proxy({globalAlpha:1,beginPath(){path=[]},moveTo(x,y){path.push([x,y])},lineTo(x,y){path.push([x,y])},arc(x,y,r){path.push([x,y,r])},
     measureText(s){return {width:s.length*textWidth}},fill(){records.push({op:'fill',path:[...path],color:this.fillStyle})},stroke(){records.push({op:'stroke',path:[...path],color:this.strokeStyle})},
+    setTransform(scale, _b, _c, _d, x, y){records.push({op:'transform',scale,x,y})},
     fillText(s,x,y){records.push({op:'text',s,x,y})}}, {get:(o,k)=>k in o?o[k]:()=>{}});
   const pointer=new Map(), oldMedia=globalThis.matchMedia;let backdrop;
   const element=tag=>({dataset:{},style:{},ownerDocument:{createElement:element},events:new Map(),setAttribute(){},appendChild(node){if(node.className==='lj-map-pick-backdrop')backdrop=node},replaceChildren(){},remove(){this.removed=true},
@@ -23,7 +24,9 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
     viewport:async(_,box)=>{const rows=[park,museum,tower,forum].filter(e=>e.coordinates.y>=box[1]&&e.coordinates.y<=box[3]);return {entities:rows,anchors:rows,mapMemberCounts:{'0406J':76,'03X22':28},editedPriorities:{[museum.id]:museum,[park.id]:park},favoriteContainerIds:[park.id],contentContainerIds:[park.id]}},
     requestFacilityGroup:async id=>id===park.id?{parent:park,members:[{...museum,anchorRole:undefined,mapPriority:undefined,mapRole:undefined},peer]}:{parent:id===museum.id?museum:forum,members:[]}};
   let selectedId;
-  const renderer=createNationalMap(element(),{catalog,onSelect:entity=>{selectedId=entity.id}});
+  let viewportHeight=240;
+  const viewport={getBoundingClientRect:()=>({width,height:viewportHeight})};
+  const renderer=createNationalMap(element(),{catalog,interactionViewport:viewport,onSelect:entity=>{selectedId=entity.id}});
   async function paint(y){await renderer.setView({regionCode:'metro',mode:'detail',scale:10,center:[324,y]});records.length=0;const f=[...frames.values()];frames.clear();for(const cb of f)cb(0);}
   const at=(pos,x,y,dist)=>pos?.length&&Math.hypot(pos[0]-x,pos[1]-y)<dist;
   const badge=(x,y)=>records.filter(r=>r.op==='fill'&&(r.color===pal.favoriteFill||r.color===pal.bookFill)&&at(r.path[0],x,y,20));
@@ -45,5 +48,13 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
     assert.ok(backdrop);
     backdrop.events.get('click')?.();assert.ok(!backdrop.removed,'本次打开地图圆圈的触摸不能随即关闭清单');
     backdrop.events.get('pointerdown')();backdrop.events.get('click')();assert.ok(backdrop.removed,'在遮罩上另按一次关闭');
+    const {scale,center}=renderer.getView();
+    for (viewportHeight of [120,240]) {
+      records.length=0;
+      renderer.paintLayout({measure:true});
+      assert.ok(records.some(r=>r.op==='transform' && r.scale===scale && r.y===viewportHeight/2-center[1]*scale),
+        '换容器后，首张底图立即按目标可见高度投影');
+      assert.equal(frames.size,0,'已经画完的尺寸变化不再留在下一帧队列里');
+    }
   }finally{renderer.destroy();globalThis.requestAnimationFrame=oldRaf;globalThis.cancelAnimationFrame=oldCancel;if(oldMedia)globalThis.matchMedia=oldMedia;else delete globalThis.matchMedia}
 });

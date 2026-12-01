@@ -91,10 +91,11 @@ const fullPage = [...near, island];
 const covers = (view, row) => row.coordinates.x >= view[0] && row.coordinates.y >= view[1]
   && row.coordinates.x <= view[2] && row.coordinates.y <= view[3];
 
-async function renderer(t, options = {}) {
+async function renderer(t, options = {}, catalogData = {}) {
   const map = createNationalMap(element(), {...options, catalog: {
     loadRegion: async () => ({map:{bounds:[0,0,3000,3000], land:[], labels:[], railways:[]}}),
     projection: () => ({}), landOverview: async () => [], viewport: async () => ({entities:[]}),
+    ...catalogData,
   }});
   t.after(() => map.destroy());
   await map.setView({regionCode:'metro', mode:'detail', center:[300,1200], scale:0.12});
@@ -217,4 +218,58 @@ test('same category and new bounds return page one from cached results, prioriti
   const distances=moved.items.slice(0,21).map(row=>Math.abs(row.coordinates.x-90));
   assert.deepEqual(distances,[...distances].sort((a,b)=>a-b));
   assert.equal(shouldRecenterSearch(moved,moved.priorityBounds,0),false);
+});
+
+const pinOnCanvas=(view,x,y)=>[(x-view.center[0])*view.scale+400,(y-view.center[1])*view.scale+250];
+function assertPixel(actual,expected) {
+  assert.ok(actual.every((value,index)=>Math.abs(value-expected[index])<0.001),
+    '落点 '+actual.join(', ')+'，预期 '+expected.join(', '));
+}
+
+test('横版单点只按照本次侧栏空出宽度定位，下一次全图居中与搜索避让各自生效',async t=>{
+  const clear={x:162,y:307,width:280,height:215};
+  const map=await renderer(t,{getLivingAreaFrame:()=>clear});
+  const station=place('样本站',720,1130);
+  for(const [options,expected] of [
+    [{pointViewportRatio:0.55*480/800},[264,250]],
+    [{pointViewportRatio:0.55*580/800},[319,250]],
+    [{},[400,250]],
+    [{avoidControls:true},[162,307]],
+  ]){
+    await map.locate(station,options);
+    assertPixel(pinOnCanvas(map.getView(),720,1130),expected);
+  }
+});
+
+test('侧栏宽度按实际遮住的画布量取，整体缩放或右栏完全移出时仍取正确位置',async()=>{
+  const {desktopPointViewportRatio}=await import('../ui/map.js');
+  const box=(left,width)=>({getBoundingClientRect:()=>({left,right:left+width,width,top:44,bottom:344,height:300})});
+  const surface=box(120,480);
+  // 800 个画布像素显示为 480 个屏幕像素。
+  for(const [edge,expected] of [[408,264],[468,319],[600,400],[690,400]]){
+    const ratio=desktopPointViewportRatio(surface,box(edge,255))??0.5;
+    assertPixel([ratio*800],[expected]);
+  }
+});
+
+test('单点的横向位置不改变生活带轮廓、无边界生活带与行政区参考点的原有定位',async t=>{
+  const safe={x:165,y:312,width:250,height:195}, area=place('有轮廓的生活带',780,1080);
+  area.livingAreaRole='large';
+  const rectangle=[500,890,980,1250], midpoint=[740,1070];
+  const boundary={id:area.id,regionCode:'metro',livingArea:true,b:rectangle,paths:[]};
+  const map=await renderer(t,{getLivingAreaFrame:()=>safe},{livingAreaBoundary:async row=>row.id===area.id?boundary:null});
+  const options={pointViewportRatio:0.33};
+  await map.locate(area,options);
+  const fitted=map.getView();
+  assert.equal(fitted.outlineId,area.id);
+  assertPixel(pinOnCanvas(fitted,...midpoint),[safe.x,safe.y]);
+  const topLeft=pinOnCanvas(fitted,...rectangle.slice(0,2)), bottomRight=pinOnCanvas(fitted,...rectangle.slice(2));
+  assert.ok(topLeft[0]>=safe.x-safe.width/2&&bottomRight[0]<=safe.x+safe.width/2);
+  assert.ok(topLeft[1]>=safe.y-safe.height/2&&bottomRight[1]<=safe.y+safe.height/2);
+  const neighborhood={...place('无边界生活带',700,990),livingAreaRole:'small',mapAreaMode:'neighborhoodPoint'};
+  await map.locate(neighborhood,options);
+  assertPixel(pinOnCanvas(map.getView(),700,990),[400,250]);
+  const admin={id:'仅有参考点行政区',type:'行政区',adminReferencePoint:{x:730,y:1020}};
+  await map.locate(admin,options);
+  assertPixel(pinOnCanvas(map.getView(),730,1020),[400,250]);
 });

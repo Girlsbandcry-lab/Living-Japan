@@ -59,3 +59,44 @@ test('小日历以当次宽度下的真实高度在首开、长地名和阅读�
     assert.equal(parseFloat(top),winHeight-storyPeekNode.offsetHeight-8);
   }
 });
+
+test('窄窗卡片和路线展开时搜索区能读两条完整结果，扩高后由图钉和底卡的实测位置限高',()=>{
+  function declarations(selector) {
+    const escaped=selector.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const match=css.match(new RegExp(escaped+'\\s*\\{([^}]*)\\}'));
+    assert.ok(match,'找不到规则 '+selector);
+    return Object.fromEntries(match[1].trim().split(';').filter(Boolean).map(entry=>{
+      const colon=entry.indexOf(':');
+      return [entry.slice(0,colon).trim(),entry.slice(colon+1).replace(/!important\s*$/,'').trim()];
+    }));
+  }
+  const full='body[data-layout] #fullMapCanvas .search-results';
+  const panel=declarations('body:is([data-layout="portrait"],[data-layout="mobile"]) #fullMapCanvas .search-results');
+  const rowHeight=parseFloat(declarations(full+' [data-map-search-row]').height);
+  const header=parseFloat(declarations(full+' .lj-search-status').height);
+  const footer=parseFloat(declarations('body[data-layout] .lj-map-pager').height);
+  const frame=2*parseFloat(panel.border);
+
+  // Evaluate the shipping CSS declaration, with the measured canvas and overlay coordinates.
+  function measure(height,sky,marker) {
+    const variables={'--lj-fullmap-sky-h':sky,'--lj-search-marker-top':marker};
+    function length(value) {
+      const expression=value.replace(/var\((--[\w-]+)/g,"variable('$1'")
+        .replace(/([\d.]+)cqh\b/g,(_,n)=>String(Number(n)*height/100))
+        .replace(/([\d.]+)px\b/g,'$1');
+      return runInNewContext(expression,{min:Math.min,max:Math.max,calc:n=>n,
+        variable:(key,fallback)=>variables[key]??(panel[key]?length(panel[key]):fallback)});
+    }
+    const maxHeight=length(panel['max-height']);
+    return {height:maxHeight,bottom:length(panel.top)+maxHeight,rows:Math.floor((maxHeight-header-footer-frame)/rowHeight)};
+  }
+  const narrow=measure(521,353,218);
+  assert.ok(narrow.rows>=2,'窄窗能读完整结果的行数为 '+narrow.rows);
+  const tall=measure(1000,700,446);
+  assert.ok(tall.height>310,'高窗仍在 310px 截停');
+  for(const [sky,marker] of [[353,218],[353,172],[283,419]]) {
+    const {bottom}=measure(900,sky,marker);
+    const clearance=Math.min(sky,marker)-bottom;
+    assert.ok(clearance>=1 && clearance<=12,'搜索框底边与最近边界之间的距离为 '+clearance);
+  }
+});

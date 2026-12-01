@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBoardMap} from '../src/board-map.js';
 
-test('板块图只在一次真实空白点击时通知目录；点标记、拖动、取消和选坐标互不干扰', () => {
+function boardHost() {
   const children = new Map();
-  let releasedOn, emptyClicks = 0, picked;
+  let pendingFrame;
   const doc = {
-    defaultView:{ResizeObserver:class {observe(){} disconnect(){}}, requestAnimationFrame:()=>1, cancelAnimationFrame(){}},
-    elementFromPoint:()=>releasedOn,
+    defaultView:{ResizeObserver:class {observe(){} disconnect(){}},
+      requestAnimationFrame(fn){pendingFrame=fn;return 1},cancelAnimationFrame(id){if(id===1)pendingFrame=null}},
     createElement(tag) {
       return {
         ownerDocument:doc, style:{}, tag, parentElement:null, clientWidth:500, clientHeight:350,
@@ -20,6 +20,13 @@ test('板块图只在一次真实空白点击时通知目录；点标记、拖�
     }
   };
   const surface=doc.createElement('div');
+  return {surface,children,get pendingFrame(){return pendingFrame;}};
+}
+
+test('板块图只在一次真实空白点击时通知目录；点标记、拖动、取消和选坐标互不干扰', () => {
+  const host=boardHost(), {surface,children}=host;
+  let releasedOn, emptyClicks=0, picked;
+  surface.ownerDocument.elementFromPoint=()=>releasedOn;
   const map=createBoardMap(surface,{
     board:{id:'example',maps:[{id:'sheet'}]},catalog:{mapPlaces:()=>[{id:'pin',coordinates:{mapId:'sheet',mapX:.5,mapY:.5}}]},
     onEmptyClick:()=>++emptyClicks,onPickPosition:value=>{picked=value;}
@@ -40,5 +47,66 @@ test('板块图只在一次真实空白点击时通知目录；点标记、拖�
   assert.equal(emptyClicks,1);
   map.setPositionPick(true);tap(layer,layer);
   assert.equal(picked.mapId,'sheet');assert.equal(emptyClicks,1);
+  for (const height of [580,240]) {
+    layer.clientHeight=height;
+    map.setView({zoom:1,centerX:.5,centerY:.5});
+    assert.equal(typeof host.pendingFrame,'function');
+    map.paintLayout({measure:true});
+    assert.equal(children.get(marks)[0].style.top,`${height/2}px`,'板块图钉在切换当下已落在目标窗口的中心');
+    assert.equal(host.pendingFrame,null,'切换时同步画过的旧队列已取消');
+  }
   map.destroy();
+});
+
+test('板块点定位沿用指定的可见横向比例，原图稍后读取或用户改变视角均有正确落点', () => {
+  const {surface,children}=boardHost();
+  const place=id=>({id,name:id,coordinates:{mapId:id,mapX:.72,mapY:.47}});
+  const first=place('old'), second=place('new'), selected=[];
+  const map=createBoardMap(surface,{
+    board:{id:'example',maps:[{id:first.id,image:'old.svg'},{id:second.id,image:'new.svg'}]},
+    catalog:{mapPlaces:()=>[first,second]},onSelect:entity=>selected.push(entity.id),
+  });
+  const [layer]=children.get(surface), [artwork,marks]=children.get(layer);
+  function imageLoaded(width,height) {
+    const [img]=children.get(artwork);
+    img.naturalWidth=width; img.naturalHeight=height; img.onload();
+  }
+  function checkPin(x) {
+    map.paintLayout({measure:true});
+    const [pin]=children.get(marks);
+    assert.ok(Math.abs(parseFloat(pin.style.left)-x)<.01,`横坐标应为 ${x}，实际为 ${pin.style.left}`);
+    assert.ok(Math.abs(parseFloat(pin.style.top)-175)<.01);
+    return pin;
+  }
+  try {
+    imageLoaded(1400,500);
+    map.locate(first,{pointViewportRatio:.33});
+    const pin=checkPin(165), view=map.getView();
+    pin.onclick();
+    assert.deepEqual(selected,[first.id]);
+    assert.deepEqual(map.getView(),view);
+    map.locate(first);
+    checkPin(250);
+    map.locate(second,{pointViewportRatio:.36});
+    checkPin(180);
+    imageLoaded(400,1000);
+    checkPin(180);
+    assert.equal(map.getView().zoom,1.5);
+    map.locate(first,{pointViewportRatio:.33});
+    map.zoom(1);
+    const zoomed=map.getView();
+    imageLoaded(400,1000);
+    assert.equal(map.getView().centerX,zoomed.centerX);
+    assert.equal(map.getView().centerY,zoomed.centerY);
+    map.locate(second,{pointViewportRatio:.30});
+    const pointer=x=>({target:layer,button:0,pointerId:1,clientX:x,clientY:175});
+    layer.onpointerdown(pointer(200));layer.onpointermove(pointer(230));layer.onpointerup(pointer(230));
+    const dragged=map.getView();
+    imageLoaded(400,1000);
+    assert.equal(map.getView().centerX,dragged.centerX);
+    map.locate(first,{pointViewportRatio:.30});
+    map.locate(first,{pointViewportRatio:.43});
+    imageLoaded(400,1000);
+    checkPin(215);
+  } finally {map.destroy();}
 });

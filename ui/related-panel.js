@@ -6,12 +6,14 @@ const size = 24;
 
 export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, mapListName, mapListType, placeMarks, marksRevision, mapUnifiedRows=false, paintRowIcon, getRouteEndpoints, showDetailButton=true, selectOnChildren = false, escape, redraw, onError, preferOwnChildren = false }) {
   let subject, revision, view, page, subjectDirectory, sequence = 0, stack = [], pending = false, initialFailure = false, hasOwnChildren = false;
+  let pendingView, pendingStack;
   const blank = () => ({ offset: 0, owner: null, scroll: 0 });
   async function load(current = view, nextStack = stack) {
     const ticket = ++sequence;
     if (!subject) return;
     const options = { offset: current.offset, limit: size, favoriteIds: favoriteIds() };
     pending = true;
+    pendingView = current; pendingStack = nextStack;
     try {
       let result, ownChildren = false;
       if (current.owner) result = await catalog.browsePage(current.owner.id, options);
@@ -57,7 +59,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     if ((entity?.id || null) === (subject?.id || null) && version === revision) return;
     const changed = entity?.id !== subject?.id;
     subject = entity; revision = version; initialFailure = false; ++sequence;
-    if (changed || !view) { page = null; subjectDirectory = null; stack = []; view = blank(); hasOwnChildren = false; }
+    if (changed || !view) { page = null; subjectDirectory = null; stack = []; view = blank(); pending = hasOwnChildren = false; }
     if (entity) void load();
   }
   function showOwnChildren(fromSearch = false) {
@@ -157,6 +159,22 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     if (!opened || !page) return subjectDirectory;
     return {total:page.total, own:Boolean(view.owner || page.ownChildren)};
   }
+  function bookmark(host) {
+    const trim = item => ({...item, owner:item.owner ? {id:item.owner.id, name:item.owner.name || item.owner.label} : null});
+    const pos = trim((pending ? pendingView : view) || blank());
+    const list = host?.querySelector('.lj-related-page-list');
+    if (list && !pending) pos.scroll = scrollArea(list).scrollTop;
+    return {view:pos, stack:(pending ? pendingStack : stack).map(trim), subjectDirectory, hasOwnChildren};
+  }
+  function restoreBookmark(saved, entity, version) {
+    ++sequence;
+    subject = entity; revision = version;
+    view = saved?.view || blank(); stack = saved?.stack || [];
+    page = null; pending = initialFailure = false;
+    subjectDirectory = saved?.subjectDirectory || null;
+    hasOwnChildren = Boolean(saved?.hasOwnChildren);
+    if (entity) void load();
+  }
   const rendered = new WeakMap();
   let sidebarResize;
   function fitSidebar(host, list) {
@@ -204,6 +222,6 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
   function refreshEndpoints(host) {
     if(mapUnifiedRows && page) updateListRouteButtons(host,getRouteEndpoints?.(),id=>page.items.find(row=>row.id===id));
   }
-  return { select, render, act, showOwnChildren, directory, refreshEndpoints, hasOwnChildren: () => hasOwnChildren,
+  return { select, render, act, showOwnChildren, directory, bookmark, restoreBookmark, refreshEndpoints, hasOwnChildren: () => hasOwnChildren,
     destroy() { ++sequence; subject = null; sidebarResize?.disconnect(); } };
 }

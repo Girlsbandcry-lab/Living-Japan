@@ -65,9 +65,12 @@ for(const [id,original] of source) {
    checks.windows++;
    each('firstDay',f.title,()=>{
      const result=evaluate(f,first,venue,!venue&&!f.dateTrigger);
-     assert.ok(result?.body.includes(f.eventPreview.timingNote || ('还有'+c.leadDays+'天')), '首日缺少预告或时间说明不符');
-     if(f.eventPreview.timingNote)assert.ok(result.body.startsWith('【活动预告') && !result.body.split('以下是届时')[0].includes('开始还有'));
-     assert.ok(result.body.endsWith(original.body),'预告后的原稿逐字不一致');
+     const startDate=new Date(start);
+     const dateLabel=spans.length===1 && c.start.day>0 && !c.start.ordinal && !f.eventPreview.timingNote
+       ? (startDate.getUTCMonth()+1)+'月'+startDate.getUTCDate()+'日' : '';
+     const title=f.title.startsWith(dateLabel)?f.title:dateLabel+f.title;
+     const expected=['【活动预告 · '+title+'】',f.eventPreview.timingNote,original.body].filter(Boolean).join('\n');
+     assert.equal(result?.body,expected,'预告应只有标题、已有会期说明与完整原稿');
    });
    const previous=first-day;
    const another=spans.some(s=>[-1,0,1].some(off=>{
