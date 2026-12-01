@@ -75,15 +75,21 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
   }
   const open = async () => {
     await ready; await pending;
-    if(packages.required) return openPackages({focusId:'metro',required:true});
     if (!workspace) await serialize(buildWorkspace);
     return workspace?.open();
   };
-  const entry = createFloatingEntry({store:launcherStore,open,mapPreferences,getMapId:()=>active.board.mapId || active.board.id});
+  const prepareMapFromMenu = () => {
+    void ready.then(() => pending).then(() => { if (!disposed) workspace?.prepareFirstMap(); }).catch(() => {});
+  };
+  const entry = createFloatingEntry({store:launcherStore,open,onMenuOpen:prepareMapFromMenu,mapPreferences,getMapId:()=>active.board.mapId || active.board.id});
   if (positionError) entry.setError(positionError);
   const openPackages = async(options={}) => {
     await ready;
-    if(panel) return panel.open(options);
+    if(panel) {
+      const opened=panel.open(options);
+      workspace?.prepareFirstMap();
+      return opened;
+    }
     throw new Error('当前为完整资料开发目录，请使用轻框架分包候选预览');
   };
   const unregister = registerHostEntries({context,open,openPackages});
@@ -169,7 +175,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
       workspace?.destroy(); workspace = null; destroyedOld = true;
       if (next) bind(next);
       await buildWorkspace(resolvedContent);
-      if (wasOpen && !packages.required) await workspace.open();
+      if (wasOpen && !packages.required) await workspace.open({offerTour:false});
       if (next) { remembering = true; await profiles.remember(next.board.mapId); }
     };
     try {
@@ -182,7 +188,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
         try {
           if (remembering) await profiles.remember(previous.board.mapId);
           await buildWorkspace();
-          if (wasOpen && !packages.required) await workspace.open();
+          if (wasOpen && !packages.required) await workspace.open({offerTour:false});
         } catch (restoreError) {
           const failure = new Error(error.message + '；恢复工作区时：' + restoreError.message, {cause:new AggregateError([error,restoreError])});
           entry.setError?.(failure); throw failure;
@@ -250,7 +256,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     if (typeof globalThis.toastr?.info === 'function') globalThis.toastr.info(notice);
     else {
       entry.setError(notice);
-      entry.openMenu();
+      entry.openMenu({prepareMap:false});
     }
   }
   // Update checks start at the user's update controls or the explicitly opened download panel.

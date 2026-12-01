@@ -6,11 +6,11 @@ export const WORKFLOW_TOUR_VERSION = '20261103-workflow-1';
 
 export function createWorkflowOffer({ store, start }) {
   let pending = null;
-  return function offer() {
+  return function offer(afterClose) {
     if (pending) return pending;
     if (store.read().extensionUi?.workflowTour?.seenVersion === WORKFLOW_TOUR_VERSION) return Promise.resolve(false);
     pending = (async () => {
-      if ((await start('all')) !== true) return false;
+      if ((await start('all', afterClose)) !== true) return false;
       await store.update(data => {
         data.extensionUi ||= {};
         data.extensionUi.workflowTour = { ...data.extensionUi.workflowTour, seenVersion: WORKFLOW_TOUR_VERSION };
@@ -21,7 +21,7 @@ export function createWorkflowOffer({ store, start }) {
   };
 }
 
-export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop', document: doc = globalThis.document } = {}) {
+export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop', onOpen, document: doc = globalThis.document } = {}) {
   let active = null, lastRole = null;
   const view = doc.defaultView;
   const roleChoices = [
@@ -35,14 +35,16 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
     return node;
   };
 
-  function close() {
+  function close(resume = true) {
     const run = active;
     if (!run) return;
     active = null;
     view.clearTimeout(run.timer);
-    run.settle(false);
+    // Explicitly skipping the invitation counts as seen; a failed launch or teardown does not.
+    run.settle(resume !== false && Boolean(run.afterClose));
     run.panel.close(); run.panel.remove();
     if (run.previousFocus?.isConnected) run.previousFocus.focus({ preventScroll: true });
+    if (resume !== false) run.afterClose?.();
   }
 
   function roleForChapter(chapter) {
@@ -126,7 +128,7 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
     return actions.querySelector('button');
   }
 
-  function start(scope = 'all') {
+  function start(scope = 'all', afterClose) {
     if (active) return active.opening;
     if (!doc.getElementById('lj-workflow-host-style')) {
       const link = doc.createElement('link'); link.id = 'lj-workflow-host-style'; link.rel = 'stylesheet';
@@ -138,7 +140,7 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
     const preference = readThemePreference(store.read());
     const dark = preference === 'night' || (preference === 'auto' && view.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
     panel.dataset.theme = dark ? 'dark' : 'light';
-    const run = { panel, previousFocus, scope, dark, role: null, timer: null };
+    const run = { panel, previousFocus, scope, dark, afterClose, role: null, timer: null };
     run.opening = new Promise(resolve => { run.settle = resolve; });
     active = run;
     panel.addEventListener('cancel', event => { event.preventDefault(); close(); });
@@ -149,10 +151,11 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
     const first = scope === 'all' ? askRole(run) : null;
     doc.body.append(panel); panel.showModal();
     if (first) first.focus(); else loadRoute(run, roleForChapter(scope));
+    onOpen?.();
     return run.opening;
   }
 
   const offer = createWorkflowOffer({ store, start });
-  return { start, offer, close, destroy: close, isOpen: () => Boolean(active) };
+  return { start, offer, close, destroy: () => close(false), isOpen: () => Boolean(active) };
 }
 
