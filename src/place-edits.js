@@ -12,6 +12,8 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const own = (value, key) => Object.hasOwn(value || {}, key);
 const fields = ['name', 'nameSurfaceVersion', 'originalName', 'searchAliases', 'type', 'typeId', 'subtype', 'fullNames', 'parentId', 'parentIsNavigation', 'parentMembershipKind', 'mapStationId', 'adminNodeId', 'adminPath', 'adminNodes', 'regionCode', 'coordinates', 'summary', 'bindings'];
 export const PLACE_EDIT_TYPES = [...METRO_POINT_CATEGORIES, ...MAP_POINT_CATEGORIES];
+const editableRailStations = new Set(['in.transport.rail-station.mega-terminal','in.transport.rail-station.commuter-station','in.transport.rail-station.unmanned-station']);
+export const isEditableRailStationType = id => editableRailStations.has(resolveCanonicalTypeId(id));
 const typeById = new Map(PLACE_EDIT_TYPES.map(row => [row.id, row]));
 export const placeEditSlotId = id => 'place-edit:' + id;
 export const placeEditPackageId = id => 'LJ_USER_' + encodeURIComponent(placeEditSlotId(id));
@@ -142,7 +144,7 @@ export function applyPlaceEdit(builtin, state = {}) {
     if (own(applied, 'name')) result.activationName = applied.name;
     if (own(applied, 'fullNames')) { result.personalFullTriggers = [...applied.fullNames]; result.fullNames = [...applied.fullNames]; }
   }
-  if (record.isNew && result.typeId === 'in.transport.station') {
+  if (record.isNew && isEditableRailStationType(result.typeId)) {
     result.kind = 'station'; result.mapRole = 'station'; result.railTier = 'local';
   }
   if (own(applied, 'mapStationId')) {
@@ -167,7 +169,7 @@ export function placeEditValues(entity = {}) {
   return { ...names, type: entity.type || '具名地点', typeId: resolveCanonicalTypeId(entity.typeId || entity.typePathIds?.at(-1) || entity.materialTypeId) || entity.typeId || entity.typePathIds?.at(-1) || entity.materialTypeId || entity.categoryCode || '', subtype: entity.subtype || '',
     parentId, adminNodeId: entity.adminNodeId || entity.adminPath?.at(-1) || null, adminPath: clone(entity.adminPath || []), adminNodes: clone(entity.adminNodes || []),
     regionCode: entity.regionCode || '00', coordinates: clone(entity.coordinates || null), summary: typeof entity.summary === 'string' ? entity.summary : '',
-    ...(isRailStation(entity) || entity.typeId === 'in.transport.station' ? {mapStationId:own(entity,'mapStationId') ? entity.mapStationId : entity.officialRail?.mapStationId || null} : {}) };
+    ...(isRailStation(entity) || isEditableRailStationType(entity.typeId) ? {mapStationId:own(entity,'mapStationId') ? entity.mapStationId : entity.officialRail?.mapStationId || null} : {}) };
 }
 
 export function applyPlaceEditsToData(data, container = {}) {

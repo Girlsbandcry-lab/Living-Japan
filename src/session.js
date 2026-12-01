@@ -4,7 +4,7 @@ import { refreshPlaceReadingBody } from './place-reading.js';
 import { normalizeMaterialLibrary } from './material-library.js';
 import { computeUserExclusiveOverlayForPlace, normalizePlaceExclusiveOverlayMap, openPlaceExclusiveModal, PLACE_EXCLUSIVE_STORAGE_KEY } from './place-exclusive-entries.js';
 import { migrateLegacyTextFile } from './personal-material-ids.js';
-import { applyPlaceEdit, normalizePlaceEdits, placeEditRecord, placeEditPermissions, permitsPlaceField, placeEditValues, placeEditIdentityIds, placeEditSlotId, placeEditPackageId } from './place-edits.js';
+import { applyPlaceEdit, isEditableRailStationType, normalizePlaceEdits, placeEditRecord, placeEditPermissions, permitsPlaceField, placeEditValues, placeEditIdentityIds, placeEditSlotId, placeEditPackageId } from './place-edits.js';
 import { canonicalPlaceContext, placeIdentityIds, placeBindingGroups } from './place-identities.js';
 import { placeIntroduction } from './place-metadata.js';
 import { reservePlaceNumber,isPlaceNumber } from './place-numbers.js';
@@ -487,10 +487,10 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     }
     if (model.permissions.structure && Object.hasOwn(options, 'bindings')) patch.bindings = clone(options.bindings);
     if (Object.hasOwn(input, 'mapStationId') && input.mapStationId && !restoreFields.has('mapStationId')) {
-      if (!model.permissions.builtinStation && (input.typeId || model.values.typeId) !== 'in.transport.station') throw new Error('请选择铁路车站再设置对应地图车站');
+      if (!model.permissions.builtinStation && !isEditableRailStationType(input.typeId || model.values.typeId)) throw new Error('请选择铁路车站再设置对应地图车站');
       if (input.mapStationId === model.id) throw new Error('地点已是自己的地图车站');
       const target = await prepareUserData?.resolve?.(input.mapStationId);
-      if (!target || (target.kind !== 'station' && target.typeId !== 'in.transport.station') || target.mapStationId || target.officialRail?.mapStationId && target.officialRail.mapStationId !== target.id) throw new Error('请选择一个有效的地图车站');
+      if (!target || (target.kind !== 'station' && !isEditableRailStationType(target.typeId)) || target.mapStationId || target.officialRail?.mapStationId && target.officialRail.mapStationId !== target.id) throw new Error('请选择一个有效的地图车站');
     }
     if (Object.hasOwn(input, 'parentId') && permitsPlaceField(model.permissions,'parentId') && !restoreFields.has('parentId')) {
       const parentId = input.parentId, seen = new Set(), pending = [parentId];

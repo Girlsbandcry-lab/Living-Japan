@@ -7,13 +7,23 @@ export function focusHeading(name) {
 }
 
 // LJ-R9-FOCUS-FAVORITE: the button describes and toggles this place's own favorite.
-export function updateFocusFavorite(button, entity, favorite, hasContent) {
+export function focusFavoriteState(entity, favorite, hasContent) {
   const enabled=Boolean(entity?.id && entity.id!=='admin:jp');
   const starred=enabled && Boolean(favorite), content=enabled && Boolean(hasContent);
   const label=enabled ? `${starred?'取消收藏':'收藏'}「${entity.name || entity.label || entity.id}」${content?(starred?'（含正文）':'（当前有正文）'):''}` : '请先选择地点';
   const state=starred ? (content?'both':'favorite') : (content?'content':'none');
+  return {enabled, starred, content, label, state};
+}
+
+export function focusFavoriteIcon({starred, content}) {
+  return placeMarkIcon(starred, content) || favoriteStarIcon(false);
+}
+
+export function updateFocusFavorite(button, entity, favorite, hasContent) {
+  const mark = focusFavoriteState(entity, favorite, hasContent);
+  const {enabled, starred, content, label, state} = mark;
   if(button.dataset.focusMark!==state) {
-    button.innerHTML=placeMarkIcon(starred,content) || favoriteStarIcon(false);
+    button.innerHTML=focusFavoriteIcon(mark);
     button.dataset.focusMark=state;
   }
   button.classList.toggle('is-favorite',starred);

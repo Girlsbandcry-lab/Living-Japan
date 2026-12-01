@@ -62,7 +62,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
     const metaBadges = categoryId => {
       const pills = [];
       const info = contentStats.get(categoryId);
-      if (info?.ownHasProse) pills.push('<span class="lj-pm-meta-pill is-own">本级有稿</span>');
+      if (info?.ownHasProse) pills.push('<span class="lj-pm-meta-pill is-own">本篇有稿</span>');
       if (info?.subCount > 0) pills.push(`<span class="lj-pm-meta-pill is-sub">片段×${info.subCount}</span>`);
       const linkedCount = coverage.get(categoryId) || 0;
       if (linkedCount > 0) pills.push(`<span class="lj-pm-meta-pill is-cov">已挂 ${linkedCount}/${places.length} 处</span>`);

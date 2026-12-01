@@ -246,33 +246,67 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   }
   function mountWindowDrag(handle) {
     if (!handle || !geometryKey(shell?.dataset.layout)) return () => {};
+    // LJ-R20-WINDOW-DRAG: preserve a normal click until the pointer has moved six host pixels.
     let drag = null;
+    const childWindow = handle.ownerDocument.defaultView, childFrame = childWindow.frameElement;
     handle.dataset.windowDrag = 'true';
     const hostPoint = event => {
-      const rect = frame.getBoundingClientRect();
-      return { x: rect.left + event.clientX * rect.width / frame.clientWidth, y: rect.top + event.clientY * rect.height / frame.clientHeight };
+      if (event.currentTarget === window) return {x:event.clientX, y:event.clientY};
+      const rect = childFrame.getBoundingClientRect();
+      return { x: rect.left + event.clientX * rect.width / childFrame.clientWidth, y: rect.top + event.clientY * rect.height / childFrame.clientHeight };
+    };
+    const blockClick = event => {
+      if (!event.detail) return;
+      handle.removeEventListener('click',blockClick,true);
+      event.preventDefault(); event.stopImmediatePropagation();
     };
     const down = event => {
-      if ((event.button != null && event.button !== 0) || !geometryKey(shell.dataset.layout)
-        || event.target.closest?.('button,input,select,textarea,a,[role="button"],[contenteditable],.brand7,.lily')) return;
-      event.preventDefault(); event.stopPropagation();
-      drag = { id: event.pointerId, point: hostPoint(event), geometry: currentGeometry() };
-      handle.dataset.windowDragging = 'true'; handle.setPointerCapture(event.pointerId);
+      if (drag || event.button !== 0 || event.isPrimary === false || !geometryKey(shell.dataset.layout)) return;
+      handle.removeEventListener('click',blockClick,true);
+      if (event.target.closest?.('input,select,textarea,[contenteditable]')) return;
+      const listeners = new AbortController(), signal = listeners.signal;
+      drag = {id:event.pointerId, point:hostPoint(event), geometry:currentGeometry(), moving:false, listeners};
+      for (const scope of [window, childWindow]) {
+        scope.addEventListener('pointermove',move,{capture:true,signal});
+        scope.addEventListener('pointerup',end,{capture:true,signal});
+        scope.addEventListener('pointercancel',end,{capture:true,signal});
+        scope.addEventListener('lostpointercapture',end,{capture:true,signal});
+        scope.addEventListener('blur',end,{signal});
+      }
     };
     const move = event => {
       if (!drag || drag.id !== event.pointerId) return;
+      if (event.pointerType === 'mouse' && !(event.buttons & 1)) { end(event); return; }
       const point = hostPoint(event);
-      changeGeometry({ ...drag.geometry, x: drag.geometry.x + point.x - drag.point.x, y: drag.geometry.y + point.y - drag.point.y });
+      const dx = point.x - drag.point.x, dy = point.y - drag.point.y;
+      if (!drag.moving) {
+        // A scaled iframe can report a six-pixel mouse move a few millionths short.
+        if (Math.round(Math.hypot(dx,dy) * 10000) < 60000) return;
+        drag.moving = true; handle.dataset.windowDragging = 'true';
+        try { handle.setPointerCapture(event.pointerId); } catch {}
+        handle.addEventListener('click',blockClick,true);
+      }
+      changeGeometry({ ...drag.geometry, x: drag.geometry.x + dx, y: drag.geometry.y + dy });
     };
     const end = event => {
-      if (!drag || drag.id !== event.pointerId) return;
+      if (!drag || (event?.pointerId != null && event.pointerId !== drag.id)) return;
+      // On the first press, focusing the iframe blurs the host window inside the same active tab.
+      if (event?.type === 'blur' && event.currentTarget === window && event.isTrusted
+        && document.hasFocus() && document.activeElement === childFrame) return;
+      // Touch can transfer implicit capture from the pressed tab to the header.
+      if (event?.type === 'lostpointercapture' && event.target !== handle
+        && event.target?.closest?.('[data-window-drag]') === handle && handle.hasPointerCapture(drag.id)) return;
+      const {id,moving,listeners} = drag;
       drag = null; delete handle.dataset.windowDragging;
-      if (handle.hasPointerCapture?.(event.pointerId)) handle.releasePointerCapture(event.pointerId);
-      void persistGeometry();
+      listeners.abort();
+      if (handle.hasPointerCapture?.(id)) handle.releasePointerCapture(id);
+      if (moving) void persistGeometry();
     };
-    const events = { pointerdown: down, pointermove: move, pointerup: end, pointercancel: end, lostpointercapture: end };
-    for (const [name, listener] of Object.entries(events)) handle.addEventListener(name, listener);
-    return () => { for (const [name, listener] of Object.entries(events)) handle.removeEventListener(name, listener); delete handle.dataset.windowDrag; delete handle.dataset.windowDragging; };
+    handle.addEventListener('pointerdown',down);
+    return () => {
+      end(); handle.removeEventListener('pointerdown',down); handle.removeEventListener('click',blockClick,true);
+      delete handle.dataset.windowDrag;
+    };
   }
   function mountSizeControl() {
     const fitSize = () => { if (!geometryKey(shell.dataset.layout)) return; geometries[geometryKey(shell.dataset.layout)] = null; sizeFrame(); void persistGeometry(null); };

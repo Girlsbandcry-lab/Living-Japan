@@ -30,7 +30,7 @@ export function materialPreviewVersions(engine,categoryId,records={}) {
       const pending=!override && !body.trim() && (pkg.sharedBodyRef?.hasText || pkg.hasBody);
       if (!body.trim() && !pending) continue;
       const region=frag.regionId===MATERIAL_ANY_REGION_ID?'不限地域':lib.regions[frag.regionId]?.name || '地域待指定';
-      const title=frag.ownBody?lib.categories[frag.categoryId].name+' · 本级正文':frag.title;
+      const title=frag.ownBody?lib.categories[frag.categoryId].name+' · 本篇正文':frag.title;
       rows.push({packageId:pkg.id,slotKey:v.slotKey,title:v.calendarSegmentId?title+' · '+v.label:title,regionId:frag.regionId,region,body,
         pending:Boolean(pending),conditions:fragmentConditionText(lib,frag)});
     }
@@ -52,7 +52,7 @@ export function renderMaterialPreview(preview,regionIds,action,library) {
   if (preview.loading) return '<p class="lj-place-note" role="status">正在读取正文…</p>';
   if (preview.error) return '<div class="lj-material-empty" role="alert"><p>'+esc(preview.error)+'</p>'+action('retry-preview','重新读取')+'</div>';
   const rows=preview.rows || [];
-  if (!rows.length) return '<p class="lj-material-empty lj-material-preview-body">本分类与下属分类还没有填写正文。</p>';
+  if (!rows.length) return '<p class="lj-material-empty lj-material-preview-body">本分类与下级分类还没有填写正文。</p>';
   const priority = new Map();
   for (const id of regionIds.filter(Boolean)) {
     const chain = library?.regions[id] ? materialRegionPath(library, id).map(region => region.id).reverse() : [id];

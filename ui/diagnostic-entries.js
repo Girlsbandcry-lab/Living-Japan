@@ -85,7 +85,7 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
             ? adminData.adminNames?.[adminData.adminPath?.indexOf(adminId)] || placeName(adminId) ||
               data.canonicalPlaceContexts?.adminNodes?.[adminId]?.name || groupLabels.get(groupId) || '该行政区'
             : groupLabels.get(groupId) || (b === 'named_places_off' ? '具名地点正文' : MATERIAL_LAYER_LABELS[row.layer]) || '资料';
-          branch = {id:key,groupId,adminId,layer:row.layer,name:name+'（整支）',status:'closed',
+          branch = {id:key,groupId,adminId,layer:row.layer,name:name+'（全组）',status:'closed',
             rawBlocker:b,source:'开关设置',label:name,affected:new Set(),names:new Set(),matched:new Set()};
           branches.set(key,branch); rows.push(branch);
         }
@@ -174,7 +174,7 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
     branch.count = branch.affected.size;
     if (branch.adminId || branch.rawBlocker === 'named_places_off') {
       const first = [...branch.names][0];
-      branch.reason = '「'+branch.label+'」整支地点开关已关闭，'+(first ? '拦下了「'+first+'」'+(branch.names.size>1?'等地点':'')+'的资料' : '本轮没有带出这支的地点资料');
+      branch.reason = '「'+branch.label+'」全组地点开关已关闭，'+(first ? '拦下了「'+first+'」'+(branch.names.size>1?'等地点':'')+'的资料' : '本轮没有带出这支的地点资料');
     } else {
       const matched = branch.matched.size, attached = branch.count - matched;
       branch.reason = '整个「'+branch.label+'」分支已关闭，'+(matched ? '拦下了本轮原本符合的 '+matched+' 段内容' : '')+

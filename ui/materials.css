@@ -1,4 +1,4 @@
-/* LJ-EXT-MATERIALS-LAYOUT-V7: channel-tinted root tabs, quiet inline switch cells, enlarged 30px drill-down pills */
+/* LJ-EXT-MATERIALS-LAYOUT-V7: channel-tinted root tabs, quiet inline switch cells, shared drill-down buttons */
 .lj-material-list-condition{display:block;margin-top:2px;color:var(--muted);font-size:11.5px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
 #pkg10Roots .pkg10-root>span{display:inline-flex;align-items:center;gap:6px}
 #device #packageRoots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));min-width:0}
@@ -50,6 +50,10 @@ body[data-theme="night"] :is(#pkg10Roots,#packageRoots) button[data-layer="EV"]{
 .lj-material-prose-tag.is-empty{border:1px dashed color-mix(in srgb,var(--line) 92%,transparent);background:transparent;color:var(--muted);font-weight:450;opacity:.76}
 .lj-material-region-pill{border:1px solid color-mix(in srgb,var(--accent) 38%,var(--line));background:var(--soft);color:var(--accent);font-weight:650}
 
+.lj-material-switch-stack{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.lj-material-branch-count{flex:none;color:#256B4A;font-weight:600}
+:is(body[data-theme="night"],.v7[data-theme="night"],.device.night) .lj-material-branch-count{color:#6FCF97}
+
 /* Quiet Inline Switch Cell */
 .lj-material-switch-cell{
   display:inline-flex;align-items:center;gap:4px;padding:2px 4px;
@@ -69,18 +73,6 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-material-tools butt
 
 .lj-material-row .pkg10-name{white-space:normal;overflow-wrap:anywhere;line-height:1.35;font-weight:650}
 .lj-material-row .pkg10-open{height:auto;min-height:42px}
-/* Enlarged 30px Comfortable Downward Drill Pill (下级 N ▾) */
-.lj-material-row .lj-enter.lj-count-pill{
-  border-radius:999px!important;min-height:30px!important;height:30px;padding:0 10px!important;
-  background:color-mix(in srgb,var(--accent) 12%,var(--panel))!important;
-  border:1px solid color-mix(in srgb,var(--accent) 44%,var(--control-line))!important;
-  color:var(--accent)!important;font-size:12px!important;font-weight:700!important;
-  font-variant-numeric:tabular-nums;white-space:nowrap;
-}
-.lj-material-row .lj-enter.lj-count-pill:hover:not(:disabled){
-  background:color-mix(in srgb,var(--accent) 20%,var(--panel))!important;
-  border-color:var(--accent)!important;
-}
 .lj-material-tools .lj-button,.lj-material-pages .lj-button{min-height:26px;padding:2px 8px;font-size:12px}
 
 #pkg10Window .lj-live-materials{display:grid;flex:1;min-height:0;grid-template-columns:minmax(320px,1.02fr) minmax(350px,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden}
@@ -107,13 +99,12 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-material-tools butt
   .lj-material-actions{gap:4px}
   .lj-material-switch-cell{padding:2px 2px;font-size:11px;gap:3px}
   .lj-material-row .lj-name{font-size:14px}
-  .lj-material-row .lj-enter.lj-count-pill{padding:0 8px!important;font-size:11.5px!important}
 }
 #device [data-page-root="package"] .pkg-context .lj-material-navigation{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content max-content;align-items:center;gap:3px;width:100%;min-width:0;max-width:100%}
 #device .lj-material-navigation>.back{min-height:28px;height:28px;padding:0 6px;font-size:12px;white-space:nowrap}
 #device [data-page-root="package"] .pkg-context .lj-material-navigation>.grow{display:flex;align-items:center;gap:3px;min-width:0;white-space:nowrap}
 #device .lj-material-navigation #packageSibling{flex:1;width:0;min-width:0;height:28px;font-size:12px}
-#device .lj-material-navigation #packageEffective{min-width:0;margin:0;padding:0 4px;font-size:11px;white-space:nowrap}
+#device .lj-material-navigation #packageEffective{min-width:0;margin:0;padding:0 3px;font-size:11px;white-space:nowrap}
 #device .lj-material-current-branch{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;color:var(--muted);font-size:11px}
 #device .lj-material-current-branch[hidden]{display:none}
 .lj-place-material-return{display:flex;align-items:center;gap:10px;flex:none;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--muted)}.lj-place-material-return[hidden]{display:none}.lj-place-material-return button{flex:none;min-height:28px;padding:3px 8px;color:var(--accent);border:1px solid var(--line);border-radius:5px;background:var(--paper,var(--panel));font-size:12px}.lj-place-material-return span{line-height:1.4}
