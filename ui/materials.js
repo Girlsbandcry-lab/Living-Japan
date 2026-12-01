@@ -243,7 +243,7 @@ export function mountMaterials(ui) {
     }
   }
   const state = ui.state.materials ||= { currentId: 'layer:TN', query: '', offset: 0, multi: false, selected: [], modified: false, drill: false, source: null, searchBase: null, highlighted: null };
-  let model, modelData, busy = false, composing = false, paintTimer = null;
+  let model, modelData, busy = false, composing = false, paintTimer = null, focusRequest = 0;
   function cancelPendingPaint() { clearTimeout(paintTimer); paintTimer = null; }
   window.addEventListener('pagehide', cancelPendingPaint, { once: true });
   const pageSize = desktop ? 48 : 24;
@@ -268,11 +268,18 @@ export function mountMaterials(ui) {
     const context = root.querySelector('.pkg10-context'); context.classList.add('lj-material-identity');
     const dock = doc.createElement('section'); dock.id = 'ljPackageTextDock'; dock.className = 'pkg10-textdock';
     dock.setAttribute('aria-label', '词条正文读写');
-    dock.innerHTML = '<div class="pkg10-reader-empty"><strong>点击左侧词条阅读正文</strong><p>行尾直接控制「全组」与「本篇」开关；点右侧的数字按钮可进入下级词条。</p></div>';
+    dock.innerHTML = '<div class="pkg10-reader-empty"><strong></strong><p></p></div>';
     const table = list.closest('.pkg10-table');
     context.before(workspace); manager.append(context, toolbar, list, footer); workspace.append(manager, dock); table?.remove();
   }
   if (modified) modified.checked = state.modified;
+  const dockHint = select('ljPackageTextDock')?.querySelector('.pkg10-reader-empty');
+  function updateDockHint(node) {
+    if (!dockHint) return;
+    const directory = node && !node.packageId;
+    dockHint.querySelector('strong').textContent = directory ? node.name : '点击左侧词条阅读正文';
+    dockHint.querySelector('p').textContent = directory ? '此目录没有独立正文。' : '行尾直接控制「全组」与「本篇」开关；点右侧的数字按钮可进入下级词条。';
+  }
   function getModel() { if (modelData !== ui.engine.data) { modelData = ui.engine.data; model = buildMaterialsModel(ui.engine); } if (!model.termNodes.has(state.currentId)) state.currentId = model.roots[0].id; return model; }
   function mode() { return state.drill ? 'normal' : state.query ? 'search' : state.modified ? 'modified' : 'normal'; }
   function snapshot() { return { currentId: state.currentId, offset: state.offset, modified: state.modified, highlighted: state.highlighted, drill: state.drill, source: state.source, scrollTop: list.scrollTop }; }
@@ -411,7 +418,7 @@ export function mountMaterials(ui) {
     return `<span class="lj-material-prose-tag" data-prose-src="${srcKind}">${esc(src)}</span>`;
   }
 
-  // Row primary click opens prose when own prose exists (or leaf category has 0 children); pure branch categories drill straight into children!
+  // LJ-MATERIAL-ROW-FOCUS: names select the item; only the count button enters its children.
   function rowHTML(node, settings, saved, records, autoIds) {
     const ownProse = hasOwnNodeProse(node, saved, records);
     const showOwnBodyControls = node.canOwnBody && (ownProse || !node.children.length);
@@ -424,7 +431,7 @@ export function mountMaterials(ui) {
     const count = groupProseCount(node, ownProse, saved, records);
     const branchCount = count ? '<span class="lj-material-branch-count">共含 ' + count + ' 段正文</span>' : '';
     const conditionHTML = condition ? `<span class="lj-material-list-condition">${esc(condition)}</span>` : '';
-    const action = pick ? 'data-material-pick' : showOwnBodyControls ? 'data-material-read' : 'data-material-enter';
+    const action = pick ? 'data-material-pick' : node.packageId ? 'data-material-read' : 'data-material-focus';
     const pickHTML = pick ? `<input class="lj-material-pick" type="checkbox" data-material-pick="${esc(node.id)}" ${selected ? 'checked' : ''} aria-label="选择${esc(node.name)}本篇正文">` : '';
     const regionLabel = currentMode === 'search' ? nodeRegionBadge(node) : '';
     const regionPill = regionLabel ? `<span class="lj-material-region-pill">${esc(regionLabel)}</span>` : '';
@@ -587,6 +594,7 @@ export function mountMaterials(ui) {
       }
       return heading + rowHTML(node, settings, saved, records, autoIds);
     }).join('') || emptyMarkup;
+    updateDockHint(page.rows.find(node => node.id === state.highlighted));
     footer.innerHTML = `<span>${page.total ? page.offset + 1 : 0}–${Math.min(page.offset + pageSize, page.total)} / ${page.total}</span>${button('上一页', 'prev', page.hasPrevious ? '' : 'disabled')}${button('下一页', 'next', page.hasNext ? '' : 'disabled')}`;
     const count = select(desktop ? 'pkg10ListCount' : 'packageOffCount'); if (count) count.textContent = materialBodySelection(allRows).filter(node => !materialState(node, settings, model, 'body').own).length + ' 项本篇关闭';
     searchBar.querySelector('button').hidden = !state.query;
@@ -605,7 +613,9 @@ export function mountMaterials(ui) {
     list.scrollTop = previousScroll;
   }
   async function enter(id) {
-    if (!model.termNodes.has(id) || (ui.reader && !(await ui.reader.close()))) return;
+    if (!model.termNodes.has(id)) return;
+    const request = ++focusRequest;
+    if ((ui.reader && !(await ui.reader.close())) || request !== focusRequest) return;
     state.tnDraft = null;
     const currentMode = mode(); if (currentMode !== 'normal') state.source = { ...snapshot(), mode: currentMode };
     state.currentId = id; state.offset = 0; state.drill = Boolean(state.query || state.modified); state.highlighted = null; render(); list.scrollTop = 0;
@@ -678,7 +688,21 @@ export function mountMaterials(ui) {
     });
     return saveQueue;
   }
-  async function read(id, editing = false) { const node = model.nodes.get(id); if (!node?.packageId) return; const entity = await ui.getEntityForPackage(node.packageId); if (await ui.openReader(entity || { id: node.package.placeId || node.packageId, name: node.name, packageIds: [node.packageId] }, node.packageId, editing) !== false) { state.highlighted = id; list.querySelectorAll('[data-material-node]').forEach(el => el.classList.toggle('selected', el.dataset.materialNode === id || state.selected.includes(el.dataset.materialNode))); } }
+  async function read(id, editing = false) {
+    const node = model.nodes.get(id);
+    if (!node) return;
+    const request = ++focusRequest;
+    if (node.packageId) {
+      const entity = ui.getEntityForPackage(node.packageId) || { id: node.package.placeId || node.packageId, name: node.name, packageIds: [node.packageId] };
+      if (await ui.openReader(entity, node.packageId, editing) === false) return;
+    } else if (ui.reader && !(await ui.reader.close())) return;
+    if (request !== focusRequest) return;
+    state.highlighted = id;
+    list.querySelectorAll('[data-material-node]').forEach(row => {
+      row.classList.toggle('selected', row.dataset.materialNode === id || state.selected.includes(row.dataset.materialNode));
+    });
+    updateDockHint(node);
+  }
   root.addEventListener('click', async event => {
     const reasonBadge = event.target.closest('[data-material-reason]');
     if (reasonBadge && !reasonBadge.hidden) {
@@ -699,7 +723,7 @@ export function mountMaterials(ui) {
         patchSelectionInPlace();
       }
       else if (target.dataset.materialToggle) { const node = model.nodes.get(target.dataset.materialToggle), settings = projectedSettings || ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings), scope = target.dataset.materialScope || 'branch'; await save([node], !materialState(node, settings, model, scope).own, scope); }
-      else if (target.dataset.materialRead) await read(target.dataset.materialRead);
+      else if (target.dataset.materialRead || target.dataset.materialFocus) await read(target.dataset.materialRead || target.dataset.materialFocus);
       else if (target.dataset.materialEnter) await enter(target.dataset.materialEnter);
       else if (target.dataset.materialAction) {
         const action = target.dataset.materialAction;

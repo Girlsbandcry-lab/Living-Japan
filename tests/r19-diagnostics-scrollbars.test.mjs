@@ -19,7 +19,7 @@ const browser = [
 ].find(path => path && existsSync(path));
 
 // Executed in the real layout template. Only the chat/engine data comes from this fixture.
-function checkDiagnostics(mountDiagnostics) {
+function checkDiagnostics(mountDiagnostics, clippedMapIntroText) {
   const layout = new URLSearchParams(location.search).get('layout');
   const desktop = layout === 'desktop';
   const page = document.querySelector(desktop ? '#ljDiagnosticsPage' : '[data-page-root="diagnostic"]');
@@ -27,9 +27,10 @@ function checkDiagnostics(mountDiagnostics) {
   const find = selector => page.querySelector(selector);
   const record = {status:'expanded', prompt:'测试提示词', packageIds:['sent'],
     diagnostics:{matchedBeforeLinks:['weather'], blockedPackages:[{id:'paused',blocker:'package_off'}]}};
+  let hasActual = true;
   const api = mountDiagnostics({
     layout, esc:String, engine:{data:{packages:[],places:[]}, normalizeSettings:() => ({})},
-    bridge:{catalog:{}, store:{read:() => ({})}, session:{runtime:{readDiagnosticRecord:() => record}}},
+    bridge:{catalog:{}, store:{read:() => ({})}, session:{runtime:{readDiagnosticRecord:kind => kind === 'actual' && !hasActual ? null : record}}},
   });
   page.hidden = false;
   document.body.dataset.layout = layout;
@@ -51,9 +52,46 @@ function checkDiagnostics(mountDiagnostics) {
   api.openCalendarTrial(record);
   checkFilters('calendar');
 
+  find('[data-lj-diag-filter="injected"]').click();
+  const search = find('[data-lj-diag-query]');
+  search.value = '没有此结果';
+  search.dispatchEvent(new Event('input',{bubbles:true}));
+  find('[data-lj-diag-tab="prompt"]').click();
+  const resultRows = () => page.querySelectorAll('.check11-row-v4, .lj-diag-row-v4');
+  const openTopNav = () => { api.prepareTopNavResults(); api.render(); api.onShow(); };
+  openTopNav();
+  equal(find('[data-lj-diag-tab].on')?.dataset.ljDiagTab, 'results', '顶栏打开词条结果');
+  equal(find('[data-lj-diag-query]').value, '', '顶栏清空上次检索');
+  equal(find('[data-lj-diag-filter].on')?.textContent, '会带出 (1)', '默认显示带出项');
+  equal(find('[data-lj-diag-filter="all"]').textContent, '全部 (3)', '总数包括其他状态');
+  equal([resultRows().length,resultRows()[0].classList.contains('is-status-injected')], [1,true], '默认只列带出行');
+  find('[data-lj-diag-filter="all"]').click();
+  equal(resultRows().length, 3, '手动选全部可看三行');
+  find('[data-lj-diag-record="actual"]').click();
+  openTopNav();
+  equal(find('[data-lj-diag-filter].on')?.textContent, '已带出 (1)', '实际记录默认已带出');
+  hasActual = false;
+  openTopNav();
+  equal(find('[data-lj-diag-record].on')?.dataset.ljDiagRecord, 'preview', '没有实际记录时打开现有预览');
+  equal(find('[data-lj-diag-filter].on')?.textContent, '会带出 (1)', '自动选择预览保留默认筛选');
+
   const probes = document.createElement('section');
   probes.innerHTML = '<div class="lj-map-pick-items"></div><div id="mapFeed"></div><div class="related-list7"><div class="lj-related-page-list"></div></div><div class="check11-channel"></div><div class="check11-reading"><pre></pre></div>';
   shell.append(probes);
+  const mapRow = document.createElement('div');
+  mapRow.className = 'lj-map-list-row';
+  mapRow.innerHTML = '<span class="lj-map-pick-meta" style="width:180px"><i class="lj-place-chip">大型多层街机游戏中心</i></span>';
+  probes.append(mapRow);
+  const category = mapRow.querySelector('.lj-place-chip'), categoryWidth = category.clientWidth;
+  const intro = document.createElement('span');
+  intro.className = 'lj-map-row-secondary';
+  intro.textContent = '东急歌舞伎町塔三楼的游戏中心'.repeat(6);
+  category.after(intro);
+  equal([category.clientWidth,category.scrollWidth], [categoryWidth,categoryWidth], '长简介给地图分类留足原宽');
+  equal(intro.clientWidth > 0 && intro.scrollWidth > intro.clientWidth, true, '剩余空间显示简介并省略长文');
+  equal(clippedMapIntroText(mapRow, category.textContent), category.textContent+' · '+intro.textContent, '省略的地图简介提供完整提示');
+  intro.textContent = '三楼';
+  equal(clippedMapIntroText(mapRow, category.textContent), '', '读得全的简介不弹提示');
   for (const theme of ['day','night']) {
     document.body.dataset.theme = shell.dataset.theme = theme;
     shell.classList.toggle('night', theme === 'night');
@@ -108,7 +146,7 @@ test('第十九轮：三种真实窗口的诊断筛选、搜索栏和日夜滚�
       if (!/^\/(?:src|ui)\/[\w./-]+\.(?:js|css|html)$/.test(pathname)) { res.writeHead(404).end(); return; }
       let source = await readFile(new URL('.'+pathname,root),'utf8');
       if (pathname.endsWith('.html')) {
-        const script = '<script type="module">import {mountDiagnostics} from "./diagnostics.js"; window.addEventListener("load",()=>{try{('+checkDiagnostics.toString()+')(mountDiagnostics);document.body.dataset.testResult="ok"}catch(e){document.body.dataset.testResult=String(e)}})</script>';
+        const script = '<script type="module">import {mountDiagnostics} from "./diagnostics.js"; import {clippedMapIntroText} from "./map-intro-hover.js"; window.addEventListener("load",()=>{try{('+checkDiagnostics.toString()+')(mountDiagnostics,clippedMapIntroText);document.body.dataset.testResult="ok"}catch(e){document.body.dataset.testResult=String(e)}})</script>';
         source = source.replace('<script type="module" src="./controller.js"></script>', () => script);
       }
       res.setHeader('Content-Type', (pathname.endsWith('.html')?'text/html':pathname.endsWith('.css')?'text/css':'text/javascript')+';charset=utf-8');

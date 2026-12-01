@@ -7,6 +7,7 @@ import { readFileSync as readTypeSource } from 'node:fs';
 import { resolveCanonicalTypeId } from '../src/place-taxonomy-v3.js';
 import { BOARD_ADMIN_LEVELS } from '../src/board-catalog.js';
 import { placeTypeChoices, searchPlaceTypes } from '../ui/place-editor.js';
+import { placeProsePill } from '../ui/place-prose-pill.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -37,7 +38,13 @@ test('词条三类行的开关、本人修改与全组段数随同一份正文�
   });
   const render = (node, records = {}) => row(node, {}, new Set(Object.keys(records)), records, new Set());
   const scopes = html => [...html.matchAll(/data-switch-cell="(\w+)"/g)].map(match => match[1]);
+  const mainAction = markup => markup.match(/<button[^>]+class="lj-namebutton"[^>]*>/)?.[0] || '';
   const pure = render(group);
+  for (const markup of [pure, render({...group,canOwnBody:false,packageId:null}), render(leaf)]) {
+    assert.doesNotMatch(mainAction(markup), /data-material-enter=/);
+    assert.match(mainAction(markup), /data-material-(?:read|focus)=/);
+  }
+  assert.equal((pure.match(/data-material-enter="group"/g) || []).length,1);
   assert.deepEqual(scopes(pure), ['branch']);
   assert.match(pure, /共含 1 段正文/);
   assert.doesNotMatch(pure, /data-prose-src=/);
@@ -54,6 +61,8 @@ test('词条三类行的开关、本人修改与全组段数随同一份正文�
   assert.match(render(group, {...personal,leaf:{body:''}}), /共含 1 段正文/);
   state.multi = true;
   const multi = render(group, personal);
+  assert.match(mainAction(multi), /data-material-pick=/);
+  assert.doesNotMatch(mainAction(render(group)), /data-material-enter=/);
   assert.deepEqual(scopes(multi), ['branch','body']);
   assert.match(multi, /data-multi-branch/);
   assert.match(multi, /data-multi-body/);
@@ -272,4 +281,80 @@ test('地区和地图共用有滚轮与翻页键的分类条；流式更新保�
   let prevented=false;handlers.wheel({deltaY:18,deltaX:0,preventDefault(){prevented=true;}});assert.equal(prevented,true);
   paint(); assert.equal(track.scrollLeft,78); assert.equal(strip.firstElementChild.textContent,'分类');
   renderCategoryStrip(strip,[],'分类',String);assert.equal(strip.hidden,true);
+});
+
+test('地点添加和批量选择词条共用单折按钮，并把直接词条数与下级分类数分开', async t => {
+  const {createPlaceMaterialsPanel} = await import('../ui/place-materials.js');
+  const {openBulkMaterialPicker} = await import('../ui/bulk-place-material.js');
+  const categories = {
+    rain:{id:'rain',name:'雨',layer:'TN'},
+    storm:{id:'storm',name:'雷雨',layer:'TN',parentId:'rain'},
+  };
+  const fragments = {
+    self:{id:'self',categoryId:'rain',ownBody:true},
+    a:{id:'a',categoryId:'rain'}, b:{id:'b',categoryId:'rain'},
+    c:{id:'c',categoryId:'storm'},
+  };
+  const draft = {id:'place',values:{name:'美术馆'},bindings:[],snapshot:{permissions:{structure:true}}};
+  const ui = {state:{placeEditor:draft},engine:{data:{materialLibrary:{categories,fragments,regions:{}},packages:[{materialFragmentId:'self',hasBody:true}]}},bridge:{store:{read:()=>({})}}};
+  const single = createPlaceMaterialsPanel(ui,{render(){},getHost:()=>null,changed(){}});
+  const singleAction = (pmAction,extra={})=>single.action({dataset:{pmAction,...extra}});
+  const singleHTML = ()=>single.markup(draft,false).content;
+  const checkRoot = html => {
+    for (const name of ['天气与四季','街区与户外','场馆与店铺','节庆与活动']) assert.ok(html.includes(name));
+    assert.doesNotMatch(html,/下钻|进阶|通稿|下级\s*▾/);
+    assert.equal(html.split(drillButtonInnerHTML(null)).length - 1,5);
+  };
+  const checkParent = html => {
+    assert.ok(html.includes(drillButtonInnerHTML(1)));
+    assert.match(html,/本篇有正文/);
+    assert.match(html,/本分类下有 2 条词条/);
+    assert.doesNotMatch(html,/片段×|下级\s*1\s*</);
+  };
+  await singleAction('add');
+  checkRoot(singleHTML());
+  await singleAction('layer',{layer:'TN'});
+  checkParent(singleHTML());
+  await singleAction('children',{id:'rain'});
+  assert.doesNotMatch(singleHTML(),/data-pm-action="children"/);
+  draft.materials.query='雨';
+  checkParent(singleHTML());
+
+  const listeners={}, dialog={addEventListener(type,fn){listeners[type]=fn;},querySelector:()=>null,remove(){}};
+  const oldDocument=globalThis.document;
+  globalThis.document={createElement:()=>dialog,body:{append(){}}};
+  t.after(()=>{if(oldDocument===undefined)delete globalThis.document;else globalThis.document=oldDocument;});
+  const chosen=openBulkMaterialPicker(ui,[]);
+  const click=(bpAction,extra={})=>listeners.click({target:{closest:()=>({dataset:{bpAction,...extra}})}});
+  checkRoot(dialog.innerHTML);
+  click('layer',{layer:'TN'}); checkParent(dialog.innerHTML);
+  click('children',{id:'rain'}); assert.doesNotMatch(dialog.innerHTML,/data-bp-action="children"/);
+  listeners.input({target:{hasAttribute:()=>true,value:'雨'}}); checkParent(dialog.innerHTML);
+  listeners.change({target:{dataset:{bpChoice:'rain'}}});
+  click('tab-pending');checkParent(dialog.innerHTML);
+  click('mode-remove');assert.match(dialog.innerHTML,/核对移除 \(1\)/);
+  click('confirm');const selection=await chosen;
+  assert.deepEqual([...selection],['rain']);assert.equal(selection.actionMode,'remove');
+});
+
+test('地区详情与地点编辑按实际稿件和可见字数显示正文胶囊', () => {
+  const data = {packages:[
+    {id:'received',sharedBodyRef:{hash:'abc'}}, {id:'author',authorBodyRef:{}},
+    {id:'builtin'}, {id:'own',userSlotId:'slot-1'},
+  ]};
+  const cases = [
+    ['received','  正文\n',{},'','收稿 · 2字'],
+    ['author','来稿',{},'','收稿 · 2字'],
+    ['builtin','原文',{},'','内置 · 2字'],
+    ['received','新稿',{draft:true},' is-draft','修改稿 · 2字'],
+    ['received','',{draft:true},' is-draft','修改稿 · 0字'],
+    ['received','原稿',{original:true,draft:true},' is-orig','收稿原文 · 2字'],
+    ['builtin','',{original:true},' is-orig','内置原文 · 0字'],
+    ['own','自建稿',{},' is-draft','修改稿 · 3字'],
+    ['own','',{original:true},' is-empty','0 字'],
+    [undefined,'  ',{},' is-empty','0 字'],
+  ];
+  for (const [id,text,options,state,label] of cases) {
+    assert.equal(placeProsePill(data,id,text,options), `<span class="lj-inline-char-pill${state}" data-place-body-count>${label}</span>`);
+  }
 });

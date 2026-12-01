@@ -1119,11 +1119,15 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       copy.appendChild(nameLine);
       const info=catalog.get?.(entity.id) || facilityGroups.get(entity.id)?.parent;
       const admin=entity.adminNodes?.at?.(-1) || info?.adminNodes?.at?.(-1) || entity.adminNodeId || info?.adminNodeId || entity.adminPath?.at?.(-1) || info?.adminPath?.at?.(-1);
-      const hint=state.kind==='facility' ? entity.floorLabel || entity.floor || info?.floorLabel || info?.floor || entity.shortIntro || info?.shortIntro || entity.summary || info?.summary || ''
+      const floor=entity.floorLabel || entity.floor || info?.floorLabel || info?.floor;
+      const hint=state.kind==='facility' ? floor || entity.shortIntro || info?.shortIntro || entity.summary || info?.summary || ''
         : entity.areaName || info?.areaName || admin?.name || (typeof admin==='string' && catalog.get?.(admin)?.name) || info?.districtName || '';
       const meta=element('span','lj-map-pick-meta');
       meta.appendChild(element('i','lj-place-chip',typeName));
-      if(typeof hint==='string' && hint && hint!==name)meta.appendChild(element('span','lj-map-row-secondary',hint));
+      if(typeof hint==='string' && hint && hint!==name) {
+        meta.appendChild(element('span','lj-map-row-secondary',hint));
+        if(state.kind==='facility' && !floor) copy.dataset.mapIntroType=typeName;
+      }
       copy.appendChild(meta);choose.appendChild(copy);row.appendChild(choose);
       const actions=element('div','lj-map-row-actions');
       if(canDrill || showDetailButton) {

@@ -134,6 +134,7 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
     if(page!==ui.state.page&&!keepPlaceDraft&&ui.state.placeEditor&&!(await ui.placeEditor.requestLeave()))return false;
     if(ui.state.page==='settings'&&page!=='settings'&&modules.settings.requestLeave&&!(await modules.settings.requestLeave()))return false;
     if(fromTopNav){
+      if(page==='diagnostic' && ui.state.page!==page && !calendarTrial && !chatPreview)modules.diagnostic.prepareTopNavResults();
       ui.clearContextReturn?.();
       if(page!=='package'&&ui.state.placeMaterialReturn)delete ui.state.placeMaterialReturn;
     }

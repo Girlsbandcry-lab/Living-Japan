@@ -48,6 +48,23 @@ test('借道期间改去地图仍走地点草稿离开确认',async()=>{
 });
 
 
+test('顶栏诊断使用带出筛选，专用入口及原路返回保留各自选择',async()=>{
+  let resets=0;
+  const ui={state:{page:'region'}, reader:{async leave(){return true;},suspend(){}},displayPage(){return true;}};
+  const modules={diagnostic:{prepareTopNavResults(){resets++;}}};
+  const showPage=runInNewContext('({'+method+'}).showPage',{ui,pageIds:{region:true,diagnostic:true},modules,closeStoryPeek(){}});
+  await showPage('diagnostic',{fromTopNav:true});
+  assert.equal(resets,1);
+  await showPage('diagnostic',{fromTopNav:true});
+  await showPage('region',{fromTopNav:true});
+  await showPage('diagnostic');
+  for (const entry of [{chatPreview:true},{calendarTrial:{}}]) {
+    await showPage('region',{fromTopNav:true});
+    await showPage('diagnostic',{fromTopNav:true,...entry});
+  }
+  assert.equal(resets,1);
+});
+
 const template = name => readFile(new URL('../ui/'+name,import.meta.url),'utf8');
 test('五个横版工具栏分别提供锁与设置，仅地图允许退出全图',async()=>{
   const source=await template('desktop.html');
