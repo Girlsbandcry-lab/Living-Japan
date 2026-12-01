@@ -25,7 +25,8 @@ export function diagnosticResultPage(rows, filter, query, limit = FIRST_ROWS) {
 
 export function diagnosticReadingHtml(record, {tab, recordKind, desktop, expandedRawRecord, esc}) {
   const prompt = tab === 'prompt', text = prompt ? record?.prompt || '' : diagnosticJson(record);
-  const title = prompt ? `${recordKind === 'preview' ? '预览' : '实际'}注入提示词全文` : '原始诊断 JSON';
+  const label = recordKind === 'calendar' ? '日历沙盘试算' : recordKind === 'preview' ? '预览' : '实际';
+  const title = prompt ? label+'注入提示词全文' : '原始诊断 JSON';
   const long = !prompt && text.length > RAW_LIMIT, gated = long && expandedRawRecord !== record;
   const button = (action,label) => `<button type="button" class="${desktop ? 'check11-action' : 'btn text'}" data-lj-diag-action="${action}">${label}</button>`;
   const body = gated ? `<div class="lj-raw-json-gate"><strong>原始诊断 JSON 较长（共 ${text.length.toLocaleString('zh-CN')} 字符，约 ${Math.ceil(text.length/1024)} KB）</strong><p>里面包含这轮全部内部评估快照，直接展开几万行文字容易让页面顿卡，已默认收起。你可以直接一键复制，或者点确认在页内展开。</p><div>${button('copy-page','复制诊断 JSON')}${button('expand-raw','确认展开查看')}</div></div>`
@@ -44,13 +45,13 @@ const administrativePlaceReasons = {
 };
 const userInputLabel = diagnostic => diagnostic?.previewInput === 'draft' ? '输入框草稿' : '本轮用户输入';
 
-export function storyDateDiagnosticText(diagnostic = {}) {
+export function storyDateDiagnosticText(diagnostic = {}, recordKind) {
   const date = (diagnostic.restoredStoryState || diagnostic.channels?.TN?.state)?.date;
   if (!date) return '本记录未读到有效日期';
   const source = diagnostic.channels?.TN?.stateSources?.date, selected = diagnostic.calendarSelection;
   const precision = date.day !== null && date.day !== undefined ? '具体日期' : Number.isInteger(date.monthPart) ? '未指定具体日' : '仅月份，未指定旬或具体日';
   const sourceLabel = source?.source === 'current_user' ? userInputLabel(diagnostic) : source?.source === 'assistant_history' ? `向上第 ${source.historyIndex} 层 AI 回复` : '未记录读取位置';
-  return [`有效日期：${date.raw || date.month + '月'}（${precision}）`, sourceLabel,
+  return [`有效日期：${date.raw || date.month + '月'}（${precision}）`, recordKind==='calendar'?'日历沙盘输入':sourceLabel,
     selected ? `旧日历查表：${selected.label || selected.segmentId}${selected.monthOnlyFallback ? '（沿用原有15日选段；不作为已知日期或旬）' : ''}` : ''].filter(Boolean).join(' · ');
 }
 
@@ -76,8 +77,9 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   const queryHost = desktop ? main : document.getElementById('diagFind');
   let recordKind = 'actual', tab = 'results', filter = 'all', query = '', previewing = false, composing = false;
   let visibleLimit = FIRST_ROWS, renderedRecord = null, expandedRawRecord = null;
-  const snapshots = {actual:null,preview:null};
-  const readRecord = kind => snapshots[kind] = session.runtime.readDiagnosticRecord(kind, snapshots[kind]);
+  const snapshots = {actual:null,preview:null,calendar:null};
+  let recordRevision=0;
+  const readRecord = kind => kind === 'calendar' ? snapshots.calendar : (snapshots[kind] = session.runtime.readDiagnosticRecord(kind, snapshots[kind]));
   const currentRecord = () => readRecord(recordKind);
   let indexedData, packages;
   const packageById = id => { if (indexedData !== ui.engine.data) { indexedData = ui.engine.data; packages = new Map(indexedData.packages.map(item => [item.id, item])); } return packages.get(id); };
@@ -93,6 +95,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   }
   const statusLabel = status => status === 'injected' && recordKind === 'actual' ? '已带出' : FILTER_LABELS[status];
   function statusText(record) {
+    if (recordKind==='calendar') return previewing?'正在按故事小日历沙盘试算…':'按故事小日历沙盘试算';
     if (previewing) return '正在按当前聊天与最新设置试算…';
     if (!record) return recordKind === 'preview' ? '尚未试算当前聊天' : '尚无本聊天的实际宏记录';
     if (record.status === 'preview') return record.diagnostics?.previewInput === 'draft' ? '按输入框草稿试算' : '按当前聊天试算';
@@ -102,6 +105,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   function sourceText(source, diagnostic = currentRecord()?.diagnostics) {
     if (!source) return '';
     const kind = typeof source === 'string' ? source : source.source;
+    if (recordKind==='calendar' && ['current_user','assistant_history'].includes(kind))return '日历沙盘输入';
     if (kind === 'current_user') return userInputLabel(diagnostic);
     if (kind === 'assistant_history') return Number(source.historyIndex) > 0 ? `向上第 ${source.historyIndex} 层 AI` : 'AI 历史回复';
     return '';
@@ -165,7 +169,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       `<div class="lj-diag-matched-place"><span class="lj-diag-place-copy"><strong>${esc(item.name)}</strong>${item.trigger ? `<kbd class="lj-trig-chip">词「${esc(item.trigger)}」</kbd>` : ''}<small>${esc(readingSource(item.source))}</small></span>${item.id ? `<button type="button" class="lj-diag-fix-btn" data-lj-diag-place="${esc(item.id)}">${simple ? '去地区查看 ›' : '去地区管理 ›'}</button>` : ''}</div>`
     ).join('') : `<div class="lj-diag-matched-place"><strong class="is-muted">${esc(place.message)}</strong>${stopAction}</div>`;
     const recordedClock = state?.clockEndpoint === undefined ? state?.timeRange : state.clockEndpoint;
-    return `<section class="lj-diagnostic-reading-summary" aria-label="本次读到"><div class="lj-diag-summary-head"><h3><span class="lj-diag-section-dot"></span>这轮从聊天里读到了什么</h3><button type="button" class="lj-diag-fix-btn" data-lj-diag-settings="TN">读取范围设置 ›</button></div><dl class="lj-diag-tiles">${tile('date', '故事日期', dateText, sources?.date ?? sources?.weekday, date ?? wk)}${tile('time', '当前时刻', time, sources?.clockEndpoint ?? sources?.timeRange, recordedClock)}${tile('weather', '天气状态', weatherText, sources?.weather, weather)}<div class="lj-diag-tile is-place lj-diagnostic-reading-place"><dt>所在地点</dt><dd>${locations}</dd></div></dl></section>`;
+    return `<section class="lj-diagnostic-reading-summary" aria-label="本次读到"><div class="lj-diag-summary-head"><h3><span class="lj-diag-section-dot"></span>${recordKind==='calendar'?'这次日历沙盘读到了什么':'这轮从聊天里读到了什么'}</h3><button type="button" class="lj-diag-fix-btn" data-lj-diag-settings="TN">读取范围设置 ›</button></div><dl class="lj-diag-tiles">${tile('date', '故事日期', dateText, sources?.date ?? sources?.weekday, date ?? wk)}${tile('time', '当前时刻', time, sources?.clockEndpoint ?? sources?.timeRange, recordedClock)}${tile('weather', '天气状态', weatherText, sources?.weather, weather)}<div class="lj-diag-tile is-place lj-diagnostic-reading-place"><dt>所在地点</dt><dd>${locations}</dd></div></dl></section>`;
   }
 
   function detailed() { return ui.engine.normalizeSettings?.(ui.bridge.store?.read?.().livingJapanSettings || {})?.diagnostics !== false; }
@@ -296,7 +300,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
         Array.isArray(channel.recognized) && `${channel.recognized.length} 项识别`,
         Array.isArray(channel.blocked) && `${channel.blocked.length} 项受限`,
       ].filter(Boolean).join(' · ') : '';
-      return `<section class="${desktop ? 'check11-channel' : 'lj-diagnostic-channel'} lj-channel-card"><h3><span><i class="lj-layer-chip" data-layer="${esc(key)}">${esc(LAYER_SHORT[key] || key)}</i> ${esc(label)}</span><button type="button" class="lj-diag-fix-btn" data-lj-diag-settings="${key}">标签设置 ›</button></h3><p class="lj-channel-stat">${count || (channel ? '本记录没有通道统计。' : '此记录没有通道读取信息。')}</p>${key === 'TN' && channel ? `<p class="lj-channel-date">${esc(storyDateDiagnosticText(diagnostic))}</p>` : ''}<ul class="lj-channel-tags"><li><span class="lj-tag-role is-prio">优先</span>${esc(saved.channelTags?.[key]?.priority?.join('、') || '未设置（默认读全文）')}</li><li><span class="lj-tag-role is-excl">排除</span>${esc(saved.channelTags?.[key]?.excluded?.join('、') || '未设置')}</li></ul>${details}</section>`;
+      return `<section class="${desktop ? 'check11-channel' : 'lj-diagnostic-channel'} lj-channel-card"><h3><span><i class="lj-layer-chip" data-layer="${esc(key)}">${esc(LAYER_SHORT[key] || key)}</i> ${esc(label)}</span><button type="button" class="lj-diag-fix-btn" data-lj-diag-settings="${key}">标签设置 ›</button></h3><p class="lj-channel-stat">${count || (channel ? '本记录没有通道统计。' : '此记录没有通道读取信息。')}</p>${key === 'TN' && channel ? `<p class="lj-channel-date">${esc(storyDateDiagnosticText(diagnostic,recordKind))}</p>` : ''}<ul class="lj-channel-tags"><li><span class="lj-tag-role is-prio">优先</span>${esc(saved.channelTags?.[key]?.priority?.join('、') || '未设置（默认读全文）')}</li><li><span class="lj-tag-role is-excl">排除</span>${esc(saved.channelTags?.[key]?.excluded?.join('、') || '未设置')}</li></ul>${details}</section>`;
     }).join('');
     return desktop ? `<div class="check11-channels">${channels}</div>` : channels;
   }
@@ -313,7 +317,9 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     const date = at && new Date(at);
     const recordTime = at ? (Number.isFinite(date.getTime()) ? date.toLocaleTimeString('zh-CN', { hour12:false,hour:'2-digit',minute:'2-digit' }) : at) : '';
     const dotTone = !record ? 'idle' : record.error ? 'warn' : (record.packageIds?.length || record.prompt) ? 'ok' : 'warn';
-    records.innerHTML = `<button type="button" data-lj-diag-record="actual" class="${recordKind === 'actual' ? 'on' : ''}" aria-pressed="${recordKind === 'actual'}">上一轮实际记录</button><button type="button" data-lj-diag-record="preview" class="${recordKind === 'preview' ? 'on' : ''}" aria-pressed="${recordKind === 'preview'}">当前聊天预览</button>`;
+    const sources=[['actual','上一轮实际记录'],['preview','当前聊天预览']];
+    if(snapshots.calendar)sources.push(['calendar','日历沙盘试算']);
+    records.innerHTML=sources.map(([kind,label])=>`<button type="button" data-lj-diag-record="${kind}" class="${recordKind===kind?'on':''}" aria-pressed="${recordKind===kind}">${label}</button>`).join('');
     const statusLine = [statusText(record),placeMatch,recordTime && recordTime+' 更新'].filter(Boolean).join(' · ');
     const chips = [['injected','ok'],['closed','warn'],['empty','muted']].map(([key,tone]) =>
       `<button type="button" class="${desktop?'lj-kpi-chip':'metric lj-narrow-kpi'} is-${tone}" data-lj-diag-metric="${key}" aria-pressed="${tab==='results' && filter===key}"><b>${count(key)}</b><span>${statusLabel(key)}</span></button>`).join('');
@@ -335,11 +341,33 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     });
   }
 
+  function saveCalendarRecord(record){
+    snapshots.calendar={...record,status:'preview',kind:'calendar',completedAt:Date.now()};
+  }
+
+  function openCalendarTrial(record){
+    ++recordRevision;
+    saveCalendarRecord(record);
+    recordKind='calendar';tab='results';filter='all';query='';
+    render();
+  }
+
   async function runPreview(silent = false) {
     if (previewing) return false;
+    const revision=recordRevision;
+    const calendar=recordKind==='calendar' && ui.storyCalendar?.trial;
+    if(recordKind==='calendar' && !calendar)recordKind='preview';
     previewing = true; render();
     try {
+      if(calendar){
+        const record=await ui.storyCalendar.resolveFullTrial({forceRefresh:true});
+        if(!record || revision!==recordRevision)return false;
+        saveCalendarRecord(record);
+        if(!silent)ui.notify('日历沙盘试算已更新');
+        return true;
+      }
       if (await session.preview() === null) { ui.notify('当前聊天还没有可诊断的内容'); return false; }
+      if(revision!==recordRevision)return false;
       recordKind = 'preview';
       if (!silent) ui.notify('当前聊天预览已更新，上一轮实际记录保留');
       return true;
@@ -347,6 +375,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   }
 
   function onShow() {
+    if(recordKind==='calendar' && snapshots.calendar)return;
     const hasActual = Boolean(readRecord('actual'));
     const hasPreview = Boolean(readRecord('preview'));
     if ((recordKind === 'preview' && !hasPreview) || (!hasActual && !hasPreview)) {
@@ -393,7 +422,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     if (!target) return;
     try {
       if (target.dataset.ljDiagRecord) {
-        if (recordKind !== target.dataset.ljDiagRecord) { visibleLimit = FIRST_ROWS; expandedRawRecord = null; }
+        if (recordKind !== target.dataset.ljDiagRecord) { ++recordRevision; visibleLimit = FIRST_ROWS; expandedRawRecord = null; }
         recordKind = target.dataset.ljDiagRecord;
         render();
         if (recordKind === 'preview' && !readRecord('preview')) void runPreview(true);
@@ -525,6 +554,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
 
   return {
     render,
+    openCalendarTrial,
     onShow,
     async refreshPreviewOnReturn() {
       const ok = await runPreview(true);

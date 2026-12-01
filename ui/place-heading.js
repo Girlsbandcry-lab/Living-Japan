@@ -24,6 +24,12 @@ export function updateFocusFavorite(button, entity, favorite, hasContent) {
   button.setAttribute('aria-pressed',String(starred));
 }
 
+export function updateDockCornerMedal(node, collapsed, favorite, hasContent) {
+  const kind = collapsed && (favorite || hasContent) ? (favorite ? (hasContent ? 'both' : 'favorite') : 'content') : '';
+  node.hidden = !kind;
+  if (kind !== (node.firstElementChild?.dataset.placeMark || '')) node.innerHTML = kind ? placeMarkIcon(favorite, hasContent) : '';
+}
+
 // LJ-R9-SEARCH-NUMBER: put the mark on the numbered pin in both map searches.
 export function searchNumber(rank, favorite, hasContent) {
   return '<span>' + esc(String(rank)) + '</span>' + placeMarkIcon(favorite, hasContent);

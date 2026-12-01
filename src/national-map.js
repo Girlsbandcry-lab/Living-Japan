@@ -1,3 +1,5 @@
+import {mapPagerMarkup, bindMapPager, closeMapPager} from '../ui/map-pager.js';
+import {updateListRouteButtons} from './map-list-route.js';
 import { projectCoordinates } from './catalog.js';
 import { personalMapRailways } from './rail-line-edits.js';
 import { normalizeMapPointVisibility, isMapPointVisible, mapPointCategoryIds, MAP_POINT_CATEGORIES, MAP_POINT_GROUPS } from './map-point-categories.js';
@@ -183,8 +185,18 @@ function capitalGroup(entity) {
   return MAP_POINT_GROUPS.find(group => group.categoryIds.includes(category))?.id || 'other';
 }
 
+export function paintEntityCircleIcon(canvas,entity,theme='day') {
+  const dpr=canvas.ownerDocument?.defaultView?.devicePixelRatio || 1;
+  canvas.width=canvas.height=Math.max(1,Math.round(26*dpr));
+  const iconContext=canvas.getContext?.('2d');
+  if (!iconContext) return;
+  iconContext.setTransform(canvas.width/26,0,0,canvas.height/26,0,0);
+  const pal=capitalMapPalette(theme);
+  drawCircleIcon(iconContext,entity,13,13,11.5,pal,capitalCategoryColor(capitalGroup(entity),pal));
+}
+
 // LJ-NATIONAL-MAP-01: canvas viewport; selection and name append are separate actions.
-export function createNationalMap(container, { catalog, interactionViewport, viewportScope = 'map-viewport', preparationSize, getLivingAreaFrame = () => null, onSelect = () => {}, onAppend = () => {}, onEmptyClick = () => {}, onError = () => {}, onViewChange = () => {}, onPickPosition = () => {}, onPickListChange, onDeselect = null, getPickObstacles = () => [] } = {}) {
+export function createNationalMap(container, { catalog, interactionViewport, viewportScope = 'map-viewport', preparationSize, getLivingAreaFrame = () => null, onSelect = () => {}, onAppend = () => {}, onEmptyClick = () => {}, onError = () => {}, onViewChange = () => {}, onPickPosition = () => {}, onPickListChange, onEndpoint, getRouteEndpoints, onOpenDetail, hasIndependentContent, onDeselect = null, getPickObstacles = () => [] } = {}) {
   if (!container || !catalog) throw new Error('地图缺少容器或资料目录');
   const canvas = container.ownerDocument.createElement('canvas');
   canvas.setAttribute('aria-label', 'Living Japan 地图，可拖动、缩放和选择地点');
@@ -537,7 +549,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   function hideCapitalPickList() {
     const wasOpen = Boolean(pickLayer);
     ++pickToken; pickState = null;
-    if (pickLayer) { pickLayer.remove(); pickLayer = null; }
+    if (pickLayer) { closeMapPager(pickLayer); pickLayer.remove(); pickLayer = null; }
     if (pickBackdrop) { pickBackdrop.remove(); pickBackdrop = null; }
     if (wasOpen) onPickListChange?.(false);
   }
@@ -992,11 +1004,20 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     drawSearchResults();
     labelHits = [...baseLabels, ...ordinaryLabels, ...activeLabels].filter(label => label.entity && !label.watermark).map(label => ({ ...label.rect, entity: label.entity }));
   }
+  async function openPickEntity(entity,expand,searchResult=false) {
+    const token=pickToken;
+    if (onOpenDetail) {
+      const opened=await onOpenDetail(entity,expand);
+      if(opened === true && token===pickToken)hideCapitalPickList();
+    } else {
+      hideCapitalPickList();selectLocal(entity,searchResult);
+    }
+  }
   function fillCapitalPick(focusKey = null) {
     const state = pickState;
     if (!state || !pickLayer) return;
     const doc = pickLayer.ownerDocument, root = pickLayer;
-    root.replaceChildren(); root.dataset.kind = state.kind;
+    closeMapPager(root);root.replaceChildren(); root.dataset.kind = state.kind;
     const element = (tag, className, text) => {
       const node = doc.createElement(tag); if (className) node.className = className;
       if (text !== undefined) node.textContent = text;
@@ -1012,20 +1033,24 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (state.stack?.length) {
       const backBtn = button('lj-map-pick-back', '←', () => {
         const previous = state.stack[state.stack.length - 1], stack = state.stack.slice(0, -1);
-        showCapitalFacilityList(previous.record.parent, state.point, stack, previous);
+        startCapitalPick({...previous, stack});
+        const items=pickLayer?.querySelector('.lj-map-pick-items');if(items)items.scrollTop=previous.scroll || 0;
       }, 'back');
       backBtn.title = '返回上一级'; backBtn.setAttribute('aria-label', '返回上一级');
       header.appendChild(backBtn);
     }
     const parent = state.record?.parent || state.parent;
-    const titleText = state.kind === 'search' ? '搜索结果 · ' + state.members.length + ' 处'
-      : state.kind === 'generic' ? '此处重叠 · ' + state.members.length + ' 处' : (parent?.name || parent?.n || '设施清单') + (state.record ? ' · ' + state.record.members.length + ' 处' : '');
+    const titleName=state.kind==='search'?'搜索结果':state.kind==='generic'?'此处重叠':parent?.name || parent?.n || '设施清单';
+    const count=state.kind==='facility'?state.record?.members.length:state.members.length;
+    const titleText=titleName+(count!=null?' · '+count+' 处':'');
+    const selectParent=()=>openPickEntity(parent,true);
     const title = state.kind === 'facility' && state.status === 'ready'
-      ? button('lj-map-pick-title', titleText, () => { hideCapitalPickList(); selectLocal(parent); }, 'title')
-      : element('div', 'lj-map-pick-title', titleText);
+      ? button('lj-map-pick-title','',selectParent,'title') : element('div','lj-map-pick-title');
+    title.appendChild(element('span','lj-map-pick-title-name',titleName));
+    if(count!=null)title.appendChild(element('span','lj-map-pick-title-count',' · '+count+' 处'));
     title.id = 'lj-map-pick-heading'; title.title = state.kind === 'facility' ? titleText + '（点击选中本楼）' : titleText; header.appendChild(title);
     if (state.kind === 'facility' && state.status === 'ready' && parent) {
-      const selfBtn = button('lj-map-pick-self', '本楼', () => { hideCapitalPickList(); selectLocal(parent); }, 'self');
+      const selfBtn = button('lj-map-pick-self', '本楼', selectParent, 'self');
       selfBtn.title = '选中本楼并查看详情'; header.appendChild(selfBtn);
       const headAppend = button('lj-map-pick-head-append', '＋追加', () => onAppend(parent), 'head-append');
       headAppend.title = '直接追加本楼名称到输入框'; header.appendChild(headAppend);
@@ -1073,47 +1098,56 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const name = entity.name || entity.n || entity.id, category = MAP_POINT_CATEGORIES.find(row => row.id === mapPointCategoryIds(entity)[0]);
       const typeName = entity.type || category?.label || MAP_POINT_GROUPS.find(group => group.id === capitalGroup(entity))?.label || '地点';
       const row = element('div', 'lj-map-pick-row'); row.dataset.id = entity.id; row.setAttribute('role', 'listitem');
-      const choose = button('lj-map-pick-choice', '', () => { hideCapitalPickList(); selectLocal(entity,state.kind === 'search'); }, 'entity-' + entity.id);
+      const nested=facilityGroups.get(entity.id),nestedCount=nested?.members.length ?? countedAnchors[entity.id];
+      const canDrill=nestedCount!=null ? nestedCount>0 : entity.kind==='facility' || entity.hasChildren===true;
+      const drill=()=>{
+        const previous={...state,scroll:list.scrollTop};
+        showCapitalFacilityList(entity,state.point,[...(state.stack || []),previous]);
+      };
+      const open=expand=>openPickEntity(entity,expand,state.kind==='search');
+      const choose=button('lj-map-pick-choice','',canDrill?drill:()=>open(Boolean(hasIndependentContent?.(entity))), 'entity-'+entity.id);
       if (state.kind === 'search') choose.appendChild(element('span','lj-map-pick-index','#' + state.numbers.get(entity.id)));
       const fav=favoriteOf(entity) || facilityHasFavorite(entity), content=bodyOf(entity) || facilityHasContent(entity);
       choose.title=name;choose.setAttribute('aria-label',[name,typeName,fav?'收藏':'',content?'有稿':''].filter(Boolean).join('，'));
       const iconHost=element('span','lj-map-pick-icon-wrap'),icon=element('canvas','lj-map-pick-icon');
       icon.setAttribute('aria-hidden','true');
-      const dpr=doc.defaultView?.devicePixelRatio || 1;
-      icon.width=icon.height=Math.max(1,Math.round(26*dpr));
-      const iconContext=icon.getContext?.('2d');
-      if(iconContext){
-        iconContext.setTransform(icon.width/26,0,0,icon.height/26,0,0);
-        const pal=capitalMapPalette(theme);
-        drawCircleIcon(iconContext,entity,13,13,11.5,pal,capitalCategoryColor(capitalGroup(entity),pal));
-      }
+      paintEntityCircleIcon(icon,entity,theme);
       iconHost.appendChild(icon);iconHost.insertAdjacentHTML('beforeend',placeMarkIcon(fav,content));choose.appendChild(iconHost);
       const copy=element('span','lj-map-pick-copy'),nameLine=element('span','lj-map-pick-name',name);
       copy.appendChild(nameLine);
-      const locHint=state.kind==='generic'?(entity.areaName||entity.adminNodes?.at?.(-1)?.name||entity.adminPath?.at?.(-1)||''):'';
-      const meta=element('span','lj-map-pick-meta',typeName+(locHint&&locHint!==name?' · '+locHint:''));
-      copy.appendChild(meta);choose.appendChild(copy);
-      row.appendChild(choose);
-      const nested = facilityGroups.get(entity.id), canDrill = entity.kind === 'facility' && (nested === undefined || nested?.members.length);
-      const nestedCount = nested?.members.length ?? countedAnchors[entity.id];
-      if (canDrill && state.kind !== 'search') row.appendChild(button('lj-map-pick-members', (nestedCount ? nestedCount + ' 处' : '下级') + ' ›', () => {
-        const previous = { record: state.record, filter: state.filter, page: state.page };
-        showCapitalFacilityList(entity, state.point, [...(state.stack || []), ...(state.kind === 'facility' ? [previous] : [])]);
-      }, 'members-' + entity.id));
-      const rowAppend = button('lj-map-pick-append', '＋追加', () => onAppend(entity), 'append-' + entity.id);
-      rowAppend.title = '追加「' + name + '」到聊天输入框';
-      row.appendChild(rowAppend);
+      const info=catalog.get?.(entity.id);
+      const admin=entity.adminNodes?.at?.(-1) || info?.adminNodes?.at?.(-1) || entity.adminPath?.at?.(-1) || info?.adminPath?.at?.(-1);
+      const hint=state.kind==='facility' ? info?.floor || info?.floorLabel || info?.shortIntro || ''
+        : entity.areaName || info?.areaName || admin?.name || (typeof admin==='string' && catalog.get?.(admin)?.name) || info?.districtName || '';
+      const meta=element('span','lj-map-pick-meta');
+      meta.appendChild(element('i','lj-place-chip',typeName));
+      if(typeof hint==='string' && hint && hint!==name)meta.appendChild(element('span','lj-map-row-secondary',hint));
+      copy.appendChild(meta);choose.appendChild(copy);row.appendChild(choose);
+      const actions=element('div','lj-map-row-actions');
+      const mainAction=canDrill ? button('lj-map-pick-members',(nestedCount || '')+'›',drill,'members-'+entity.id)
+        : button('lj-map-pick-detail','详',()=>open(true),'detail-'+entity.id);
+      mainAction.title=canDrill?'查看「'+name+'」的下属地点':'打开「'+name+'」详情';
+      mainAction.setAttribute('aria-label',mainAction.title);actions.appendChild(mainAction);
+      for(const kind of ['origin','destination']) {
+        const node=button('lj-map-pick-endpoint',kind==='origin'?'起':'终',()=>onEndpoint?.(kind,entity),kind+'-'+entity.id);
+        node.dataset.listEndpoint=kind;node.dataset.rowId=entity.id;actions.appendChild(node);
+      }
+      const rowAppend=button('lj-map-pick-append','＋',()=>onAppend(entity),'append-'+entity.id);
+      rowAppend.title='追加「'+name+'」到聊天输入框';rowAppend.setAttribute('aria-label',rowAppend.title);
+      actions.appendChild(rowAppend);row.appendChild(actions);
       list.appendChild(row);
     }
     if (!pageMembers.length) list.appendChild(element('div', 'lj-map-pick-status', '没有符合当前条件的成员。'));
     root.appendChild(list);
-    if (pageCount > 1) {
-      const pages = element('div', 'lj-map-pick-pages'); pages.setAttribute('aria-label', '清单分页');
-      for (let page = 1; page <= pageCount; page++) {
-        const pageButton = button('lj-map-pick-page' + (page === state.page ? ' is-current' : ''), String(page), () => { state.page = page; renderCapitalPick('page-' + page); }, 'page-' + page);
-        pageButton.dataset.page = String(page); if (page === state.page) pageButton.setAttribute('aria-current', 'page'); pages.appendChild(pageButton);
-      }
-      pages.appendChild(element('span', 'lj-map-pick-page-current', state.page + ' / ' + pageCount)); root.appendChild(pages);
+    state.rowById=new Map(pageMembers.map(entity=>[entity.id,entity]));
+    updateListRouteButtons(root,getRouteEndpoints?.(),id=>state.rowById.get(id));
+    {
+      const footer=element('div','lj-map-pick-pages');footer.setAttribute('aria-label','清单分页');
+      footer.innerHTML=mapPagerMarkup({page:state.page,pages:pageCount});
+      root.appendChild(footer);
+      bindMapPager(footer,root,{page:state.page,pages:pageCount,onPage:page=>{
+        state.page=page;renderCapitalPick();root.querySelector('[data-page-menu]')?.focus({preventScroll:true});
+      }});
     }
     if (focusKey) {
       const find = node => node.dataset?.focusKey === focusKey ? node : Array.from(node.children || []).map(find).find(Boolean);
@@ -1169,9 +1203,13 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   }
   function startCapitalPick(state) {
     const doc = canvas.ownerDocument || globalThis.document; if (!doc || !container.appendChild) return null;
-    hideCapitalPickList();
     const sheet = coarseLayout(), point = state.point || [width / 2, viewportHeight / 2];
     pickState = { ...state, point, page: state.page || 1, filter: state.filter || 'all', epoch: viewEpoch, token: ++pickToken };
+    if (pickLayer) {
+      renderCapitalPick();
+      pickLayer.focus?.({preventScroll:true});
+      return pickState.token;
+    }
     pickLayer = doc.createElement('div'); pickLayer.className = sheet ? 'lj-map-pick-list lj-map-pick-sheet' : 'lj-map-pick-list';
     pickLayer.tabIndex = -1; pickLayer.setAttribute('role', 'dialog'); pickLayer.setAttribute('aria-label', '地点清单');
     Object.assign(pickLayer.style, { position: 'absolute', zIndex: '8' });
@@ -1199,7 +1237,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     try {
       const record = await facilityGroup(parent.id, true);
       if (dead || token !== pickToken || epoch !== viewEpoch) return;
-      if (!record?.members.length) { hideCapitalPickList(); selectLocal(record?.parent || parent); return; }
+      if (!record?.members.length) { const leaf=record?.parent || parent;await openPickEntity(leaf,Boolean(hasIndependentContent?.(leaf)));return; }
       pickState = { ...pickState, status: 'ready', record, parent: record.parent, page: restore?.page || 1, filter: restore?.filter || 'all' };
       renderCapitalPick();
     } catch {
@@ -1925,7 +1963,12 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     setReadingFilter(value){if(readingFilter!==value){readingFilter=value;schedule();}},
     setTheme(value) { const next = value === 'night' ? 'night' : 'day'; if (next === theme) return; theme = next; palette = map?.capitalRailVersion === 1 ? capitalMapPalette(next) : mapPalette(next); if(pickState)renderCapitalPick();schedule(); },
     closePickList: hideCapitalPickList,
-    setRoute(origin, destination, estimate = null) { route = [origin, destination]; routeEstimate = estimate; schedule(); }, zoom, fit,
+    setRoute(origin, destination, estimate = null) { route = [origin, destination]; routeEstimate = estimate; if (pickState?.rowById) {
+        updateListRouteButtons(pickLayer,getRouteEndpoints?.(),id=>pickState.rowById.get(id));
+        // The host updates its visible route panel after sending the new endpoints.
+        pickLayer.ownerDocument.defaultView.requestAnimationFrame(positionCapitalPick);
+      }
+      schedule(); }, zoom, fit,
     setDetail(value) { const names = { 0: 'overview', 1: 'standard', 2: 'fine', 3: 'detailed' }; detail = names[value] || (['overview', 'standard', 'fine', 'detailed'].includes(value) ? value : 'standard'); changed(); },
     getView,
     suspendLayout() {

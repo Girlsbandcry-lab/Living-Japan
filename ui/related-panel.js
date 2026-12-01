@@ -1,7 +1,10 @@
+import {placeMarkIcon} from '../src/favorite-star.js';
+import {updateListRouteButtons} from '../src/map-list-route.js';
+import {mapPagerMarkup,bindMapPager,closeMapPager} from './map-pager.js';
 import {listHeading} from './place-heading.js';
 const size = 24;
 
-export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, mapListName, mapListType, placeMarks, marksRevision, selectOnChildren = false, escape, redraw, onError, preferOwnChildren = false }) {
+export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, mapListName, mapListType, placeMarks, marksRevision, mapUnifiedRows=false, paintRowIcon, getRouteEndpoints, mapRowLocation, selectOnChildren = false, escape, redraw, onError, preferOwnChildren = false }) {
   let subject, revision, view, page, subjectDirectory, sequence = 0, stack = [], pending = false, initialFailure = false, hasOwnChildren = false;
   const blank = () => ({ offset: 0, owner: null, scroll: 0 });
   async function load(current = view, nextStack = stack) {
@@ -64,16 +67,16 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     const accessible = label ? ` aria-label="${escape(label)}" title="${escape(label)}"` : '';
     return `<button type="button" data-related-action="${action}" data-related-id="${escape(id)}"${accessible}>${text}</button>`;
   }
-  function markup() {
+  function markup(host) {
     if (!subject) return '';
     if (!page) return initialFailure ? '<div class="lj-related-status">相关地点读取失败 ' + button('retry', '重试') + '</div>' : '';
     const number = Math.floor(view.offset / size) + 1, pages = Math.max(1, Math.ceil(page.total / size));
     const title = view.owner ? (view.owner.name || view.owner.label) + '的下属地点' : page.ownChildren ? '下属地点' : '同级地点';
     const label = page.total ? title : view.owner ? title + '（暂无）' : '暂无同级地点';
     const count = page.total ? `<small> · ${page.total}</small>` : '';
-    const pager = pages > 1 ? `<div class="lj-related-pager" role="group" aria-label="地点分页">${number > 1 ? button('prev','‹','','上一页') : ''}<span>${number} / ${pages}</span>${number < pages ? button('next','›','','下一页') : ''}</div>` : '';
+    const pager = !mapUnifiedRows && pages > 1 ? `<div class="lj-related-pager" role="group" aria-label="地点分页">${number > 1 ? button('prev','‹','','上一页') : ''}<span>${number} / ${pages}</span>${number < pages ? button('next','›','','下一页') : ''}</div>` : '';
     const switchList = page.ownChildren ? button('peers','看同级','','查看当前地点的同级地点') : view.peers ? button('own','看下属','','返回当前地点的下属地点') : '';
-    const head = `<div class="lj-related-toolbar">${stack.length ? button('back','‹ 返回') : ''}<b>${escape(label)}${count}</b>${switchList}${pager}</div>`;
+    const head = `<div class="lj-related-toolbar">${stack.length ? button('back','‹ 返回') : ''}<b>${mapUnifiedRows && host.closest?.('#mapFullRelated7') && !view.owner ? escape(subject.name)+' · ' : ''}${escape(label)}${count}</b>${switchList}${pager}</div>`;
     if (!page.items.length) return head;
     const marks=placeMarks?.();
     const rows = page.items.map(row => {
@@ -81,13 +84,24 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
       const typeTag = mapListType ? mapListType(row) : '';
       const labelText = mapListName ? mapListName(row) : name;
       const state=marks?.(row);
+      if(mapUnifiedRows) {
+        const id=escape(row.id),entityName=escape(labelText);
+        const detail=row.hasChildren?button('children',(Number(row.childCount)>0?escape(row.childCount):'')+'›',row.id,'查看'+name+'的下属地点')
+          :button('detail','详',row.id,'打开'+name+'详情');
+        const endpoint=kind=>'<button type="button" data-related-action="'+kind+'" data-related-id="'+id+'" data-list-endpoint="'+kind+'" data-row-id="'+id+'">'+(kind==='origin'?'起':'终')+'</button>';
+        const hint=note || mapRowLocation?.(row) || '';
+        const icon='<span class="lj-map-pick-icon-wrap"><canvas class="lj-map-pick-icon" data-related-icon="'+id+'" aria-hidden="true"></canvas>'+placeMarkIcon(state?.favorite,state?.hasContent)+'</span>';
+        const copy='<span class="lj-map-pick-copy"><span class="lj-map-pick-name">'+entityName+'</span><span class="lj-map-pick-meta"><i class="lj-place-chip">'+escape(typeTag || '地点')+'</i>'+(hint?'<span class="lj-map-row-secondary">'+escape(hint)+'</span>':'')+'</span></span>';
+        return '<div class="lj-related-item" role="listitem"><button type="button" class="lj-related-open" data-related-action="choose" data-related-id="'+id+'" title="'+entityName+'">'+icon+copy+'</button><div class="lj-related-actions lj-map-row-actions">'+detail+endpoint('origin')+endpoint('destination')+button('append','＋',row.id,'追加'+name+'到输入框')+'</div></div>';
+      }
       const titleLine = `<span class="lj-related-titleline lj-place-heading">${listHeading(typeTag,labelText,state?.favorite,state?.hasContent,'lj-map-list-name')}</span>`;
       const open = `<button type="button" class="lj-related-open" data-related-action="choose" data-related-id="${escape(row.id)}" title="${escape([labelText, typeTag].filter(Boolean).join(' · '))}">${titleLine}${note ? `<small title="${escape(note)}">${escape(note)}</small>` : ''}</button>`;
       const childLabel = Number(row.childCount) > 0 ? `${row.childCount} ›` : '下级 ›';
       const children = row.hasChildren ? button('children', escape(childLabel), row.id, '进入' + name + '并查看下属地点') : '';
       return `<div class="lj-related-item" role="listitem">${open}<div class="lj-related-actions">${children}${button('append','＋追加',row.id,'追加' + name + '到输入框')}</div></div>`;
     }).join('');
-    return head + `<div class="lj-related-page-list" role="list" aria-label="${escape(title)}">${rows}</div>`;
+    const footer=mapUnifiedRows && pages>1 ? '<div class="lj-related-pager">'+mapPagerMarkup({page:number,pages})+'</div>' : '';
+    return head + `<div class="lj-related-page-list" role="list" aria-label="${escape(title)}">${rows}</div>`+footer;
   }
   function scrollArea(list) {
     if (!list) return null;
@@ -111,11 +125,13 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     const start = current + (host.getBoundingClientRect().top - bounds.top) / scale - area.clientTop;
     return { current, start: Math.max(0, Math.min(current, start)) };
   }
-  async function act(node, choose, append, {drillContainers = false} = {}) {
+  async function act(node, choose, append, {drillContainers = false,onDetail,onEndpoint} = {}) {
     const id = node.dataset.relatedId;
     let action = node.dataset.relatedAction;
     const row = page?.items.find(item => item.id === id);
     if (drillContainers && action === 'choose' && row?.hasChildren) action = 'children';
+    if (action === 'detail' && row) return onDetail?.(row);
+    if ((action==='origin'||action==='destination') && row) return onEndpoint?.(action,row);
     if (action === 'choose' && row) return choose(row);
     if (action === 'append' && row) return append(row);
     if (action === 'children' && row && selectOnChildren && !drillContainers) return choose(row);
@@ -159,16 +175,32 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
   }
   function render(host) {
     if (!host) return;
-    const previous=rendered.get(host), stamp=marksRevision?.();
-    if (page && host.firstElementChild && previous?.page===page && previous.stamp===stamp) return;
+    const previous=rendered.get(host), theme=mapUnifiedRows ? host.ownerDocument.body.dataset.theme : null, stamp=marksRevision?.();
+    if(mapUnifiedRows)host.classList.add('lj-map-unified');
+    if (page && host.firstElementChild && previous?.page===page && previous.stamp===stamp && previous.theme===theme) return;
     const oldList=page && previous?.view===view ? host.querySelector('.lj-related-page-list') : null;
     const scroll=oldList ? scrollArea(oldList).scrollTop : view?.scroll;
-    rendered.set(host, {page,view,stamp});
-    host.innerHTML = markup();
+    const card=mapUnifiedRows ? host.closest('#fullMapRelated,#mapFullRelated7') || host : null;
+    if(card)closeMapPager(card);
+    rendered.set(host, {page,view,stamp,theme});
+    host.innerHTML = markup(host);
+    if(mapUnifiedRows && page) {
+      const rows=new Map(page.items.map(item=>[item.id,item]));
+      for(const icon of host.querySelectorAll('[data-related-icon]'))paintRowIcon?.(icon,rows.get(icon.dataset.relatedIcon),theme);
+      updateListRouteButtons(host,getRouteEndpoints?.(),id=>rows.get(id));
+      const footer=host.querySelector('.lj-related-pager');
+      if(footer)bindMapPager(footer,card,{page:Math.floor(view.offset/size)+1,pages:Math.ceil(page.total/size),onPage:async next=>{
+        await load({...view,offset:(next-1)*size,scroll:scrollOffsets(footer).start});
+        host.querySelector('[data-page-menu]')?.focus({preventScroll:true});
+      }});
+    }
     const list = host.querySelector('.lj-related-page-list');
     fitSidebar(host, list);
     if (list) scrollArea(list).scrollTop = scroll || 0;
   }
-  return { select, render, act, showOwnChildren, directory, hasOwnChildren: () => hasOwnChildren,
+  function refreshEndpoints(host) {
+    if(mapUnifiedRows && page) updateListRouteButtons(host,getRouteEndpoints?.(),id=>page.items.find(row=>row.id===id));
+  }
+  return { select, render, act, showOwnChildren, directory, refreshEndpoints, hasOwnChildren: () => hasOwnChildren,
     destroy() { ++sequence; subject = null; sidebarResize?.disconnect(); } };
 }
