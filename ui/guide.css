@@ -8,7 +8,7 @@
 .lj-guide-directory select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .lj-guide-directory select :is(option,optgroup){background:var(--panel);color:var(--ink)}
 .lj-guide-card [hidden]{display:none}
-.lj-guide-copy{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}.lj-guide-copy p{margin:7px 0 10px;overflow-wrap:anywhere}.lj-guide-hint{padding:7px 9px;border-left:3px solid var(--accent);border-radius:0 4px 4px 0;background:var(--soft);font-size:12.5px;line-height:1.55}
+.lj-guide-copy{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}.lj-guide-copy p{margin:7px 0 10px;overflow-wrap:anywhere}.lj-guide-hint{padding:7px 9px;border-left:3px solid var(--accent);border-radius:0 4px 4px 0;background:var(--soft);font-size:12.5px;line-height:1.55}
 .lj-guide-mechanism{margin:0 0 8px;border-top:1px solid var(--line)}
 .lj-guide-mechanism summary{min-height:28px;padding:4px 2px;box-sizing:border-box;color:var(--accent);font-weight:650;cursor:pointer}
 .lj-guide-mechanism summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
