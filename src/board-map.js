@@ -15,6 +15,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   const sheets = board.maps?.length ? board.maps : [{id:board.id+'/blank',name:board.name}];
   let sheet = sheets[0], zoom = 1, center = [.5,.5], legacyOffset = null;
   let dimensions = [1000,700], base = null, raster = null, revision = 0, frameId = 0, layoutActive = true;
+  let alignWhenLoaded = null;
   let gesture = null, picking = false, picked = null, selected = null, results = [], hidden = new Set(), pins = [];
 
   layer.className = 'lj-board-viewport';
@@ -47,7 +48,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
     if (!legacyOffset) [v.centerX,v.centerY] = center;
     return v;
   }
-  const changed = () => onViewChange?.(view());
+  const changed = (userNavigated = false) => onViewChange?.(view(), userNavigated);
   function render() {
     if (!layer.clientWidth || !layer.clientHeight) return;
     const f = frame();
@@ -91,7 +92,11 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   function clearLayers() {
     base?.destroy?.();
     if (raster) raster.onload = raster.onerror = null;
-    base = raster = null; artwork.replaceChildren();
+    base = raster = null; alignWhenLoaded=null; artwork.replaceChildren();
+  }
+  function sheetReady() {
+    alignWhenLoaded?.(); alignWhenLoaded=null;
+    render(); changed();
   }
   async function loadVector(current, url, modern, ticket) {
     // LJ-BOARD-SHARED-BOUNDARY: each sheet mounts one geographic drawing in its original frame.
@@ -109,7 +114,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
     if (!modern) dimensions = [base.width,base.height];
     base.element.classList.add('lj-board-vector-layer');
     artwork.append(base.element);
-    render(); changed();
+    sheetReady();
   }
   function show(id) {
     const next = sheets.find(s=>sheetId(s)===id);
@@ -129,7 +134,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
       const img = raster = doc.createElement('img');
       img.alt = sheet.name||board.name; img.draggable=false;
       Object.assign(img.style,{position:'absolute',display:'block',maxWidth:'none',maxHeight:'none',pointerEvents:'none'});
-      img.onload = () => { if (ticket!==revision) return; dimensions=[img.naturalWidth,img.naturalHeight]; render(); changed(); };
+      img.onload = () => { if (ticket!==revision) return; dimensions=[img.naturalWidth,img.naturalHeight]; sheetReady(); };
       img.onerror = () => fail('未能载入本板块底图');
       artwork.append(img); img.src=sheet.image||url;
     }
@@ -140,17 +145,30 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
     const anchorX=(x-f.left)/f.sheetWidth, anchorY=(y-f.top)/f.sheetHeight;
     const next=limitZoom(zoom*factor), ratio=next/zoom;
     center=[anchorX-(x-f.width/2)/(f.sheetWidth*ratio),anchorY-(y-f.height/2)/(f.sheetHeight*ratio)];
-    zoom=next; legacyOffset=null; schedule(); changed();
+    zoom=next; legacyOffset=null; schedule(); changed(true);
   }
-  function focus(x,y) { center=[x,y]; legacyOffset=null; schedule(); changed(); }
-  function locate(entity) {
+  function focus(x,y,pointViewportRatio,isCurrent) {
+    center=[x,y]; legacyOffset=null; alignWhenLoaded=null;
+    if (Number.isFinite(pointViewportRatio)) {
+      const camera=center;
+      const align=()=>{
+        if (center!==camera || !layoutActive || !isCurrent()) return;
+        const f=frame();
+        camera[0]=x+(.5-pointViewportRatio)*f.width/f.sheetWidth;
+      };
+      align();
+      if (!base && (raster ? !raster.naturalWidth : sheet.path)) alignWhenLoaded=align;
+    }
+    schedule(); changed();
+  }
+  function locate(entity,{pointViewportRatio,isCurrent=()=>true}={}) {
     let xy=positionOnSheet(entity?.coordinates,sheet);
     if (!xy) {
       const other=sheets.find(s=>positionOnSheet(entity?.coordinates,s));
       if (!other) return;
       show(sheetId(other)); xy=positionOnSheet(entity.coordinates,other);
     }
-    selected=entity; zoom=Math.max(1.5,zoom); markers(); focus(...xy);
+    selected=entity; zoom=Math.max(1.5,zoom); markers(); focus(...xy,pointViewportRatio,isCurrent);
   }
   function pointer(e) {
     const r=layer.getBoundingClientRect();
@@ -175,7 +193,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
     if (gesture?.id!==e.pointerId) return;
     const start=gesture; gesture=null;
     const [x,y]=pointer(e);
-    if (start.drag || Math.hypot(x-start.x,y-start.y)>4) { changed(); return; }
+    if (start.drag || Math.hypot(x-start.x,y-start.y)>4) { changed(true); return; }
     if (!picking) {
       // Pointer capture retargets the release to the layer even over a marker or source link.
       const releasedOn=doc.elementFromPoint(e.clientX,e.clientY);
@@ -193,6 +211,12 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   show(sheetId(sheet));
   return {
     getView:view,
+    paintLayout({measure=false}={}) {
+      if (!measure || !layoutActive) return;
+      win.cancelAnimationFrame(frameId);
+      frameId=0;
+      render();
+    },
     setPlaceMarks({favoriteIds,bodyIds,hasContent:effectiveContent}){favoriteMarks=new Set(favoriteIds);contentMarks=new Set(bodyIds);hasContent=effectiveContent;markers();},
     setReadingFilter(value){if(readingFilter!==value){readingFilter=value;markers();}},
     suspendLayout(){layoutActive=false;resize.disconnect();win.cancelAnimationFrame(frameId);frameId=0;},

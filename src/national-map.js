@@ -247,6 +247,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
   }
   let searchResults = [], searchHits = [], pendingSearchResults = null, hoveredSearchId = null;
+  let markerTopHost = null;
   let expandedSearch = null;
   let overviewPage = '', previousCore = null;
   // LJ-PLACE-MAP-EDIT-20261102: hidden markers stay out of every point layer; picks remain draft-only.
@@ -1336,6 +1337,31 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     hoveredSearchId = next;
     schedule();
   }
+  function clearSearchMarkerTop() {
+    markerTopHost?.style.removeProperty('--lj-search-marker-top');
+    markerTopHost = null;
+  }
+  function syncSearchMarkerTop(rows, visuals) {
+    const host = container.parentElement;
+    const centered = host?.id === 'fullMapCanvas' && host.clientHeight > 0 && !dragPreview && selected && rows.some(row =>
+      row.entity.id === selected.id && Math.abs(row.x - width / 2) <= 1 && Math.abs(row.y - viewportHeight / 2) <= 1);
+    if (!centered) { clearSearchMarkerTop(); return; }
+    const cluster = visuals.find(v => v.kind === 'cluster' && v.members.some(row => row.entity.id === selected.id));
+    let top = Infinity;
+    for (const v of visuals) {
+      if (v === cluster) {
+        // The rear rim projects 2.35 px above the cluster face; its tip has an 11 px aura.
+        top = Math.min(top, v.y - v.h / 2 - 2.35, v.tipY - 11, v.badge?.top ?? Infinity);
+      } else if (v.kind === 'pin' && (v.entity.id === selected.id || v.active && cluster?.members.some(row => row.entity.id === v.entity.id))) {
+        top = Math.min(top, v.y - v.radius - (v.active ? 1.2 : 0) - 1.5, v.tipY - 1.5, v.badge?.top ?? Infinity);
+      }
+    }
+    if (!Number.isFinite(top)) { clearSearchMarkerTop(); return; }
+    if (markerTopHost !== host) clearSearchMarkerTop();
+    markerTopHost = host;
+    const value = Math.floor(top * host.clientHeight / height) + 'px';
+    if (host.style.getPropertyValue('--lj-search-marker-top') !== value) host.style.setProperty('--lj-search-marker-top', value);
+  }
   function layoutSearchResults() {
     const rows = viewportSearchRows();
     canvas.dataset.searchMarkerCount = String(rows.length);
@@ -1346,6 +1372,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       else v.badge = placeMarkGeometry(v.members.some(row => starOf(row.entity)), v.members.some(row => contentMarkOf(row.entity)),
         v.x - v.w / 2 + v.h / 2, v.y, v.h / 2 + 1);
     }
+    syncSearchMarkerTop(rows, visuals);
     return visuals;
   }
   function drawSearchResults() {
@@ -1376,6 +1403,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     frame = null; framePreview = false; if (dead) return;
     if (dragPreview) canvas.style.transform = '';
     labelHits = []; labelCandidates = []; markerRects = []; searchHits = []; canvas.dataset.searchMarkerCount = canvas.dataset.searchVisualCount = '0'; renderedRegionIds.clear();
+    if (!map || !searchResults.length) clearSearchMarkerTop();
     const ratio = Math.min(globalThis.devicePixelRatio || 1, 2);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, width, height); ctx.fillStyle = palette.sea; ctx.fillRect(0, 0, width, height);
     if (!map) return;
@@ -1495,6 +1523,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (dragPreview || !map || !paintedView) return;
     if (frame != null) { frameCancel(frame); frame = null; }
     if (paintedView.scale !== scale) render();
+    clearSearchMarkerTop();
     dragPreview = { center: [...paintedView.center], rect: canvas.getBoundingClientRect() };
     canvas.style.willChange = 'transform';
     clearRefreshTimer();
@@ -1890,7 +1919,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       await new Promise(resolve => frameRequest(resolve));
     }
   }
-  async function locate(entity, { showAreaOutline = true, animate = false, avoidControls = false, isCurrent = () => true } = {}) {
+  async function locate(entity, { showAreaOutline = true, animate = false, avoidControls = false, pointViewportRatio = null, isCurrent = () => true } = {}) {
     if (!entity || dead) return;
     endDragPreview();
     releaseLivingFocus();
@@ -1913,7 +1942,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     focusRegionCode = targetRegion;
     const start = {center: [...center], scale};
     let adminFrame = null;
-    if (!area && (entity.type === '行政区' || entity.source?.namespace === 'administration')) {
+    const administrative = entity.type === '行政区' || entity.source?.namespace === 'administration';
+    if (!area && administrative) {
       boundary = await catalog.adminBoundary?.(entity.id); if (!current()) return;
       if (!boundary) {
         adminFrame = entity.adminReferenceBounds;
@@ -1937,7 +1967,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         pendingFit = null;
         scale = Math.max(scale, pointArea ? CAPITAL_ZOOM_BANDS[5].min : mode === 'schem' ? 1 : 1.6);
         const frame = avoidControls && getLivingAreaFrame(1, 1, width, viewportHeight);
-        center = frame ? [p[0] + (width / 2 - frame.x) / scale, p[1] + (viewportHeight / 2 - frame.y) / scale] : p;
+        if (frame) center = [p[0] + (width / 2 - frame.x) / scale, p[1] + (viewportHeight / 2 - frame.y) / scale];
+        else if (pointViewportRatio != null && !area && !administrative) center = [p[0] + width * (0.5 - pointViewportRatio) / scale, p[1]];
+        else center = p;
         changed();
       }
     }
@@ -1986,6 +2018,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     setDetail(value) { const names = { 0: 'overview', 1: 'standard', 2: 'fine', 3: 'detailed' }; detail = names[value] || (['overview', 'standard', 'fine', 'detailed'].includes(value) ? value : 'standard'); changed(); },
     getView,
     suspendLayout() {
+      clearSearchMarkerTop();
       hoveredSearchId = expandedSearch = null;
       layoutActive = false;
       refreshOnReturn ||= readingView !== null || pendingRefresh !== null;
@@ -1998,9 +2031,18 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       layoutActive = true;
       observer?.observe(container); if (interactionViewport) observer?.observe(interactionViewport);
       resize();
+      if (selected && searchResults.length && container.parentElement?.id === 'fullMapCanvas') schedule();
       if (refreshOnReturn || pendingRefresh !== null) { refreshOnReturn = false; return refresh(); }
     },
-    paintLayout() { if (frame !== null) { frameCancel(frame); frame = null; } render(); },
+    // LJ-R18-MAP-FIRST-FRAME: use the destination viewport before showing the moved canvas.
+    paintLayout({measure = false} = {}) {
+      if (measure) {
+        resize();
+        if (frame === null) return;
+      }
+      if (frame !== null) frameCancel(frame);
+      render();
+    },
     async setView(value) {
       endDragPreview(); releaseLivingFocus();
       const ticket = ++locateEpoch;
@@ -2022,5 +2064,5 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (outline?.livingArea) livingFocusId = value.outlineFocusId || value.outlineId;
       changed(true, null); await refresh();
     },
-    destroy() { fontSet?.removeEventListener?.('loadingdone', onFontLoaded); endDragPreview(); cancelDeselect(); dead = true; ++regionEpoch; ++viewEpoch; observer?.disconnect(); if (frame != null) frameCancel(frame); if (pendingRefresh) clearTimeout(pendingRefresh); for (const args of handlers) canvas.removeEventListener(...args); canvas.remove(); pickLayer?.remove(); pickBackdrop?.remove(); breadcrumb?.remove(); pickLayer = null; pickBackdrop = null; pickState = null; breadcrumb = null; paths.clear(); overlayPaths.clear(); areaOutlines.clear(); areaParents.clear(); overlays = null; visible = []; viewportAnchors = []; contextAreas = []; capitalMarkers = []; capitalClusters = []; searchResults = []; searchHits = []; hoveredSearchId = null; pendingSearchResults = null; map = null; } };
+    destroy() { clearSearchMarkerTop(); fontSet?.removeEventListener?.('loadingdone', onFontLoaded); endDragPreview(); cancelDeselect(); dead = true; ++regionEpoch; ++viewEpoch; observer?.disconnect(); if (frame != null) frameCancel(frame); if (pendingRefresh) clearTimeout(pendingRefresh); for (const args of handlers) canvas.removeEventListener(...args); canvas.remove(); pickLayer?.remove(); pickBackdrop?.remove(); breadcrumb?.remove(); pickLayer = null; pickBackdrop = null; pickState = null; breadcrumb = null; paths.clear(); overlayPaths.clear(); areaOutlines.clear(); areaParents.clear(); overlays = null; visible = []; viewportAnchors = []; contextAreas = []; capitalMarkers = []; capitalClusters = []; searchResults = []; searchHits = []; hoveredSearchId = null; pendingSearchResults = null; map = null; } };
 }

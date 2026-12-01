@@ -871,11 +871,12 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeed.is-searching>:
 body:is([data-layout="portrait"],[data-layout="mobile"]) #mapFeedSearch{flex:1 1 auto;min-height:0;background:transparent}
 .lj-feed-search-exit{flex:none;height:22px;padding:0 7px;border:1px solid var(--control-line);border-radius:4px;background:var(--panel);color:var(--accent);font-size:11.5px;font-weight:600;line-height:1}
 
-/* LJ-R18-SEARCH-CLEARANCE: keep the center marker visible at the smallest window size. */
+/* LJ-R18-SEARCH-CLEARANCE: stop at the focused pin or the dock, whichever comes first. */
 body:is([data-layout="portrait"],[data-layout="mobile"]) #fullMapCanvas .search-results{
-  top:46px!important;left:40px!important;right:4px!important;width:auto!important;
+  --lj-results-top:46px;
+  top:var(--lj-results-top)!important;left:40px!important;right:4px!important;width:auto!important;
   box-sizing:border-box;min-height:0!important;
-  max-height:max(0px,min(310px,calc(var(--lj-fullmap-sky-h,100cqh) / 2 - 94px)))!important;
+  max-height:max(0px,calc(min(var(--lj-search-marker-top,calc(50cqh - 40px)),var(--lj-fullmap-sky-h,100cqh)) - var(--lj-results-top) - 6px))!important;
   border:1px solid var(--fm-glass-border)!important;border-radius:8px!important;
 }
 

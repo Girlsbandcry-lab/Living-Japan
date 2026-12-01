@@ -556,8 +556,13 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       if (phase?.stage === 'planning') {
         body = '【会期参考 · ' + fragment.title + '】' + fragment.eventPreview.planning.note + '\n' + body;
       } else if (phase?.daysUntil > 0) {
-        const when = fragment.eventPreview.timingNote || ('距' + phase.startLabel + '开始还有' + phase.daysUntil + '天。');
-        body = '【活动预告 · ' + fragment.title + '】' + when + '以下是届时的活动资料，可供写作参考。\n' + body;
+        // LJ-EVENT-PREVIEW: the scanned date selects material without dating the next scene.
+        const {start, additionalDates} = fragment.calendar;
+        const {timingNote} = fragment.eventPreview;
+        const fixedDate = !timingNote && !additionalDates?.length && !start.ordinal && start.day > 0
+          ? start.month + '月' + start.day + '日' : '';
+        const title = fragment.title.startsWith(fixedDate) ? fragment.title : fixedDate + fragment.title;
+        body = ['【活动预告 · ' + title + '】', timingNote, body].filter(Boolean).join('\n');
       } else if (!effective.custom && phase && (phase.stage==='before' || phase.stage==='after')) {
         const selected = phase.paragraphs ?? (effective.metadataOnly ? [0] : phaseParagraphs(body)[phase.stage]);
         const paragraphs = body.split(/\r?\n\s*\r?\n/).map(p=>p.trim()).filter(Boolean);
