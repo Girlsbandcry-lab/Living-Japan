@@ -282,7 +282,10 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
   }
   async function landOverview() {
     if (index.packageMode && !index.landOverviewPath) return [];
-    landOverviewPromise ||= read(index.landOverviewPath || 'land-overview.json.gz').then(data => data.land || []);
+    landOverviewPromise ||= read(index.landOverviewPath || 'land-overview.json.gz').then(data => data.land || []).catch(error => {
+      landOverviewPromise = null;
+      throw error;
+    });
     return landOverviewPromise;
   }
   async function mapPresentation(code) {

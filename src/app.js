@@ -235,12 +235,13 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     Object.assign(shellViewport.style, { left: `${mobile ? mobile.left : Math.max(left, x)}px`, top: `${mobile ? mobile.top : Math.max(top, y)}px`, width: `${viewportWidth}px`, height: `${viewportHeight}px` });
     Object.assign(shellScroll.style, { width: `${Math.max(1, viewportWidth - (mode === 'mobile' ? 0 : 8))}px`, height: `${Math.max(1, viewportHeight - (mode === 'mobile' ? 0 : 8))}px` });
     if (mode === 'portrait' || mode === 'mobile') {
-      const innerWidth = shell.clientWidth || width - 2, innerHeight = shell.clientHeight || height - 2;
+      const innerWidth = shell.clientWidth || Math.round(width - 2), innerHeight = shell.clientHeight || Math.round(height - 2);
       const box = narrowFrameGeometry(mode, width, innerWidth, innerHeight);
       frame.dataset.windowLayout = box.windowLayout;
       if (frame.contentDocument?.body) frame.contentDocument.body.dataset.windowLayout = box.windowLayout;
       Object.assign(frame.style, { position: 'absolute', width: `${box.width}px`, height: `${box.height}px`, transformOrigin: 'top left', transform: `scale(${box.scale})`, left: `${(innerWidth - box.width * box.scale) / 2}px`, top: `${(innerHeight - box.height * box.scale) / 2}px` });
-    } else Object.assign(frame.style, { position: '', width: '', height: '', transformOrigin: '', transform: '', left: '', top: '' });
+    } else Object.assign(frame.style, { position: '', width: frame.hidden ? Math.round(width - 2) + 'px' : '',
+      height: frame.hidden ? Math.round(height - 2) + 'px' : '', transformOrigin: '', transform: '', left: '', top: '' });
     for (const handle of resizeHandles) handle.hidden = mode === 'mobile';
   }
   function mountWindowDrag(handle) {
@@ -319,6 +320,10 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     const night = pref === 'night' || (pref === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
     shellViewport.dataset.theme = shell.dataset.theme = night ? 'night' : 'day';
   }
+  function startMapRead(node) {
+    node.dataset.warming = node.dataset.warmPrepared = 'true';
+    node.contentWindow?.dispatchEvent(new Event('living-japan-layout-active'));
+  }
   function warmOtherLayout(prepareMap = false) {
     clearTimeout(warmTimer);
     if (isPhone() || shell?.hidden || !['desktop','portrait'].includes(activeLayout)) return;
@@ -334,8 +339,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
       const box = next === 'portrait' ? narrowFrameGeometry(next, h * ratio, w, innerH) : { width: w, height: innerH, windowLayout: next };
       node.dataset.windowLayout = box.windowLayout;
       Object.assign(node.style,{width:`${box.width}px`,height:`${box.height}px`});
-      node.dataset.warming = node.dataset.warmPrepared = 'true';
-      node.contentWindow?.dispatchEvent(new Event('living-japan-layout-active'));
+      startMapRead(node);
     } else if (!layoutFrames.has(next)) warmTimer = setTimeout(() => layoutFrames.preload(next), 50);
   }
   function renderFrame(resume) {
@@ -367,17 +371,42 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     if (shell) shell.hidden = shellViewport.hidden = true;
     entry.setOpen?.(false);
   }
-  async function open() {
-    if (!shell) {
-      shell = document.createElement('section'); shell.id = 'living-japan-shell'; shell.setAttribute('aria-label', 'Living Japan');
-      layoutFrames = createLayoutFrames(shell, baseUrl);
-      shellViewport = document.createElement('div'); shellViewport.id = 'living-japan-viewport';
-      shellScroll = document.createElement('div'); shellScroll.id = 'living-japan-scroll';
-      shellScroll.append(shell); shellViewport.append(shellScroll); document.body.append(shellViewport); mountSizeControl();
-    }
+  function ensureShell() {
+    if (shell) return;
+    shell = document.createElement('section'); shell.id = 'living-japan-shell'; shell.setAttribute('aria-label', 'Living Japan');
+    layoutFrames = createLayoutFrames(shell, baseUrl);
+    shellViewport = document.createElement('div'); shellViewport.id = 'living-japan-viewport';
+    shellScroll = document.createElement('div'); shellScroll.id = 'living-japan-scroll';
+    shell.hidden = shellViewport.hidden = true;
+    shellScroll.append(shell); shellViewport.append(shellScroll); document.body.append(shellViewport); mountSizeControl();
+  }
+  // LJ-TOUR-MAP-READ: prepare the real first frame, then reveal that same document when requested.
+  function prepareFirstMap() {
+    if (workflowDemo || packages?.required || (shell && !shell.hidden)) return;
+    ensureShell();
+    const mode = layout(), node = layoutFrames.preload(mode);
+    if (node.contentWindow?.LivingJapanView || node.dataset.warmPrepared) return;
+    frame = node;
+    shell.dataset.layout = shellViewport.dataset.layout = mode;
+    syncShellTheme(); sizeFrame();
+    startMapRead(node);
+  }
+  function showWorkspace() {
+    ensureShell();
     shell.hidden = shellViewport.hidden = false; renderFrame(); entry.setOpen?.(true);
   }
-  const workflowTour = workflowDemo ? null : createWorkflowTourHost({ baseUrl, store, layout });
+  function enterWorkspace() {
+    if (packages?.required) return packages.open({focusId:'metro', required:true});
+    showWorkspace();
+  }
+  async function open({offerTour = true} = {}) {
+    if (offerTour && workflowTour && !externalBoard && (!shell || shell.hidden)) {
+      void workflowTour.offer(enterWorkspace).catch(error => entry.setError?.(error));
+      if (workflowTour.isOpen()) return;
+    }
+    return enterWorkspace();
+  }
+  const workflowTour = workflowDemo ? null : createWorkflowTourHost({ baseUrl, store, layout, onOpen:prepareFirstMap });
   const bridge = {
     baseline, session, store, catalog, board, updates, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks,
     get viewRevision() { return viewRevision; },
@@ -406,7 +435,8 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
         const resume = await (view?.prepareLayoutChange() ?? true);
         if (!resume) return false;
         requestedLayout = value; previewLayoutOverride = preview && value !== 'auto';
-        if (shell) renderFrame(resume);
+        if (shell && !shell.hidden) renderFrame(resume);
+        else if (shell) prepareFirstMap();
         clearTimeout(layoutSaveTimer);
         layoutSaveTimer = setTimeout(() => {
           void store.update(data => { layoutWrite = {revision:data.revision + 1, value}; data.extensionUi = { ...data.extensionUi, layout: value }; }).catch(error => {
@@ -431,7 +461,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
       const text=Array.isArray(comment) ? comment.map(part=>typeof part==='string' ? convert(part) : part.placeName).join('') : convert(comment);
       return session.engine.appendTrafficToChatInput(document,text);
     },
-    open, close, mountWindowDrag,
+    open, close, prepareFirstMap, mountWindowDrag,
     guideHost: { document, openQuickMenu: () => entry.openMenu?.() },
     metrics: { startupMs: Math.round(performance.now() - started), baselineRelease: baseline.data.releaseId },
     destroy() { clearTimeout(warmTimer); workflowTour?.destroy(); layoutFrames?.destroy(); session.stop(); catalog.destroy?.(); document.removeEventListener('click',outsideClick); unsubscribeStore(); unsubscribeInterface?.(); inputObserver?.disconnect(); window.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('scroll',sizeFrame); shellViewport?.remove(); if(!suppliedEntry)entry.destroy(); listeners.clear(); },
@@ -444,6 +474,5 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     if (layoutWrite && layoutWrite.revision === data.revision && layoutWrite.value === data.extensionUi?.layout) { layoutWrite = null; return; }
     emit();
   });
-  if (workflowTour && !externalBoard) void workflowTour.offer().catch(error => entry.setError?.(error));
   return bridge;
 }

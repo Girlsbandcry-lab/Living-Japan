@@ -1605,6 +1605,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (!layoutActive) { refreshOnReturn = true; return; }
     if (!map || dead) return;
     if (touches.size) { refreshDeferred = true; return; }
+    refreshOnReturn = false;
     const epoch = ++viewEpoch, region = code, rect = bounds();
     readingView = epoch;
     try {
@@ -1626,7 +1627,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       countedAnchors = result.mapMemberCounts || {};
       if (!overlays?.cacheKey || overlays.cacheKey !== result.overlays?.cacheKey) overlayPaths.clear();
       overlays = result.overlays || null; schedule();
-    } catch (error) { if (!dead && epoch === viewEpoch) onError(error); }
+    } catch (error) {
+      if (!dead && epoch === viewEpoch) { refreshOnReturn = true; onError(error); }
+    }
     finally { if (readingView === epoch) readingView = null; }
   }
   function getView() { return { regionCode: code, center: [...center], scale, detail, mode, selectedId: selected?.id || null, outlineId: outline?.id || null, ...(outline?.livingArea ? {outlineKind: 'livingArea', ...(livingFocusId !== outline.id ? {outlineFocusId:livingFocusId} : {})} : {}) }; }

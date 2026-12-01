@@ -30,7 +30,7 @@ export function ensureEntryStyles(document) {
   (document.head || document.documentElement).appendChild(link);
 }
 
-export function createFloatingEntry({ store, open, mapPreferences, getMapId = () => store.read().boardId || 'japan', document = globalThis.document, window = globalThis.window } = {}) {
+export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, getMapId = () => store.read().boardId || 'japan', document = globalThis.document, window = globalThis.window } = {}) {
   if (!document?.body || !store?.read || !store?.update) throw new TypeError('悬浮入口需要页面与用户存储');
   instances.get(document)?.();
   window ||= document.defaultView || globalThis;
@@ -184,13 +184,14 @@ export function createFloatingEntry({ store, open, mapPreferences, getMapId = ()
     if (restoreFocus && !isOpen) button.focus();
     scheduleIdle();
   }
-  function openMenu() {
+  function openMenu({prepareMap = true} = {}) {
     reveal(); render();
     menu.hidden = false;
     control.setAttribute('data-menu-open', 'true');
     button.setAttribute('aria-expanded', 'true');
     positionMenu();
     switches[0].row.focus();
+    if (prepareMap) onMenuOpen?.();
   }
   function requestOpen() {
     closeMenu();
