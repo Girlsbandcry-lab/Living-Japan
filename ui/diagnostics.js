@@ -5,7 +5,9 @@ import { interfaceMode } from './interface-mode.js';
 import { flashActionFeedback } from './dom.js';
 
 const TABS = [['results', '词条结果'], ['prompt', '提示词全文'], ['channels', '读取通道'], ['raw', '原始 JSON']];
-const FILTER_LABELS = {all:'全部',injected:'会带出',closed:'被关掉',empty:'没写正文',unmet:'条件未到'};
+// LJ-R19-DIAGNOSTIC-FILTERS: row badges include every status; the toolbar offers four views.
+const STATUS_LABELS = {all:'全部',injected:'会带出',closed:'被关掉',empty:'没写正文',unmet:'条件未到'};
+const FILTER_KEYS = ['injected','closed','empty','all'];
 const jsonByRecord = new WeakMap();
 const FIRST_ROWS = 60, MORE_ROWS = 100, RAW_LIMIT = 12000;
 
@@ -93,7 +95,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     }
     return previousRows;
   }
-  const statusLabel = status => status === 'injected' && recordKind === 'actual' ? '已带出' : FILTER_LABELS[status];
+  const statusLabel = status => status === 'injected' && recordKind === 'actual' ? '已带出' : STATUS_LABELS[status];
   function statusText(record) {
     if (recordKind==='calendar') return previewing?'正在按故事小日历沙盘试算…':'按故事小日历沙盘试算';
     if (previewing) return '正在按当前聊天与最新设置试算…';
@@ -175,7 +177,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   function detailed() { return ui.engine.normalizeSettings?.(ui.bridge.store?.read?.().livingJapanSettings || {})?.diagnostics !== false; }
 
   function filtersHtml() {
-    return Object.keys(FILTER_LABELS).map(id => `<button type="button" data-lj-diag-filter="${id}">${statusLabel(id)} (0)</button>`).join('');
+    return FILTER_KEYS.map(id => `<button type="button" data-lj-diag-filter="${id}">${statusLabel(id)} (0)</button>`).join('');
   }
 
   function actionFor(item,primary=false) {
@@ -345,6 +347,10 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     snapshots.calendar={...record,status:'preview',kind:'calendar',completedAt:Date.now()};
   }
 
+  function setRecordKind(kind) {
+    if (recordKind !== kind) filter = 'all';
+    recordKind = kind;
+  }
   function openResult(kind){
     ++recordRevision;
     recordKind=kind;tab='results';filter='all';query='';
@@ -359,7 +365,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     if (previewing) return false;
     const revision=recordRevision;
     const calendar=recordKind==='calendar' && ui.storyCalendar?.trial;
-    if(recordKind==='calendar' && !calendar)recordKind='preview';
+    if(recordKind==='calendar' && !calendar)setRecordKind('preview');
     previewing = true; render();
     try {
       if(calendar){
@@ -371,7 +377,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       }
       if (await session.preview() === null) { ui.notify('当前聊天还没有可诊断的内容'); return false; }
       if(revision!==recordRevision)return false;
-      recordKind = 'preview';
+      setRecordKind('preview');
       if (!silent) ui.notify('当前聊天预览已更新，上一轮实际记录保留');
       return true;
     } catch (error) { ui.notify('诊断预览未完成：' + (error.message || error), 'error'); return false; } finally { previewing = false; render(); }
@@ -382,7 +388,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     const hasActual = Boolean(readRecord('actual'));
     const hasPreview = Boolean(readRecord('preview'));
     if ((recordKind === 'preview' && !hasPreview) || (!hasActual && !hasPreview)) {
-      recordKind = 'preview';
+      setRecordKind('preview');
       void runPreview(true);
     }
   }
@@ -426,7 +432,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     try {
       if (target.dataset.ljDiagRecord) {
         if (recordKind !== target.dataset.ljDiagRecord) { ++recordRevision; visibleLimit = FIRST_ROWS; expandedRawRecord = null; }
-        recordKind = target.dataset.ljDiagRecord;
+        setRecordKind(target.dataset.ljDiagRecord);
         render();
         if (recordKind === 'preview' && !readRecord('preview')) void runPreview(true);
       }
@@ -540,7 +546,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       `<span id="diagCopyStatus" role="status"></span>`;
   }
   if (!desktop) {
-    queryHost.innerHTML = `<div class="diag-filter" id="diagFilter">${filtersHtml()}</div><label class="mobile-diag-search"><span aria-hidden="true">⌕</span><input class="input" type="search" data-lj-diag-query aria-label="检索诊断名称、类型、来源或原因" placeholder="检索名称、触发词、来源或原因…"><button type="button" class="btn text" data-lj-diag-clear aria-label="清除诊断搜索" hidden>×</button></label>`;
+    queryHost.innerHTML = `<div class="diag-filter" id="diagFilter">${filtersHtml()}</div><label class="mobile-diag-search"><span aria-hidden="true">⌕</span><input type="search" data-lj-diag-query aria-label="检索诊断名称、类型、来源或原因" placeholder="检索名称、触发词、来源或原因…"><button type="button" data-lj-diag-clear aria-label="清除诊断搜索" hidden>×</button></label>`;
   }
 
   function queryChanged(event) {

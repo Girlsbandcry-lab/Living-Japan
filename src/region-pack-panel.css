@@ -24,8 +24,6 @@
   --lj-pack-warn:#b45309;
   --lj-pack-copper:#c44b12;
   --lj-pack-danger:#bf3b2e;
-  --lj-pack-scroll:rgba(27,92,158,.18);
-  --lj-pack-scroll-hover:rgba(27,92,158,.38);
   box-sizing:border-box;
   position:fixed;
   --pack-margin:12px;
@@ -73,8 +71,6 @@
   --lj-pack-warn:#f0b265;
   --lj-pack-copper:#efa35c;
   --lj-pack-danger:#f49368;
-  --lj-pack-scroll:rgba(148,194,242,.20);
-  --lj-pack-scroll-hover:rgba(239,163,92,.50);
   box-shadow:0 22px 64px rgba(0,0,0,.62),0 0 0 1px rgba(2,6,12,.68);
   color-scheme:dark;
 }
@@ -133,14 +129,7 @@
 #living-japan-region-pack-panel .lj-pack-content{
   overflow:auto;overscroll-behavior:contain;padding:15px 20px 18px;flex:1;min-height:0;
   background:var(--lj-pack-bg);
-  scrollbar-width:thin;
-  scrollbar-color:var(--lj-pack-scroll) transparent;
 }
-#living-japan-region-pack-panel .lj-pack-content::-webkit-scrollbar{width:5px;height:5px}
-#living-japan-region-pack-panel .lj-pack-content::-webkit-scrollbar-button{display:none;width:0;height:0}
-#living-japan-region-pack-panel .lj-pack-content::-webkit-scrollbar-track{background:transparent}
-#living-japan-region-pack-panel .lj-pack-content::-webkit-scrollbar-thumb{background:var(--lj-pack-scroll);border-radius:99px}
-#living-japan-region-pack-panel .lj-pack-content::-webkit-scrollbar-thumb:hover{background:var(--lj-pack-scroll-hover)}
 #living-japan-region-pack-panel .lj-pack-intro{
   border:1px solid color-mix(in srgb,var(--lj-pack-warn) 38%,var(--lj-pack-line));
   border-left:3.5px solid var(--lj-pack-copper);
