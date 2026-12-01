@@ -124,7 +124,7 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
     await modules.diagnostic?.refreshPreviewOnReturn?.();
     return true;
   },
-  async showPage(page,{ keepPlaceDraft = false, fromTopNav = false, settingsTab } = {}){
+  async showPage(page,{ keepPlaceDraft = false, fromTopNav = false, settingsTab, calendarTrial } = {}){
     page=({locations:'region',packages:'package',check:'diagnostic'})[page]||page;
     if(!pageIds[page])return false;
     // A top-nav return from a borrowed material page uses the same draft-preserving path as its back bar.
@@ -137,18 +137,19 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
       ui.clearContextReturn?.();
       if(page!=='package'&&ui.state.placeMaterialReturn)delete ui.state.placeMaterialReturn;
     }
-    closeStoryPeek();
+    closeStoryPeek(Boolean(calendarTrial));
     ui.reader.suspend();
     if(ui.state.page==='map'&&page!=='map')modules.map?.focusIntent();
     ui.placeEditor?.suspend();ui.state.page=page;
-    return ui.displayPage(page, settingsTab);
+    return ui.displayPage(page, settingsTab, calendarTrial);
   },
-  async displayPage(page, settingsTab){
+  async displayPage(page, settingsTab, calendarTrial){
     if(layout==='desktop')for(const [key,id]of Object.entries(pageIds))$('#'+id).hidden=key!==page;
     else{$$('[data-page-root]').forEach(n=>{const active=n.dataset.pageRoot===page;n.hidden=!active;n.classList.toggle('active',active);});$$('[data-go]').forEach(n=>n.classList.toggle('active',n.dataset.go===page));}
     renderPageNavigation(page);
     ui.renderContextReturn?.();
     if(page==='settings'&&settingsTab)modules.settings.openTab(settingsTab);
+    else if(page==='diagnostic'&&calendarTrial)modules.diagnostic.openCalendarTrial(calendarTrial);
     else await modules[page]?.render?.();
     if(page==='diagnostic')modules.diagnostic?.onShow?.();
     modules.map?.renderBrandControl();ui.placeEditor?.render();
@@ -335,7 +336,7 @@ const PEEK_STOP_REASONS = {
 };
 let storyPeekNode = null, storyPeekBusy = false, storyPeekAnchor = null;
 let calendarContext = null, calendarOpening = 0;
-const storyCalendar = createStoryCalendar(ui, PEEK_WEATHER, renderStoryPeek);
+const storyCalendar = ui.storyCalendar = createStoryCalendar(ui, PEEK_WEATHER, renderStoryPeek);
 function isStoryPeekOpen() { return Boolean(storyPeekNode && !storyPeekNode.hidden); }
 function syncStoryPeekButtons() {
   const open = isStoryPeekOpen();
@@ -363,13 +364,13 @@ function positionStoryPeek(anchorBtn = storyPeekAnchor) {
   storyPeekNode.style.right = 'auto';
   storyPeekNode.style.top = `${top}px`;
 }
-function closeStoryPeek() {
+function closeStoryPeek(keepTrial = false) {
   if (!storyPeekNode || storyPeekNode.hidden) return;
   storyPeekNode.hidden = true;
   storyPeekNode.replaceChildren();
   calendarOpening++;
   calendarContext=null;
-  storyCalendar.reset();
+  if(!keepTrial)storyCalendar.reset();
   syncStoryPeekButtons();
 }
 function renderStoryPeek() {
@@ -505,7 +506,12 @@ document.addEventListener('click',async event=>{
       const act=n.dataset.storyPeekAction;
       if(act==='close')closeStoryPeek();
       else if(act==='refresh'){storyCalendar.reset();await refreshStoryPeek(false);}
-      else if(act==='diagnostic'){closeStoryPeek();await ui.showPage('diagnostic',{fromTopNav:true});}
+      else if(act==='diagnostic'){
+        const trial=storyCalendar.trial;
+        const record=trial?await storyCalendar.resolveFullTrial():null;
+        if(trial && (!record || storyCalendar.trial!==trial))return;
+        await ui.showPage('diagnostic',{fromTopNav:true,calendarTrial:record});
+      }
       return;
     }
     if(n.dataset.storyPeekPlace){

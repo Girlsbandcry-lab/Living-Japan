@@ -161,9 +161,9 @@ export function enabledCalendarEvents(engine,settings,place){
 }
 
 export function createStoryCalendar(ui,weatherLabels,redraw){
-  let trial=null, result=null, page=null, serial=0, cache=null, eventCache=null, request=null, full=null, pending=false, expanded=false;
-  let scope={};
-  const reset=()=>{serial++;trial=result=page=cache=eventCache=request=full=null;pending=expanded=false;scope={};};
+  let trial=null, result=null, page=null, serial=0, cache=null, eventCache=null, request=null, full=null, expanded=false;
+  let scope={}, planReady=null, pending=null;
+  const reset=()=>{serial++;trial=result=page=cache=eventCache=request=full=planReady=pending=null;expanded=false;scope={};};
   let live={},activePlace=null;
   function current(){return trial || {date:live.date || {},clockEndpoint:live.clockEndpoint || live.timeRange?.endPoint,weather:live.weather};}
   function month(){return page || {year:current().date?.year || null,month:current().date?.month || new Date().getMonth()+1,day:1};}
@@ -215,10 +215,11 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     const titles=(result?.titles || []).slice(0,3).map(esc).join('、');
     let trialPreview='<p class="lj-cal-trial-info">正在试算…</p>';
     if(result){
-      const count=result.packageIds.length;
-      const label=count?`这次试算带出 ${count} 项资料${titles?'（'+titles+(count>3?'等':'')+'）':''}`:'这次试算带出地点信息';
+      const count=(full || result).packageIds.length;
+      const label=count?`这次试算带出 ${count} 项资料`:'这次试算带出地点信息';
+      const tooltip=label+' · '+(expanded?'点击收起全文':'点击展开全文')+(titles?'（'+titles+'）':'');
       const copy=full?.prompt?'<button type="button" class="lj-button lj-cal-copy" data-story-peek-action="copy-trial">复制试算全文</button>':'';
-      trialPreview=count || result.hasPlaceStructure?`<details class="lj-cal-output" ${expanded?'open':''}><summary class="lj-cal-trial-info">${label} · ${expanded?'点击收起全文':'点击展开全文'}</summary>${copy}<pre tabindex="0" aria-label="试算全文">${full?esc(full.prompt || '这次没有资料输出。'):'正在提取正文…'}</pre></details>`:'<p class="lj-cal-trial-info">这次没有资料输出。</p>';
+      trialPreview=count || (full?Boolean(full.prompt):result.hasPlaceStructure)?`<details class="lj-cal-output" ${expanded?'open':''}><summary class="lj-cal-trial-info" title="${tooltip}">${label} · ${expanded?'点击收起快览':'点击快速预览正文'}</summary>${copy}<pre tabindex="0" aria-label="试算全文">${full?esc(full.prompt || '这次没有资料输出。'):'正在提取正文…'}</pre></details>`:'<p class="lj-cal-trial-info">这次没有资料输出。</p>';
     }
     return `<section class="lj-calendar" aria-label="故事小日历">
       ${correction(active)}${settings.masterEnabled===false?'':overnight(active,local,trial?result?.diagnostics:diag)}
@@ -235,14 +236,15 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     const at=time?stamp(time):previous.clockEndpoint || clock(720);
     const weatherId=weather===undefined?previous.weather?.type:weather;
     trial={date,clockEndpoint:at,weather:weatherId?{type:weatherId}:null};
-    result=page=full=null;pending=expanded=false;
+    result=page=full=pending=null;expanded=false;
     const token=++serial;
     const place=activePlace,placeName=place?[placeAdministrativeIdentity(place,ui.engine.data)?.label,place.name].filter(Boolean).join(' '):'';
     const weatherText=weatherId==='not_raining'?'雨停了':weatherLabels[weatherId] || '';
     const text=`${date.year?date.year+'年':''}${date.month}月${date.day}日 ${pad(at.hour)}:${pad(at.minute)} ${weatherText} ${placeName}`;
-    redraw();
     request={text,placeId:place?.id,includeBodies:false,scope};
-    const next=await ui.bridge.session.preview(undefined,{calendarTrial:request});
+    planReady=ui.bridge.session.preview(undefined,{calendarTrial:request});
+    redraw();
+    const next=await planReady;
     if(token===serial){result=next;redraw();}
   }
   async function action(target){
@@ -264,18 +266,32 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     if(target.dataset.calDay||target.dataset.calTime){await choose({day:target.dataset.calDay,time:target.dataset.calTime});return true;}
     return false;
   }
+  // LJ-R16-CALENDAR-DIAG: quick reading and diagnostics share the chosen sandbox run.
+  async function resolveFullTrial({forceRefresh=false}={}) {
+    if(!trial || !request)return null;
+    if(!forceRefresh && (full || pending))return full || pending;
+    const token=serial,source=request;
+    const job=(async()=>{
+      await planReady;
+      if(token!==serial)return null;
+      const input=forceRefresh?{...source}:source;
+      input.includeBodies=true;
+      const record=await ui.bridge.session.preview(undefined,{calendarTrial:input});
+      if(token!==serial || pending!==job)return null;
+      full=record;
+      return record;
+    })();
+    pending=job;
+    try{return await job;}finally{if(pending===job)pending=null;}
+  }
   async function toggleOutput(details){
     expanded=details.open;
     const summary=details.querySelector?.('summary');
-    if(summary)summary.textContent=summary.textContent.replace(/点击(?:展开|收起)全文$/,expanded?'点击收起全文':'点击展开全文');
-    if(!expanded || !request || full || pending)return;
-    const token=serial;
-    pending=true;
-    try{
-      request.includeBodies=true;
-      const next=await ui.bridge.session.preview(undefined,{calendarTrial:request});
-      if(token===serial){full=next;redraw();}
-    }finally{if(token===serial)pending=false;}
+    if(summary){
+      summary.textContent=summary.textContent.replace(/点击(?:快速预览正文|收起快览)$/,expanded?'点击收起快览':'点击快速预览正文');
+      summary.title=summary.title.replace(/点击(?:展开|收起)全文/,expanded?'点击收起全文':'点击展开全文');
+    }
+    if(expanded && !full && await resolveFullTrial())redraw();
   }
-  return {get trial(){return trial;},get result(){return result;},reset,markup,action,toggleOutput,changeWeather:value=>choose({weather:value})};
+  return {get trial(){return trial;},get result(){return result;},reset,markup,action,toggleOutput,resolveFullTrial,changeWeather:value=>choose({weather:value})};
 }
