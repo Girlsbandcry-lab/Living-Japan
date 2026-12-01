@@ -2,7 +2,7 @@ import { completePlaceNames, normalizeSurfacePlaceEntity, surfaceActivationNames
 import { isSharedMaterialId } from './material-identifiers.js';
 import { isPlaceNumber } from './place-numbers.js';
 import { BUILTIN_MATERIAL_CATEGORIES, LEGACY_TN_CATEGORY_REDIRECTS, MATERIAL_LAYER_LABELS, MATERIAL_REGIONS, defaultMaterialConditions } from './material-catalog.js';
-import { regionalTnIds, tnLeafChoices } from './tn-auto-regional.js';
+import { normalizeTnAutoRegional, regionalTnIds, tnLeafChoices } from './tn-auto-regional.js';
 import { BUILTIN_METRO_TN_FRAGMENTS } from './builtin-metro-tn-materials.js';
 import { VENUE_MATERIAL_CATEGORIES } from './venue-material-catalog.js';
 import { LEGACY_CATEGORY_REDIRECTS } from './place-taxonomy-v3.js';
@@ -360,7 +360,10 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
 
 const selectionIndexes = new WeakMap();
 function selectionIndex(data, library) {
-  if (selectionIndexes.has(data)) return selectionIndexes.get(data);
+  const previous = selectionIndexes.get(data);
+  if (previous?.library === library && previous.sourcePackages === data.packages &&
+      previous.packageCount === data.packages.length && previous.fragments === library.fragments &&
+      previous.categories === library.categories) return previous;
   const byCategory = new Map(), regional = [], dated = [];
   const tnChoices = tnLeafChoices(library);
   const tnIds = new Set(tnChoices.map(choice => choice.id));
@@ -370,10 +373,50 @@ function selectionIndex(data, library) {
     if (tnIds.has(f.categoryId)) regional.push(f);
     if (f.dateTrigger || f.eventPreview?.placeNames?.length) dated.push(f);
   }
-  const packages = new Map(data.packages.filter(item => item.materialFragmentId).map(item => [item.materialFragmentId, item]));
-  const result = {byCategory, regional, dated, packages, tnChoices};
+  const packages = new Map(), placePackages = new Map();
+  for (const item of data.packages) {
+    if (item.materialFragmentId) packages.set(item.materialFragmentId, item);
+    else if (!item.materialAnchor) {
+      if (!placePackages.has(item.placeId)) placePackages.set(item.placeId, []);
+      placePackages.get(item.placeId).push(item);
+    }
+  }
+  const result = {
+    library, sourcePackages: data.packages, packageCount: data.packages.length, fragments: library.fragments, categories: library.categories,
+    byCategory, regional, dated, packages, placePackages, tnChoices, regionalModes: new Map(),
+  };
   selectionIndexes.set(data, result);
   return result;
+}
+
+function regionalSelection(index, setting) {
+  const selected = normalizeTnAutoRegional(setting);
+  if (selected.mode !== 'custom' && index.regionalModes.has(selected.mode)) return index.regionalModes.get(selected.mode);
+  const ids = regionalTnIds(index.tnChoices, selected);
+  const result = {ids, fragments: index.regional.filter(fragment => ids.has(fragment.categoryId))};
+  if (selected.mode !== 'custom') index.regionalModes.set(selected.mode, result);
+  return result;
+}
+
+// Join the current binding table once. Its order determines both category priority and diagnostic binding IDs.
+function bindingsForContexts(contexts, table) {
+  const byId = new Map(), byContext = new Map();
+  for (const context of contexts) {
+    if (context.climateOnly) continue;
+    const groups = new Map();
+    byContext.set(context, groups);
+    for (const id of new Set(context.sourceIds)) {
+      if (!byId.has(id)) byId.set(id, []);
+      byId.get(id).push(groups);
+    }
+  }
+  if (byId.size) for (const binding of Object.values(table)) {
+    for (const groups of byId.get(binding.entityId) || []) {
+      if (!groups.has(binding.categoryId)) groups.set(binding.categoryId, []);
+      groups.get(binding.categoryId).push(binding);
+    }
+  }
+  return byContext;
 }
 
 export function selectMaterialFragments({ data, settings, eventVenueIds, eventStoryState, recognizedPackages = [], placeContexts = [], keywordMatches = [], storyState = {}, resolveBody, blockReason, bodyPlan, activeExclusivePlaceIds }) {
@@ -381,21 +424,20 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
   // LJ-MATERIAL-STATUS-20261103: permission and applicability are recorded independently of selection.
   const diagnostics = { contexts: [], keywordMatches, evaluated: [], selected: [], skipped: [], legacyClimateSkipped: [] };
   if (!library || !settings.masterEnabled) return { packages: [], diagnostics, legacyAllowed: () => true };
-  const contextMap = new Map();
+  const index = selectionIndex(data, library), contextMap = new Map();
   const contexts = [...placeContexts, ...recognizedPackages.filter(p => ['EX', 'IN'].includes(p.layer) && p.placeId).map(p => ({ package: p }))];
   for (const source of contexts) {
     const p = source.package || {};
     const explicit = library.places[p.materialEntityId || p.placeId] || (p.placeId && !isPlaceNumber(p.placeId) && Object.values(library.places).find(e => e.legacyPlaceId === p.placeId));
-    const basePlace = data.places.find(e => e.placeId === p.placeId);
     const canonical = canonicalPlaceContext(source.entity?.id || p.placeId, data);
-    const entity = canonical || source.entity || explicit || basePlace;
+    const entity = canonical || source.entity || explicit || data.places.find(e => e.placeId === p.placeId);
     if (!entity) continue;
     const entityId = canonical?.id || source.entity?.id || explicit?.id || p.placeId;
     const sourceIds = canonical ? placeIdentityIds(canonical, data) : [entityId];
     const personal = canonical ? personalPlaceRecord(canonical, data, 'climateRegionId') : null;
     const climateRegionId = personal ? personal.climateRegionId : Object.hasOwn(entity, 'climateRegionId') ? entity.climateRegionId : inferClimateRegion(entity, library, data);
     const hasActiveExclusive = Boolean(activeExclusivePlaceIds && (activeExclusivePlaceIds.has(entityId) || sourceIds.some(sid => activeExclusivePlaceIds.has(sid))));
-    const hasAuthoredBody = Boolean(hasActiveExclusive || source.hasAuthoredBody || (p.id && resolveBody && (!blockReason || !blockReason(p)) && resolveBody(p)?.body?.trim()) || data.packages?.some(pkg => pkg?.placeId === entityId && !pkg.materialFragmentId && !pkg.materialAnchor && (!blockReason || !blockReason(pkg)) && resolveBody?.(pkg)?.body?.trim()));
+    const hasAuthoredBody = Boolean(hasActiveExclusive || source.hasAuthoredBody || (p.id && resolveBody && (!blockReason || !blockReason(p)) && resolveBody(p)?.body?.trim()) || index.placePackages.get(entityId)?.some(pkg => (!blockReason || !blockReason(pkg)) && resolveBody?.(pkg)?.body?.trim()));
     const materialTypeId = entity.materialTypeId || entity.classificationId || null;
     const typePathIds = Array.isArray(entity.typePathIds) ? entity.typePathIds : [];
     if (!contextMap.has(entityId)) contextMap.set(entityId, { entityId, name: entity.name || entity.label || p.displayName, climateRegionId, sourceIds, canonical: Boolean(canonical), attachedOnly: Boolean(source.attachedOnly), climateOnly: Boolean(source.climateOnly), hasAuthoredBody, materialTypeId, typePathIds });
@@ -411,34 +453,44 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
   const directContexts = diagnostics.contexts.filter(context => !context.attachedOnly && !context.climateOnly);
   const fallbackRegionContexts = diagnostics.contexts.filter(context => !context.attachedOnly);
   const keywordContexts = keywordMatches.length ? (fallbackRegionContexts.length ? fallbackRegionContexts : [{ entityId: null, climateRegionId: null }]).map(context => ({ ...context, keywordOnly: true })) : [];
-  const index = selectionIndex(data, library), packagesByFragment = index.packages, ownBodies = new Map();
-    const dateContexts = (storyState?.date || storyState?.weekday) && index.dated.length
+  const packagesByFragment = index.packages, ownBodies = new Map();
+  const dateContexts = (storyState?.date || storyState?.weekday) && index.dated.length
     ? (fallbackRegionContexts.length ? fallbackRegionContexts : [{entityId:null,climateRegionId:null}]).map(c => ({...c,dateOnly:true})) : [];
-  const allowedTn = regionalTnIds(index.tnChoices, settings.tnAutoRegional);
-  const regionalFragments = index.regional.filter(fragment => allowedTn.has(fragment.categoryId));
+  const {ids: allowedTn, fragments: regionalFragments} = regionalSelection(index, settings.tnAutoRegional);
+  const attachedBindings = bindingsForContexts(diagnostics.contexts, library.bindings);
+  const emptyRows = [], paths = new Map();
+  function regionIdsFor(id) {
+    if (!id || !library.regions[id]) return emptyRows;
+    if (!paths.has(id)) paths.set(id, regionPath(library, id).map(row => row.id));
+    return paths.get(id);
+  }
   const picked = new Map();
   for (const context of [...diagnostics.contexts, ...keywordContexts, ...dateContexts]) {
     if (context.climateOnly && !context.keywordOnly && !context.dateOnly && !hasStorySignal) continue;
-    const regionIds = context.climateRegionId && library.regions[context.climateRegionId] ? regionPath(library, context.climateRegionId).map(r => r.id) : [];
-    const explicitBindings = context.keywordOnly || context.dateOnly || context.climateOnly ? [] : Object.values(library.bindings).filter(b => context.sourceIds.includes(b.entityId));
-    let bindings = explicitBindings;
-    if (!context.keywordOnly && !context.dateOnly && !context.climateOnly && !explicitBindings.length && !context.hasAuthoredBody && context.materialTypeId) {
+    const regionIds = regionIdsFor(context.climateRegionId);
+    let bindings = attachedBindings.get(context);
+    if (!context.keywordOnly && !context.dateOnly && !context.climateOnly && !bindings?.size && !context.hasAuthoredBody && context.materialTypeId) {
       const probeIds = [context.materialTypeId, ...[...(context.typePathIds || [])].reverse()].filter(Boolean);
       const matchedCatId = probeIds.find(cid => library.categories[cid] && (index.byCategory.get(cid) || []).length > 0)
         || (library.categories[context.materialTypeId] ? context.materialTypeId : null);
       if (matchedCatId) {
-        bindings = [{ id: `auto:${context.entityId}:${matchedCatId}`, entityId: context.entityId, categoryId: matchedCatId, enabled: true, autoVenueFallback: true }];
+        const binding = {id: `auto:${context.entityId}:${matchedCatId}`, entityId: context.entityId, categoryId: matchedCatId, enabled: true, autoVenueFallback: true};
+        bindings = new Map([[matchedCatId, [binding]]]);
       }
     }
     const candidates = [];
-    const ids = context.keywordOnly ? [...keywordsByCategory.keys()] : bindings.map(b => b.categoryId);
-    const fragments = context.dateOnly ? index.dated : new Set([
-      ...ids.flatMap(id => index.byCategory.get(id) || []),
-      ...(!context.keywordOnly && !context.attachedOnly ? regionalFragments : []),
-    ]);
+    let fragments = index.dated;
+    if (!context.dateOnly) {
+      const regional = !context.keywordOnly && !context.attachedOnly ? regionalFragments : emptyRows;
+      if (context.keywordOnly || bindings?.size) {
+        const ids = context.keywordOnly ? keywordsByCategory.keys() : bindings.keys();
+        const bound = Array.from(ids).flatMap(id => index.byCategory.get(id) || emptyRows);
+        fragments = new Set([...bound, ...regional]);
+      } else fragments = regional;
+    }
     for (const fragment of fragments) {
       const category = library.categories[fragment.categoryId];
-      const links = bindings.filter(b => b.categoryId === fragment.categoryId);
+      const links = bindings?.get(fragment.categoryId) || emptyRows;
       const attached = links.length > 0;
       const keywordMatch = context.keywordOnly ? keywordsByCategory.get(category.id) : null;
       const keyword = Boolean(keywordMatch);
@@ -533,7 +585,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
   }
   function legacyAllowed(item) {
     if (library.isolatedBoard || item.layer !== 'TN' || item.materialFragmentId) return true;
-    const appropriate = !diagnostics.contexts.length || diagnostics.contexts.some(c => c.climateRegionId && library.regions[c.climateRegionId] && regionPath(library, c.climateRegionId).some(r => r.id === 'metro'));
+    const appropriate = !diagnostics.contexts.length || diagnostics.contexts.some(c => regionIdsFor(c.climateRegionId).includes('metro'));
     const open = regionPath(library, 'metro').filter(r => r.id !== 'jp').every(r => settings.groups[materialRegionGroupId(r.id)] !== false);
     if (!appropriate || !open) diagnostics.legacyClimateSkipped.push({ id: item.id, reason: appropriate ? 'region_branch_off' : 'outside_legacy_metro_scope' });
     return appropriate && open;

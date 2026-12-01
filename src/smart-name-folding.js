@@ -189,9 +189,10 @@ const ASCII_WORD_RE = /[a-z0-9]/i;
 
 function collectSpansFromProjection(proj, fk, outSet) {
   if (!fk || !proj.str) return;
+  let pos = proj.str.indexOf(fk);
+  if (pos < 0) return;
   const checkLeftAscii = ASCII_WORD_RE.test(fk[0]);
   const checkRightAscii = ASCII_WORD_RE.test(fk[fk.length - 1]);
-  let pos = proj.str.indexOf(fk);
   while (pos >= 0) {
     const lastIdx = pos + fk.length - 1;
     const cleanStart = pos === 0 || proj.starts[pos] !== proj.starts[pos - 1];
@@ -206,7 +207,7 @@ function collectSpansFromProjection(proj, fk, outSet) {
   }
 }
 
-export function createSmartTextScanner(rawTexts = []) {
+export function createSmartTextScanner(rawTexts = [], dictionaryKeys) {
   const normalizedInputs = (rawTexts || []).map(t =>
     String(t ?? '').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '').toLocaleLowerCase()
   );
@@ -221,7 +222,11 @@ export function createSmartTextScanner(rawTexts = []) {
     if (!key) return [];
     if (cache.has(key)) return cache.get(key);
 
-    const fk = foldSmartKey(key, { stripHanKanaConnector: false, compactSpaces: false });
+    let fk = dictionaryKeys?.get(key);
+    if (fk === undefined) {
+      fk = foldSmartKey(key, { stripHanKanaConnector: false, compactSpaces: false });
+      dictionaryKeys?.set(key, fk);
+    }
     if (!fk) {
       cache.set(key, []);
       return [];
@@ -252,5 +257,12 @@ export function createSmartTextScanner(rawTexts = []) {
     return matchedRawSpans(term).length > 0;
   }
 
-  return { matchedRawSpans, hasMatch, normalizedInputs };
+  function dictionaryInitials() {
+    const initials = new Set();
+    for (const projection of [...keepProjections,...dropKeProjections,...compactProjections]) {
+      for (const char of projection.str) initials.add(char);
+    }
+    return initials;
+  }
+  return { matchedRawSpans, hasMatch, normalizedInputs, dictionaryInitials };
 }

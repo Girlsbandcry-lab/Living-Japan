@@ -251,7 +251,8 @@ export function mountMap(ui, initialState = ui.state) {
     const trails=parentSelection.rows();
     const links = ancestorLinks(trails, (node, ids) => {
       if (!board && node.kind === 'country') return '';
-      return `<button type="button" data-admin-target="${esc(node.id)}" data-map-path="${esc(JSON.stringify(ids))}" data-lj-map="choose" data-map-entity="${esc(node.id)}">${esc(node.name || node.label || node.nameJa)}</button>`;
+      const label = String(node.name || node.label || node.nameJa || '').replace(/\s*[·・]\s*/g, '');
+      return `<a href="#${desktop ? (local.full ? 'mapCompact7' : 'ljMapPage') : (local.full ? 'dockPlaceName' : 'mainPlaceName')}" class="lj-ancestor-link" data-admin-target="${esc(node.id)}" data-map-path="${esc(JSON.stringify(ids))}" data-lj-map="choose" data-map-entity="${esc(node.id)}">${esc(label)}</a>`;
     });
     return focusMetadata(entity,trails,links);
   }
@@ -350,8 +351,8 @@ export function mountMap(ui, initialState = ui.state) {
       $$('.density7 button').forEach((node, index) => { node.dataset.ljMap = 'mode'; node.dataset.mapMode = MODES[index][0]; });
       $$('.zoom7 button').forEach((node, index) => node.dataset.ljMap = ['zoom-in', 'zoom-out', 'fit'][index]);
       $('#searchResults7').dataset.mapResults = '';
-      const drawerTabs = '<span class="lj-fullmap-tabs" hidden><button type="button" data-map-slot="search" data-lj-map="show-full-search">搜索结果</button><button type="button" data-map-slot="related" data-lj-map="details">地点目录</button></span>';
-      $('#mapFullSearch7').innerHTML = '<div class="map-compact-head"><b class="map-compact-title">搜索结果</b>' + drawerTabs + '<button type="button" class="map-compact-close" data-lj-map="exit-search" aria-label="退出地点搜索">×</button></div><div class="map-search-list7" data-map-results></div>';
+      const drawerTabs = '<span class="lj-fullmap-tabs" hidden><button type="button" data-map-slot="search" data-lj-map="show-full-search">搜索结果 <small data-map-search-count></small></button><button type="button" data-map-slot="related" data-lj-map="details">地点目录</button></span>';
+      $('#mapFullSearch7').innerHTML = '<div class="map-compact-head"><b class="map-compact-title">搜索结果</b>' + drawerTabs + '<button type="button" class="map-compact-close" data-lj-map="close-full-search" aria-label="收起搜索结果" title="收起搜索结果">×</button></div><div class="map-search-list7" data-map-results></div>';
       $('#mapFullRelated7').innerHTML = '<div class="map-compact-head"><b class="map-compact-title"></b>' + drawerTabs + '<button type="button" class="map-compact-close" data-lj-map="close-related" aria-label="关闭地点目录">×</button></div><div class="lj-related-panel" data-drawer-list></div>';
       $('.side7 .action7.primary').dataset.ljMap = 'read';
       $('.side7 [data-current-map-locate]').dataset.ljMap = 'locate'; $('.side7 [data-current-map-locate]').title = '只定位当前地点';
@@ -633,8 +634,11 @@ export function mountMap(ui, initialState = ui.state) {
         label.textContent = idleLabel;
         label.hidden = !idle;
         ends.hidden = idle;
-        ends.querySelector('.is-origin').textContent = origin?.name || '待选起点';
-        ends.querySelector('.is-dest').textContent = destination?.name || '待选终点';
+        const from = ends.querySelector('.is-origin'), to = ends.querySelector('.is-dest');
+        from.textContent = origin?.name || '待选起点';
+        to.textContent = destination?.name || '待选终点';
+        from.classList.toggle('is-empty', !origin);
+        to.classList.toggle('is-empty', !destination);
         ends.querySelector('.lj-route-half-arrow').hidden = bothSet && !board;
         for (const slot of ends.querySelectorAll('.lj-route-ep')) slot.title = routeTitle;
       }
@@ -739,8 +743,8 @@ export function mountMap(ui, initialState = ui.state) {
   const relatedSelection = createRelatedPanel({
     mapUnifiedRows:!board, paintRowIcon:paintEntityCircleIcon,
     getRouteEndpoints:()=>({origin:state.routeOrigin,destination:state.routeDestination,board:Boolean(board),isAdmin:isAdministrativeEndpoint}),
-    mapRowLocation:row=>row.areaName || row.adminNodes?.at?.(-1)?.name || '',
-    catalog, preferOwnChildren: !board, selectOnChildren: true, summaries: rows => bridge.session.ensureSummaries?.(rows),
+    showDetailButton:desktop,
+    catalog, preferOwnChildren: !board, selectOnChildren: false, summaries: rows => bridge.session.ensureSummaries?.(rows),
     favoriteIds: () => effectiveFavoritePlaceIds(bridge.store.read().livingJapanSettings, bridge.session?.engine?.data),
     summary: row => summarize(row, {selected:true}).text,
     mapListType: row => row.displayType || row.type || '',
@@ -793,8 +797,7 @@ export function mountMap(ui, initialState = ui.state) {
     if (opened) {
       const host = desktop ? drawer.querySelector('[data-drawer-list]') : drawer;
       relatedSelection.render(host);
-      if (desktop && local.query.trim()) host.querySelector?.('.lj-drawer-close')?.remove();
-      else {
+      if (!desktop) {
         const toolbar = host.querySelector?.('.lj-related-toolbar') || host;
         if (toolbar.insertAdjacentHTML && !toolbar.querySelector('[data-lj-map="close-related"]')) {
           toolbar.insertAdjacentHTML('beforeend','<button type="button" class="lj-drawer-close" data-lj-map="close-related" aria-label="关闭地点目录">×</button>');
@@ -900,7 +903,7 @@ export function mountMap(ui, initialState = ui.state) {
   function renderSearchResult({ entity, name, metaText }) {
     const nameClass = desktop ? 'map-search-name7' : 'search-result-name', metaTag = desktop ? 'small' : 'span';
     const content = `<button type="button" class="${nameClass}" data-lj-map="search-choose" ${attr(entity)}><i class="lj-search-number" aria-hidden="true"></i><span class="lj-search-copy"><b>${esc(name)}</b><${metaTag} class="lj-place-summary">${esc(metaText)}</${metaTag}></span></button>`;
-    const actions = action('search-open-detail','详',entity,`title="打开「${esc(name)}」焦点详情卡片"`)
+    const actions = (desktop ? action('search-open-detail','详',entity,`title="打开「${esc(name)}」焦点详情卡片"`) : '')
       + action('origin','起',entity,'aria-label="设为起点"')
       + action('destination','终',entity,'aria-label="设为终点"')
       + action('append','＋',entity,'aria-label="追加地点名称" title="追加地点名称"');
@@ -940,7 +943,7 @@ export function mountMap(ui, initialState = ui.state) {
   }
   function syncSearchTapHints() {
     const tap=local.lastSearchTap;
-    const show=!desktop && tap?.hasProse && tap.navEpoch===(local.userNavEpoch||0) && Date.now()-tap.at<=2500;
+    const show=!desktop && tap && tap.navEpoch===(local.userNavEpoch||0) && Date.now()-tap.at<=2500;
     for(const summary of $$('.lj-search-summary')) {
       const hint=summary.querySelector('.lj-search-reclick-hint');
       if(!show && hint) summary.textContent=summary.firstElementChild.textContent;
@@ -1067,10 +1070,12 @@ export function mountMap(ui, initialState = ui.state) {
       }
       const picking=Boolean(ui.state?.placeEditor?.picker);
       const detail=row.querySelector('[data-lj-map="search-open-detail"]');
-      detail.disabled=picking;
-      detail.title=picking?'选择坐标时只定位地点':`打开「${item.name}」焦点详情卡片`;
+      if (detail) {
+        detail.disabled=picking;
+        detail.title=picking?'选择坐标时只定位地点':`打开「${item.name}」焦点详情卡片`;
+      }
       row.querySelector('[data-lj-map="search-choose"]').title = item.name +
-        (picking?'（点击定位，以此选择坐标）':hasContent?'（点击定位预览 · 再点直接打开卡片）':'（点击定位预览 · 点右侧「详」打开卡片）');
+        (picking?'（点击定位，以此选择坐标）':'（单击定位 · 再点直接打开卡片）');
     });
   }
   function renderSearch() {
@@ -1131,7 +1136,9 @@ export function mountMap(ui, initialState = ui.state) {
       host.querySelector('.lj-search-busy').hidden = !busy;
       const feedExit = host.querySelector('.lj-feed-search-exit');
       if (feedExit) feedExit.hidden = host.id !== 'mapFeedSearch';
-      bindMapPager(host.querySelector('.lj-search-pages'),host,{page:page+1,pages:pages || 1,busy:!complete || searchState.paging,onPage:n=>run(()=>searchPage(n,true))});
+      const footer=host.querySelector('.lj-search-pages');
+      footer.hidden=!items.length && !(pages>1);
+      bindMapPager(footer,host,{page:page+1,pages:pages || 1,busy:!complete || searchState.paging,onPage:n=>run(()=>searchPage(n,true))});
       host.querySelector('[data-lj-map="search-fit"]').disabled = !items.length;
     });
     renderedQuery = local.query;
@@ -1147,6 +1154,9 @@ export function mountMap(ui, initialState = ui.state) {
       const summary = count.querySelector('.lj-search-summary'), summaryLeft = sameQuery ? summary.scrollLeft : 0;
       summary.textContent = (local.searchCategoryId ? '分类 · '+local.query+'　' : '') + summaryText; summary.scrollLeft = summaryLeft; count.querySelector('.lj-search-busy').hidden = !busy;
       $('#mapFullSearch7').hidden = !local.full || !active || !(local.fullSearchOpen || state.placeEditor?.picker);
+      for(const label of $$('.lj-fullmap-tabs [data-map-search-count]')) label.textContent=String(found);
+      const closeSearch=$('#mapFullSearch7 [data-lj-map="close-full-search"]');
+      if(closeSearch) closeSearch.disabled=Boolean(state.placeEditor?.picker);
       if (local.full && !sameQuery) renderRelated();
       syncDesktopRouteHost();
     } else {
@@ -1163,7 +1173,7 @@ export function mountMap(ui, initialState = ui.state) {
     }
     for(const {list,top} of openedLists) list.scrollTop=top;
     if(openedLists.length && models.length) renderRoute();
-    if (local.lastSearchTap?.hasProse) syncSearchTapHints();
+    if (local.lastSearchTap) syncSearchTapHints();
     if (!board) positionRecenterButton();
   }
   function syncSearchRecenter() {
@@ -1196,6 +1206,10 @@ export function mountMap(ui, initialState = ui.state) {
       recenterButton.style.top = Math.ceil(control.getBoundingClientRect().bottom - hostTop + 3) + 'px';
       return;
     }
+    const fullStatus=local.full && local.fullSearchOpen && !recenterButton.hidden && $('#mapFullSearch7:not([hidden]) .lj-search-status');
+    const target=fullStatus || host;
+    if(recenterButton.parentElement!==target) target.append(recenterButton);
+    if(fullStatus) return;
     if (recenterButton.hidden) return;
     const box = host.getBoundingClientRect();
     const edge = desktop && !local.full ? $('.side7').getBoundingClientRect().left : box.right;
@@ -1549,7 +1563,7 @@ export function mountMap(ui, initialState = ui.state) {
         }
         const ticket=focusIntent(row.id);
         return choose(await catalog.resolve(row.id)||row,false,ticket);
-      },row=>ui.append(row,relatedButton),{drillContainers:inDrawer || !board,
+      },row=>ui.append(row,relatedButton),{drillContainers:false,
         onDetail:async row=>openEntityFocusCard(await catalog.resolve(row.id)||row,true),
         onEndpoint:async(kind,row)=>endpoint(kind,await catalog.resolve(row.id)||row),
       });
@@ -1566,6 +1580,13 @@ export function mountMap(ui, initialState = ui.state) {
       map.setHoveredSearchEntity?.(null);
       await search(bounds); return;
     }
+    if (cmd === 'close-full-search') {
+      if (!state.placeEditor?.picker) {
+        setFullMapOverlay('none');
+        $('.search7 [data-lj-map="exit-search"]')?.focus({preventScroll:true});
+      }
+      return;
+    }
     if (cmd === 'search-category') {
       local.normalSearchSuspended=false;
       local.lastSearchTap=null;
@@ -1580,21 +1601,20 @@ export function mountMap(ui, initialState = ui.state) {
     if(cmd==='pick-confirm'||cmd==='pick-cancel'){await finishPositionPick(cmd==='pick-confirm');return;}
     if(state.placeEditor?.picker){if(['read','locate-region','append','origin','destination','depart','clear-route','swap-route'].includes(cmd))return;if(['full','normal'].includes(cmd)){await finishPositionPick(false);return;}if(cmd==='mode'&&node.dataset.mapMode==='schem')return;if(['choose','history','search-choose'].includes(cmd)){await locate(entity,ticket,false);return;}}
     if (cmd === 'search-choose') {
-      const hasProse=Boolean(entity && bridge.placeReadingIndex?.hasIndependentContent?.(entity));
       const now=Date.now(), tap=local.lastSearchTap, navEpoch=local.userNavEpoch||0;
-      if(hasProse && tap?.id===entity.id && now-tap.at<=2500 && tap.navEpoch===navEpoch) {
+      if(entity && tap?.id===entity.id && now-tap.at<=2500 && tap.navEpoch===navEpoch) {
         local.lastSearchTap=null;
         await openEntityFocusCard(entity);
       } else {
-        const currentTap=local.lastSearchTap={id:entity?.id,at:now,navEpoch,hasProse};
-        if(hasProse) {
+        const currentTap=local.lastSearchTap={id:entity?.id,at:now,navEpoch};
+        if(target.closest('.lj-compact-search-row')) {
           syncSearchTapHints();
           setTimeout(()=>{
             if(local.lastSearchTap!==currentTap)return;
             local.lastSearchTap=null;
             if(!dead && layoutActive)syncSearchTapHints();
           },2501);
-        } else if(tap?.hasProse)syncSearchTapHints();
+        }
         await choose(entity,false,ticket,[],false,true);
       }
     }
@@ -1715,6 +1735,7 @@ export function mountMap(ui, initialState = ui.state) {
   document.addEventListener('pointerdown', startTouch, {capture:true, signal:touchEvents.signal});
   for (const type of ['pointermove', 'pointerup', 'pointercancel']) document.addEventListener(type, moveTouch, {capture:true, signal:touchEvents.signal});
   const handleClick = event => {
+    if (event.target.closest('a.lj-ancestor-link')) event.preventDefault();
     const touch = touchedPlace;
     touchedPlace = null;
     const fromTouch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
@@ -1724,6 +1745,9 @@ export function mountMap(ui, initialState = ui.state) {
   const doubleClick = event => { const titleEl = event.target.closest('[data-map-title]'); if (titleEl && current()) { pulseCue(titleEl, 'is-cue-pulse', 520); const nearBtn = $$('[data-lj-map="append"]:not([data-map-entity])').find(b => b.offsetParent); void ui.append(current(), nearBtn); } };
   const pageChange = event => { if (event.target.matches('[data-map-search-page]')) run(() => searchPage(event.target.value, true)); };
   const pageKeyDown = event => {
+    if (event.key === ' ' && event.target.matches?.('a.lj-ancestor-link')) {
+      event.preventDefault();event.target.click();return;
+    }
     if (event.key === 'Escape' && !event.defaultPrevented && closeMapPanel()) {
       event.preventDefault(); event.stopPropagation(); return;
     }

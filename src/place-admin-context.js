@@ -1,4 +1,4 @@
-import { createSmartTextScanner } from './smart-name-folding.js';
+import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
 import { isPlaceNumber } from './place-numbers.js';
 import textScript from './legacy/text-script.js';
 
@@ -52,31 +52,61 @@ export function placeAdministrativeIdentity(entity, data = {}) {
   return { id, node, path, label };
 }
 
-export function createAdministrativePlaceMatcher(entries, candidates, data = {}, fullNameSpans = []) {
-  const nodes = administrativeNodes(data, [...candidates, ...(data.places || [])]), identities = new Map();
+export function createAdministrativePlaceMatcher(entries, candidates, data = {}, fullNameSpans = [], converter = textScript.createConverter(data.textConversion || {}), vocabulary) {
+  const nodes = vocabulary?.nodes || administrativeNodes(data, [...candidates, ...(data.places || [])]), identities = vocabulary?.identities || new Map();
   const normalize = value => String(value || '').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '').toLocaleLowerCase();
-  const converter = textScript.createConverter(data.textConversion || {}), names = new Map(), ancestry = new Map();
+  const names = new Map(), ancestry = vocabulary?.ancestry || new Map();
   const pathFor = id => {
     if (ancestry.has(id)) return ancestry.get(id);
     const path = [], seen = new Set(); let node = nodes.get(id);
     while (node && !seen.has(node.id)) { seen.add(node.id); path.unshift(node.id); node = nodes.get(node.parentId); }
     ancestry.set(id, path); return path;
   };
-  const adminScanner = createSmartTextScanner((entries || []).map(e => e?.text || ''));
-  for (const node of nodes.values()) {
-    if (!administrativeKinds.has(node.kind)) continue;
-    // Rely on clean surface name + famous aliases + smart folding (e.g. 保土ケ谷区 / 保土ヶ谷区 -> 保土谷区, 帯広市 -> 带广市) without storing duplicate aliases!
-    const aliases = [node.name, node.label, ...(node.searchAliases || []), ...(node.aliases || []),
-      ...(data.placeNameAliases?.administrativeNames?.[node.name] || [])].filter(Boolean);
-    if ((node.kind === 'ward' || node.kind === 'special_ward') && String(node.name || '').endsWith('区') && node.name.length >= 3) aliases.push(node.name.slice(0,-1));
-    const matchedSpans = aliases.flatMap(value => adminScanner.matchedRawSpans(value));
-    for (const name of new Set([
-      ...aliases.flatMap(value => [value, converter.toSimplified(value), converter.toTraditional(value)]).map(normalize),
-      ...matchedSpans.map(normalize),
-    ])) {
-      if (!name) continue;
-      if (!names.has(name)) names.set(name, new Set()); names.get(name).add(node.id);
+  let records = vocabulary?.records, byInitial = vocabulary?.byInitial;
+  if (!records) {
+    records = []; byInitial = new Map();
+    const keys = new Map();
+    for (const node of nodes.values()) {
+      if (!administrativeKinds.has(node.kind)) continue;
+      const aliases = [node.name, node.label, ...(node.searchAliases || []), ...(node.aliases || []),
+        ...(data.placeNameAliases?.administrativeNames?.[node.name] || [])].filter(Boolean);
+      if ((node.kind === 'ward' || node.kind === 'special_ward') && String(node.name || '').endsWith('区') && node.name.length >= 3) aliases.push(node.name.slice(0,-1));
+      const surface = new Set(aliases.flatMap(value => [value, converter.toSimplified(value), converter.toTraditional(value)]).map(normalize));
+      const record = {id:node.id, aliases:[...new Set(aliases)], surface};
+      records.push(record);
+      if (vocabulary) {
+        const possible = new Set(surface);
+        for (const alias of record.aliases) {
+          const key = foldSmartKey(alias.trim());
+          keys.set(alias.trim(),key);
+          possible.add(key);
+        }
+        for (const name of possible) {
+          const initial = [...name][0];
+          if (!byInitial.has(initial)) byInitial.set(initial,new Set());
+          byInitial.get(initial).add(record);
+        }
+      }
     }
+    if (vocabulary) Object.assign(vocabulary,{nodes,records,keys,byInitial,ancestry,identities});
+  }
+  const adminScanner = createSmartTextScanner((entries || []).map(e => e?.text || ''),vocabulary?.keys);
+  let possible;
+  if (vocabulary) {
+    possible = new Set();
+    const initials = adminScanner.dictionaryInitials();
+    for (const text of adminScanner.normalizedInputs) for (const char of text) initials.add(char);
+    for (const char of initials) for (const record of byInitial.get(char) || []) possible.add(record);
+  }
+  for (const record of records) {
+    if (possible && !possible.has(record)) continue;
+    const register = name => {
+      if (!name) return;
+      if (!names.has(name)) names.set(name, new Set());
+      names.get(name).add(record.id);
+    };
+    for (const name of record.surface) register(name);
+    for (const alias of record.aliases) for (const raw of adminScanner.matchedRawSpans(alias)) register(normalize(raw));
   }
   const allOccurrenceLists = [];
   const surfaceCandidates = candidates.some(row => row.nameSurfaceVersion === 1);

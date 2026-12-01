@@ -4,7 +4,7 @@ import {mapPagerMarkup,bindMapPager,closeMapPager} from './map-pager.js';
 import {listHeading} from './place-heading.js';
 const size = 24;
 
-export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, mapListName, mapListType, placeMarks, marksRevision, mapUnifiedRows=false, paintRowIcon, getRouteEndpoints, mapRowLocation, selectOnChildren = false, escape, redraw, onError, preferOwnChildren = false }) {
+export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, mapListName, mapListType, placeMarks, marksRevision, mapUnifiedRows=false, paintRowIcon, getRouteEndpoints, showDetailButton=true, selectOnChildren = false, escape, redraw, onError, preferOwnChildren = false }) {
   let subject, revision, view, page, subjectDirectory, sequence = 0, stack = [], pending = false, initialFailure = false, hasOwnChildren = false;
   const blank = () => ({ offset: 0, owner: null, scroll: 0 });
   async function load(current = view, nextStack = stack) {
@@ -76,7 +76,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     const count = page.total ? `<small> · ${page.total}</small>` : '';
     const pager = !mapUnifiedRows && pages > 1 ? `<div class="lj-related-pager" role="group" aria-label="地点分页">${number > 1 ? button('prev','‹','','上一页') : ''}<span>${number} / ${pages}</span>${number < pages ? button('next','›','','下一页') : ''}</div>` : '';
     const switchList = page.ownChildren ? button('peers','看同级','','查看当前地点的同级地点') : view.peers ? button('own','看下属','','返回当前地点的下属地点') : '';
-    const head = `<div class="lj-related-toolbar">${stack.length ? button('back','‹ 返回') : ''}<b>${mapUnifiedRows && host.closest?.('#mapFullRelated7') && !view.owner ? escape(subject.name)+' · ' : ''}${escape(label)}${count}</b>${switchList}${pager}</div>`;
+    const head = `<div class="lj-related-toolbar">${stack.length ? button('back','‹ 返回') : ''}<b>${escape(label)}${count}</b>${switchList}${pager}</div>`;
     if (!page.items.length) return head;
     const marks=placeMarks?.();
     const rows = page.items.map(row => {
@@ -86,13 +86,14 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
       const state=marks?.(row);
       if(mapUnifiedRows) {
         const id=escape(row.id),entityName=escape(labelText);
-        const detail=row.hasChildren?button('children',(Number(row.childCount)>0?escape(row.childCount):'')+'›',row.id,'查看'+name+'的下属地点')
-          :button('detail','详',row.id,'打开'+name+'详情');
+        const count=Number(row.childCount);
+        const detail=count>0?button('children',escape(count)+'›',row.id,'查看下属（'+count+' 处）')
+          :showDetailButton?button('detail','详',row.id,'打开'+name+'详情'):'';
         const endpoint=kind=>'<button type="button" data-related-action="'+kind+'" data-related-id="'+id+'" data-list-endpoint="'+kind+'" data-row-id="'+id+'">'+(kind==='origin'?'起':'终')+'</button>';
-        const hint=note || mapRowLocation?.(row) || '';
+        const hint=note || row.floorLabel || row.floor || '';
         const icon='<span class="lj-map-pick-icon-wrap"><canvas class="lj-map-pick-icon" data-related-icon="'+id+'" aria-hidden="true"></canvas>'+placeMarkIcon(state?.favorite,state?.hasContent)+'</span>';
         const copy='<span class="lj-map-pick-copy"><span class="lj-map-pick-name">'+entityName+'</span><span class="lj-map-pick-meta"><i class="lj-place-chip">'+escape(typeTag || '地点')+'</i>'+(hint?'<span class="lj-map-row-secondary">'+escape(hint)+'</span>':'')+'</span></span>';
-        return '<div class="lj-related-item" role="listitem"><button type="button" class="lj-related-open" data-related-action="choose" data-related-id="'+id+'" title="'+entityName+'">'+icon+copy+'</button><div class="lj-related-actions lj-map-row-actions">'+detail+endpoint('origin')+endpoint('destination')+button('append','＋',row.id,'追加'+name+'到输入框')+'</div></div>';
+        return '<div class="lj-related-item lj-map-list-row" role="listitem"><button type="button" class="lj-related-open lj-map-row-main" data-related-action="choose" data-related-id="'+id+'" title="'+entityName+'">'+icon+copy+'</button><div class="lj-related-actions lj-map-row-actions">'+detail+endpoint('origin')+endpoint('destination')+button('append','＋',row.id,'追加'+name+'到输入框')+'</div></div>';
       }
       const titleLine = `<span class="lj-related-titleline lj-place-heading">${listHeading(typeTag,labelText,state?.favorite,state?.hasContent,'lj-map-list-name')}</span>`;
       const open = `<button type="button" class="lj-related-open" data-related-action="choose" data-related-id="${escape(row.id)}" title="${escape([labelText, typeTag].filter(Boolean).join(' · '))}">${titleLine}${note ? `<small title="${escape(note)}">${escape(note)}</small>` : ''}</button>`;
