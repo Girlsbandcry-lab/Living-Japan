@@ -120,9 +120,9 @@ export function prunePersonalPlaces(container) {
   return container;
 }
 
-export function primaryPlacePackage(data, id) {
+export function primaryPlacePackage(data, id, lookup) {
   if (!isPlaceNumber(id)) return null;
-  const packages = (data.packages || []).filter(
+  const packages = (lookup ? lookup.packagesByPlaceId.get(id) || [] : data.packages || []).filter(
     (item) =>
       item.placeId === id && !item.materialFragmentId && !item.materialAnchor && ['EX', 'IN'].includes(item.layer),
   );
@@ -131,9 +131,9 @@ export function primaryPlacePackage(data, id) {
   );
 }
 
-export function placeBodyTarget(data, packageId, calendarSegmentId) {
-  const item = (data.packages || []).find((row) => row.id === packageId);
-  if (!item?.placeId || primaryPlacePackage(data, item.placeId)?.id !== packageId) return null;
+export function placeBodyTarget(data, packageId, calendarSegmentId, lookup) {
+  const item = lookup ? lookup.packages.get(packageId) : (data.packages || []).find((row) => row.id === packageId);
+  if (!item?.placeId || primaryPlacePackage(data, item.placeId,lookup)?.id !== packageId) return null;
   return { id: item.placeId, branch: placeBodyBranch(calendarSegmentId) };
 }
 

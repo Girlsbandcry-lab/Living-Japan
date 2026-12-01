@@ -27,7 +27,7 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
   };
   const dialog = make('dialog', 'lj-pack-dialog'); dialog.id = 'living-japan-region-pack-panel'; dialog.hidden = true;
   dialog.setAttribute('aria-labelledby', 'lj-pack-heading'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('role', 'dialog');
-  const header = make('header', 'lj-pack-header'), heading = make('h2', '', '地区资料包'); heading.id = 'lj-pack-heading';
+  const header = make('header', 'lj-pack-header'), heading = make('h2', '', '地区资料包'); heading.id = 'lj-pack-heading'; heading.tabIndex = -1;
   const headingText = make('div'); headingText.append(heading, make('p', 'lj-pack-header-note', '按需要下载，个人资料独立保存'));
   const close = button('×', 'close', hide, 'lj-pack-close'); close.setAttribute('aria-label', '关闭地区资料包页面'); header.append(headingText, close);
   const content = make('div', 'lj-pack-content'), intro = make('section', 'lj-pack-intro');
@@ -40,6 +40,10 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
   const list = make('div', 'lj-pack-list');
   const boardBar = make('section', 'lj-pack-boards'), boardLabel = make('label', '', '当前板块');
   const boardSelect = make('select'); boardSelect.id = 'living-japan-active-board'; boardLabel.htmlFor = boardSelect.id;
+  function focusBoardControl() {
+    const compact = document.defaultView?.matchMedia?.('(max-width: 600px), (max-height: 450px)').matches;
+    (compact ? heading : boardSelect).focus?.({ preventScroll:true });
+  }
   const useBoard = button('切换板块', 'switch-board', () => { void switchBoard(); }, 'lj-pack-primary');
   function setBoards(next) {
     boards = next;
@@ -204,7 +208,7 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
       if (visible && !destroyed && previousDismiss === dismissCount) {
         dialog.hidden = false;
         if (typeof dialog.showModal === 'function') { if (!dialog.open) dialog.showModal(); } else dialog.setAttribute('open', '');
-        boardSelect.focus?.();
+        focusBoardControl();
       }
     }
   }
@@ -315,7 +319,7 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
       state = manager.getState(); render(); dialog.hidden = false;
       if (typeof dialog.showModal === 'function') { if (!dialog.open) dialog.showModal(); } else dialog.setAttribute('open', '');
       const card = cards.get(focusId);
-      if (boards.length && (!options.focusId || required || !isJapanBoard())) boardSelect.focus?.();
+      if (boards.length && (!options.focusId || required || !isJapanBoard())) focusBoardControl();
       else { card?.root.scrollIntoView?.({ block: 'nearest' }); card?.root.focus(); }
       // LJ-R7-FIRST-INSTALL: the required download dialog also needs a current catalog.
       if (isJapanBoard() && (state.updates?.checking || !state.catalog)) await refreshCatalog();

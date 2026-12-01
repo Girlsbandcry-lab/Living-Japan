@@ -7,6 +7,7 @@ import { addMaterialLibraryToData, boardMaterialRegistrations } from './material
 import { canonicalPlaceContext } from './place-identities.js';
 import { placeActivationName } from './station-presentation.js';
 import { createTextResources, addBuiltinContextAnchors } from './text-resources.js';
+import { readingData } from './reading-data.js';
 import { retireLivingAreaRuntime } from './living-area-retirement.js';
 import { chainPlaceIdentity, chainPlaceTriggers, withoutChainBrands } from './chain-place-names.js';
 import { applyPlaceEditsToData, placeEditUserSlots, placeEditMaterialLibrary } from './place-edits.js';
@@ -26,6 +27,15 @@ export function createBaselineEngine(data, userData = {}) {
   const engine = createEngine(data.runtimeTextManifest ? retireLivingAreaRuntime(addBuiltinContextAnchors(compiled)) : compiled, {}, {}, textScript);
   engine.withUserData = container => createBaselineEngine(data, container);
   engine.withUserSlots = slots => createBaselineEngine(data, { ...userData, customSlots: slots });
+  engine.visitLoadedBodies = (ids, apply) => {
+    const original=readingData(data).packages, projected=readingData(engine.data).packages, shared={};
+    for (const id of ids) {
+      const item=original.get(id), hash=projected.get(id)?.sharedBodyRef?.hash;
+      if (item?.authorBodyRef && typeof item.body==='string') apply(data,{packageId:id,author:{hash:item.authorBodyRef.hash,body:item.body}});
+      if (hash && Object.hasOwn(data.sharedMaterialBodies || {},hash)) shared[hash]=data.sharedMaterialBodies[hash];
+    }
+    if (Object.keys(shared).length) apply(data,{shared});
+  };
   return engine;
 }
 
@@ -82,23 +92,26 @@ export async function loadBaseline(baseUrl, { fetcher = globalThis.fetch.bind(gl
   if (readAuthorBody) {
     const authors = new Map(data.packages.filter(item => item.authorBodyRef).map(item => [item.id, item]));
     const pending = new Map();
-    const ensureAuthors = async ids => {
+    const ensureAuthors = async (ids,sync) => {
       let changed = false;
       for (const id of new Set(ids)) {
         const item = authors.get(id);
         if (!item || item.body !== undefined) continue;
         const ref = item.authorBodyRef;
         if (!pending.has(ref.hash)) pending.set(ref.hash, readAuthorBody(ref).catch(error => { pending.delete(ref.hash); throw error; }));
-        item.body = await pending.get(ref.hash);
+        const body = await pending.get(ref.hash);
+        if (item.body !== undefined) continue;
+        item.body = body;
+        sync?.(data,{packageId:id,author:{hash:ref.hash,body}});
         changed = true;
       }
       return changed;
     };
     if (textResources) {
       const ensureBuiltin = textResources.ensureBodies;
-      textResources.ensureBodies = async ids => {
-        const builtinChanged = await ensureBuiltin(ids);
-        return await ensureAuthors(ids) || builtinChanged;
+      textResources.ensureBodies = async (ids,sync) => {
+        const builtinChanged = await ensureBuiltin(ids,sync);
+        return await ensureAuthors(ids,sync) || builtinChanged;
       };
     } else await ensureAuthors(authors.keys());
   }

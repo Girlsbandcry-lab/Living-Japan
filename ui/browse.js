@@ -11,9 +11,9 @@ import { isHiddenPlace } from '../src/place-hidden.js';
 import { canonicalPlaceContext, placeIdentityIds, personalPlaceRecord } from '../src/place-identities.js';
 import { isPlaceNumber } from '../src/place-numbers.js';
 import { placeIdentityInfo } from '../src/place-metadata.js';
-import { materialCategoryNodeId, defaultMaterialRegion, inferClimateRegion } from '../src/material-library.js';
+import { defaultMaterialRegion, inferClimateRegion } from '../src/material-library.js';
 import { renderPlaceExclusiveSection, handlePlaceExclusiveAction, listPlaceExclusiveEntries } from '../src/place-exclusive-entries.js';
-import { buildMaterialsModel, materialState } from './materials.js';
+import { categoryBranchState } from './materials.js';
 import { createBulkPlaceMaterial } from './bulk-place-material.js';
 import { interfaceMode } from './interface-mode.js';
 
@@ -43,15 +43,6 @@ export function mountBrowser(ui) {
   let categoryId = state.categoryId || '';
   let request = 0, locateRequest = 0, treeRequest = 0, modifiedPackages = new Set(), completedSearch = null, initialization;
   let detailVariantKey = '', detailCompareOriginal = false, lastDetailEntityId = null;
-  let materialsModel = null, materialsModelData = null;
-
-  function getMaterialsModel() {
-    if (materialsModelData !== ui.engine.data) {
-      materialsModelData = ui.engine.data;
-      materialsModel = buildMaterialsModel(ui.engine);
-    }
-    return materialsModel;
-  }
 
   search.value = query;
   if (modified) modified.checked = state.modified;
@@ -424,7 +415,6 @@ export function mountBrowser(ui) {
     const info = ui.materialEditor.placeInfo(e);
     const savedRec = personalPlaceRecord(e, ui.engine.data, 'climateRegionId');
     const climateId = (savedRec ? savedRec.climateRegionId : inferClimateRegion(canonicalPlaceContext(e, ui.engine.data) || e, library)) || '';
-    const mModel = getMaterialsModel();
     const settings = ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings);
 
     const manageBtn = !simple
@@ -435,9 +425,8 @@ export function mountBrowser(ui) {
       ? `<ul class="lj-detail-bind-list">${info.bindings.map(binding => {
         const cat = library.categories?.[binding.categoryId];
         const ch = cat?.layer || 'IN';
-        const nodeId = cat ? materialCategoryNodeId(cat.id, cat.layer === 'TN' ? (climateId || defaultMaterialRegion(library)) : '') : '';
-        const mNode = nodeId ? mModel.nodes.get(nodeId) : null;
-        const gate = mNode ? materialState(mNode, settings, mModel, 'branch') : { effective: true, reasons: [] };
+        const regionId=cat?.layer==='TN' ? climateId || defaultMaterialRegion(library) : '';
+        const gate = cat ? categoryBranchState(library,cat,regionId,settings) : { effective: true, reasons: [] };
         const stateBadge = binding.enabled === false
           ? '<span class="lj-bind-state is-local-off">本处暂停</span>'
           : !gate.effective

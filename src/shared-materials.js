@@ -283,16 +283,18 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, bun
     })().finally(() => inFlight.delete(ref.hash)));
     return inFlight.get(ref.hash);
   }
-  async function ensureBodies(ids, data) {
+  async function ensureBodies(ids, data, sync) {
     const fresh = {}, prefix = 'LJ_FRAGMENT_';
     for (const id of new Set(ids)) {
       if (!id.startsWith(prefix)) continue;
       const f = data.sharedMaterials?.fragments?.[decodeURIComponent(id.slice(prefix.length))];
       if (!f || Object.hasOwn(data.sharedMaterialBodies || {}, f.sharedBodyRef.hash)) continue;
-      fresh[f.sharedBodyRef.hash] = await body(f.sharedBodyRef);
+      const hash=f.sharedBodyRef.hash, text=await body(f.sharedBodyRef);
+      if (!Object.hasOwn(data.sharedMaterialBodies || {},hash)) fresh[hash]=text;
     }
     if (!Object.keys(fresh).length) return false;
     Object.assign(data.sharedMaterialBodies ||= {}, fresh);
+    sync?.(data,{shared:fresh});
     return true;
   }
   return { load, list, previousFragments, receive, adopt, registration, ensureBodies };

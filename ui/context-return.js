@@ -71,9 +71,8 @@ export function createContextReturn(ui) {
         bar.innerHTML = '';
         continue;
       }
-      const extraAttr = entry.kind === 'place-material' ? ' data-material-action="return-place"' : '';
       bar.innerHTML =
-        `<button type="button" class="lj-context-return-back" data-context-return="back"${extraAttr}>${esc(entry.label)}</button>` +
+        `<button type="button" class="lj-context-return-back" data-context-return="back">${esc(entry.label)}</button>` +
         (entry.note ? `<span class="lj-context-return-note">${esc(entry.note)}</span>` : '<span class="lj-context-return-spacer"></span>') +
         (entry.dismissible !== false
           ? '<button type="button" class="lj-context-return-dismiss" data-context-return="dismiss" title="留在当前页并收起返回条" aria-label="留在当前页并收起返回条">×</button>'

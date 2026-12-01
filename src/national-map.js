@@ -651,8 +651,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     // A favorite or body place that stays a plain dot carries its star or ring around the dot, and so does a building
     // that stands in for a saved member; the hit target and the space kept clear both cover that decoration.
-    const dotBase = (entity, radius) => leadingOf(entity) ? Math.max(6, radius) : radius;
-    const dotReach = (entity, radius) => dotBase(entity, radius) + 2;
+    const dotReach = (entity, radius) => (leadingOf(entity) ? Math.max(6, radius) : radius) + 2;
     function addDot(entity, x, y, radius, target, color, members) {
       const dot = { entity, members, x, y, radius, color: color || capitalCategoryColor(capitalGroup(entity), pal) }; target.push(dot);
       const reach = members ? radius + 2 : dotReach(entity, radius);
@@ -928,9 +927,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const iconIds = new Set([...baseIcons, ...ordinaryIcons].map(icon => icon.entity.id));
     const centeredDot = dot => !dot.stacked && !dot.texture && dot.entity && !iconIds.has(dot.entity.id) && leadingOf(dot.entity);
     for (const dot of [...baseDots, ...ordinaryDots]) {
+      if (centeredDot(dot)) continue;
       ctx.globalAlpha = (dot.texture ? .45 : 1)*opacityOf(dot.entity); ctx.fillStyle = dot.color || capitalCategoryColor(capitalGroup(dot.entity), pal);
       if (dot.stacked) { ctx.beginPath(); ctx.arc(dot.x + 2, dot.y + 1, dot.radius, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(dot.x - 2, dot.y - 1, dot.radius, 0, Math.PI * 2); ctx.fill(); }
-      ctx.beginPath(); ctx.arc(dot.x, dot.y, centeredDot(dot) ? dotBase(dot.entity,dot.radius) : dot.radius, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
     for (const dot of [...baseDots, ...ordinaryDots]) {

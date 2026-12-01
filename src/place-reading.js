@@ -4,6 +4,8 @@ import {canonicalPlaceContext,placeIdentityIds} from './place-identities.js';
 
 const add = (map,id,item) => { if (!map.has(id)) map.set(id,[]); map.get(id).push(item); };
 const textLength = value => typeof value === 'string' && value.trim() ? Array.from(value).length : 0;
+const readingRefreshers = new WeakMap();
+export function refreshPlaceReadingBody(data,id) { readingRefreshers.get(data)?.(id); }
 
 // LJ-R2-PLACE-READING: one projected place index feeds map marks, action counts and the reader.
 export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
@@ -38,6 +40,22 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
     const raw=override ?? p.body ?? f.body;
     if(String(raw??'').trim() || override==null && (f.sharedBodyRef?.hasText || raw==null && p.hasBody)) add(byCategory,f.categoryId,f);
   }
+  readingRefreshers.set(data,packageId=>{
+    const placeId=packages.get(packageId)?.placeId;
+    if(!placeId)return;
+    let count=0, has=false;
+    for(const id of byPlace.get(placeId)||[]){
+      const p=packages.get(id);
+      if(p.activation?.kind?.includes('calendar'))continue;
+      const raw=overrides['P/'+id]?.body ?? p.body;
+      const n=raw==null ? p.authorBodyRef?.length || 0 : textLength(raw);
+      count=Math.max(count,n);has ||= Boolean(n || raw==null && (p.authorBodyRef?.hasText || p.hasBody));
+    }
+    const personal=store.placeBodyOverrides?.[placeId]?.main?.body;
+    if(typeof personal==='string'){count=textLength(personal);has=count>0;}
+    chars.set(placeId,count);
+    if(has || exclusive.get(placeId)?.length)bodyIds.add(placeId);else bodyIds.delete(placeId);
+  });
   const identities=e=>[...new Set([e?.id,...placeIdentityIds(e,data)].filter(Boolean))];
   function entries(e){
     for(const id of identities(e)) if(exclusive.has(id)) return exclusive.get(id);

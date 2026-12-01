@@ -64,9 +64,9 @@ function verifyFoot(commands, theme, entity, arcRadius, kind, label) {
   const pal = capitalMapPalette(theme);
   const actualView = renderer.getView(), centered = arcRadius === 2;
   const center = { x: (entity.coordinates.x - actualView.center[0])*actualView.scale + 400, y: (entity.coordinates.y - actualView.center[1])*actualView.scale + 250 };
-  const isArc = mark => mark.path.length === 1 && mark.path[0].radius === (centered ? 6 : arcRadius) && distance(mark.path[0], center) < 0.01;
+  const isArc = mark => mark.path.length === 1 && (centered ? mark.path[0].radius >= arcRadius : mark.path[0].radius === arcRadius) && distance(mark.path[0], center) < 0.01;
   const rim = commands.find(mark => mark.action === kind && isArc(mark) && !(entity === garden && arcRadius === 5 && mark.color === pal.land));
-  if(centered)assert.ok(rim,label+' 远景有标记点保留可见实心底座');
+  if(centered)assert.ok(!rim,label+' 远景星章直接透底');
   else assert.ok(rim,label+' 车站和大点保留圆环');
   const actualRim = centered ? arcRadius : arcRadius + (rim?.width || 0) / 2;
   const dual=commands.some(m=>m.action==='fill'&&m.color===pal.bookFill&&distance(m.path[0],center)<30);

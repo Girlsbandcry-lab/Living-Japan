@@ -29,7 +29,7 @@ test('顶栏原位从进入大图切换成可以点的返回按钮',()=>{
   const render=method('renderBrandControl',{desktop:false,state:{page:'map'},local,$:()=>brand});
   render();assert.equal(brand.dataset.ljMap,'full');assert.equal(brand.title,'进入无边全地图');
   local.full=true;render();assert.equal(brand.dataset.ljMap,'normal');
-  assert.equal(brand.textContent,'‹ 返回');assert.equal(brand['aria-label'],'返回普通地图');assert.ok(!brand.disabled);
+  assert.match(brand.innerHTML, /class="lj-map-expand"[^]*<span>返<\/span>/);assert.equal(brand['aria-label'],'返回普通地图');assert.ok(!brand.disabled);
 });
 test('带搜索返回后先复现本页结果和焦点，再按正常窗口尺寸摆好分割条',async()=>{
   const local={full:true,query:'三鹰',searchFocusId:'station'},state={page:'map'};
@@ -45,8 +45,8 @@ test('带搜索返回后先复现本页结果和焦点，再按正常窗口尺�
 });
 test('地图浮层使用日夜同一份半透纸底，目录只让地点列表滚动，阅读保持实底',()=>{
   for(const code of [css,portrait,desktop])assert.doesNotMatch(code,/(?:-webkit-)?backdrop-filter\s*:\s*blur\(/);
-  assert.match(css,/--lj-map-paper:rgba\(251,249,244,\.84\)/);
-  assert.match(css,/--lj-map-paper:rgba\(16,29,44,\.84\)/);
+  assert.match(css,/--lj-map-paper:rgba\(251,249,244,\.88\)/);
+  assert.match(css,/--lj-map-paper:rgba\(16,29,44,\.88\)/);
   assert.match(css,/#mapFeed,#placeDock,#mapCompact7,#mapFullSearch7,#ljMapRouteTools/);
   assert.match(css,/#dockToggle\[aria-expanded="true"\]\) \.lj-related-page-list\{\s*flex:[^}]*overflow-y:auto!important/);
   assert.match(css,/\.lj-reader-overlay,\.text-map-overlay,\.lj-place-editor,\.lj-dialog\)\s*\{\s*background: var\(--panel\) !important/);

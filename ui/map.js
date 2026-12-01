@@ -5,7 +5,9 @@ import { createMapRenderer } from '../src/map-renderer.js';
 import { createRelatedPanel } from './related-panel.js';
 import { createPlaceSummary } from './place-summary.js';
 import { ancestorLinks } from './ancestor-links.js';
+import { mountMapBottomSheet } from './map-bottom-sheet.js';
 import { mountMapSplitter } from './map-splitter.js';
+import { compactTravelLabel, mountNarrowRouteDetails } from './narrow-route-details.js';
 import { isAdministrativeEndpoint, loadTransitService } from '../src/transit-service.js';
 import { createSearchResultItem } from '../src/search-result.js';
 import { prepareInjectionEndpoints } from '../src/injection-names.js';
@@ -173,15 +175,15 @@ export function shouldRecenterSearch(result, bounds, visibleCount) {
 export function mountMap(ui, initialState = ui.state) {
   let state = initialState;
   const { bridge, esc } = ui, { catalog } = bridge, desktop = ui.layout === 'desktop';
+  const narrowRouteDetails = desktop ? null : mountNarrowRouteDetails(document);
   const viewportScope = state === ui.state ? 'map-viewport' : 'map-viewport-' + ui.layout;
   const searchScope = 'map-search-' + ui.layout;
   const $ = selector => document.querySelector(selector), $$ = selector => [...document.querySelectorAll(selector)];
   const board = bridge.board?.id && bridge.board.id !== 'japan' ? bridge.board : null;
   let local = state.mapUi ||= { mode: 'detail', full: false, details: true, query: '', history: [] };
-  local.panelCollapsed ??= !(state.selected || state.selectedId);
   local.mode ||= 'detail'; local.history ||= []; state.regionCode ||= 'metro';
   local.regionCode ||= state.mapView?.regionCode || state.regionCode;
-  let renderedQuery = '', splitter, packageNotice, lastRouteIdle = null, lastReadyRouteKey = '', lastBothSet = false;
+  let renderedQuery = '', splitter, bottomSheet, packageNotice, lastRouteIdle = null, lastReadyRouteKey = '', lastBothSet = false;
   let sideRailButton, idleRailButton, fullRailButton;
   let map, mounting, dead = false, focusRequest = 0, timer = null, searchEpoch = 0, searchPageRequest = 0, composingInput = null, transitPromise, estimates = {}, routeStatus = '', selectedEndpoints = null;
   let regionRequest = 0, regionLoading = null;
@@ -204,6 +206,7 @@ export function mountMap(ui, initialState = ui.state) {
   const attr = entity => `data-map-entity="${esc(entity.id)}"`;
   const action = (name, text, entity = null, extra = '') => `<button type="button" data-lj-map="${name}" ${entity ? attr(entity) : ''} ${extra}>${esc(text)}</button>`;
   const pin = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.1 7-12A7 7 0 1 0 5 9c0 5.9 7 12 7 12Z"/><circle cx="12" cy="9" r="2.3"/></svg>';
+  const routeArrow = '<svg class="lj-cta-arr" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h13m-6-6 6 6-6 6"/></svg>';
   const locateButton = (entity, className, disabled = false) => `<button type="button" class="${className}" data-lj-map="locate" ${entity ? attr(entity) : ''} ${disabled ? 'disabled' : ''} aria-label="只定位${esc(entity?.name || '当前地点')}" title="只移动地图，不替换当前地点">${pin}</button>`;
   const run = operation => Promise.resolve().then(operation).catch(error => ui.notify(error.message, 'error'));
   const parentContext = entity => local.parentContext?.id === entity.id ? local.parentContext.pathIds : [];
@@ -231,21 +234,60 @@ export function mountMap(ui, initialState = ui.state) {
     return focusMetadata(entity,trails,links);
   }
   const summarize = createPlaceSummary(ui), summary = entity => summarize(entity).text;
+  const narrowReadLabels = new WeakMap();
+  const labelMeasure = desktop ? null : document.createElement('canvas').getContext('2d');
+  const readResize = desktop ? null : new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) fitReadLabel(target, contentRect.width);
+  });
+  function fitReadLabel(node, width) {
+    const labels = narrowReadLabels.get(node);
+    if (!labels || width <= 0) return;
+    const style = getComputedStyle(node);
+    labelMeasure.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+    labelMeasure.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
+    const label = labels.find(text => labelMeasure.measureText(text).width <= width) || labels.at(-1);
+    if (node.textContent !== label) node.textContent = label;
+  }
+  function setReadButton(node, info) {
+    node.disabled = info.disabled;
+    node.title = info.title;
+    node.setAttribute('aria-label', info.title);
+    if (desktop) {
+      node.textContent = info.text;
+      return;
+    }
+    const labels = info.labels || [info.text];
+    const previous = narrowReadLabels.get(node);
+    if (previous && labels.length === previous.length && labels.every((text, i) => text === previous[i])) return;
+    if (!previous) readResize.observe(node);
+    narrowReadLabels.set(node, labels);
+    const style = getComputedStyle(node);
+    const width = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    if (width > 0) fitReadLabel(node, width);
+    else node.textContent = labels[0];
+  }
   function proseButtonState(entity) {
     if (!entity) return { text: '查看正文', disabled: true, empty: false, write: false, title: '请先在地图或搜索列表中点选地点' };
     const stats=bridge.placeReadingIndex.stats(entity);
     const action=readingAction(stats,interfaceMode(ui)==='author');
-    return {...action,title:action.text+' · '+entity.name};
+    const { chars, indepCount, genCount, hasProse } = stats;
+    let labels;
+    if (!desktop && hasProse) {
+      const length = chars ? ' ' + chars + '字' : '';
+      const counts = indepCount || genCount ? ' · ' + indepCount + '/' + genCount : '';
+      labels = ['正文' + length + counts, '正文' + length, '正文'];
+    } else if (!desktop && (indepCount || genCount)) {
+      const kind = indepCount ? '独立' : '通用', count = indepCount || genCount;
+      labels = [kind + '词条 ' + count + (indepCount && genCount ? ' · 通用 ' + genCount : ''), kind + '词条 ' + count, kind + ' ' + count];
+    }
+    return {...action, labels, title:action.text+' · '+entity.name};
   }
   function syncProseButtons(entity) {
     const info = proseButtonState(entity);
     $$('[data-lj-map="read"]').filter(node => !node.dataset.mapEntity).forEach(node => {
-      node.textContent = info.text;
-      node.disabled = info.disabled;
+      setReadButton(node, info);
       node.classList.toggle('is-empty-prose', Boolean(info.empty));
       node.classList.toggle('is-write-prose', Boolean(info.write));
-      node.title = info.title;
-      node.setAttribute('aria-label', info.title);
     });
   }
   const formatFavLabel = text => esc(text).replace(/(?<![A-Za-z0-9])(\d{1,2})(?![A-Za-z0-9])/g, '<i class="lj-tcy">$1</i>');
@@ -285,9 +327,6 @@ export function mountMap(ui, initialState = ui.state) {
       $$('.zoom7 button').forEach((node, index) => node.dataset.ljMap = ['zoom-in', 'zoom-out', 'fit'][index]);
       $('#searchResults7').dataset.mapResults = '';
       $('#mapFullSearch7').innerHTML = '<div class="map-compact-head"><b class="map-compact-title">搜索结果</b><button type="button" class="map-compact-close" data-lj-map="exit-search" aria-label="退出地点搜索">×</button></div><div class="map-search-list7" data-map-results></div>';
-      $('.side7 .close7').dataset.ljMap = 'fold-panel';
-      $('.lj-search-fold7').dataset.ljMap = 'fold-panel';
-      $('.side7').insertAdjacentHTML('beforebegin','<button class="lj-side-handle" data-lj-map="open-panel" title="展开右侧栏" aria-label="展开右侧栏">‹</button>');
       $('.side7 .action7.primary').dataset.ljMap = 'read';
       $('.side7 [data-current-map-locate]').dataset.ljMap = 'locate'; $('.side7 [data-current-map-locate]').title = '只定位当前地点';
       $('.place7h').dataset.mapTitle = '';
@@ -345,6 +384,12 @@ export function mountMap(ui, initialState = ui.state) {
       }
     }
     $$('[data-travel],.travel-modes7 [data-mode]').forEach(node => { node.dataset.ljMap = 'travel'; node.dataset.mapTravel = MODE_IDS[node.dataset.travel || node.dataset.mode]; });
+    if (!desktop) for (const label of $$('#routeMeta,.full-route .route-copy>span')) {
+      label.dataset.ljRouteDetail = 'toggle';
+      label.tabIndex = 0;
+      label.setAttribute('role','button');
+      label.setAttribute('aria-expanded','false');
+    }
     $$('[data-map-query]').forEach(input => {
       input.addEventListener('focus', () => focusIntent());
       input.addEventListener('compositionstart', () => { composingInput = input; invalidateSearch(); searchState.busy = true; renderSearch(); });
@@ -553,8 +598,10 @@ export function mountMap(ui, initialState = ui.state) {
       const id = node.dataset.mapTravel, value = estimates[id], name = TRAVEL.find(item => item[0] === id)?.[1] || id;
       node.classList.toggle('on', id === mode); node.classList.toggle('active', id === mode); node.setAttribute('aria-pressed', String(id === mode));
       const text = value?.ok ? `${value.roughRailTime?'粗估':'约'}${value.minutes}分` : origin && destination ? '暂无' : '—';
-      node.innerHTML = desktop ? `<strong>${name}</strong><small>${text}</small>` : `${name} <small>${text}</small>`;
+      if (desktop) node.innerHTML = `<strong>${name}</strong><small>${text}</small>`;
+      else node.textContent = compactTravelLabel(id, value, bothSet);
       node.title = value?.ok ? `${value.methodLabel}；${value.formula}` : origin && destination ? '当前参考资料未覆盖此路线' : '请先设起点和终点';
+      if (!desktop && value?.ok) node.title = `${name} · ${text}钟 · ${node.title}`;
     });
     $$('[data-lj-map="swap-route"]').forEach(node => {
       node.hidden = idle;
@@ -570,10 +617,10 @@ export function mountMap(ui, initialState = ui.state) {
       if (node.dataset.ljOrigHtml === undefined) {
         if (desktop) {
           const sub = ready ? `约 ${estimate.minutes} 分钟 · 点击注入` : halfStep ? stepHint : unavail ? '可切其他出行方式' : (routeStatus || '注入交通参考');
-          const head = ready ? '<span>追加路线 <i class="lj-cta-arr">→</i></span>' : halfStep ? `<span>待设${!origin ? '起点' : '终点'}</span>` : unavail ? '<span>暂无路线</span>' : '<span>计算中…</span>';
+          const head = ready ? `<span>追加路线 ${routeArrow}</span>` : halfStep ? `<span>待设${!origin ? '起点' : '终点'}</span>` : unavail ? '<span>暂无路线</span>' : '<span>计算中…</span>';
           node.innerHTML = `${head}<small>${esc(sub)}</small>`;
         } else {
-          node.innerHTML = ready ? '追加路线 <i class="lj-cta-arr">→</i>' : halfStep ? `待设${!origin ? '起点' : '终点'}` : unavail ? '暂无路线' : '计算中…';
+          node.innerHTML = ready ? `追加路线 ${routeArrow}` : halfStep ? `待设${!origin ? '起点' : '终点'}` : unavail ? '暂无路线' : '计算中…';
         }
       }
       if (newlyReady) pulseCue(node, 'is-just-ready', 760);
@@ -619,7 +666,9 @@ export function mountMap(ui, initialState = ui.state) {
             verb = `${shortPrefix} · 待选${role}`;
             who = '请点选另一处地点';
           }
-          node.innerHTML = `<span class="lj-ep-verb"><span>${esc(verb)}</span>${hint ? `<em class="lj-ep-hint">${esc(hint)}</em>` : ''}</span><span class="lj-ep-who">${esc(who)}</span>`;
+          const fullName = endpoint?.name || (isNextStep ? otherEndpoint?.name : '');
+          const nameHint = !desktop && fullName ? ` title="${esc(fullName)}" data-lj-route-detail="hold"` : '';
+          node.innerHTML = `<span class="lj-ep-verb"><span>${esc(verb)}</span>${hint ? `<em class="lj-ep-hint">${esc(hint)}</em>` : ''}</span><span class="lj-ep-who"${nameHint}>${esc(who)}</span>`;
         }
       }
       node.title = `${active ? `当前已是${role}，再次点击取消` : endpoint ? `将当前浏览地点替换为新${role}（原${role}：${endpoint.name}）` : isNextStep ? `下一步：将当前地点设为${role}` : `设为${role}`}${entity && !active ? `：${entity.name}` : ''}`;
@@ -628,6 +677,7 @@ export function mountMap(ui, initialState = ui.state) {
       lastRouteIdle = idle;
       splitter?.refresh();
     }
+    narrowRouteDetails?.sync();
   }
   const relatedSelection = createRelatedPanel({
     catalog, preferOwnChildren: !board, selectOnChildren: true, summaries: rows => bridge.session.ensureSummaries?.(rows),
@@ -643,11 +693,19 @@ export function mountMap(ui, initialState = ui.state) {
     escape: esc,
     redraw: () => { if (!dead) { renderRelated(); renderSummary(); splitter?.refresh(); } }, onError: error => ui.notify(error.message, 'error')
   });
+  const narrowSheetStage = () => local.fullMapSheet || 'high';
+  const dockExpanded = () => desktop ? local.details : narrowSheetStage() !== 'thin';
+  function setSheetStage(stage) {
+    if (stage === narrowSheetStage()) return;
+    local.fullMapSheet = stage;
+    renderSelection();
+    bottomSheet?.refresh();
+  }
   function renderRelated() {
     const list = desktop ? $('.related-list7') : $('#mapRelated');
     const dock = desktop ? $('.lj-full-related') : $('#placeDock [data-dock-related]');
     if (local.full) list?.replaceChildren(); else relatedSelection.render(list);
-    if (local.full && local.details) {
+    if (local.full && (desktop ? local.details : narrowSheetStage() === 'high')) {
       if (dock) dock.hidden = false;
       relatedSelection.render(dock);
     } else if (dock) {
@@ -655,7 +713,12 @@ export function mountMap(ui, initialState = ui.state) {
       dock.replaceChildren();
     }
     const toggle = desktop ? $('#mapCompact7 [data-lj-map="details"]') : $('#dockToggle');
-    if (toggle) {
+    if (!desktop) {
+      const expanded = dockExpanded();
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? '收起 ▾' : '展开 ▴';
+      toggle.title = expanded ? '将地点卡收成一行' : '展开地点卡';
+    } else if (toggle) {
       toggle.setAttribute('aria-expanded', String(Boolean(local.details)));
       const direct = !local.details && relatedSelection.hasOwnChildren();
       toggle.textContent = local.details ? '收起目录 ▾' : (direct ? '下属目录 ▴' : '展开目录 ▴');
@@ -666,7 +729,7 @@ export function mountMap(ui, initialState = ui.state) {
     const preview = summarize(current(), {selected:true}).text;
     for (const node of $$('.side7 .sub7, #mapCompact7 .lj-selected-summary, #mainPlaceIntro, [data-map-dock-summary]')) {
       node.textContent = preview;
-      node.hidden = !preview.trim() || (node.hasAttribute('data-map-dock-summary') && !local.details);
+      node.hidden = !preview.trim() || (node.hasAttribute('data-map-dock-summary') && !dockExpanded());
     }
   }
   function renderSelection() {
@@ -687,20 +750,12 @@ export function mountMap(ui, initialState = ui.state) {
 
     } else {
       updatePath($('#mainPlaceKind'), meta); $('#mainPlaceKind').hidden = false; updatePath($('#dockPlaceMeta'), meta); $('#dockPlaceMeta').hidden = false; $('#mainPlaceIntro').textContent = preview.text; $('#mainPlaceIntro').hidden = !preview.text.trim(); $('[data-map-dock-summary]').textContent = preview.text;
-      const dock = $('#placeDock');
-      if (dock) dock.dataset.collapsed = String(!local.details);
-      const dockScroll = $('#placeDock .lj-dock-scroll');
-      if (dockScroll) dockScroll.hidden = false;
-      const dockHud = $('#placeDock [data-dock-hud]');
-      if (dockHud) dockHud.hidden = true;
-      $('#dockActions').hidden = false;
-      const dockRoute = $('#placeDock .dock-route-actions');
-      if (dockRoute) dockRoute.hidden = false;
-      const dockRelated = $('#placeDock [data-dock-related]');
-      if (dockRelated) dockRelated.hidden = !local.details;
-      $('[data-map-dock-summary]').hidden = !local.details || !preview.text.trim();
-      $('#dockToggle').textContent = local.details ? '收起目录 ▾' : '展开目录 ▴';
-      $('#dockToggle').setAttribute('aria-expanded', String(local.details));
+      const dock = $('#placeDock'), expanded = dockExpanded();
+      dock.dataset.collapsed = String(!expanded);
+      dock.dataset.stage = narrowSheetStage();
+      dock.querySelector('.lj-dock-scroll').hidden = !expanded;
+      dock.querySelector('[data-dock-hud]').hidden = expanded;
+      $('[data-map-dock-summary]').hidden = !expanded || !preview.text.trim();
     }
     $$('[data-map-title]').forEach(node => {
       node.classList.toggle('lj-title-favorite', Boolean(favorite));
@@ -735,7 +790,7 @@ export function mountMap(ui, initialState = ui.state) {
           ? `${item.displayName}（空槽 · 点击将当前「${sel.name}」就地存入）`
           : `${item.displayName}（空槽 · 点击前往设置选择常用地点）`;
       const currentFav = Boolean(filled && sel?.id && sel.id === item.entityId);
-      return `<button type="button" class="${filled ? 'is-filled' : 'is-empty-fav'}${currentFav ? ' is-current-fav' : ''}" data-lj-map="favorite" data-map-favorite="${index}" title="${esc(hint)}"><span class="lj-fav-label">${formatFavLabel(item.displayName)}</span></button>`;
+      return `<button type="button" class="${filled ? 'is-filled' : 'is-empty-fav'}${currentFav ? ' is-current-fav' : ''}" data-lj-map="favorite" data-map-favorite="${index}" data-compact-label="常${index + 1}" title="${esc(hint)}"><span class="lj-fav-label">${formatFavLabel(item.displayName)}</span></button>`;
     }).join(''));
     $$('[data-map-history]').forEach(host => {
       host.hidden = !local.history.length || Boolean(local.query.trim());
@@ -813,7 +868,7 @@ export function mountMap(ui, initialState = ui.state) {
     updateFocusFavorite(card.querySelector('[data-lj-map="toggle-favorite"]'), entity,
       isFavoritePlace(entity, effectiveFavoritePlaceIds(settings, data), data), bridge.placeReadingIndex.hasIndependentContent(entity));
     const read = card.querySelector('[data-lj-map="read"]'), info = proseButtonState(entity);
-    read.textContent = info.text; read.disabled = info.disabled; read.title = info.title;
+    setReadButton(read, info);
     card.querySelector('[data-lj-map="locate-region"]').textContent = interfaceMode(ui) === 'simple' ? '去地区查看' : '去地区管理';
     for (const button of card.querySelectorAll('[data-lj-map="origin"],[data-lj-map="destination"]')) button.disabled = Boolean(board) || isAdministrativeEndpoint(entity);
   }
@@ -909,11 +964,7 @@ export function mountMap(ui, initialState = ui.state) {
       $('.side7 .search-view7').style.display = active ? 'flex' : 'none'; $('.side7 .detail7').hidden = active;
       if(sideRailButton){
         const sideActions=$(active?'.side7 .search-title7':'.side7 .route-set7');
-        const fold=$('.side7 .search-title7 .lj-search-fold7');
-        if(sideRailButton.parentElement!==sideActions){
-          if(active&&fold)sideActions.insertBefore(sideRailButton,fold);
-          else sideActions.append(sideRailButton);
-        }
+        if (sideRailButton.parentElement !== sideActions) sideActions.append(sideRailButton);
       }
       const count = $('#searchCount7');
       if (!count.querySelector('.lj-search-summary')) count.innerHTML = '<span class="lj-search-summary"></span><i class="lj-search-busy" aria-label="正在搜索"></i>';
@@ -949,7 +1000,7 @@ export function mountMap(ui, initialState = ui.state) {
   function positionRecenterButton() {
     const host = hosts[Number(!desktop && local.full)];
     const box = host.getBoundingClientRect();
-    const edge = desktop && !local.full && !local.panelCollapsed ? $('.side7').getBoundingClientRect().left : box.right;
+    const edge = desktop && !local.full ? $('.side7').getBoundingClientRect().left : box.right;
     const center = (box.left + Math.min(box.right, edge)) / 2;
     const fullResults = !desktop && local.full && host.querySelector('[data-map-results]');
     if (fullResults) {
@@ -1025,7 +1076,7 @@ export function mountMap(ui, initialState = ui.state) {
       return;
     }
     if (local.query === value && timer !== null) return;
-    local.searchCategoryId = ''; local.query = value; if (value.trim()) { local.panelCollapsed = false; syncDesktopPanel(); } invalidateSearch(); searchState.busy = Boolean(value.trim()); renderControls(); renderSearch();
+    local.searchCategoryId = ''; local.query = value; invalidateSearch(); searchState.busy = Boolean(value.trim()); renderControls(); renderSearch();
     if (value.trim()) timer = setTimeout(() => { timer = null; run(search); }, 400);
   }
   async function setRegion(code) {
@@ -1062,7 +1113,6 @@ export function mountMap(ui, initialState = ui.state) {
     if (!focusCurrent(ticket)) return false;
     await ui.selectEntity(null);
     state.selected = null; state.selectedId = null; local.parentContext = null;
-    local.panelCollapsed = true; syncDesktopPanel();
     renderSelection(); map?.syncSelection(null);
     if (map) state.mapView = map.getView();
     renderControls(); return true;
@@ -1078,7 +1128,6 @@ export function mountMap(ui, initialState = ui.state) {
   async function select(entity, options = {}) {
     const ticket = options.focusTicket ?? focusIntent(entity?.id);
     local.parentContext = options.pathIds?.length ? {id:entity.id, pathIds:options.pathIds} : null;
-    local.panelCollapsed = !entity; syncDesktopPanel();
     remember(entity); renderSelection(); await ensureMap();
     if (!focusCurrent(ticket)) return;
     map.syncSelection(entity);
@@ -1182,19 +1231,11 @@ export function mountMap(ui, initialState = ui.state) {
       if (routeSet && routeSet.nextElementSibling !== tools) routeSet.after(tools);
     }
   }
-  function syncDesktopPanel() {
-    if (!desktop) return;
-    const folded = !local.full && local.panelCollapsed;
-    $('#work7').classList.toggle('lj-side-collapsed', folded);
-    const handle = $('.lj-side-handle');
-    if (handle) handle.hidden = !folded;
-  }
   function applyFullMap() {
     if (!board) {
       const host = hosts[Number(!desktop && local.full)];
       if (!host.contains(recenterButton)) host.append(recenterButton);
     }
-    syncDesktopPanel();
     if (desktop) {
       $('#work7').classList.toggle('side-off', local.full);
       $('#ljFullMapPanels').hidden = !local.full;
@@ -1211,6 +1252,7 @@ export function mountMap(ui, initialState = ui.state) {
     } else {
       $('[data-page-root="map"]').hidden = local.full; $('[data-page-root="fullmap"]').hidden = !local.full; (local.full ? hosts[1] : normalSurfaceHost).prepend(surface); $('#device').classList.toggle('fullmap', local.full);
     }
+    if (!desktop && local.full) bottomSheet?.refresh();
     if (packageNotice && interactionViewport) (local.full ? surface : interactionViewport).append(packageNotice);
     renderBrandControl();
     renderRoute();
@@ -1219,15 +1261,9 @@ export function mountMap(ui, initialState = ui.state) {
     if (desktop) return;
     const full = state.page === 'map' && local.full, brand = $('#brandButton');
     brand.dataset.ljMap = full ? 'normal' : 'full';
-    if (full) {
-      brand.dataset.icon = 'return';
-      brand.textContent = '‹ 返回';
-      brand.title = '返回普通地图';
-    } else {
-      brand.dataset.icon = 'expand';
-      brand.innerHTML = '<span class="lj-map-expand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg><span>大</span></span>';
-      brand.title = '进入无边全地图';
-    }
+    brand.dataset.icon = full ? 'return' : 'expand';
+    brand.innerHTML = `<span class="lj-map-expand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg><span>${full ? '返' : '大'}</span></span>`;
+    brand.title = full ? '返回普通地图' : '进入无边全地图';
     brand.setAttribute('aria-label', brand.title);
   }
   async function saveEmptyFavoriteSlot(index, defaultLabel) {
@@ -1376,9 +1412,13 @@ export function mountMap(ui, initialState = ui.state) {
     }
     else if (cmd === 'travel') { state.travelMode = node.dataset.mapTravel; renderRoute(); }
     else if (cmd === 'depart') await depart();
-    else if (cmd === 'fold-panel' || cmd === 'open-panel') { local.panelCollapsed = cmd === 'fold-panel'; syncDesktopPanel(); }
     else if (cmd === 'full' || cmd === 'normal') await setFullMap(cmd === 'full' && !(local.full && state.page === 'map'));
     else if (cmd === 'details') {
+      if (!desktop) {
+        if (!dockExpanded()) relatedSelection.showOwnChildren();
+        setSheetStage(dockExpanded() ? 'thin' : 'high');
+        return;
+      }
       local.details = !local.details;
       if (local.details) relatedSelection.showOwnChildren();
       renderSelection();
@@ -1397,6 +1437,7 @@ export function mountMap(ui, initialState = ui.state) {
   }
   let touchedPlace = null;
   const touchEvents = new AbortController();
+  if (narrowRouteDetails) touchEvents.signal.addEventListener('abort', narrowRouteDetails.destroy, {once:true});
   function startTouch(event) {
     touchedPlace = null;
     if (event.pointerType !== 'touch' || !event.isPrimary) return;
@@ -1442,6 +1483,10 @@ export function mountMap(ui, initialState = ui.state) {
   };
   prepare();
   if (!desktop) {
+    bottomSheet = mountMapBottomSheet({
+      page:$('[data-page-root="fullmap"]'), dock:$('#placeDock'), footer:$('.full-route'),
+      readStage:narrowSheetStage, onStage:setSheetStage,
+    });
     local.splitHeights ||= {};
     const saved = bridge.store.read().livingJapanUIPreferences?.mapSplitHeights || {};
     for (const mode of ['portrait', 'mobile']) if (!Number.isFinite(local.splitHeights[mode]) && Number.isFinite(saved[mode]) && saved[mode] >= 104 && saved[mode] <= 700) local.splitHeights[mode] = saved[mode];
@@ -1511,5 +1556,5 @@ export function mountMap(ui, initialState = ui.state) {
     state = ui.state; local = state.mapUi ||= local;
     if (splitter) splitter.useState(local.splitHeights ||= preparedHeights || {});
   }
-  return { render, select, locate, clearSearch, focusIntent, focusCurrent, setRegion, setFullMap, renderBrandControl, beginPositionPick, previewPosition, prewarm, useLiveState, suspendLayout, activateLayout, destroy() { touchEvents.abort(); ++focusRequest; dead = true; if (layoutActive) invalidateSearch(); composingInput = null; splitter?.destroy(); parentSelection.destroy(); relatedSelection.destroy(); routeRefresh.destroy(); if (map && layoutActive) state.mapView = map.getView(); map?.destroy(); document.defaultView?.removeEventListener('blur', leaveMapWindow); document.removeEventListener('click', handleClick); document.removeEventListener('dblclick', doubleClick); document.removeEventListener('change', pageChange); document.removeEventListener('keydown', pageKeyDown); } };
+  return { render, select, locate, clearSearch, focusIntent, focusCurrent, setRegion, setFullMap, renderBrandControl, beginPositionPick, previewPosition, prewarm, useLiveState, suspendLayout, activateLayout, destroy() { touchEvents.abort(); readResize?.disconnect(); ++focusRequest; dead = true; if (layoutActive) invalidateSearch(); composingInput = null; splitter?.destroy(); bottomSheet?.destroy(); parentSelection.destroy(); relatedSelection.destroy(); routeRefresh.destroy(); if (map && layoutActive) state.mapView = map.getView(); map?.destroy(); document.defaultView?.removeEventListener('blur', leaveMapWindow); document.removeEventListener('click', handleClick); document.removeEventListener('dblclick', doubleClick); document.removeEventListener('change', pageChange); document.removeEventListener('keydown', pageKeyDown); } };
 }
