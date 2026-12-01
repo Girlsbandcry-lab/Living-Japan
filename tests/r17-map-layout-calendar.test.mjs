@@ -24,6 +24,25 @@ test('搜索动作只在横版生成详，窄屏保留起终与追加',()=>{
     const html=render({entity,name:'北品川站',metaText:'品川区'});
     assert.deepEqual(actions.map(a=>a[1]),desktop?['详','起','终','＋']:['起','终','＋']);
     assert.match(html,/data-lj-map="search-choose"/);assert.match(html,/lj-search-number/);
+    actions.length=0;
+    const container=render({entity:{...entity,childCount:350},name:'东京站',metaText:'千代田区'});
+    assert.deepEqual(actions,[['search-children','350›'],['origin','起'],['destination','终'],['append','＋']]);
+    assert.match(container,/data-lj-map="search-choose"/);
+  }
+});
+test('搜索下属钮选本尊并定位，普通地图保留返回条，全屏切到地点目录',async()=>{
+  const target={closest:s=>s==='[data-lj-map]'?{dataset:{ljMap:'search-children',mapEntity:'station'}}:null};
+  for(const desktop of [false,true]) for(const full of [false,true]){
+    const entity={id:'station',childCount:350},local={full,query:'东京',history:[],normalSearchSuspended:false,
+      details:false,fullMapDock:{portrait:{collapsed:true}}},calls=[];
+    const scope={local,desktop,state:{},focusIntent:()=>7,focusCurrent:()=>true,resolve:async()=>entity,
+      choose:async(row,clear,ticket,path,card,locate)=>{calls.push([row.id,clear,ticket,card,locate]);return true;},
+      relatedSelection:{showOwnChildren:()=>calls.push('下属')},setFullMapOverlay:key=>calls.push(key),
+      renderSelection(){},renderSearch(){}};
+    await methodSearchR17('click',scope)(target);
+    assert.deepEqual(calls,full?[['station',false,7,false,true],'下属','related']:[['station',false,7,false,true],'下属']);
+    assert.equal(local.normalSearchSuspended,!full);assert.equal(local.query,'东京');
+    assert.equal(local.details,false);assert.equal(local.fullMapDock.portrait.collapsed,true);
   }
 });
 test('横版关闭只收抽屉，保留本次搜索与选页；选坐标期间保持打开',async()=>{

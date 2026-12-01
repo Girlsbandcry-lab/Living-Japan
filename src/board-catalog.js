@@ -76,17 +76,19 @@ export function createBoardCatalog(board, {data} = {}) {
     }
     for (const id of Object.keys(state.placeEdits?.overrides || {})) if (sources.has(id)) personal.add(id);
 
+    root.childCount = 0;
+    root.hasChildren = false;
     rows = new Map([[rootId,root]]);
     for (const [id,source] of sources) {
       const e = displayPlaceName(normalizeSurfacePlaceEntity(applyPlaceEdit(source, state)));
       const declared = spatialParentIds(e);
       const candidates = declared.length || Object.hasOwn(e,'parentId') ? declared : e.containedBy || [];
-      const parents = candidates.filter(pid => sources.has(pid) && pid !== e.id);
+      const parents = [...new Set(candidates.filter(pid => sources.has(pid) && pid !== e.id))];
       if (!parents.length) parents.push(sources.has(e.adminNodeId) && e.adminNodeId !== e.id ? e.adminNodeId : rootId);
       const parent = parents[0];
       const level = BOARD_ADMIN_LEVELS.find(item => item.id === e.typeId);
       rows.set(id, {...e, ...(level ? {type:'行政区', displayType:level.label, kind:level.kind, isAdministrative:true} : {}),
-        regionCode:board.id, parentId:parent, parents:parents.map(pid => ({id:pid}))});
+        regionCode:board.id, parentId:parent, parents:parents.map(pid => ({id:pid})), childCount:0, hasChildren:false});
     }
     for (const row of rows.values()) {
       if (row === root) continue;
@@ -134,7 +136,13 @@ export function createBoardCatalog(board, {data} = {}) {
         data.boardFolderRegions = regions;
       }
     }
-    for(const row of rows.values())for(const ref of row.parents||[]){const parent=rows.get(ref.id);if(parent)parent.hasChildren=true;}
+    for (const row of rows.values()) {
+      for (const {id} of row.parents || []) {
+        const parent = rows.get(id);
+        parent.childCount++;
+        parent.hasChildren = true;
+      }
+    }
     graph = createGeographicDirectory({index:{}, rootId, read:async()=>[], lookup:async id=>rows.get(id), supplements:async()=>[...rows.values()]});
     return true;
   }

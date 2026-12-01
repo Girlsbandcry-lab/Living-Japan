@@ -912,7 +912,35 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       return entity ? { ...item, ...createSearchResultItem(entity), coordinates: entity.coordinates || null } : item;
     }) };
   }
-  const publishSearchUpdate = event => { const listener = searchListeners.get(event.requestScope); if (listener?.version === event.requestVersion && listener.version === searchVersions.get(event.requestScope)) listener.onUpdate?.({ ...event, result: presentSearchPage(event.result) }); };
+  // LJ-R18-SEARCH-DIRECTORY: use the displayed page's direct membership, including personal parent changes.
+  async function presentMapSearchPage(snapshot) {
+    const page = presentSearchPage(snapshot);
+    if (!page?.items?.length) return page;
+    const graph = await getDirectory();
+    const items = await Promise.all(page.items.map(async item => {
+      const node = await graph.node(browseEntryId(item.entity));
+      const childCount = node?.childCount || 0;
+      return { ...item, entity: { ...item.entity, childCount, hasChildren: childCount > 0 } };
+    }));
+    return { ...page, items };
+  }
+  function publishSearchUpdate(event) {
+    const listener = searchListeners.get(event.requestScope);
+    const current = () => listener?.version === event.requestVersion && searchListeners.get(event.requestScope) === listener && listener.version === searchVersions.get(event.requestScope);
+    if (!listener?.onUpdate || !current()) return;
+    if (!listener.map) {
+      listener.onUpdate({ ...event, result: presentSearchPage(event.result) });
+      return;
+    }
+    // First results, progress and completion keep their order while directory shards arrive.
+    listener.delivery = (listener.delivery || Promise.resolve()).then(async () => {
+      if (!current()) return;
+      const result = await presentMapSearchPage(event.result);
+      if (current()) listener.onUpdate({ ...event, result });
+    }).catch(error => {
+      if (current()) listener.onUpdate({ ...event, type: 'error', result: { message: error.message } });
+    });
+  }
   const viewportVersions = new Map();
   const nextViewportVersion = scope => { const version = (viewportVersions.get(scope) || 0) + 1; viewportVersions.set(scope, version); return version; };
   let navigationRoot = 'navigation:root', unassignedId = oldUnassignedId, countryId = 'admin:jp';
@@ -1294,7 +1322,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   }
   async function startSearchSession(method, query, { regionCode = activeCode, requestScope, pageSize, entityIds, onUpdate, ...options }) {
     const requestVersion = nextSearchVersion(requestScope);
-    searchListeners.set(requestScope, { version: requestVersion, onUpdate });
+    searchListeners.set(requestScope, { version: requestVersion, onUpdate, map: method === 'startMapSearch' });
     await loadIndex();
     const isCurrent = () => searchVersions.get(requestScope) === requestVersion;
     if (!isCurrent()) return { cancelled: true, requestVersion };
@@ -1869,7 +1897,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     return lastSuggestions;
   }
   return { loadIndex, loadRegion, search, searchCategories, startTextSearch, textSearchPage: async (queryId, options) => presentSearchPage(await run('textSearchPage', queryId, options)), textSearchStats: () => run('textSearchStats'),
-    startMapSearch, mapSearchPage: async (queryId, options) => presentSearchPage(await run('mapSearchPage', queryId, options)), mapSearchStats: () => run('mapSearchStats'),
+    startMapSearch, mapSearchPage: async (queryId, options) => presentMapSearchPage(await run('mapSearchPage', queryId, options)), mapSearchStats: () => run('mapSearchStats'),
     cancelSearch: scope => { searchListeners.delete(scope); return run('cancelSearch', scope, nextSearchVersion(scope)); }, children, browsePage, browseChildren, browseNode, browseParent, browseLocation, browseEntryId, normalizeBrowseState, adminChildren, get navigationRoot() { return navigationRoot; }, navigationChildren, navigationPath, ancestorPaths, district,
     availability: code => { const spec=[...(index?.views || []),...(index?.regions || [])].find(row=>row.code===String(code)); return {available:spec?.available !== false,packageId:spec?.packageId || index?.regionPackageIds?.[String(code)]}; },
     get: getEntity, related, relatedDisplay, relatedPage, relatedDisplayRevision:rankingRevision, rankingRevision, setPlaceRankSource(source){rankSource=source;rankSourceVersion=null;}, setPersonalPlaces, personalIds,

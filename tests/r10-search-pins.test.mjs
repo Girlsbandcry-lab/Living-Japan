@@ -9,7 +9,7 @@ import {createMapSearchSession} from '../src/map-search-session.js';
 const row = (number,x,y) => ({entity:{id:'store-'+number},number,x,y});
 const layout = (rows,selected,hovered) => layoutSearchPins(rows,390,360,selected,hovered);
 
-test('all page numbers share an actual drawn baseline and use the copper and indigo palettes', () => {
+test('all page numbers share an actual drawn baseline and use the indigo and vermilion palettes', () => {
   const texts=[], measurements=[];
   const ctx = new Proxy({
     measureText(text){measurements.push({text,font:this.font});return {actualBoundingBoxAscent:9,actualBoundingBoxDescent:1};},
@@ -23,7 +23,7 @@ test('all page numbers share an actual drawn baseline and use the copper and ind
   assert.deepEqual(measurements.map(v=>v.text),['8']);
   assert.deepEqual([...new Set(texts.map(v=>v.y-142.5))],[4]);
   assert.ok(texts[0].font.includes('11.8px') && texts.at(-1).font.includes('10.8px'));
-  for (const [theme,colors] of Object.entries({day:['#9B4B22','#234B82','#FBF9F4'],night:['#D4713B','#4A8FE7','#0B1421']})) {
+  for (const [theme,colors] of Object.entries({day:['#234B82','#C84B31','#FBF9F4'],night:['#3B78C8','#E05A3F','#0B1421']})) {
     const p=mapPalette(theme); assert.deepEqual([p.searchPin,p.searchPinActive,p.searchPinRim],colors);assert.equal(p.searchPinText,'#FFFFFF');
   }
 });

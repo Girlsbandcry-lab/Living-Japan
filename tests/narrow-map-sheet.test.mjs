@@ -46,7 +46,10 @@ test('手机与竖窗分开记卡片收展，临时打开浮层不会写入手�
   const bridge={store:{update:async fn=>fn(data)}};
   const scope={local,ui,bridge,renderSelection(){}},set=method('setDockCollapsed',scope),get=method('dockCollapsed',scope);
   set(true);ui.layout='mobile';assert.equal(get(),false);set(false);
-  local.fullRelatedOpen=true;assert.equal(get(),true);local.fullRelatedOpen=false;assert.equal(get(),false);
+  local.fullRelatedOpen=true;assert.equal(get(),false);
+  local.dockYielded=true;assert.equal(get(),true);
+  assert.equal(data.livingJapanUIPreferences.fullMapDock.mobile.collapsed,false);
+  local.dockYielded=false;assert.equal(get(),false);local.fullRelatedOpen=false;assert.equal(get(),false);
   assert.equal(data.livingJapanUIPreferences.fullMapDock.portrait.collapsed,true);
   assert.equal(data.livingJapanUIPreferences.fullMapDock.mobile.collapsed,false);
   assert.equal(data.livingJapanUIPreferences.note,'other');

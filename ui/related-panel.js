@@ -16,7 +16,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
       let result, ownChildren = false;
       if (current.owner) result = await catalog.browsePage(current.owner.id, options);
       // LJ-MAP-DIRECT-CHILDREN: read the selected ID even when its map marker has no directory metadata.
-      else if (preferOwnChildren && !current.peers) {
+      else if (current.showChildren || (preferOwnChildren && !current.peers)) {
         const children = await catalog.browsePage(catalog.browseEntryId?.(subject) || subject.id, options);
         if (ticket !== sequence) return;
         hasOwnChildren = children.total > 0;
@@ -60,8 +60,10 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     if (changed || !view) { page = null; subjectDirectory = null; stack = []; view = blank(); hasOwnChildren = false; }
     if (entity) void load();
   }
-  function showOwnChildren() {
-    if (hasOwnChildren && (view.owner || view.peers)) void load(blank(), []);
+  function showOwnChildren(fromSearch = false) {
+    if ((fromSearch && !preferOwnChildren) || (hasOwnChildren && (view.owner || view.peers))) {
+      void load({...blank(), showChildren:true}, []);
+    }
   }
   function button(action, text, id = '', label = '') {
     const accessible = label ? ` aria-label="${escape(label)}" title="${escape(label)}"` : '';
@@ -140,7 +142,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     if (action === 'retry') {
       await load();
     } else if (action === 'peers' || action === 'own') {
-      await load({ ...blank(), peers: action === 'peers', scroll: scrollOffsets(node).start }, []);
+      await load({ ...blank(), peers: action === 'peers', showChildren: action === 'own', scroll: scrollOffsets(node).start }, []);
     } else if (action === 'children' && row) {
       const { current, start } = scrollOffsets(node);
       const previous = { ...view, scroll: current };
