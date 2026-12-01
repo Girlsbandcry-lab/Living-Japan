@@ -86,7 +86,7 @@ body:not([data-layout=desktop]) .lj-place-editor footer{padding-bottom:max(6px,e
 .lj-picker-copy span{font-size:11.5px;color:var(--muted)}
 .lj-picker-copy b{color:var(--ok);font-variant-numeric:tabular-nums}
 .lj-picker-btns{display:flex;align-items:center;gap:6px;flex:none}
-.lj-position-picking #mapCompact7,.lj-position-picking #ljMapRouteTools,.lj-position-picking .lj-route-idle-strip,.lj-position-picking #placeDock,.lj-position-picking .full-route,.lj-position-picking [data-map-mode=schem]{display:none!important}
+.lj-position-picking #mapCompact7,.lj-position-picking #ljMapRouteTools,.lj-position-picking .lj-route-idle-strip,.lj-position-picking #placeDock,.lj-position-picking #fullMapRelated,.lj-position-picking #mapFullRelated7,.lj-position-picking .full-route,.lj-position-picking [data-map-mode=schem]{display:none!important}
 
 .lj-place-hidden{font-size:var(--lj-action-font,12.5px)}.lj-place-hidden.is-hidden{color:var(--muted)}
 .lj-place-field-state{display:inline-flex;align-items:center;gap:4px;color:var(--warn);font-size:11px;white-space:nowrap}

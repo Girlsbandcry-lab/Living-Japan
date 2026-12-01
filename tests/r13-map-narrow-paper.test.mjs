@@ -48,6 +48,6 @@ test('地图浮层使用日夜同一份半透纸底，目录只让地点列表�
   assert.match(css,/--lj-map-paper:rgba\(251,249,244,\.88\)/);
   assert.match(css,/--lj-map-paper:rgba\(16,29,44,\.88\)/);
   assert.match(css,/#mapFeed,#placeDock,#mapCompact7,#mapFullSearch7,#ljMapRouteTools/);
-  assert.match(css,/#dockToggle\[aria-expanded="true"\]\) \.lj-related-page-list\{\s*flex:[^}]*overflow-y:auto!important/);
+  assert.match(css,/:is\(#fullMapRelated,#mapFullRelated7\) \.lj-related-page-list\{\s*flex:[^}]*overflow-y:auto!important/);
   assert.match(css,/\.lj-reader-overlay,\.text-map-overlay,\.lj-place-editor,\.lj-dialog\)\s*\{\s*background: var\(--panel\) !important/);
 });

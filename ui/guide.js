@@ -6,7 +6,7 @@ const regionEntry = '#loc10List,#regionList';
 const modeEntry = ['[data-mode-switch="author"]','[data-mode-cycle]'];
 const modeHint = '请从顶栏点「作者」，或在「设置 → 常用设置 → 界面模式」切换到作者模式。';
 const selectedRegion = { fallbackTarget:regionEntry, missingHint:'在地区清单选中一个地点，查看它的详情和可用操作。' };
-const selectedMap = { retainPages:['map','fullmap'], fallbackTarget:'[data-map-query]', missingHint:'先在地图或搜索结果中选中地点。全地图如已收起地点目录，请点「展开目录」。' };
+const selectedMap = { retainPages:['map','fullmap'], fallbackTarget:'[data-map-query]', missingHint:'先在地图或搜索结果中选中地点。大地图若只显示一行地点名，可先展开地点卡。' };
 const exclusive = { authorOnly:true, fallbackTarget:['[data-exclusive-action="edit"]','[data-exclusive-action="create"]',regionEntry], missingHint:'在地区页选中地点，在详情的「专属词条」中点「编辑」或「＋新增专属词条」。只有支持该功能的点位会显示可操作的入口。' };
 const editing = tab => ({ authorOnly:true, open:'place:'+tab, fallbackTarget:editorEntry, missingHint:'先选中一个可编辑的地点。从详情进编辑，或使用「＋新增」打开空白草稿。已有草稿会保留。' });
 const reading = {open:'reader',fallbackTarget:['[data-material-action="read"]','[data-material-read]','.lj-material-search input'],missingHint:'先选一个实际词条并打开正文；无内容也能查看。没有适合的条目可略过，不必建立教学资料。'};
@@ -111,9 +111,9 @@ const groups = {
       "想收藏这处地点或查它的正文、上级和专属词条，从地图去地区。",
       "两种叫法都通往当前地点的地区详情。用户模式集中看资料，作者模式还会显示编辑入口。只是切到地区页的时候不会替你收藏、隐藏或保存。",
       selectedMap),
-    step('map',['[data-lj-map="details"]','#dockToggle'],"展开目录／收起目录",
-      "想看当前地点更多资料就展开，想留出更多地图空间就收起。",
-      "只改变地图上的地点卡片。展开可继续看相关地点、下级对象和可用操作。比如展开商场后进「下级」找店，地图不用先改成超精细。",
+    step('map',['#placeDock [data-lj-map="details"]','#mapCompact7 [data-lj-map="details"]','[data-lj-map="close-related"]'],"打开与关闭地点目录",
+      "在大地图选中商场后，点「下属」看店铺；点目录右上角的「×」收起清单。",
+      "横版目录在地图左下角。竖窗或手机打开目录时，地点卡会收成一行。点有下属的楼宇可继续往里找，点到具体店铺就能查看地点卡。",
       selectedMap),
     step('map','[data-map-mode],[data-lj-map="zoom-in"]',"地图呈现和视野",
       "想多看一些点名，换地图层级；想看清某个街区，用加号放大。",
@@ -154,12 +154,12 @@ const groups = {
       "它收起搜索结果以及本页搜索地图点，刚选中的地点继续留着。已经设好的路线也可以继续使用。",
       {...selectedMap,missingHint:'先输入地图搜索词；结果区才会显示退出。'}),
     step('map',["[data-related-action=\"peers\"]","[data-related-action=\"own\"]",".lj-related-toolbar"],"关联地点 · 看同级／看下属",
-      "想找同一商场的别家店或当前地点里面的设施，展开地图地点卡片。",
+      "在普通地图看地点卡下方的名单，在大地图点地点卡上的「同级」或「下属」。",
       "同级是同一个上级下面并排的地点，例如商场里两家店；下属是当前地点包含的点，例如站里的出入口。有两种清单时可切换；多时每 24 处一页。",
       {...selectedMap,missingHint:'先选地图地点，再展开地点目录；有对应地点时才显示列表和切换键。'}),
     step('map',["[data-related-action=\"children\"]","[data-related-action=\"back\"]",".lj-related-page-list [data-related-action=\"choose\"]"],"关联地点 · 下级、返回与＋追加",
       "想深入某家设施，点该行「下级」；只想带走地名，可点「＋追加」。",
-      "下级显示这家设施里面的清单，返回可接着看先前列表；点名称可选中这一处。追加把地名留在聊天输入框，确认后由你发送。",
+      "点「返回」回到上一层。大地图目录里，点楼名可继续查看楼里的店，点单店名称会选中它。点「＋追加」把名称放入聊天框，目录会留在原处。",
       {...selectedMap,missingHint:'先选中地图地点并展开关联地点。只在确有下属的条目显示下级入口。'}),
     step('map',"[data-lj-map=\"edit-rail-lines\"]","路线栏 · 电车线",
       "要修改电车的站点和坐车分钟数，在作者模式的路线栏点「电车线」。",

@@ -2,7 +2,7 @@ import {listHeading} from './place-heading.js';
 const size = 24;
 
 export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, mapListName, mapListType, placeMarks, marksRevision, selectOnChildren = false, escape, redraw, onError, preferOwnChildren = false }) {
-  let subject, revision, view, page, sequence = 0, stack = [], pending = false, initialFailure = false, hasOwnChildren = false;
+  let subject, revision, view, page, subjectDirectory, sequence = 0, stack = [], pending = false, initialFailure = false, hasOwnChildren = false;
   const blank = () => ({ offset: 0, owner: null, scroll: 0 });
   async function load(current = view, nextStack = stack) {
     const ticket = ++sequence;
@@ -35,6 +35,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
       view = current;
       stack = nextStack;
       page = { ...result, ownChildren };
+      if (!current.owner && !current.peers) subjectDirectory = {total:result.total, own:ownChildren};
       pending = false;
       initialFailure = false;
       redraw();
@@ -53,7 +54,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     if ((entity?.id || null) === (subject?.id || null) && version === revision) return;
     const changed = entity?.id !== subject?.id;
     subject = entity; revision = version; initialFailure = false; ++sequence;
-    if (changed || !view) { page = null; stack = []; view = blank(); hasOwnChildren = false; }
+    if (changed || !view) { page = null; subjectDirectory = null; stack = []; view = blank(); hasOwnChildren = false; }
     if (entity) void load();
   }
   function showOwnChildren() {
@@ -89,7 +90,8 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     return head + `<div class="lj-related-page-list" role="list" aria-label="${escape(title)}">${rows}</div>`;
   }
   function scrollArea(list) {
-    if (list?.scrollHeight > list.clientHeight) {
+    if (!list) return null;
+    if (list.scrollHeight > list.clientHeight) {
       const overflow = list.ownerDocument.defaultView.getComputedStyle(list).overflowY;
       if (overflow === 'auto' || overflow === 'scroll') return list;
     }
@@ -109,12 +111,14 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     const start = current + (host.getBoundingClientRect().top - bounds.top) / scale - area.clientTop;
     return { current, start: Math.max(0, Math.min(current, start)) };
   }
-  async function act(node, choose, append) {
-    const id = node.dataset.relatedId, action = node.dataset.relatedAction;
+  async function act(node, choose, append, {drillContainers = false} = {}) {
+    const id = node.dataset.relatedId;
+    let action = node.dataset.relatedAction;
     const row = page?.items.find(item => item.id === id);
+    if (drillContainers && action === 'choose' && row?.hasChildren) action = 'children';
     if (action === 'choose' && row) return choose(row);
     if (action === 'append' && row) return append(row);
-    if (action === 'children' && row && selectOnChildren) return choose(row);
+    if (action === 'children' && row && selectOnChildren && !drillContainers) return choose(row);
     if (pending) return;
     if (action === 'retry') {
       await load();
@@ -129,6 +133,10 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     } else if (action === 'prev' || action === 'next') {
       await load({ ...view, offset: view.offset + (action === 'prev' ? -size : size), scroll: scrollOffsets(node).start });
     }
+  }
+  function directory(opened = false) {
+    if (!opened || !page) return subjectDirectory;
+    return {total:page.total, own:Boolean(view.owner || page.ownChildren)};
   }
   const rendered = new WeakMap();
   let sidebarResize;
@@ -161,6 +169,6 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     fitSidebar(host, list);
     if (list) scrollArea(list).scrollTop = scroll || 0;
   }
-  return { select, render, act, showOwnChildren, hasOwnChildren: () => hasOwnChildren,
+  return { select, render, act, showOwnChildren, directory, hasOwnChildren: () => hasOwnChildren,
     destroy() { ++sequence; subject = null; sidebarResize?.disconnect(); } };
 }

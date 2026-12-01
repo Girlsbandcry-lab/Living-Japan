@@ -80,9 +80,7 @@ body[data-layout] .lj-search-number > .lj-place-medal {
   transform: translate(-50%, -50%);
 }
 body[data-layout] .lj-search-copy .lj-search-location { margin-inline-start:6px; font:inherit }
-body[data-layout] :is(.side7 .eyebrow7,#mapCompact7 .lj-full-path,#mainPlaceKind,#dockPlaceMeta),
-body[data-layout] .lj-compact-search-row .search-result-name .lj-search-copy>.lj-place-summary,
-body[data-layout] .map-search-name7 .lj-search-copy>.lj-place-summary {
+body[data-layout] :is(.side7 .eyebrow7,#mapCompact7 .lj-full-path,#mainPlaceKind,#dockPlaceMeta) {
   white-space:normal!important; overflow:visible!important; text-overflow:clip!important;
   -webkit-line-clamp:unset!important;line-clamp:unset!important;
 }
@@ -94,13 +92,8 @@ body[data-layout] .lj-place-heading>.lj-place-label {
   overflow-wrap: anywhere;
 }
 body[data-layout] .lj-row-head.lj-place-heading,
-body[data-layout] .lj-search-copy:has(>.lj-place-heading),
-body[data-layout] .lj-compact-search-row .search-result-name .lj-search-copy:has(>.lj-place-heading),
-body[data-layout] .lj-search-copy>.lj-place-heading,
-body[data-layout] .lj-compact-search-row .search-result-name b.lj-place-heading,
 body[data-layout] .lj-related-open .lj-related-titleline.lj-place-heading,
-body[data-layout] :is(#mainPlaceName,.place7h,#mapCompact7 .map-compact-title strong).lj-place-heading,
-body[data-layout] #placeDock[data-collapsed] #dockPlaceName.lj-place-heading {
+body[data-layout] :is(#mainPlaceName,.place7h,#mapCompact7 .map-compact-title strong).lj-place-heading {
   display: block !important;
   height: auto !important;
   white-space: normal !important;
@@ -111,7 +104,27 @@ body[data-layout] #placeDock[data-collapsed] #dockPlaceName.lj-place-heading {
   -webkit-mask-image: none !important;
   mask-image: none !important;
 }
+body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock #dockPlaceName.lj-place-heading{
+  display:-webkit-box!important;-webkit-line-clamp:2!important;-webkit-box-orient:vertical;overflow:hidden!important;
+}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] #dockPlaceName.lj-place-heading,
+body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] #dockPlaceName .lj-place-label{
+  display:block!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:clip!important;
+}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] #dockPlaceName{
+  mask-image:var(--lj-fade-x)!important;-webkit-mask-image:var(--lj-fade-x)!important;
+}
 body[data-layout] .lj-row-head.lj-place-heading>.lj-row-badge { margin-inline-start: 4px }
-body[data-layout] .lj-compact-search-row .search-result-name b.lj-place-heading {
-  line-height: 1.52 !important;
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-map-search-results .lj-search-copy>:is(b.lj-place-heading,.lj-place-summary) {
+  display:block!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:clip!important;
+  mask-image:var(--lj-fade-x)!important;
+  -webkit-mask-image:var(--lj-fade-x)!important;
+}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-search-copy .lj-place-summary>:is(.lj-place-chip,.lj-search-location){
+  display:inline!important;
+  white-space:nowrap!important;
+  overflow-wrap:normal;
 }
