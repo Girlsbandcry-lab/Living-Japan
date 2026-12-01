@@ -14,7 +14,7 @@ import { isPlaceNumber } from '../src/place-numbers.js';
 import { placeIdentityInfo } from '../src/place-metadata.js';
 import { defaultMaterialRegion, inferClimateRegion, materialCategoryNodeId } from '../src/material-library.js';
 import { renderPlaceExclusiveSection, handlePlaceExclusiveAction, listPlaceExclusiveEntries, exclusiveBodyChars } from '../src/place-exclusive-entries.js';
-import {readingData} from '../src/reading-data.js';
+import {placeProsePill} from './place-prose-pill.js';
 import { categoryBranchState } from './materials.js';
 import { createBulkPlaceMaterial } from './bulk-place-material.js';
 import { interfaceMode } from './interface-mode.js';
@@ -47,6 +47,8 @@ export function mountBrowser(ui) {
   let request = 0, locateRequest = 0, treeRequest = 0, modifiedPackages = new Set(), completedSearch = null, initialization;
   let detailVariantKey = '', detailCompareOriginal = false, lastDetailEntityId = null;
 
+  // LJ-REGION-TREE-COLLAPSE: each layout's header follows the tree it controls.
+  const collapseTreeButton = $('[data-action="browse-collapse-tree"]');
   const clearSearchButton = search.parentElement.querySelector('[data-action="browse-input-clear"]');
   function syncInputClear() { clearSearchButton.hidden = !(search.value || query || categoryId || history.hasReturn()); }
   if (categoryStrip) new ResizeObserver(() => updateCategoryOverflow(categoryStrip)).observe(categoryStrip);
@@ -256,7 +258,12 @@ export function mountBrowser(ui) {
       return html;
     };
     const html = await walk(top, [], 0);
-    if (valid()) { tree.innerHTML = html; remember(); }
+    if (valid()) {
+      tree.innerHTML = html;
+      collapseTreeButton.disabled = !expanded.size;
+      collapseTreeButton.hidden = desktop && !expanded.size;
+      remember();
+    }
   }
 
   function crumbLink(name, attributes, isCurrent = false) {
@@ -281,7 +288,6 @@ export function mountBrowser(ui) {
     const capsule = history.hasReturn() ? '<span class="lj-search-return-capsule"><button type="button" data-action="browse-search-back">← 搜索</button><button type="button" data-action="browse-search-clear" title="结束搜索并留在当前目录" aria-label="结束搜索">×</button></span>' : '';
     const html = parts.join('<span class="lj-crumb-sep" aria-hidden="true">›</span>');
     if (desktop) {
-      $('#loc10AdminHead').innerHTML = `<b>行政结构</b><span class="lj-admin-head-sub"><small>至行政区止</small>${expanded.size > 0 ? '<button type="button" class="lj-button lj-mini-act" data-action="browse-collapse-tree" title="一键收起左侧全部展开的行政层级">收起全部</button>' : ''}</span>`;
       $('#loc10ListHead').innerHTML = `${capsule}<div class="lj-crumb-strip">${html}</div><span class="lj-region-head-tools" data-region-head-tools></span>`;
     } else {
       const mainCrumb = $('#regionCrumb'), drawerCrumb = $('#regionDrawerCrumb');
@@ -445,12 +451,11 @@ export function mountBrowser(ui) {
     const shownBody = (detailCompareOriginal && hasDiffOrig) ? origBody : savedBody;
     const charLen = shownBody.trim().length;
 
-    const pkg = activeVar && readingData(ui.engine.data).packages.get(activeVar.packageId);
-    return {variants, activeVar, overrideRec, hasDiffOrig, shownBody, charLen, savedChars: savedBody.trim().length, source: pkg?.sharedBodyRef || pkg?.authorBodyRef ? '收稿' : '内置'};
+    return {variants, activeVar, overrideRec, hasDiffOrig, shownBody, charLen, savedChars: savedBody.trim().length};
   }
 
   function inlineProseCardMarkup(e, isAdminNode, simple, prose) {
-    const {variants, activeVar, overrideRec, hasDiffOrig, shownBody, charLen, source} = prose;
+    const {variants, activeVar, overrideRec, hasDiffOrig, shownBody, charLen} = prose;
     if (isAdminNode && simple && !charLen) return '';
 
     const variantSelect = variants.length > 1
@@ -467,13 +472,9 @@ export function mountBrowser(ui) {
       ? `<button type="button" class="lj-button lj-mini-act" data-action="browse-new" data-id="${esc(e.id)}" title="为本地点增加一份额外独立正文空位">＋空位</button>`
       : '';
 
-    const statusPill = detailCompareOriginal && hasDiffOrig
-      ? `<span class="lj-inline-char-pill is-orig">${source}原文 · ${charLen}字</span>`
-      : overrideRec
-        ? `<span class="lj-inline-char-pill is-draft">修改稿 · ${charLen}字</span>`
-        : charLen
-          ? `<span class="lj-inline-char-pill">${source} · ${charLen}字</span>`
-          : '<span class="lj-inline-char-pill is-empty">0 字</span>';
+    const statusPill = placeProsePill(ui.engine.data, activeVar?.packageId, shownBody, {
+      draft: Boolean(overrideRec), original: detailCompareOriginal && hasDiffOrig,
+    });
 
     const bodyHTML = charLen
       ? `<div class="lj-inline-prose-body" tabindex="0">${esc(shownBody)}</div>`
@@ -501,11 +502,8 @@ export function mountBrowser(ui) {
   function detail(e, trails) {
     const isAdminNode = e?.isAdministrative || e?.type === '行政区' || Boolean(e?.browseOnly);
     const selectedPath = [...(trails[0] || []).map(node => node.id), e.id];
-    const childCount = Number(e.childCount || 0);
-    const childLabel = `下级${childCount > 0 ? ` ${childCount}` : ''} ›`;
-    const drillBtn = e.hasChildren
-      ? `<button type="button" class="lj-button lj-drill-down-btn" data-enter="${esc(e.id)}" ${pathAttribute(selectedPath)} title="进入本地点下级层级">${esc(childLabel)}</button>`
-      : '';
+    const childCount = e.childCount > 0 ? e.childCount : (e.hasChildren ? null : 0);
+    const drillBtn = renderDrillButton(childCount, `data-enter="${esc(e.id)}" ${pathAttribute(selectedPath)}`);
     const links = detailPathMarkup(trails), location = links ? `<nav class="lj-detail-path" aria-label="上级路径">${links}</nav>` : '';
     const heading = (ledger = '') => desktop ? '' : `<div class="lj-mobile-detail-head"><h3>${esc(e.name || e.label)}</h3><span class="lj-cat-tag">${esc(e.displayType || e.type || '地区')}</span>${ledger ? '<div class="lj-detail-ledger-strip">' + ledger + '</div>' : ''}</div>`;
 
@@ -703,6 +701,12 @@ export function mountBrowser(ui) {
         offset = 0; restoreScroll = 0; await render(); return;
       }
       const context = n.dataset.path ? JSON.parse(n.dataset.path) : pathIds;
+      if (n.dataset.action === 'browse-collapse-tree') {
+        expanded.clear();
+        treeOffsets.clear();
+        await renderTree();
+        return;
+      }
       if (n.dataset.expand) { const id = n.dataset.expand; if (expanded.has(id)) expanded.delete(id); else expanded.add(id); await renderTree(); }
       else if (n.dataset.treeNext || n.dataset.treePrev) { const key = JSON.stringify(context); treeOffsets.set(key, Math.max(0, (treeOffsets.get(key) || 0) + (n.dataset.treeNext ? 64 : -64))); await renderTree(); }
       else if (n.dataset.treeEnter) {
@@ -746,7 +750,6 @@ export function mountBrowser(ui) {
           if (selectedId === e.id) await showSelectedDetail(request, pathIds);
           return;
         }
-        if (action === 'browse-collapse-tree') { expanded.clear(); treeOffsets.clear(); await renderTree(); await crumbs(request); return; }
         if (action === 'browse-sync-map' && ui.state.selected) { await locate(ui.state.selected); return; }
         if (action === 'browse-clear-modified' && modified) { modified.checked = false; offset = 0; restoreScroll = 0; treeOffsets.clear(); await render(); return; }
         if (action === 'browse-add') await ui.placeEditor.open(null, { isNew: true, parentId: current === top ? null : current });

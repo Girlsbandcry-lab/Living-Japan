@@ -1,4 +1,5 @@
 import { esc } from './dom.js';
+import { drillButtonInnerHTML, renderDrillButton } from './drill-button.js';
 import { BUILTIN_MATERIAL_CATEGORIES, MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
 import { VENUE_MATERIAL_CATEGORIES } from '../src/venue-material-catalog.js';
 import { normalizeMaterialLibrary, regionPath } from '../src/material-library.js';
@@ -10,8 +11,27 @@ export {materialPreviewVersions} from './material-preview.js';
 const bindingRoles = new Map(VENUE_MATERIAL_CATEGORIES.map(row => [row.id, row.nodeRole]));
 const outdoorTypeFamilies = new Set(['ex.living-belt', 'ex.commercial-street', 'ex.nightlife-alley', 'ex.center-work', 'ex.residential-district', 'ex.historic-sando', 'ex.parks-gardens', 'ex.streets-bridges', 'ex.waterfront-coast', 'ex.mountains-rural', 'ex.residential', 'ex.commercial', 'ex.nightlife', 'ex.center', 'ex.historic', 'ex.industry', 'ex.open-space', 'ex.streets', 'ex.rural', 'ex.waterfront']);
 const outdoorTypeIds = new Set(BUILTIN_MATERIAL_CATEGORIES.filter(row => row.layer === 'EX' && outdoorTypeFamilies.has(row.id.split('.').slice(0, 2).join('.'))).map(row => row.id));
-const typeHint = '场所与风貌类型通稿；手动勾选后仅对本地点挂接，与点位自身分类字段独立。';
+const typeHint = '给这个地点添加相关词条。地点类型可在「点位资料」中更改。';
+export const materialTypeLabel = '场所类型与街区风貌';
 const layers = Object.entries(MATERIAL_LAYER_LABELS);
+
+// LJ-MATERIAL-PICKER-LABELS: both pickers describe the same categories and direct entries.
+export function materialPickerHome(button, typeHint, rememberFocus = false) {
+  const cue = `<span class="lj-layer-drill-cue" aria-hidden="true">${drillButtonInnerHTML(null)}</span>`;
+  const entry = (action, name, id) => {
+    const attrs = id ? `data-layer="${esc(id)}"` : '';
+    const focus = rememberFocus ? ` data-pm-focus="${id ? 'layer:' + esc(id) : 'types'}"` : '';
+    return button(action, `<span>${esc(name)}</span>${cue}`, attrs + focus);
+  };
+  return `<p class="lj-place-note">可以按分类找，也可以搜索。分类和单条词条都能勾选。</p><div class="lj-material-layer-grid">${layers.map(([id, name]) => entry('layer', name, id)).join('')}</div><div class="lj-material-type-entry">${entry('types', materialTypeLabel)}<p class="lj-place-note">${esc(typeHint)}</p></div>`;
+}
+
+export function materialContentLabels(info) {
+  if (!info) return '';
+  const own = info.ownHasProse ? '<span class="lj-pm-meta-pill is-own">本篇有正文</span>' : '';
+  const entries = info.subCount ? `<span class="lj-pm-meta-pill is-sub">本分类下有 ${info.subCount} 条词条</span>` : '';
+  return own + entries;
+}
 const groupOf = (category, isolatedBoard) => {
   const role = category.nodeRole || (!isolatedBoard && bindingRoles.get(category.id));
   return (role ? role === 'place_type' : !isolatedBoard && outdoorTypeIds.has(category.id)) ? 'types' : 'ordinary';
@@ -190,55 +210,45 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
     return `<div class="lj-climate-region-bar"><label for="lj-place-climate-region">适用地域（即时保存）</label><select id="lj-place-climate-region" data-pm-climate-region ${locked ? 'disabled' : ''}><option value="" ${activeId ? '' : 'selected'}>自动推断／待确认</option>${options}</select></div>`;
   }
 
-  function contentMetaBadges(info) {
-    if (!info) return '';
-    const pills = [];
-    if (info.ownHasProse) pills.push('<span class="lj-pm-meta-pill is-own">本篇有稿</span>');
-    if (info.subCount > 0) pills.push(`<span class="lj-pm-meta-pill is-sub">片段×${info.subCount}</span>`);
-    return pills.join('');
-  }
-
   // Flat single-row inline actions: [预览] [去词条 ↗] [暂停/启用] [×移除]
   function linkedMarkup(draft, locked, restoreControl) {
     const model = index(), contentStats = summarizeCategoryContent(ui.engine);
     const pausedCount = draft.bindings.filter(row => row.enabled === false).length;
     return `${climateRegionBar(draft, locked)}` +
-      `<div class="lj-material-toolbar"><div><strong>已挂接公共词条</strong><span class="lj-material-count">${draft.bindings.length} 条${pausedCount ? ` · ${pausedCount} 暂停` : ''}</span></div>${locked ? '' : button('add', '＋添加词条', 'class="primary" data-pm-focus="add"')}</div>` +
-      `<div class="lj-material-explanation"><p class="lj-place-note">暂停仅对本地点停用，不影响其他点位与公共词条库。</p>${restoreControl}</div>` +
+      `<div class="lj-material-toolbar"><div><strong>已添加的词条</strong><span class="lj-material-count">${draft.bindings.length} 条${pausedCount ? ` · ${pausedCount} 暂停` : ''}</span></div>${locked ? '' : button('add', '＋添加词条', 'class="primary" data-pm-focus="add"')}</div>` +
+      `<div class="lj-material-explanation"><p class="lj-place-note">暂停后，这个地点会暂时停用该词条。</p>${restoreControl}</div>` +
       `${draft.bindings.length ? `<div class="lj-material-list">${draft.bindings.map(binding => {
         const row = model.byId.get(binding.categoryId), id = esc(binding.categoryId), paused = binding.enabled === false;
-        const cBadges = contentMetaBadges(contentStats.get(binding.categoryId));
-        return `<div class="lj-material-linked${paused ? ' is-paused' : ''}"><div class="lj-material-linked-main"><div class="lj-material-identity"><div class="lj-material-title-row"><i class="lj-material-dot${paused ? ' is-paused' : ''}"></i><strong>${esc(row?.category.name || binding.categoryId)}</strong>${cBadges}<span class="lj-material-status${paused ? ' is-paused' : ''}">${paused ? '本地点暂停' : '启用中'}</span></div>${path(row)}</div><div class="lj-material-actions">${row ? button('preview', '预览', `data-id="${id}" data-pm-focus="view:${id}" title="在当前面板内预览正文"`) + button('jump-material', '去词条 <span aria-hidden="true">↗</span>', `data-id="${id}" class="lj-cross-jump-btn" title="跳转到「词条」页定位此分类（当前地点草稿自动保留）"`) : ''}${locked ? '' : button('toggle', paused ? '启用' : '暂停', `data-id="${id}" title="${paused ? '恢复在本地点使用' : '仅在本地点暂停'}"`) + button('remove', '×移除', `data-id="${id}" class="is-danger" title="解除本地点与此词条的挂接"`)}</div></div></div>`;
-      }).join('')}</div>` : `<div class="lj-material-empty"><strong>尚未挂接附加词条</strong><p>${locked ? '此点位的挂接保持内置。' : '点击右上角“＋添加词条”，支持按四层分类或实时搜索一次勾选多条（含点位大类通稿）。'}</p></div>`}`;
+        const cBadges = materialContentLabels(contentStats.get(binding.categoryId));
+        return `<div class="lj-material-linked${paused ? ' is-paused' : ''}"><div class="lj-material-linked-main"><div class="lj-material-identity"><div class="lj-material-title-row"><i class="lj-material-dot${paused ? ' is-paused' : ''}"></i><strong>${esc(row?.category.name || '已移除的词条')}</strong>${cBadges}<span class="lj-material-status${paused ? ' is-paused' : ''}">${paused ? '本地点暂停' : '启用中'}</span></div>${path(row)}</div><div class="lj-material-actions">${row ? button('preview', '预览', `data-id="${id}" data-pm-focus="view:${id}" title="在当前面板内预览正文"`) + button('jump-material', '去词条 <span aria-hidden="true">↗</span>', `data-id="${id}" class="lj-cross-jump-btn" title="跳转到「词条」页定位此分类（当前地点草稿自动保留）"`) : ''}${locked ? '' : button('toggle', paused ? '启用' : '暂停', `data-id="${id}" title="${paused ? '恢复在本地点使用' : '仅在本地点暂停'}"`) + button('remove', '×移除', `data-id="${id}" class="is-danger" title="从这个地点移除词条"`)}</div></div></div>`;
+      }).join('')}</div>` : `<div class="lj-material-empty"><strong>还没有附加词条</strong><p>${locked ? '内置地点的附加词条由资料包提供。' : '点「＋添加词条」，可以一次选多条。'}</p></div>`}`;
   }
 
   function candidateRow(row, draft, s, contentStats) {
     const binding = draft.bindings.find(item => item.categoryId === row.id), selected = s.pending.includes(row.id), id = esc(row.id);
-    const cBadges = contentMetaBadges(contentStats.get(row.id));
-    const drillBtn = row.children.length
-      ? button('children', `下级 ${row.children.length} <span aria-hidden="true">▾</span>`, `data-id="${id}" data-pm-focus="children:${id}" class="lj-drill-down-btn" aria-label="展开${esc(row.category.name)}的下级分类" title="进入下级子分类（共 ${row.children.length} 项）"`)
-      : '';
-    return `<div class="lj-material-candidate"><label class="lj-material-choice"><input type="checkbox" data-pm-choice="${id}" data-pm-focus="choice:${id}" ${selected || binding ? 'checked' : ''} ${binding ? 'disabled' : ''}><span><span class="lj-material-title-row"><strong>${esc(row.category.name)}</strong>${cBadges}${binding ? `<span class="lj-material-status ${binding.enabled === false ? 'is-paused' : ''}">${binding.enabled === false ? '已挂 · 暂停' : '已挂接'}</span>` : ''}</span>${path(row)}</span></label><div class="lj-material-actions">${button('preview', '预览', `data-id="${id}" data-pm-focus="view:${id}" title="在当前面板内预览正文与条件"`)}${button('jump-material', '去词条 <span aria-hidden="true">↗</span>', `data-id="${id}" class="lj-cross-jump-btn" title="跳转到「词条」页定位此分类（保留本地点草稿）"`)}${drillBtn}</div></div>`;
+    const cBadges = materialContentLabels(contentStats.get(row.id));
+    const drillBtn = renderDrillButton(row.children.length, `data-pm-action="children" data-id="${id}" data-pm-focus="children:${id}"`);
+    return `<div class="lj-material-candidate"><label class="lj-material-choice"><input type="checkbox" data-pm-choice="${id}" data-pm-focus="choice:${id}" ${selected || binding ? 'checked' : ''} ${binding ? 'disabled' : ''}><span><span class="lj-material-title-row"><strong>${esc(row.category.name)}</strong>${cBadges}${binding ? `<span class="lj-material-status ${binding.enabled === false ? 'is-paused' : ''}">${binding.enabled === false ? '已添加 · 暂停' : '已添加'}</span>` : ''}</span>${path(row)}</span></label><div class="lj-material-actions">${button('preview', '预览', `data-id="${id}" data-pm-focus="view:${id}" title="在当前面板内预览正文与条件"`)}${button('jump-material', '去词条 <span aria-hidden="true">↗</span>', `data-id="${id}" class="lj-cross-jump-btn" title="跳转到「词条」页定位此分类（保留本地点草稿）"`)}${drillBtn}</div></div>`;
   }
 
   function chooserResults(draft) {
     const s = state(), model = index(), contentStats = summarizeCategoryContent(ui.engine);
     const search = Boolean(s.query.trim()), root = s.list === 'browse' && !search && !s.layer && s.group === 'ordinary' && !s.parentId;
-    if (root) return `<p class="lj-place-note">按四大词条层下钻浏览，或上方直接搜索名称与路径；目录大类与末级词条均可勾选挂接。</p><div class="lj-material-layer-grid">${layers.map(([id, name]) => button('layer', `<span>${esc(name)}</span><span class="lj-layer-drill-cue">下级 ▾</span>`, `data-layer="${id}" data-pm-focus="layer:${id}"`)).join('')}</div><div class="lj-material-type-entry">${button('types', '<span>场所与风貌类型通稿（进阶）</span><span class="lj-layer-drill-cue">下级 ▾</span>', 'data-pm-focus="types"')}<p class="lj-place-note">${esc(typeHint)}</p></div>`;
+    if (root) return materialPickerHome(button, typeHint, true);
     const result = materialPickerPage(model, s, draft.bindings); s.page = result.page;
-    const parent = model.byId.get(s.parentId), location = parent?.pathText || (s.group === 'types' ? '场所与风貌类型通稿' : MATERIAL_LAYER_LABELS[s.layer]);
+    const parent = model.byId.get(s.parentId), location = parent?.pathText || (s.group === 'types' ? materialTypeLabel : MATERIAL_LAYER_LABELS[s.layer]);
     let lastGroup = null;
     const rows = result.rows.map(row => {
       let heading = '';
-      if (row.group !== lastGroup && (search || s.list === 'pending')) heading = `<div class="lj-place-binding-heading">${row.group === 'types' ? '场所与风貌类型通稿' : '常规资料词条'}</div>${row.group === 'types' ? hint() : ''}`;
+      if (row.group !== lastGroup && (search || s.list === 'pending')) heading = `<div class="lj-place-binding-heading">${row.group === 'types' ? materialTypeLabel : '主题词条'}</div>${row.group === 'types' ? hint() : ''}`;
       lastGroup = row.group; return heading + candidateRow(row, draft, s, contentStats);
     }).join('');
-    return `${!search && s.list === 'browse' ? `<div class="lj-material-location">${button('up', '‹ 上一级', 'data-pm-focus="up"')}<span>${esc(location)}</span></div>${s.group === 'types' ? hint() : ''}` : ''}<div class="lj-material-result-count">${s.list === 'pending' ? '本次待添加' : search ? '搜索结果' : '当前分类'} · ${result.total} 项</div>${rows || `<div class="lj-material-empty"><strong>${s.list === 'pending' ? '还没有待选词条' : search ? '没有匹配的词条' : '此分类暂无下级词条'}</strong>${s.list === 'pending' ? button('browse', '返回浏览') : search ? button('clear-search', '清空搜索') : ''}</div>`}${result.pageCount > 1 ? `<div class="lj-material-pagination">${button('previous', '上一页', `${result.page === 0 ? 'disabled' : ''}`)}<span>${result.page + 1} / ${result.pageCount}</span>${button('next', '下一页', `${result.page === result.pageCount - 1 ? 'disabled' : ''}`)}</div>` : ''}`;
+    return `${!search && s.list === 'browse' ? `<div class="lj-material-location">${button('up', '‹ 上一级', 'data-pm-focus="up"')}<span>${esc(location)}</span></div>${s.group === 'types' ? hint() : ''}` : ''}<div class="lj-material-result-count">${s.list === 'pending' ? '本次待添加' : search ? '搜索结果' : '当前分类'} · ${result.total} 项</div>${rows || `<div class="lj-material-empty"><strong>${s.list === 'pending' ? '还没有勾选词条' : search ? '没有匹配的词条' : '此分类暂无下级词条'}</strong>${s.list === 'pending' ? button('browse', '返回浏览') : search ? button('clear-search', '清空搜索') : ''}</div>`}${result.pageCount > 1 ? `<div class="lj-material-pagination">${button('previous', '上一页', `${result.page === 0 ? 'disabled' : ''}`)}<span>${result.page + 1} / ${result.pageCount}</span>${button('next', '下一页', `${result.page === result.pageCount - 1 ? 'disabled' : ''}`)}</div>` : ''}`;
   }
 
   function chooserMarkup(draft) {
     const s = state();
-    return `<div class="lj-material-picker-tools"><div class="lj-material-search"><label class="lj-sr-only" for="lj-place-material-query">搜索词条名称或分类</label><span>⌕</span><input id="lj-place-material-query" type="search" data-pm-query data-pm-focus="query" placeholder="实时搜索词条名称或分类路径…" value="${esc(s.query)}" autocomplete="off"></div><div class="lj-material-view-tabs" aria-label="选择范围">${button('browse', '分类浏览', `aria-pressed="${s.list === 'browse'}" data-pm-focus="browse"`)}${button('pending', `已勾选 (<span data-pm-pending-count>${s.pending.length}</span>)`, `aria-pressed="${s.list === 'pending'}" data-pm-focus="pending"`)}</div></div><div data-pm-results>${chooserResults(draft)}</div>`;
+    return `<div class="lj-material-picker-tools"><div class="lj-material-search"><label class="lj-sr-only" for="lj-place-material-query">搜索词条名称或分类</label><span>⌕</span><input id="lj-place-material-query" type="search" data-pm-query data-pm-focus="query" placeholder="搜索词条名称或分类…" value="${esc(s.query)}" autocomplete="off"></div><div class="lj-material-view-tabs" aria-label="选择范围">${button('browse', '分类浏览', `aria-pressed="${s.list === 'browse'}" data-pm-focus="browse"`)}${button('pending', `已勾选 (<span data-pm-pending-count>${s.pending.length}</span>)`, `aria-pressed="${s.list === 'pending'}" data-pm-focus="pending"`)}</div></div><div data-pm-results>${chooserResults(draft)}</div>`;
   }
 
   function previewMarkup(draft) {
@@ -250,10 +260,10 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
   function markup(draft, locked, restoreControl = '') {
     const s = placeMaterialsState(draft);
     const placeName = draft.values?.name || draft.snapshot?.values?.name || (draft.isNew ? '新地点' : draft.id);
-    if (s.view === 'choose') return { immersive: true, header: `${button('cancel-choice', '‹ 返回已挂列表', 'data-pm-focus="cancel-choice" class="lj-place-back"')}<strong>添加词条 · ${esc(placeName)}</strong>`, content: chooserMarkup(draft), footer: `<span role="status">已勾选 <b data-pm-pending-count>${s.pending.length}</b> 条</span>${button('cancel-choice', '取消')}${button('complete', `完成选择${s.pending.length ? ` (${s.pending.length})` : ''}`, `class="primary" data-pm-complete ${s.pending.length ? '' : 'disabled'}`)}` };
+    if (s.view === 'choose') return { immersive: true, header: `${button('cancel-choice', '‹ 返回附加词条', 'data-pm-focus="cancel-choice" class="lj-place-back"')}<strong>添加词条 · ${esc(placeName)}</strong>`, content: chooserMarkup(draft), footer: `<span role="status">已勾选 <b data-pm-pending-count>${s.pending.length}</b> 条</span>${button('cancel-choice', '取消')}${button('complete', `完成选择${s.pending.length ? ` (${s.pending.length})` : ''}`, `class="primary" data-pm-complete ${s.pending.length ? '' : 'disabled'}`)}` };
     if (s.view === 'preview') {
       const content = previewMarkup(draft), catName = index().byId.get(s.preview.categoryId)?.category.name || s.preview.categoryId;
-      return { immersive: true, header: `${button('back-preview', '‹ 返回', 'data-pm-focus="back-preview" class="lj-place-back"')}<strong>预览词条 · ${esc(catName)}</strong>`, content, footer: `<span>公共词条；「${esc(placeName)}」草稿已保留</span>` };
+      return { immersive: true, header: `${button('back-preview', '‹ 返回', 'data-pm-focus="back-preview" class="lj-place-back"')}<strong>预览词条 · ${esc(catName)}</strong>`, content, footer: `<span>已保留「${esc(placeName)}」的地点草稿</span>` };
     }
     return { immersive: false, content: linkedMarkup(draft, locked, restoreControl) };
   }

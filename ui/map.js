@@ -6,6 +6,7 @@ import {focusHeading,focusMetadata,searchNumber,searchMetadata,updateFocusFavori
 import { createMapRenderer } from '../src/map-renderer.js';
 import { createRelatedPanel } from './related-panel.js';
 import { createPlaceSummary } from './place-summary.js';
+import { mountMapIntroHover } from './map-intro-hover.js';
 import { ancestorLinks } from './ancestor-links.js';
 import { mountMapBottomSheet } from './map-bottom-sheet.js';
 import { mountMapSplitter } from './map-splitter.js';
@@ -846,7 +847,7 @@ export function mountMap(ui, initialState = ui.state) {
     const favorite = entity && isFavoritePlace(entity, effectiveFavoritePlaceIds(bridge.store.read().livingJapanSettings, ui.engine.data), ui.engine.data);
     const hasContent = Boolean(entity && bridge.placeReadingIndex?.hasIndependentContent?.(entity));
     if (desktop) {
-      updatePath($('.side7 .eyebrow7'), meta); $('.side7 .eyebrow7').hidden = false; $('.side7 .sub7').textContent = preview.text; $('.side7 .sub7').hidden = !preview.text.trim(); $('.side7 .sub7').title = '';
+      updatePath($('.side7 .eyebrow7'), meta); $('.side7 .eyebrow7').hidden = false; $('.side7 .sub7').textContent = preview.text; $('.side7 .sub7').hidden = !preview.text.trim();
       const compactCard = $('#mapCompact7');
       const expanded = !dockCollapsed();
       compactCard.dataset.collapsed = String(!expanded);
@@ -1844,6 +1845,7 @@ export function mountMap(ui, initialState = ui.state) {
   }
   let touchedPlace = null;
   const touchEvents = new AbortController();
+  mountMapIntroHover(document, () => current()?.displayType || current()?.type, touchEvents.signal);
   if (narrowRouteDetails) touchEvents.signal.addEventListener('abort', narrowRouteDetails.destroy, {once:true});
   function startTouch(event) {
     touchedPlace = null;

@@ -75,7 +75,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   const tabs = document.getElementById(desktop ? 'check11Tabs' : 'diagTabs');
   const main = document.getElementById(desktop ? 'check11Content' : 'diagResults');
   const report = desktop ? main : document.getElementById('diagReport');
-  if (!records || !summary || !tabs || !main) return { render() {}, onShow() {}, refreshPreviewOnReturn() {} };
+  if (!records || !summary || !tabs || !main) return { render() {}, onShow() {}, prepareTopNavResults() {}, refreshPreviewOnReturn() {} };
   const queryHost = desktop ? main : document.getElementById('diagFind');
   let recordKind = 'actual', tab = 'results', filter = 'all', query = '', previewing = false, composing = false;
   let visibleLimit = FIRST_ROWS, renderedRecord = null, expandedRawRecord = null;
@@ -351,9 +351,23 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     if (recordKind !== kind) filter = 'all';
     recordKind = kind;
   }
+  function resetResultsView(initialFilter) {
+    tab = 'results';
+    filter = initialFilter;
+    query = '';
+    visibleLimit = FIRST_ROWS;
+  }
+
+  // LJ-DIAG-TOPNAV-RESULTS: the ordinary entry shows included rows and keeps the full counts.
+  function prepareTopNavResults() {
+    if (recordKind === 'actual' && !readRecord('actual')) recordKind = 'preview';
+    resetResultsView('injected');
+  }
+
   function openResult(kind){
     ++recordRevision;
-    recordKind=kind;tab='results';filter='all';query='';
+    recordKind=kind;
+    resetResultsView('all');
     render();
   }
   function openCalendarTrial(record){
@@ -563,6 +577,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
 
   return {
     render,
+    prepareTopNavResults,
     openCalendarTrial,
     openChatPreview:()=>openResult('preview'),
     onShow,

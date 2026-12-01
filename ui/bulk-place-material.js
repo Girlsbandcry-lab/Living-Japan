@@ -1,15 +1,16 @@
 import { esc } from './dom.js';
+import { renderDrillButton } from './drill-button.js';
 import { placeBindingGroups } from '../src/place-identities.js';
 import { placeEditPermissions } from '../src/place-edits.js';
 import { capturePersonalPlace } from '../src/personal-place-data.js';
 import { isPlaceNumber } from '../src/place-numbers.js';
 import { categoryPath } from '../src/material-library.js';
 import { MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
-import { buildPlaceMaterialIndex, materialPickerPage, summarizeCategoryContent } from './place-materials.js';
+import { buildPlaceMaterialIndex, materialPickerPage, summarizeCategoryContent, materialContentLabels, materialPickerHome, materialTypeLabel } from './place-materials.js';
 import {loadMaterialPreview,renderMaterialPreview,previewClimateRegion} from './material-preview.js';
 import { interfaceMode } from './interface-mode.js';
 
-// LJ-BULK-PLACE-MATERIAL-V3: coverage-aware batch add/remove + clear drill-down (下级 N ▾) vs preview separation + neutral POI wording.
+// LJ-BULK-PLACE-MATERIAL-V3: review additions and removals per place before saving.
 const nameOf = row => row.name || row.originalName || row.label || row.id;
 const eligible = row => Boolean(row && isPlaceNumber(row.id) && !row.browseOnly && !row.isNavigation &&
   placeEditPermissions(row, row.userCreated).structure);
@@ -18,8 +19,7 @@ const control = (action, label, attrs = '') => {
   rest = rest.replace(/\bclass="([^"]*)"/g, (_, c) => { cls += ' ' + c; return ''; }).trim();
   return `<button type="button" class="${cls.trim()}" data-bulk-action="${action}"${rest ? ' ' + rest : ''}>${esc(label)}</button>`;
 };
-const layers = Object.entries(MATERIAL_LAYER_LABELS);
-const typeHint = '场所与风貌类型通稿；手动勾选后仅对所选点位批量挂接或解除。';
+const typeHint = '给所选地点添加或移除相关词条。地点类型可在「点位资料」中更改。';
 
 export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}={}) {
   const library = ui.engine.data.materialLibrary;
@@ -60,36 +60,29 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
     };
     const pathHTML = row => `<small class="lj-material-path">${esc(row?.pathText || '')}</small>`;
     const metaBadges = categoryId => {
-      const pills = [];
-      const info = contentStats.get(categoryId);
-      if (info?.ownHasProse) pills.push('<span class="lj-pm-meta-pill is-own">本篇有稿</span>');
-      if (info?.subCount > 0) pills.push(`<span class="lj-pm-meta-pill is-sub">片段×${info.subCount}</span>`);
+      const pills = [materialContentLabels(contentStats.get(categoryId))];
       const linkedCount = coverage.get(categoryId) || 0;
-      if (linkedCount > 0) pills.push(`<span class="lj-pm-meta-pill is-cov">已挂 ${linkedCount}/${places.length} 处</span>`);
+      if (linkedCount > 0) pills.push(`<span class="lj-pm-meta-pill is-cov">已添加 ${linkedCount}/${places.length} 处</span>`);
       return pills.join('');
     };
 
     function renderResults() {
       const search = Boolean(state.query.trim());
       const root = state.list === 'browse' && !search && !state.layer && state.group === 'ordinary' && !state.parentId;
-      if (root) {
-        return `<p class="lj-place-note">按四大词条层下钻浏览，或上方输入关键词实时检索；目录大类与末级词条均可勾选。</p><div class="lj-material-layer-grid">${layers.map(([id, name]) => btn('layer', `<span>${esc(name)}</span><span class="lj-layer-drill-cue">下级 ▾</span>`, `data-layer="${esc(id)}"`)).join('')}</div><div class="lj-material-type-entry">${btn('types', '<span>场所与风貌类型通稿（进阶）</span><span class="lj-layer-drill-cue">下级 ▾</span>')}<p class="lj-place-note">${esc(typeHint)}</p></div>`;
-      }
+      if (root) return materialPickerHome(btn, typeHint);
       const page = materialPickerPage(model, state, [], 40);
       state.page = page.page;
       const parent = model.byId.get(state.parentId);
-      const location = parent?.pathText || (state.group === 'types' ? '场所与风貌类型通稿' : MATERIAL_LAYER_LABELS[state.layer]);
+      const location = parent?.pathText || (state.group === 'types' ? materialTypeLabel : MATERIAL_LAYER_LABELS[state.layer]);
       let lastGroup = null;
       const rowsHTML = page.rows.map(row => {
         let heading = '';
         if (row.group !== lastGroup && (search || state.list === 'pending')) {
-          heading = `<div class="lj-place-binding-heading">${row.group === 'types' ? '场所与风貌类型通稿' : '常规资料词条'}</div>${row.group === 'types' ? `<p class="lj-place-binding-hint">${esc(typeHint)}</p>` : ''}`;
+          heading = `<div class="lj-place-binding-heading">${row.group === 'types' ? materialTypeLabel : '主题词条'}</div>${row.group === 'types' ? `<p class="lj-place-binding-hint">${esc(typeHint)}</p>` : ''}`;
         }
         lastGroup = row.group;
         const checked = state.pending.includes(row.id), id = esc(row.id);
-        const drillBtn = row.children.length
-          ? btn('children', `下级 ${row.children.length} <span aria-hidden="true">▾</span>`, `data-id="${id}" class="lj-button lj-drill-down-btn" title="展开下级分类（共 ${row.children.length} 项）"`)
-          : '';
+        const drillBtn = renderDrillButton(row.children.length, `data-bp-action="children" data-id="${id}"`);
         return `${heading}<div class="lj-material-candidate"><label class="lj-material-choice"><input type="checkbox" data-bp-choice="${id}" ${checked ? 'checked' : ''}><span><span class="lj-material-title-row"><strong>${esc(row.category.name)}</strong>${metaBadges(row.id)}</span>${pathHTML(row)}</span></label><div class="lj-material-actions">${btn('preview', '预览', `data-id="${id}"`)}${drillBtn}</div></div>`;
       }).join('');
       return `${!search && state.list === 'browse' ? `<div class="lj-material-location">${btn('up', '‹ 上一级')}<span>${esc(location)}</span></div>${state.group === 'types' ? `<p class="lj-place-binding-hint">${esc(typeHint)}</p>` : ''}` : ''}<div class="lj-material-result-count">${state.list === 'pending' ? '本次已勾选' : search ? '搜索结果' : '当前分类'} · ${page.total} 项</div>${rowsHTML || `<div class="lj-material-empty"><strong>${state.list === 'pending' ? '尚未勾选任何词条' : search ? '没有匹配的词条' : '此分类下暂无下级词条'}</strong>${state.list === 'pending' ? btn('browse', '返回分类浏览') : search ? btn('clear-search', '清空搜索词') : ''}</div>`}${page.pageCount > 1 ? `<div class="lj-material-pagination">${btn('previous', '上一页', page.page === 0 ? 'disabled' : '')}<span>${page.page + 1} / ${page.pageCount}</span>${btn('next', '下一页', page.page >= page.pageCount - 1 ? 'disabled' : '')}</div>` : ''}`;
@@ -102,8 +95,8 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
     }
 
     const confirmLabel = () => state.actionMode === 'remove'
-      ? `下一步：核对解除 (${state.pending.length})`
-      : `下一步：核对挂接 (${state.pending.length})`;
+      ? `下一步：核对移除 (${state.pending.length})`
+      : `下一步：核对添加 (${state.pending.length})`;
 
     function paint(keepInputFocus = false) {
       if (state.preview) {
@@ -122,7 +115,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
         dialog.querySelectorAll('[data-bp-mode]').forEach(n => n.setAttribute('aria-pressed', String(n.dataset.bpMode === state.actionMode)));
         return;
       }
-      dialog.innerHTML = `<header class="lj-bulk-dialog-head"><h3>批量管理词条 · 目标：${esc(sample)}</h3><button type="button" class="lj-button" data-bp-action="cancel" aria-label="关闭">×</button></header><div class="lj-bulk-picker-bar"><div class="lj-material-search"><span>⌕</span><input type="search" data-bp-query placeholder="实时搜索词条名称或分类路径" value="${esc(state.query)}" autocomplete="off">${state.query ? '<button type="button" data-bp-action="clear-search" aria-label="清空搜索">×</button>' : ''}</div><div class="lj-bulk-tabs"><button type="button" class="lj-button" data-bp-action="mode-add" data-bp-mode="add" aria-pressed="${state.actionMode === 'add'}">批量挂接</button><button type="button" class="lj-button" data-bp-action="mode-remove" data-bp-mode="remove" aria-pressed="${state.actionMode === 'remove'}">批量解除</button><button type="button" class="lj-button" data-bp-action="tab-browse" data-bp-tab="browse" aria-pressed="${state.list === 'browse'}">分类浏览</button><button type="button" class="lj-button" data-bp-action="tab-pending" data-bp-tab="pending" aria-pressed="${state.list === 'pending'}">已勾选 (<span data-bp-pending-count>${state.pending.length}</span>)</button></div></div><div class="lj-bulk-dialog-body" data-bp-results>${renderResults()}</div><footer class="lj-dialog-actions"><span class="lj-meta" style="margin-right:auto">${state.actionMode === 'remove' ? '批量解除模式' : '批量挂接模式'} · 已选 <b data-bp-pending-count>${state.pending.length}</b> 条</span>${btn('cancel', '取消')}${btn('confirm', confirmLabel(), `class="lj-button primary" ${state.pending.length ? '' : 'disabled'}`)}</footer>`;
+      dialog.innerHTML = `<header class="lj-bulk-dialog-head"><h3>批量管理词条 · 目标：${esc(sample)}</h3><button type="button" class="lj-button" data-bp-action="cancel" aria-label="关闭">×</button></header><div class="lj-bulk-picker-bar"><div class="lj-material-search"><span>⌕</span><input type="search" data-bp-query placeholder="搜索词条名称或分类" value="${esc(state.query)}" autocomplete="off">${state.query ? '<button type="button" data-bp-action="clear-search" aria-label="清空搜索">×</button>' : ''}</div><div class="lj-bulk-tabs"><button type="button" class="lj-button" data-bp-action="mode-add" data-bp-mode="add" aria-pressed="${state.actionMode === 'add'}">批量添加</button><button type="button" class="lj-button" data-bp-action="mode-remove" data-bp-mode="remove" aria-pressed="${state.actionMode === 'remove'}">批量移除</button><button type="button" class="lj-button" data-bp-action="tab-browse" data-bp-tab="browse" aria-pressed="${state.list === 'browse'}">分类浏览</button><button type="button" class="lj-button" data-bp-action="tab-pending" data-bp-tab="pending" aria-pressed="${state.list === 'pending'}">已勾选 (<span data-bp-pending-count>${state.pending.length}</span>)</button></div></div><div class="lj-bulk-dialog-body" data-bp-results>${renderResults()}</div><footer class="lj-dialog-actions"><span class="lj-meta" style="margin-right:auto">${state.actionMode === 'remove' ? '批量移除' : '批量添加'} · 已选 <b data-bp-pending-count>${state.pending.length}</b> 条</span>${btn('cancel', '取消')}${btn('confirm', confirmLabel(), `class="lj-button primary" ${state.pending.length ? '' : 'disabled'}`)}</footer>`;
     }
 
     async function loadPreview(categoryId) {
@@ -137,7 +130,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
       onEdit?.(state);finish([]);
       if (!(await ui.locateMaterialNode(packageId))) return;
       if (!(await ui.reader.open(ui.getEntityForPackage(packageId),packageId,true,{mode:'edit',slotKey}))) return;
-      if (onReturn) ui.pushContextReturn({sourcePage:'region',activeOnPage:'package',label:'← 返回批量挂接',onReturn:async()=>{
+      if (onReturn) ui.pushContextReturn({sourcePage:'region',activeOnPage:'package',label:'← 返回批量选词条',onReturn:async()=>{
         if (!(await ui.showPage('region'))) return false;
         void onReturn(); return true;
       }});
@@ -215,7 +208,7 @@ export function createBulkPlaceMaterial(ui, list, redraw) {
   }
   function headerTrigger() {
     if (active || interfaceMode(ui) === 'simple' || !ui.engine.data.materialLibrary || !page.length) return '';
-    return `<button type="button" class="lj-button lj-bulk-trigger" data-bulk-action="start" title="勾选本页多处点位，一次批量挂接或解除公共词条">批量挂词条 (${page.length})</button>`;
+    return `<button type="button" class="lj-button lj-bulk-trigger" data-bulk-action="start" title="为多个地点添加或移除词条">批量选词条 (${page.length})</button>`;
   }
   function tools() {
     if (!active) return '';
@@ -230,7 +223,7 @@ export function createBulkPlaceMaterial(ui, list, redraw) {
     syncPage(found);
     if (!active) return '';
     const tag = ui.layout === 'desktop' ? 'li' : 'div';
-    return `<${tag} class="lj-bulk-tools" data-bulk-tools aria-label="点位批量挂接">${tools()}</${tag}>`;
+    return `<${tag} class="lj-bulk-tools" data-bulk-tools aria-label="为多个地点选择词条">${tools()}</${tag}>`;
   }
   function selection(entity, text) {
     if (!active || interfaceMode(ui) === 'simple' || !eligible(entity)) return '';
@@ -263,11 +256,11 @@ export function createBulkPlaceMaterial(ui, list, redraw) {
         for (const cat of validCategories) {
           const existing = bindings.find(row => row.categoryId === cat.id);
           if (isRemove) {
-            if (existing) { toChange.push(cat.id); notes.push(`${cat.name}：×解除`); totalChanges += 1; }
-            else notes.push(`${cat.name}：原本未挂`);
+            if (existing) { toChange.push(cat.id); notes.push(`${cat.name}：移除`); totalChanges += 1; }
+            else notes.push(`${cat.name}：未添加`);
           } else {
-            if (existing) notes.push(`${cat.name}：${existing.enabled === false ? '已挂（暂停）' : '已挂'}`);
-            else { toChange.push(cat.id); notes.push(`${cat.name}：＋新增`); totalChanges += 1; }
+            if (existing) notes.push(`${cat.name}：${existing.enabled === false ? '已添加（暂停）' : '已添加'}`);
+            else { toChange.push(cat.id); notes.push(`${cat.name}：添加`); totalChanges += 1; }
           }
         }
         if (toChange.length) placePlans.push({ place, bindings, toChange });
@@ -277,12 +270,12 @@ export function createBulkPlaceMaterial(ui, list, redraw) {
       }
     }
     const catSummary = validCategories.slice(0, 3).map(cat => categoryPath(library, cat.id).map(r => r.name).join(' › ')).join('；') + (validCategories.length > 3 ? ` 等 ${validCategories.length} 条` : '');
-    const actionNoun = isRemove ? '解除挂接' : '新增挂接';
+    const actionNoun = isRemove ? '移除' : '添加';
     const choice = await ui.ask({
       title: `确认批量${actionNoun}（${fixed.length} 处点位 × ${validCategories.length} 条词条）`,
       message: `所选词条：${catSummary}\n预计${actionNoun} ${totalChanges} 项（涉及 ${placePlans.length} 处点位）。`,
-      sections: [{ label: '核对各处点位变更明细', rows: listed, open: true }],
-      choices: [{ id: 'cancel', label: '返回重选' }, ...(placePlans.length ? [{ id: 'apply', label: `确认${isRemove ? '解除' : '挂接'} (${totalChanges})`, primary: true }] : [])],
+      sections: [{ label: '逐个核对地点', rows: listed, open: true }],
+      choices: [{ id: 'cancel', label: '返回重选' }, ...(placePlans.length ? [{ id: 'apply', label: `确认${actionNoun} (${totalChanges})`, primary: true }] : [])],
     });
     if (choice !== 'apply' || !placePlans.length) return;
     await store.update(draft => {
@@ -302,7 +295,7 @@ export function createBulkPlaceMaterial(ui, list, redraw) {
     }, { expectedRevision: before.revision });
     active = false; selected.clear(); showSelected = false;
     await ui.bridge.session.refresh();
-    ui.notify(`已为 ${placePlans.length} 处点位${isRemove ? '解除' : '新增'} ${totalChanges} 项词条挂接。`);
+    ui.notify(`已为 ${placePlans.length} 处地点${actionNoun}词条，共 ${totalChanges} 项。`);
     await redraw();
   }
   async function act(action, id) {

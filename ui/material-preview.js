@@ -61,6 +61,13 @@ export function renderMaterialPreview(preview,regionIds,action,library) {
   priority.set(MATERIAL_ANY_REGION_ID, Infinity);
   const main = rows.filter(row => priority.has(row.regionId)).sort((a, b) => priority.get(a.regionId) - priority.get(b.regionId));
   const others = rows.filter(row => !priority.has(row.regionId));
-  const articles=entries=>entries.map(row=>`<article class="lj-preview-fragment" data-preview-slot="${esc(row.slotKey)}"><header><strong>${esc(row.title)}</strong>${action('edit-material','在词条页编辑 ↗',`data-package-id="${esc(row.packageId)}" data-slot-key="${esc(row.slotKey)}"`)}</header><small>${esc(row.conditions.includes(row.region)?row.conditions:row.region+' · '+row.conditions)}</small><p class="lj-material-preview-body">${esc(row.body)}</p></article>`).join('');
+  // LJ-PREVIEW-TYPESET: show each original title and condition without squeezing the reading column.
+  const articles = entries => entries.map(row => {
+    const conditions = row.conditions.split(' · ');
+    if (!row.conditions.includes(row.region)) conditions.unshift(row.region);
+    const metadata = conditions.map(part => `<span>${esc(part)}</span>`).join(' ');
+    const edit = action('edit-material', '编辑 ↗', `class="lj-preview-edit" data-package-id="${esc(row.packageId)}" data-slot-key="${esc(row.slotKey)}" title="在词条页编辑此段" aria-label="在词条页编辑：${esc(row.title)}"`);
+    return `<article class="lj-preview-fragment" data-preview-slot="${esc(row.slotKey)}"><h4 class="lj-preview-title">${esc(row.title)}</h4>${edit}<div class="lj-preview-conditions">${metadata}</div><p class="lj-material-preview-body">${esc(row.body)}</p></article>`;
+  }).join('');
   return `<div class="lj-material-preview-list">${articles(main)}${others.length && main.length ? '<details><summary>其他地域（'+others.length+' 段）</summary>'+articles(others)+'</details>' : articles(others)}</div>`;
 }
