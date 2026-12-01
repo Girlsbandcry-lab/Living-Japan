@@ -418,20 +418,27 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const download = backupDownload ? `<a class="lj-update-link" data-settings-backup-download href="${esc(backupDownload.url)}" download="${esc(backupDownload.filename)}">保存备份文件</a>` : '';
     const exportControls = button('export', '导出用户备份') + download;
     const updateButtons = button('check-update', '检查程序更新') + button('update', '更新程序', false, !updateResult?.available ? 'disabled' : '');
-    const programRow = row('程序框架', '<div class="lj-update-controls"><p class="lj-update-line" data-program-update-note role="status"></p><div class="lj-update-actions">' + updateButtons + '</div></div>');
-    const packageRow = ui.bridge.packages ? row('地区资料', '<div class="lj-update-controls"><p class="lj-update-line" data-package-update-note role="status"></p><div class="lj-update-actions">' + button('check-pack-updates', '检查资料更新') + button('region-packs', '地区资料包') + button('update-log', '更新记录') + '</div><div class="lj-update-copy"><p class="lj-update-small" data-update-summary></p><p class="lj-update-small" data-update-notice></p></div></div>') : '';
+    function backupRow(label, note, controls, guide = false) {
+      return `<div class="lj-backup-row"><div class="lj-backup-copy"><strong>${esc(label)}</strong>${note}</div><div class="lj-backup-actions${guide ? ' lj-backup-guide' : ''}">${controls}</div></div>`;
+    }
+    const programRow = backupRow('程序框架', '<p data-program-update-note role="status"></p>', updateButtons);
+    const packageRow = ui.bridge.packages ? backupRow('地区资料',
+      '<p data-package-update-note role="status"></p><p data-update-summary></p><p data-update-notice></p>',
+      button('check-pack-updates', '检查资料更新') + button('region-packs', '地区资料包') + button('update-log', '更新记录')) : '';
     const chapterSelect = (chapters, attribute, label) => `<select ${attribute} aria-label="${label}">${chapters.map(({ id, label }) => `<option value="${esc(id)}">${esc(label)}</option>`).join('')}</select>`;
-    const workflowControls = button('workflow-all', '从头看完整流程', true) + `<div class="lj-update-actions">${chapterSelect(WORKFLOW_CHAPTER_OPTIONS, 'data-workflow-chapter', '选择流程章节')}${button('workflow-chapter', '看这一章')}</div>`;
-    const pageGuideControls = `<div class="lj-update-actions">${chapterSelect(GUIDE_CHAPTERS, 'data-page-guide-chapter', '选择页面讲解')}${button('guide-page', '讲解这一页')}</div>` + button('guide-all', '顺读全部页面讲解');
-    const guideRows = row('完整流程演示', workflowControls, '第一次用，选身份看入门演示。想单学地图、改正文或设条件，可以从下面选一章。') + row('页面讲解 · 查按钮用途', pageGuideControls, '选一个页面，再按按钮名称查用途。讲解会指出它在界面上的位置。');
+    const workflowControls = chapterSelect(WORKFLOW_CHAPTER_OPTIONS, 'data-workflow-chapter', '选择流程章节') + button('workflow-chapter', '看这一章') + button('workflow-all', '从头看完整流程', true);
+    const pageGuideControls = chapterSelect(GUIDE_CHAPTERS, 'data-page-guide-chapter', '选择页面讲解') + button('guide-page', '讲解这一页') + button('guide-all', '顺读全部页面讲解');
+    const guideRows = backupRow('完整流程演示', '<p>第一次用，选身份看入门演示。想单学地图、改正文或设条件，可以从下面选一章。</p>', workflowControls, true) +
+      backupRow('页面讲解 · 查按钮用途', '<p>选一个页面，再按按钮名称查用途。讲解会指出它在界面上的位置。</p>', pageGuideControls, true);
+    const backup = backupRow(desktop ? '导出与导入' : '用户资料备份', `<p>${esc(backupNote)}</p>`, exportControls + button('import', '导入备份') + file);
     const orphanList = `<ul>${Object.entries(overrides.orphans).map(([key, item]) => `<li>${esc(item.packageId || key)} · ${esc(key)}</li>`).join('')}</ul>`;
     if (desktop) {
-      return group('用户资料备份', `${Object.keys(overrides.records).length} 段修改稿`, row('导出与导入', `<div class="lj-update-actions">${exportControls}${button('import', '导入备份')}${file}</div>`, backupNote)) +
+      return group('用户资料备份', `${Object.keys(overrides.records).length} 段修改稿`, backup) +
         group('扩展与资料包更新', '保留个人保存', programRow + packageRow) +
         group('使用说明与操作引导', '', guideRows) +
         (Object.keys(overrides.orphans).length ? group('未对应旧稿', '仍在备份中保留', `<div class="set12-guide">${orphanList}</div>`) : '');
     }
-    return group('备份与说明', '', row('用户资料备份', `<div class="lj-update-actions">${exportControls}${button('import', '导入备份')}${file}</div>`, backupNote) +
+    return group('备份与说明', '', backup +
       programRow + packageRow + guideRows + (Object.keys(overrides.orphans).length ? `<div class="set-row"><div class="set-label"><b>未对应旧稿</b></div><p>仍在备份中保留。</p>${orphanList}</div>` : ''), 'settings-backup');
   }
 

@@ -311,6 +311,7 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
     const bodyRef = fragment.sharedBodyRef;
     const bodyHash = bodyRef?.hash || (hasBuiltinText && fragment.bodySha256 ? fragment.bodySha256 : emptyHash);
     const resolvedBody = bodyRef ? (data.sharedMaterialBodies?.[bodyHash] || '') : builtinText;
+    if (bodyRef && Object.hasOwn(data.sharedMaterialBodies || {},bodyHash)) fragment.body=resolvedBody;
     const controls = categoryPath(library, category.id).map(c => materialGroupId(c.id, category.layer === 'TN' ? fragment.regionId : ''));
     if (category.layer === 'TN') controls.unshift(...materialRegionPath(library, fragment.regionId).filter(r => library.isolatedBoard || r.id !== 'jp' || fragment.regionId === 'jp').map(r => materialRegionGroupId(r.id)));
     const item = { id, order: order++, layer: category.layer, uiGroupId: controls.at(-1), displayName: fragment.title, parentGroup: category.name,

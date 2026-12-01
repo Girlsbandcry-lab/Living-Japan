@@ -1,11 +1,12 @@
 import { $, $$, esc, confirmTextDraftExit, pulseCue } from './dom.js';
 import { ancestorLinks } from './ancestor-links.js';
 import { userPackageId } from '../src/baseline.js';
-import { buildMaterialsModel, materialState } from './materials.js';
+import { buildMaterialsModel, materialState, placeBodyState, fragmentBodyState } from './materials.js';
+import { readingData, readingPackageIds, bindingsByCategory } from '../src/reading-data.js';
 import { isPlaceBodyPackage } from '../src/material-library.js';
 import { packageDisplayName, placeIdentityInfo, placeIntroduction } from '../src/place-metadata.js';
 import { fragmentConditionText } from './material-editor.js';
-import { canonicalPlaceContext, placeIdentityIds, placeStorageId } from '../src/place-identities.js';
+import { canonicalPlaceContext, placeStorageId } from '../src/place-identities.js';
 import { completePlaceNames, usesSurfaceNames } from '../src/place-surface-names.js';
 import { metroEntityTitle } from '../src/metro-names.js';
 import { placeBodyTarget, primaryPlacePackage } from '../src/personal-place-data.js';
@@ -20,22 +21,25 @@ export function createReader(ui) {
   let active = null, overlay = null, mode = 'read', compareReturn = 'read', base = '', buffer = '', busy = false, model, modelData;
   let openRequest = 0;
   const buffers = ui.state.readerBuffers ||= new Map(), positions = ui.state.readerPositions ||= new Map();
-  const resolvedBoundPlaces = new Map();
+  const resolvedByData = new WeakMap();
   const engine = () => ui.bridge.session.engine;
+  const lookup = () => readingData(engine().data);
+  const packageById = id => lookup().packages.get(id);
+  function resolvedFor(data) {
+    if(!resolvedByData.has(data))resolvedByData.set(data,new Map());
+    return resolvedByData.get(data);
+  }
   const overrides = () => engine().normalizeTextOverrides(ui.bridge.store.read().livingJapanTextOverrides);
   const saved = v => v ? (v.virtualPlacePrimary ? '' : overrides().records[v.slotKey]?.body ?? v.body ?? '') : '';
 
   function packageIds(entity) {
-    if (!entity) return [];
-    const ids = new Set(placeIdentityIds(entity, engine().data));
-    return [...new Set([...(entity.packageIds || []), ...engine().data.packages.filter(p => !p.materialAnchor && !p.materialFragmentId && ids.has(p.placeId)).map(p => p.id)])]
-      .filter(id => engine().data.packages.some(p => p.id === id && !p.materialAnchor));
+    return readingPackageIds(engine().data,entity);
   }
 
   function variantsFor(entity) {
-    return packageIds(entity).flatMap(id => engine().editableVariantsForPackage(id).map(v => ({
+    return packageIds(entity).flatMap(id => engine().editableVariantsForPackage(packageById(id)).map(v => ({
       ...v,
-      title: metroEntityTitle(entity, packageDisplayName(engine().data.packages.find(p => p.id === id), engine().data)) || entity.name,
+      title: metroEntityTitle(entity, packageDisplayName(packageById(id), engine().data)) || entity.name,
     })));
   }
 
@@ -46,44 +50,38 @@ export function createReader(ui) {
   function boundPlacesForCategory(categoryId) {
     if (!categoryId) return [];
     const data = engine().data, library = data.materialLibrary;
-    if (!library?.bindings) return [];
+    const bindings=bindingsByCategory(data).get(categoryId);
+    if (!bindings?.size) return [];
     const storeData = ui.bridge.store.read();
-    const byPlace = new Map();
-    for (const b of Object.values(library.bindings)) {
-      if (b?.categoryId !== categoryId || !b.entityId) continue;
-      const canon = canonicalPlaceContext(b.entityId, data);
-      const id = canon?.id || b.entityId;
-      const existing = byPlace.get(id);
-      if (existing) {
-        if (b.enabled === false) existing.enabled = false;
-        continue;
-      }
-      const cached = resolvedBoundPlaces.get(id) || ui.bridge.catalog.get?.(id) || library.places?.[id] || storeData.personalPlaces?.[id] || storeData.placeEdits?.created?.[id] || canon || null;
-      const basePlace = data.places?.find(row => row.placeId === id || row.sourceObjectId === id) || null;
+    const rows = [], resolved=resolvedFor(data), {placesById}=lookup();
+    for (const [id,enabled] of bindings) {
+      const canon = canonicalPlaceContext(id,data);
+      const cached = resolved.get(id) || ui.bridge.catalog.get?.(id) || library.places?.[id] || storeData.personalPlaces?.[id] || storeData.placeEdits?.created?.[id] || canon || null;
+      const basePlace = placesById.get(id);
       const name = cached?.name || cached?.label || basePlace?.label || id;
       const type = cached?.displayType || cached?.type || basePlace?.kind || '';
       const admin = cached?.adminNodes?.at?.(-1)?.name || cached?.adminPath?.at?.(-1) || '';
       const regionCode = cached?.regionCode || basePlace?.regionCode || null;
-      byPlace.set(id, {
+      rows.push({
         id,
         name,
         meta: [type, admin && admin !== name ? admin : ''].filter(Boolean).join(' · '),
-        enabled: b.enabled !== false,
+        enabled,
         regionCode,
         needsResolve: !cached?.name && !basePlace?.label,
       });
     }
-    return [...byPlace.values()].sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name, 'zh-CN'));
+    return rows.sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name, 'zh-CN'));
   }
 
-  async function hydrateBoundPlaces(owner, categoryId) {
-    const rows = boundPlacesForCategory(categoryId).slice(0, MAX_BOUND_DISPLAY).filter(r => r.needsResolve);
+  async function hydrateBoundPlaces(owner, shownRows) {
+    const rows = shownRows.filter(r => r.needsResolve), resolved=resolvedFor(engine().data);
     if (!rows.length || !ui.bridge.catalog.resolve) return;
     let updated = false;
     await Promise.all(rows.map(async row => {
       try {
         const entity = await ui.bridge.catalog.resolve(row.id, row.regionCode ? { regionCode: row.regionCode } : {});
-        if (entity) { resolvedBoundPlaces.set(row.id, entity); updated = true; }
+        if (entity) { resolved.set(row.id, entity); updated = true; }
       } catch { /* ignore */ }
     }));
     if (updated && active === owner && overlay?.isConnected) render();
@@ -231,7 +229,7 @@ export function createReader(ui) {
     // Note: infoOpen defaults to false (collapsed) on Map & Diagnostics unless explicitly requested in view!
     active = { entity, variants, pathIds: view?.pathIds || [], infoOpen: Boolean(view?.infoOpen), boundOpen: Boolean(view?.boundOpen), introOpen: false };
     if (view?.pointSwitch) {
-      const primary = primaryPlacePackage(engine().data,entity.id);
+      const primary = primaryPlacePackage(engine().data,entity.id,lookup());
       bindVariant(variants.find(v => v.packageId === primary?.id) || null);
     } else bindVariant(filtered.find(v => v.slotKey === view?.slotKey) || filtered[0] || variants[0] || null);
     mode = simple && view?.mode === 'edit' ? 'read' : (view?.mode || 'read');
@@ -309,7 +307,7 @@ export function createReader(ui) {
 
   async function restoreBodySwitch() {
     if (!active?.variant?.packageId) return;
-    const item = engine().data.packages.find(row => row.id === active.variant.packageId);
+    const item = packageById(active.variant.packageId);
     await ui.bridge.session.runtime.restoreSetting(['packages', active.variant.packageId]);
     await ui.refresh(); render();
     ui.notify(item?.userSlotId ? '正文开关已恢复默认' : '正文开关已恢复作者默认');
@@ -369,7 +367,7 @@ export function createReader(ui) {
       const openInfo = $('[data-reader-info][open]', overlay);
       if (openInfo && !event.target.closest('[data-reader-info]')) {
         openInfo.open = false;
-        if (active) active.infoOpen = false;
+        if (active) { active.infoOpen = false; openInfo.querySelector('.lj-reader-identity')?.replaceChildren(); }
       }
       const target = event.target.closest('[data-reader]');
       if (!target || busy) return;
@@ -397,13 +395,12 @@ export function createReader(ui) {
         if (action === 'toggle-bound') {
           active.boundOpen = !active.boundOpen;
           render();
-          if (active.boundOpen && target.dataset.categoryId) void hydrateBoundPlaces(active, target.dataset.categoryId);
         }
         if (action === 'bound-place') {
           const placeId = target.dataset.placeId, regionCode = target.dataset.regionCode || ui.state.regionCode;
           const categoryName = target.dataset.categoryName || active.entity?.name || '词条';
           const returnEntity = active.entity, returnPkgId = active.variant?.packageId;
-          const place = resolvedBoundPlaces.get(placeId) || ui.bridge.catalog.get?.(placeId) || await ui.bridge.catalog.resolve?.(placeId, { regionCode });
+          const place = resolvedFor(engine().data).get(placeId) || ui.bridge.catalog.get?.(placeId) || await ui.bridge.catalog.resolve?.(placeId, { regionCode });
           if (!place) { ui.notify('此点位所在地区资料尚未载入或无法定位'); return; }
           if (await ui.locateRegion(place)) {
             ui.pushContextReturn?.({
@@ -434,14 +431,14 @@ export function createReader(ui) {
         if (action === 'info-close') { const inf = $('[data-reader-info]', overlay); if (inf) inf.open = false; }
         if (action === 'edit') await edit();
         if (action === 'save') await save();
-        if (action === 'conditions') await ui.materialEditor.editFragment(engine().data.packages.find(p => p.id === active.variant?.packageId)?.materialFragmentId);
-        if (action === 'keywords') await ui.materialEditor.editKeywords(engine().data.materialLibrary?.fragments[engine().data.packages.find(p => p.id === active.variant?.packageId)?.materialFragmentId]?.categoryId);
+        if (action === 'conditions') await ui.materialEditor.editFragment(packageById(active.variant?.packageId)?.materialFragmentId);
+        if (action === 'keywords') await ui.materialEditor.editKeywords(engine().data.materialLibrary?.fragments[packageById(active.variant?.packageId)?.materialFragmentId]?.categoryId);
         if (action === 'rename-material') {
-          const fragId = engine().data.packages.find(p => p.id === active.variant?.packageId)?.materialFragmentId;
+          const fragId = packageById(active.variant?.packageId)?.materialFragmentId;
           await ui.materialEditor.renameFragment?.(fragId);
         }
         if (action === 'delete-material') {
-          const fragId = engine().data.packages.find(p => p.id === active.variant?.packageId)?.materialFragmentId;
+          const fragId = packageById(active.variant?.packageId)?.materialFragmentId;
           await ui.materialEditor.deleteFragment?.(fragId);
         }
         if (action === 'toggle') await toggleBody();
@@ -480,12 +477,9 @@ export function createReader(ui) {
         return;
       }
       if (!event.target.matches?.('[data-reader-info]') || !active || !overlay?.contains(event.target)) return;
+      if (active.infoOpen===event.target.open) return;
       active.infoOpen = event.target.open;
-      if (active.infoOpen) {
-        void loadSpatialParents(active);
-        const catId = event.target.dataset.categoryId;
-        if (catId) void hydrateBoundPlaces(active, catId);
-      }
+      render();
     }, true);
 
     overlay.addEventListener('keydown', event => {
@@ -568,8 +562,8 @@ export function createReader(ui) {
       active.introOpen = false;
     }
     const v = active.variant, entity = active.entity;
-    const p = v?.packageId ? engine().data.packages.find(pkg => pkg.id === v.packageId) : null;
-    const targetObj = p ? placeBodyTarget(engine().data, p.id, v?.calendarSegmentId) : null;
+    const p = v?.packageId ? packageById(v.packageId) : null;
+    const targetObj = p ? placeBodyTarget(engine().data, p.id, v?.calendarSegmentId,lookup()) : null;
     const placeOverrideRec = targetObj ? ui.bridge.store.read().placeBodyOverrides?.[targetObj.id]?.[targetObj.branch] : null;
     const textOverrideRec = v && !v.virtualPlacePrimary ? overrides().records[v.slotKey] : null;
     const record = textOverrideRec || placeOverrideRec || null;
@@ -583,7 +577,11 @@ export function createReader(ui) {
     const placeKey = !v?.packageId && hasPlaceIdentity && placeStorageId(entity);
     const savedPointSwitch = placeKey && Object.hasOwn(rawSettings.placeSwitches || {},placeKey);
     let state = { own: !savedPointSwitch || rawSettings.placeSwitches[placeKey] !== false, reasons: [] };
-    if (p) {
+    if (p && isPlaceBodyPackage(p)) {
+      state=placeBodyState(engine().data,p,engine().normalizeSettings(rawSettings));
+    } else if (fragment) {
+      state=fragmentBodyState(engine().data.materialLibrary,fragment,p,engine().normalizeSettings(rawSettings));
+    } else if (p) {
       if (modelData !== engine().data) { modelData = engine().data; model = buildMaterialsModel(engine()); }
       const node = model.packageNodes.get(p.id);
       if (node) state = materialState(node, engine().normalizeSettings(ui.bridge.store.read().livingJapanSettings), model, 'body');
@@ -598,24 +596,26 @@ export function createReader(ui) {
     const desktop = ui.layout === 'desktop', docked = desktop && ui.state.page === 'package';
     const categoryId = fragment?.categoryId || '';
     const categoryName = categoryId ? engine().data.materialLibrary?.categories[categoryId]?.name || entity.name : '';
-    const boundPlaces = categoryId ? boundPlacesForCategory(categoryId) : [];
+    const boundCount = categoryId ? bindingsByCategory(engine().data).get(categoryId)?.size || 0 : 0;
+    const showBindings = Boolean(categoryId && (active.boundOpen || active.infoOpen));
+    const boundPlaces = showBindings ? boundPlacesForCategory(categoryId) : [];
     const shownBoundPlaces = boundPlaces.slice(0, MAX_BOUND_DISPLAY);
-    const hiddenBoundCount = Math.max(0, boundPlaces.length - shownBoundPlaces.length);
+    const hiddenBoundCount = Math.max(0, boundCount - shownBoundPlaces.length);
     const keywords = fragment ? engine().data.materialLibrary.categories[fragment.categoryId]?.activationKeywords || [] : [];
     const isUserFrag = Boolean(fragment && !fragment.ownBody && ui.materialEditor?.isUserFragment?.(fragment.id));
 
-    const boundListHTML = shownBoundPlaces.length
+    const boundListHTML = !showBindings ? '' : shownBoundPlaces.length
       ? `<ul class="lj-reader-bound-list">${shownBoundPlaces.map(row => `<li><span class="lj-reader-bound-copy"><b>${esc(row.name)}</b>${row.meta ? `<small>${esc(row.meta)}</small>` : ''}${row.enabled ? '' : '<em class="lj-reader-bound-paused">暂停</em>'}</span><button type="button" class="lj-button lj-cross-jump-btn" data-reader="bound-place" data-place-id="${esc(row.id)}" data-region-code="${esc(row.regionCode || '')}" data-category-name="${esc(categoryName)}" title="跳转到「地区」页定位此点位">${simple ? '去地区查看 ↗' : '去地区定位 ↗'}</button></li>`).join('')}</ul>${hiddenBoundCount > 0 ? `<p class="lj-meta lj-bound-cap-note">已仅展示前 ${MAX_BOUND_DISPLAY} 处，其余 ${hiddenBoundCount} 处点位请在「地区」页按分类筛选查阅。</p>` : ''}`
       : '<p class="lj-meta">当前尚无点位显式挂接此词条（挂接管理请在「地区」页对应点位下操作）。</p>';
 
     const introVal = placeIntroduction(entity, engine().data) || '';
     const kvRow = (k, val, cls = '') => `<div class="lj-kv-row${cls ? ' ' + cls : ''}"><dt>${k}</dt><dd>${val}</dd></div>`;
-    const identityMarkup = fragment
+    const identityMarkup = !active.infoOpen ? '' : fragment
       ? `<dl class="lj-reader-kv">` +
         kvRow('所属词条', `<b>${esc(categoryName)}</b>`) +
         kvRow('适用条件', esc(fragmentConditionText(engine().data.materialLibrary, fragment))) +
         kvRow('独立有效词', keywords.length ? esc(keywords.slice(0, 8).join('、')) + (keywords.length > 8 ? ` 等 ${keywords.length} 个` : '') : '<span class="is-muted">未设置（随挂接生效）</span>') +
-        kvRow('显式挂接', `<b>${boundPlaces.length} 处点位</b>`) +
+        kvRow('显式挂接', `<b>${boundCount} 处点位</b>`) +
         (fragment.familyId && !fragment.ownBody ? kvRow('版本关系', '沿用已有版本关系') : '') +
         (state.reasons.length ? kvRow('暂停原因', esc(state.reasons.join('；')), 'is-warn') : '') +
         `</dl>${boundListHTML}`
@@ -641,7 +641,7 @@ export function createReader(ui) {
       : '';
     const info = `<details class="lj-reader-info-pop" data-reader-info data-category-id="${esc(categoryId)}" ${active.infoOpen ? 'open' : ''}><summary>资料信息</summary><section class="lj-reader-info-panel"><header class="lj-reader-info-head"><b>资料信息</b><button type="button" data-reader="info-close" aria-label="关闭资料信息">×</button></header><div class="lj-reader-identity">${identityMarkup}</div>${infoActionBtns ? `<div class="lj-reader-info-actions">${infoActionBtns}</div>` : ''}${userFragBtns}</section></details>`;
 
-    const switchOwner = p && placeBodyTarget(engine().data, p.id, null);
+    const switchOwner = targetObj;
     const manualSwitch = isPlaceBodyPackage(p) && !p.administrativeReferenceOnly && (Object.hasOwn(rawSettings.packages || {}, p.id) || Boolean(switchOwner && Object.hasOwn(rawSettings.placeSwitches || {}, switchOwner.id)));
     const restoreSwitch = !simple && manualSwitch ? `<button type="button" class="lj-reader-chip-btn" data-reader="restore-switch" title="恢复默认开关状态">恢复默认</button>` : '';
     const isAllowed = state.own && !state.reasons.length;
@@ -662,7 +662,7 @@ export function createReader(ui) {
       : '';
 
     const boundShortcut = fragment
-      ? `<button type="button" class="lj-reader-chip-btn${boundPlaces.length ? ' is-accent' : ''}" data-reader="toggle-bound" data-category-id="${esc(categoryId)}" aria-expanded="${Boolean(active.boundOpen)}" ${boundPlaces.length ? '' : 'disabled'} title="展开显式挂接此词条的点位反查抽屉">已挂 ${boundPlaces.length} 处${boundPlaces.length ? (active.boundOpen ? ' ▴' : ' ▾') : ''}</button>`
+      ? `<button type="button" class="lj-reader-chip-btn${boundCount ? ' is-accent' : ''}" data-reader="toggle-bound" data-category-id="${esc(categoryId)}" aria-expanded="${Boolean(active.boundOpen)}" ${boundCount ? '' : 'disabled'} title="展开显式挂接此词条的点位反查抽屉">已挂 ${boundCount} 处${boundCount ? (active.boundOpen ? ' ▴' : ' ▾') : ''}</button>`
       : '';
 
     const primaryJump = hasPlaceIdentity
@@ -675,7 +675,7 @@ export function createReader(ui) {
         boundShortcut;
 
     const boundDrawer = fragment && active.boundOpen
-      ? `<section class="lj-reader-bound-drawer" aria-label="已挂接点位反查清单"><div class="lj-reader-bound-head"><b>显式挂接「${esc(categoryName)}」的点位 · ${boundPlaces.length} 处</b><button type="button" class="lj-reader-chip-btn" data-reader="toggle-bound" data-category-id="${esc(categoryId)}">收起</button></div>${boundListHTML}</section>`
+      ? `<section class="lj-reader-bound-drawer" aria-label="已挂接点位反查清单"><div class="lj-reader-bound-head"><b>显式挂接「${esc(categoryName)}」的点位 · ${boundCount} 处</b><button type="button" class="lj-reader-chip-btn" data-reader="toggle-bound" data-category-id="${esc(categoryId)}">收起</button></div>${boundListHTML}</section>`
       : '';
 
     const introDrawer = !simple && hasPlaceIdentity && active.introOpen
@@ -713,7 +713,8 @@ export function createReader(ui) {
     }
     if (busy) overlay.querySelectorAll('button,textarea,select,input').forEach(n => { n.disabled = true; });
     void revealPlaceChildren(active);
-    if (fragment && shownBoundPlaces.some(r => r.needsResolve)) void hydrateBoundPlaces(active, categoryId);
+    if (active.infoOpen) void loadSpatialParents(active);
+    if (shownBoundPlaces.some(r => r.needsResolve)) void hydrateBoundPlaces(active, shownBoundPlaces);
   }
 
   window.addEventListener('beforeunload', event => { if (isDirty()) { event.preventDefault(); event.returnValue = ''; } });

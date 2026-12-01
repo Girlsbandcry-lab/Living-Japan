@@ -106,7 +106,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     } else {
       // LJ-R8-BUNDLE: project an exact official predecessor and retain its stored history.
       const installed = map.works[slot];
-      if (installed.version < bundle.entry.version && bundle.previousReleaseHashes.includes(installed.hash)) {
+      if (installed.version <= bundle.entry.version && bundle.previousReleaseHashes.includes(installed.hash)) {
         const { previous = [], ...prior } = installed;
         map.works[slot] = { ...bundle.entry, bundled:true, installedBase:installed,
           mapSnapshot:installed.mapSnapshot, previous:[...previous, prior] };

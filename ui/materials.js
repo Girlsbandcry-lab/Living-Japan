@@ -1,7 +1,8 @@
 import { packageDisplayName } from '../src/place-metadata.js';
 import { MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
 import { normalizeTnAutoRegional, regionalTnIds, tnLeafChoices, tnModes } from '../src/tn-auto-regional.js';
-import { isPlaceBodyPackage, materialGroupId, materialLayerGroupId, materialRegionGroupId, materialCategoryNodeId, materialRegionPath, materialRegionRows, MATERIAL_ANY_REGION_ID } from '../src/material-library.js';
+import { isPlaceBodyPackage, materialGroupId, materialLayerGroupId, materialRegionGroupId, materialCategoryNodeId, materialRegionPath, materialRegionRows, categoryPath, MATERIAL_ANY_REGION_ID } from '../src/material-library.js';
+import { readingData } from '../src/reading-data.js';
 import { canonicalPlaceContext, placeParentContexts } from '../src/place-identities.js';
 import { normalizeSearchText, tokenizeSearchQuery, prepareSearchFields, matchesPreparedSearchFields } from '../src/search-text.js';
 import { fragmentConditionText } from './material-editor.js';
@@ -145,20 +146,59 @@ export function applyMaterialSelection(settings, selectedNodes, enabled, scope =
 export const materialBodySelection = nodes => nodes.filter(node => node.packageId);
 
 export function materialState(node, settings, model, scope = 'branch') {
+  return stateAlongPath(node,settings,model.path(node.id),scope,model.termNodes.has(node.id));
+}
+
+const groupStep=(id,name)=>({control:{kind:'group',id},name});
+export function placeBodyState(data,item,settings) {
+  const controls=readingData(data).controls, path=[], seen=new Set();
+  const group=controls.get(item.uiGroupId);
+  for(let admin=controls.get(item.administrativeControlGroupIds?.at(-1)); admin?.kind==='administrative' && !seen.has(admin.controlGroupId); admin=controls.get(admin.parentControlGroupId)) {
+    seen.add(admin.controlGroupId);
+    path.unshift(groupStep(admin.controlGroupId,admin.label));
+  }
+  if(group?.mode!=='singleton')path.push(groupStep(item.uiGroupId,data.placeMetadata?.groupNames?.[item.uiGroupId] || group?.label || item.parentGroup || item.uiGroupId));
+  const node={kind:'package',layer:item.layer,name:packageDisplayName(item,data),package:item,packageId:item.id,control:{kind:'package',id:item.id}};
+  path.unshift({...groupStep(materialLayerGroupId(item.layer),MATERIAL_LAYER_LABELS[item.layer]),kind:'layer'});
+  return stateAlongPath(node,settings,path,'body',false);
+}
+
+function categorySteps(library,category,regionId) {
+  const path=[groupStep(materialLayerGroupId(category.layer),MATERIAL_LAYER_LABELS[category.layer])];
+  if(category.layer==='TN')for(const region of materialRegionPath(library,regionId)){
+    if(library.isolatedBoard || region.id!=='jp' || regionId==='jp')path.push(groupStep(materialRegionGroupId(region.id),region.name));
+  }
+  for(const c of categoryPath(library,category.id))path.push(groupStep(materialGroupId(c.id,regionId),c.name));
+  return path;
+}
+export function categoryBranchState(library,category,regionId,settings) {
+  const path=categorySteps(library,category,regionId);
+  return stateAlongPath({...path.at(-1),layer:category.layer},settings,path,'branch');
+}
+export function fragmentBodyState(library,fragment,item,settings) {
+  const category=library.categories[fragment.categoryId];
+  const path=categorySteps(library,category,category.layer==='TN'?fragment.regionId:'');
+  const node=fragment.ownBody ? {...path.at(-1),kind:'material-category',name:category.name} :
+    {kind:'package',name:fragment.title,control:{kind:'package',id:item.id}};
+  Object.assign(node,{layer:category.layer,package:item,packageId:item.id,bodyControl:{kind:'package',id:item.id}});
+  return stateAlongPath(node,settings,path,'body');
+}
+
+function stateAlongPath(node, settings, path, scope, includeLayer=true) {
   const bodyOn = controlValue(settings, controlFor(node, 'body')), branchOn = controlValue(settings, node.branchControl || (node.control.kind !== 'package' ? node.control : null));
   const reasons = [];
   if (!settings.masterEnabled) reasons.push('自动扫描已关闭');
   if (settings.layers[node.layer] === false) reasons.push(layerNames[node.layer] + '全局取用已暂停');
-  for (const part of model.path(node.id)) {
+  for (const part of path) {
+    if(part.kind==='layer' && !includeLayer)continue;
     const branch = part.branchControl || (part.control.kind !== 'package' ? part.control : null);
-    if (part.kind === 'layer' && !model.termNodes.has(node.id)) continue;
     if (branch && !controlValue(settings, branch)) reasons.push(part.name + '分支已暂停');
   }
   if ((scope === 'body' || node.kind === 'package') && node.packageId && !bodyOn) reasons.push(node.name + '本级正文已关闭');
   if (isPlaceBodyPackage(node.package) && settings.namedPlaceBodiesEnabled === false) reasons.push('具名地点正文已暂停');
   if (node.package) {
     for (const id of node.package.controlGroupIds || []) {
-      if (settings.groups[id] !== false || model.path(node.id).some(part => part.control.id === id)) continue;
+      if (settings.groups[id] !== false || path.some(part => part.control.id === id)) continue;
       reasons.push('共享对象开关已暂停');
     }
   }

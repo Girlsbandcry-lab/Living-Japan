@@ -19,7 +19,7 @@ import { interfaceMode, showInterfaceMode, changeInterfaceMode } from './interfa
 
 // LJ-EXT-VIEW: the approved three layouts share the same live state and operations.
 const bridge=parent.LivingJapanBridge, layout=window.frameElement?.dataset.layout || document.body.dataset.layout;
-document.body.dataset.windowLayout=layout;
+document.body.dataset.windowLayout = window.frameElement?.dataset.windowLayout || layout;
 const pageIds={map:'ljMapPage',region:'ljLocationsPage',package:'ljPackagesPage',diagnostic:'ljDiagnosticsPage',settings:'ljSettingsPage'};
 const pageLabels={'地图':'map','地点':'region','地区':'region','资料':'package','词条':'package','检查':'diagnostic','诊断':'diagnostic'};
 const layoutButton='button[title^="切换横版"],button[title="切换到横版"]';
@@ -51,10 +51,6 @@ function mountHeaderControls() {
       const scan = tools.querySelector('.auto-scan7');
       let anchor = scan;
       if (scan) {
-        const cap = document.createElement('div');
-        cap.className = 'lj-scan-capsule';
-        scan.before(cap);
-        cap.append(scan);
         const peek = document.createElement('button');
         peek.type = 'button';
         peek.className = 'lj-story-peek-btn';
@@ -62,9 +58,9 @@ function mountHeaderControls() {
         peek.setAttribute('aria-expanded', 'false');
         peek.title = '打开故事小日历，查看日期、天气与近期活动';
         peek.setAttribute('aria-label', '打开故事小日历');
-        peek.textContent = '日历 ▾';
-        cap.append(peek);
-        anchor = cap;
+        peek.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v5m10-5v5M3 10h18"/></svg><span>日历 ▾</span>';
+        scan.after(peek);
+        anchor = peek;
       }
       const seg = document.createElement('div');
       seg.className = 'lj-mode-seg';
@@ -103,7 +99,12 @@ function mountHeaderControls() {
       cycle.className = 'lj-mode-cycle';
       cycle.dataset.modeCycle = 'true';
       cycle.textContent = '作者';
-      win.prepend(scan, peek, cycle);
+      const status = document.createElement('div');
+      status.className = 'lj-header-status';
+      status.setAttribute('role', 'group');
+      status.setAttribute('aria-label', '注入、日历与界面模式');
+      status.append(scan, peek, cycle);
+      win.prepend(status);
     }
   }
 }
@@ -126,6 +127,8 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
   async showPage(page,{ keepPlaceDraft = false, fromTopNav = false, settingsTab } = {}){
     page=({locations:'region',packages:'package',check:'diagnostic'})[page]||page;
     if(!pageIds[page])return false;
+    // A top-nav return from a borrowed material page uses the same draft-preserving path as its back bar.
+    if(fromTopNav && page==='region' && ui.state.page==='package' && ui.canReturnToPlace?.()) return ui.returnToPlace();
     if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor()))return false;
     if(!(await ui.reader.leave()))return false;
     if(page!==ui.state.page&&!keepPlaceDraft&&ui.state.placeEditor&&!(await ui.placeEditor.requestLeave()))return false;
@@ -198,7 +201,7 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
   async locateMaterialNode(id,options){
     const sourcePage=ui.state.page;
     const ok=await modules.package.locate(id,options);
-    if(ok&&sourcePage&&sourcePage!=='package'){
+    if(ok&&sourcePage&&sourcePage!=='package'&&!(options?.keepPlaceDraft&&ui.canReturnToPlace?.())){
       ui.pushContextReturn?.({
         sourcePage,
         activeOnPage:'package',
@@ -341,15 +344,14 @@ function syncStoryPeekButtons() {
     btn.classList.toggle('on', open);
     const trial = open && Boolean(storyCalendar.trial);
     btn.classList.toggle('is-cal-trial',trial);
-    btn.textContent=btn.classList.contains('is-narrow')?(trial?'日历·试':'日历'):(trial?'日历·沙盘中 ▾':'日历 ▾');
+    if (!btn.classList.contains('is-narrow')) btn.querySelector('span').textContent = trial ? '日历·沙盘中 ▾' : '日历 ▾';
     btn.setAttribute('aria-label',trial?'沙盘预览中 · 退回实况':'打开故事小日历');
   }
 }
 function positionStoryPeek(anchorBtn = storyPeekAnchor) {
   if (!storyPeekNode || storyPeekNode.hidden) return;
   const target = (anchorBtn && anchorBtn.isConnected ? anchorBtn : document.querySelector('[data-story-peek-toggle]'));
-  const cap = target?.closest('.lj-scan-capsule') || target;
-  const rect = cap?.getBoundingClientRect?.();
+  const rect = target?.getBoundingClientRect?.();
   if (!rect || (!rect.width && !rect.height)) return;
   const reading = Boolean(storyPeekNode.querySelector('.lj-cal-output[open]'));
   const popWidth = Math.min(reading ? (layout === 'desktop' ? 540 : window.innerWidth) : 418, window.innerWidth - 16);
@@ -530,7 +532,7 @@ document.addEventListener('click',async event=>{
     if(n.dataset.windowClose||title==='关闭')await bridge.close();
     if(title.startsWith('切换横版'))await bridge.setLayout(layout==='desktop'?'portrait':'desktop');
     if(title==='切换到横版')await bridge.setLayout('desktop');
-    if(n.matches('.auto-scan7,#autoScanToggle,[data-action="master-toggle"]')){const settings=ui.engine.normalizeSettings(bridge.store.read().livingJapanSettings);settings.masterEnabled=!settings.masterEnabled;await bridge.session.runtime.saveSettings(settings);ui.notify(settings.masterEnabled?'自动提示注入已开启':'自动提示注入已暂停');renderTools();pulseCue(n.closest('.lj-scan-capsule')||n);}
+    if(n.matches('.auto-scan7,#autoScanToggle,[data-action="master-toggle"]')){const settings=ui.engine.normalizeSettings(bridge.store.read().livingJapanSettings);settings.masterEnabled=!settings.masterEnabled;await bridge.session.runtime.saveSettings(settings);ui.notify(settings.masterEnabled?'自动提示注入已开启':'自动提示注入已暂停');renderTools();pulseCue(n);}
   }catch(error){ui.notify(error.message,'error');}
 });
 document.addEventListener('living-japan-settings-tab',event=>{ui.openSettings(event.detail?.tab||event.detail||'reading',event.detail?.channel).catch(error=>ui.notify(error.message,'error'));});

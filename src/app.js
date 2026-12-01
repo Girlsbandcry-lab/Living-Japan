@@ -14,6 +14,14 @@ import { readThemePreference } from './ui-preferences.js';
 import { createPlaceReadingLookup } from './place-reading.js';
 import {effectiveFavoritePlaceIds} from './place-favorites.js';
 
+// LJ-R14-NARROW-FRAME: keep the desktop resize handles while the inner workspace uses phone spacing.
+export function narrowFrameGeometry(mode, shellWidth, innerWidth, innerHeight) {
+  const compact = mode === 'mobile' || shellWidth <= 390;
+  const scale = compact ? (shellWidth < 340 ? innerWidth / 340 : 1) : Math.min(1, innerWidth / 430, innerHeight / 860);
+  const width = compact ? innerWidth / scale : Math.min(innerWidth, innerHeight / 2) / scale;
+  return { width, height: compact ? innerHeight / scale : width * 2, scale, windowLayout: compact ? 'mobile' : 'portrait' };
+}
+
 // LJ-LAYOUT-KEEPALIVE-20261130: the two documents stay attached; only the visible one follows the workspace.
 export function createLayoutFrames(shell, baseUrl) {
   const frames = new Map();
@@ -109,7 +117,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   // Compiled once, after the pack mode, shared materials and the save's place contexts are all in the data.
   baseline.engine = createBaselineEngine(baseline.data);
   const session = createSession({ engine: baseline.engine, store, context: () => suppliedContext || globalThis.SillyTavern.getContext(), onChange: emit, prepareUserData, textResources: baseline.textResources,
-    ensureSharedBodies: terms ? ids => terms.ensureBodies(ids, baseline.data) : undefined });
+    ensureSharedBodies: terms ? (ids,sync) => terms.ensureBodies(ids, baseline.data,sync) : undefined });
   const readPlaceIndex=createPlaceReadingLookup(session,store,()=>viewRevision);
   catalog.setPlaceRankSource?.({version:()=>viewRevision,read:()=>{
     const settings=session.engine.normalizeSettings(store.read().livingJapanSettings);
@@ -226,13 +234,12 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     Object.assign(shell.style, { width: `${width}px`, height: `${height}px` });
     Object.assign(shellViewport.style, { left: `${mobile ? mobile.left : Math.max(left, x)}px`, top: `${mobile ? mobile.top : Math.max(top, y)}px`, width: `${viewportWidth}px`, height: `${viewportHeight}px` });
     Object.assign(shellScroll.style, { width: `${Math.max(1, viewportWidth - (mode === 'mobile' ? 0 : 8))}px`, height: `${Math.max(1, viewportHeight - (mode === 'mobile' ? 0 : 8))}px` });
-    // LJ-PORTRAIT-CANVAS-20261030: shrink approved controls uniformly; additional room grows the content viewport at scale one.
     if (mode === 'portrait' || mode === 'mobile') {
       const innerWidth = shell.clientWidth || width - 2, innerHeight = shell.clientHeight || height - 2;
-      const scale = mode === 'portrait' ? Math.min(1, innerWidth / 430, innerHeight / 860) : Math.min(1, innerWidth / 430);
-      const canvasWidth = mode === 'portrait' ? Math.min(innerWidth, innerHeight / 2) / scale : innerWidth / scale;
-      const canvasHeight = mode === 'portrait' ? canvasWidth * 2 : innerHeight / scale;
-      Object.assign(frame.style, { position: 'absolute', width: `${canvasWidth}px`, height: `${canvasHeight}px`, transformOrigin: 'top left', transform: `scale(${scale})`, left: `${(innerWidth - canvasWidth * scale) / 2}px`, top: `${(innerHeight - canvasHeight * scale) / 2}px` });
+      const box = narrowFrameGeometry(mode, width, innerWidth, innerHeight);
+      frame.dataset.windowLayout = box.windowLayout;
+      if (frame.contentDocument?.body) frame.contentDocument.body.dataset.windowLayout = box.windowLayout;
+      Object.assign(frame.style, { position: 'absolute', width: `${box.width}px`, height: `${box.height}px`, transformOrigin: 'top left', transform: `scale(${box.scale})`, left: `${(innerWidth - box.width * box.scale) / 2}px`, top: `${(innerHeight - box.height * box.scale) / 2}px` });
     } else Object.assign(frame.style, { position: '', width: '', height: '', transformOrigin: '', transform: '', left: '', top: '' });
     for (const handle of resizeHandles) handle.hidden = mode === 'mobile';
   }
@@ -324,9 +331,9 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
       const fitted = Math.max(minimum, Math.min(height - 8, (width - 8) / ratio));
       const h = Math.max(minimum, Math.min(geometries[geometryKey(next)]?.height || fitted, fitted));
       const w = h * ratio - 2, innerH = h - 2;
-      const scale = next === 'portrait' ? Math.min(1, w / 430, innerH / 860) : 1;
-      const canvasWidth = next === 'portrait' ? Math.min(w, innerH / 2) / scale : w;
-      Object.assign(node.style,{width:`${canvasWidth}px`,height:`${next === 'portrait' ? canvasWidth * 2 : innerH}px`});
+      const box = next === 'portrait' ? narrowFrameGeometry(next, h * ratio, w, innerH) : { width: w, height: innerH, windowLayout: next };
+      node.dataset.windowLayout = box.windowLayout;
+      Object.assign(node.style,{width:`${box.width}px`,height:`${box.height}px`});
       node.dataset.warming = node.dataset.warmPrepared = 'true';
       node.contentWindow?.dispatchEvent(new Event('living-japan-layout-active'));
     } else if (!layoutFrames.has(next)) warmTimer = setTimeout(() => layoutFrames.preload(next), 50);

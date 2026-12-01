@@ -1,4 +1,6 @@
 import { normalizeSurfacePlaceEntity } from './place-surface-names.js';
+import { projectLoadedText } from './text-resources.js';
+import { refreshPlaceReadingBody } from './place-reading.js';
 import { normalizeMaterialLibrary } from './material-library.js';
 import { computeUserExclusiveOverlayForPlace, normalizePlaceExclusiveOverlayMap, openPlaceExclusiveModal, PLACE_EXCLUSIVE_STORAGE_KEY } from './place-exclusive-entries.js';
 import { migrateLegacyTextFile } from './personal-material-ids.js';
@@ -88,18 +90,28 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     return clone(normalized);
   }
 
+  function syncText(source, change) {
+    if (engine!==initialEngine) {
+      projectLoadedText(source,initialEngine.data,change);
+      if (change.packageId) refreshPlaceReadingBody(initialEngine.data,change.packageId);
+    }
+    projectLoadedText(source,engine.data,change);
+    if (change.packageId) refreshPlaceReadingBody(engine.data,change.packageId);
+  }
   async function prepareText(method, ids) {
     if (!textResources) return false;
-    const changed = Boolean(await textResources[method](ids));
-    if (changed) refreshCaches(true);
-    return changed;
+    return Boolean(await textResources[method](ids,syncText));
   }
 
   async function ensureBodies(ids) {
-    const [baselineChanged, sharedChanged] = await Promise.all([
-      textResources?.ensureBodies?.(ids), ensureSharedBodies?.(ids),
-    ]);
-    if (baselineChanged || sharedChanged) refreshCaches(true);
+    // A host can wrap the loader in a one-argument function that returns only its change flag.
+    async function read(load) {
+      let supplied=false;
+      const changed=await load?.(ids,(source,change)=>{supplied=true;syncText(source,change);});
+      if (changed && !supplied) initialEngine.visitLoadedBodies?.(ids,syncText);
+      return changed;
+    }
+    const [baselineChanged, sharedChanged] = await Promise.all([read((keys,sync)=>textResources?.ensureBodies?.(keys,sync)),read(ensureSharedBodies)]);
     return Boolean(baselineChanged || sharedChanged);
   }
   async function prepareGenerationBodies(chat, selectedSettings, options, plannedIds) {
