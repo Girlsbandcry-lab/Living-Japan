@@ -1,10 +1,12 @@
 // LJ-MAP-LIST-PAGER: each card owns its page drawer; Escape dismisses it before the enclosing map panel.
 const openByDocument = new WeakMap(), bindings = new WeakMap();
+function pageLabel(page,pages) { return page+' / '+pages+' 页 ▴'; }
 export function mapPagerMarkup({page=1,pages=1,busy=false,extra=''}={}) {
   const count=Math.max(1,pages), current=Math.min(count,Math.max(1,page));
-  return '<button type="button" data-page-step="-1"'+(busy||current===1?' disabled':'')+'>‹ 上一页</button>'
-    +'<button type="button" data-page-menu aria-expanded="false"'+(busy||count===1?' disabled':'')+'>第 '+current+' / 共 '+count+' 页'+(count>1?' ▴':'')+'</button>'
-    +'<button type="button" data-page-step="1"'+(busy||current===count?' disabled':'')+'>下一页 ›</button>'+extra;
+  if(count<=1)return extra;
+  return '<button type="button" data-page-step="-1"'+(busy||current===1?' disabled':'')+'>‹ 上页</button>'
+    +'<button type="button" data-page-menu aria-expanded="false"'+(busy?' disabled':'')+'>'+pageLabel(current,count)+'</button>'
+    +'<button type="button" data-page-step="1"'+(busy||current===count?' disabled':'')+'>下页 ›</button>'+extra;
 }
 export function closeMapPager(card) {
   if (!card) return;
@@ -55,8 +57,16 @@ export function bindMapPager(footer,card,{page=1,pages=1,busy=false,onPage}) {
   const previous=bindings.get(footer);
   if(previous&&(previous.pages!==total||previous.page!==number||busy))closeMapPager(card);
   bindings.set(footer,{card,page:number,pages:total,onPage});footer.classList.add('lj-map-pager');
-  const trigger=footer.querySelector('[data-page-menu]');
-  trigger.disabled=busy||total<=1;trigger.textContent='第 '+number+' / 共 '+total+' 页'+(total>1?' ▴':'');
+  let trigger=footer.querySelector('[data-page-menu]');
+  if(total<=1) {
+    if(trigger)for(const node of footer.querySelectorAll('[data-page-step],[data-page-menu]'))node.remove();
+    return;
+  }
+  if(!trigger) {
+    footer.insertAdjacentHTML('afterbegin',mapPagerMarkup({page:number,pages:total,busy}));
+    trigger=footer.querySelector('[data-page-menu]');
+  }
+  trigger.disabled=busy;trigger.textContent=pageLabel(number,total);
   footer.querySelector('[data-page-step="-1"]').disabled=busy||number<=1;
   footer.querySelector('[data-page-step="1"]').disabled=busy||number>=total;
 }

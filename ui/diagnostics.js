@@ -105,7 +105,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   function sourceText(source, diagnostic = currentRecord()?.diagnostics) {
     if (!source) return '';
     const kind = typeof source === 'string' ? source : source.source;
-    if (recordKind==='calendar' && ['current_user','assistant_history'].includes(kind))return '日历沙盘输入';
+    if (recordKind==='calendar' && ['current_user','assistant_history','calendar_focus'].includes(kind))return '日历沙盘输入';
     if (kind === 'current_user') return userInputLabel(diagnostic);
     if (kind === 'assistant_history') return Number(source.historyIndex) > 0 ? `向上第 ${source.historyIndex} 层 AI` : 'AI 历史回复';
     return '';
@@ -345,11 +345,14 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     snapshots.calendar={...record,status:'preview',kind:'calendar',completedAt:Date.now()};
   }
 
-  function openCalendarTrial(record){
+  function openResult(kind){
     ++recordRevision;
-    saveCalendarRecord(record);
-    recordKind='calendar';tab='results';filter='all';query='';
+    recordKind=kind;tab='results';filter='all';query='';
     render();
+  }
+  function openCalendarTrial(record){
+    saveCalendarRecord(record);
+    openResult('calendar');
   }
 
   async function runPreview(silent = false) {
@@ -555,6 +558,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   return {
     render,
     openCalendarTrial,
+    openChatPreview:()=>openResult('preview'),
     onShow,
     async refreshPreviewOnReturn() {
       const ok = await runPreview(true);

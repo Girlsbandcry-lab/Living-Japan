@@ -297,21 +297,41 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
 
   const calendarPlans = new WeakMap();
   const calendarLocations = new WeakMap();
+  function calendarLocationScope(scope,revision,settingsOverride) {
+    if (!scope) return;
+    let spatial=calendarLocations.get(scope);
+    if (!spatial || spatial.engine!==engine || spatial.revision!==revision || spatial.settings!==settingsOverride) {
+      spatial={engine,revision,settings:settingsOverride,pending:new Map()};
+      calendarLocations.set(scope,spatial);
+    }
+    return spatial;
+  }
+  function calendarPlaceRequest(spatial,id,selectedSettings,chat,peers) {
+    const previous=spatial?.pending.get(id);
+    if (id && previous) return previous;
+    const job=preparePlaceRequest('preview',selectedSettings,chat,peers,{calendarTrial:true,focusPlaceId:id,calendarLocation:spatial,normalizedSettings:true});
+    if (!id || !spatial) return job;
+    const shared=job.finally(()=>spatial.pending.delete(id));
+    spatial.pending.set(id,shared);
+    return shared;
+  }
+  async function prepareCalendarLocation(scope,id,current) {
+    if (!scope || !id || !settings.masterEnabled) return;
+    const spatial=calendarLocationScope(scope,store.read().revision);
+    const prepared=await calendarPlaceRequest(spatial,id,settings,[],{});
+    if (calendarLocations.get(scope)===spatial && current()) spatial.engine.prepareCalendarVocabulary?.(prepared.placeMatchDiagnostics);
+  }
   async function previewCurrent(settingsOverride, { calendarTrial, calendarContext } = {}) {
     if (calendarTrial) {
       let job = calendarPlans.get(calendarTrial);
       if (!job) {
-        const selectedSettings = engine.normalizeSettings(settingsOverride || settings);
+        const selectedSettings = settingsOverride ? engine.normalizeSettings(settingsOverride) : settings;
         const chat = [{is_user:false, mes:calendarTrial.text}];
         const saved=store.read(),scope=calendarTrial.scope;
-        let spatial=scope && calendarLocations.get(scope);
-        if(scope && (!spatial || spatial.engine!==engine || spatial.revision!==saved.revision || spatial.settings!==settingsOverride)){
-          spatial={engine,revision:saved.revision,settings:settingsOverride};
-          calendarLocations.set(scope,spatial);
-        }
+        const spatial=calendarLocationScope(scope,saved.revision,settingsOverride);
         const peerPlaceSelectionCache = {};
-        const places = await preparePlaceRequest('preview',selectedSettings,chat,peerPlaceSelectionCache,{focusPlaceId:calendarTrial.placeId,calendarLocation:spatial});
-        const options = {...places,requestType:'preview',textOverrides,placeExclusiveEntries:saved?.[PLACE_EXCLUSIVE_STORAGE_KEY],
+        const places = await calendarPlaceRequest(spatial,calendarTrial.placeId,selectedSettings,chat,peerPlaceSelectionCache);
+        const options = {...places,requestType:'preview',calendarSandbox:true,calendarScope:spatial,calendarFocusId:calendarTrial.placeId,textOverrides,placeExclusiveEntries:saved?.[PLACE_EXCLUSIVE_STORAGE_KEY],
           parentStationSelectionCache:{},interestSelectionCache:{},peerPlaceSelectionCache};
         const plan = engine.runEngine(chat,selectedSettings,{...options,planBodies:true,calendarPlan:true});
         job = {chat,selectedSettings,options,plan};
@@ -665,5 +685,5 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     }
   };
   refreshCaches();
-  return { get runtime() { return runtime; }, get engine() { return engine; }, start, stop, ensureBodies, ensureSummaries, async refresh(force = false) { const changed = await prepareUserData?.(store.read()); refreshCaches(force || Boolean(changed)); notify('refreshed'); return engine; }, preview: previewCurrent };
+  return { get runtime() { return runtime; }, get engine() { return engine; }, start, stop, ensureBodies, ensureSummaries, prepareCalendarLocation, async refresh(force = false) { const changed = await prepareUserData?.(store.read()); refreshCaches(force || Boolean(changed)); notify('refreshed'); return engine; }, preview: previewCurrent };
 }

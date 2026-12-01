@@ -28,8 +28,8 @@ test('收起的地点卡按收藏与独立正文显示角章，展开后清空�
 
 test('三段式地图分页只切自己的列表，当前页、外点和 Escape 都能正确处理', async () => {
   const {mapPagerMarkup,bindMapPager}=await import('../ui/map-pager.js');
-  assert.match(mapPagerMarkup({page:1,pages:1}),/data-page-menu aria-expanded="false" disabled>第 1 \/ 共 1 页<\/button>/);
-  assert.match(mapPagerMarkup({page:2,pages:8}),/第 2 \/ 共 8 页 ▴/);
+  assert.equal(mapPagerMarkup({page:1,pages:1}),'');
+  assert.match(mapPagerMarkup({page:2,pages:8}),/2 \/ 8 页 ▴/);
   class Node {
     constructor(doc){this.ownerDocument=doc;this.children=[];this.dataset={};this.aria={};this.listeners={};this.isConnected=true;this.classList={add(){}};}
     appendChild(n){n.parent=this;this.children.push(n);return n;}
@@ -98,8 +98,8 @@ test('第2页重新显示后恢复列表滚动位置，并在新按钮插入后�
     renderRoute:()=>{assert.ok(painted);assert.equal(top,726);badge.route=true;}})();
   assert.equal(JSON.parse(host.dataset.searchAudit).page,1);assert.equal(top,726);assert.equal(badge.route,true);
 });
-test('有正文的行须在2.5秒内连续点击且未拖图才打开；无正文点始终只定位',async()=>{
-  for(const [elapsed,drag,withProse,expected] of [[2499,false,true,'open'],[2501,false,true,'locate'],[800,true,true,'locate'],[150,false,false,'locate']]){
+test('任意搜索行在2.5秒内连续点击且未拖图才打开详情',async()=>{
+  for(const [elapsed,drag,withProse,expected] of [[2499,false,true,'open'],[2501,false,true,'locate'],[800,true,true,'locate'],[150,false,false,'open']]){
     let now=5000;const actions=[],local={query:'三鹰',history:[]},entity={id:'a'};
     const scope={local,state:{},bridge:{placeReadingIndex:{hasIndependentContent:()=>withProse}},Date:{now:()=>now},setTimeout(){},
       choose:(e,clear,t,path,inline,locate)=>{assert.equal(inline,false);assert.equal(locate,true);actions.push('locate');return true;},

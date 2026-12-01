@@ -191,7 +191,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
   }
 
   // LJ-MACRO-PEER-20261119: request context never enters the persistent editing graph.
-  async function prepareLivingRequest(directIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace = null) {
+  async function prepareLivingRequest(directIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace = null, focusedPlace = null, normalizedSettings = false) {
     const compiled = engine.data || data, stable = compiled.canonicalPlaceContexts || contexts;
     const requestRows = Object.create(null);
     if (explicitAdministrativePlace) requestRows[explicitAdministrativePlace.id] = explicitAdministrativePlace;
@@ -205,14 +205,14 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
     }
     const eligible = row => isSpatialPlace(row, stable.adminNodes);
     const parents = row => (row?.related || []).filter(edge => edge.kind === 'within').map(edge => requestRows[edge.id]).filter(eligible);
-    const selectionSettings = engine.normalizeSettings?.(settings) || {
+    const selectionSettings = normalizedSettings ? settings : engine.normalizeSettings?.(settings) || {
       ...settings, masterEnabled: settings.masterEnabled !== false, layers: settings.layers || {}, groups: settings.groups || {},
     };
     const expansion = normalizePlaceExpansion(selectionSettings.placeExpansion);
     const full = new Set();
     async function retainFull(id) {
       if (full.has(id)) return requestRows[id];
-      const place = await requestPlace(id, stable);
+      const place = focusedPlace?.id === id ? focusedPlace : await requestPlace(id, stable);
       if (!eligible(place)) return null;
       const related = (place.related || []).filter(edge => edge.kind !== 'contains' || !moved.has(edge.id));
       for (const [childId, edited] of moved) if (edited.related?.some(edge => edge.kind === 'within' && edge.id === place.id)) {
@@ -340,10 +340,35 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
   prepare.nameSurfaceVersion = index.canonicalPlaces?.nameSurfaceVersion;
   const contextBrands = new Set((index.canonicalPlaces?.contextBrandNames || []).map(compactBrandKey));
   prepare.browseNode = id => catalog.browseNode(id);
-  if (overture) prepare.prepareRequest = async (messages, settings, { engine, requestType = 'normal', peerPlaceSelectionCache = {}, timeNode = false, focusPlaceId, matchOnly = false, calendarLocation } = {}) => {
+  // LJ-R17-CALENDAR-FOCUS: a chosen calendar location is already identified, including its explicit administrative scope.
+  async function prepareCalendarFocus(id,settings,engine,peerCache,spatial,normalizedSettings) {
+    if (spatial && spatial.contextRevision !== revision) {
+      spatial.contextRevision = revision;
+      spatial.focusById = new Map();
+    }
+    if (spatial?.focusById?.has(id)) return spatial.focusById.get(id);
+    const stable=engine.data.canonicalPlaceContexts || contexts;
+    const place=stable.adminNodes[id] || await requestPlace(id,stable);
+    const admin=place && (place.isAdministrative || place.type==='行政区' || stable.adminNodes[id]) ? place : null;
+    const hasAdminText=admin && (Object.values(personalContainer?.placeBodyOverrides?.[id] || {}).some(r=>r.body?.trim()) ||
+      [engine.data.authorPlaceExclusiveEntries?.[id],engine.data.placeExclusiveEntries?.[id],personalContainer?.placeExclusiveEntries?.[id]]
+        .some(entries=>Object.values(entries||{}).some(r=>r.enabled!==false && r.body?.trim())) ||
+      engine.data.packages?.some(p=>p.placeId===id && !p.materialFragmentId && !p.materialAnchor && ['EX','IN'].includes(p.layer)));
+    const directPlaceIds=place && (!admin || hasAdminText)?[id]:[];
+    const source={source:'calendar_focus',messageIndex:0,historyIndex:0};
+    const placeMatchDiagnostics={directPlaceIds,matches:directPlaceIds.map(id=>({id,displayName:place.name||place.label,source})),
+      selectedEntry:source,stayDirectLocations:[{messageIndex:0,placeIds:directPlaceIds}],activeAdministrativeContext:admin};
+    const livingExpansion=await prepareLivingRequest(directPlaceIds,settings,engine,peerCache,hasAdminText?admin:null,place,normalizedSettings);
+    if(admin && !hasAdminText)livingExpansion.materialContexts.push({entity:admin,climateOnly:true});
+    const focus={directPlaceIds,placeMatchDiagnostics,livingExpansion,changed:false};
+    spatial?.focusById?.set(id, focus);
+    return focus;
+  }
+  if (overture) prepare.prepareRequest = async (messages, settings, { engine, requestType = 'normal', peerPlaceSelectionCache = {}, timeNode = false, focusPlaceId, matchOnly = false, calendarTrial = false, calendarLocation, normalizedSettings = false } = {}) => {
     const before = revision;
     if (settings.masterEnabled === false) return { directPlaceIds: [], changed: false,
       placeMatchDiagnostics: { directPlaceIds: [], matches: [], stopReason: 'master_disabled' } };
+    if(calendarTrial && focusPlaceId)return prepareCalendarFocus(focusPlaceId,settings,engine,peerPlaceSelectionCache,calendarLocation,normalizedSettings);
     const entries = engine.collectChannelEntries(messages, 'EX', settings.historyDepth, requestType, settings);
     const currentEntry = entries[0]?.source === 'current_user' ? entries[0] : null;
     const sharedEntry = timeNode?.sharedPlaceText && currentEntry ? {...currentEntry,text:timeNode.sharedPlaceText} : null;
@@ -412,13 +437,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       }
       placeMatchDiagnostics.stayDirectLocations = stayDirectLocations;
     }
-    const spatialKey=calendarLocation && focusPlaceId ? JSON.stringify([focusPlaceId,directPlaceIds,explicitAdministrativePlace?.id]) : null;
-    let livingExpansion;
-    if(spatialKey && calendarLocation.key===spatialKey && calendarLocation.contextRevision===revision)livingExpansion=calendarLocation.expansion;
-    else{
-      livingExpansion=await prepareLivingRequest(directPlaceIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace);
-      if(spatialKey)Object.assign(calendarLocation,{key:spatialKey,contextRevision:revision,expansion:livingExpansion});
-    }
+    const livingExpansion=await prepareLivingRequest(directPlaceIds,settings,engine,peerPlaceSelectionCache,explicitAdministrativePlace);
     const current = !timeNode && entries[0]?.source === 'current_user' ? messages[entries[0].messageIndex] : null;
     if (current && storyDatesIn(String(current.mes ?? current.content ?? current.text ?? ''),2).length === 2) {
       timeEntries ||= engine.collectChannelEntries(messages,'TN',settings.historyDepth,requestType,settings);

@@ -1031,7 +1031,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     };
     const header = element('div', 'lj-map-pick-head');
     if (state.stack?.length) {
-      const backBtn = button('lj-map-pick-back', '←', () => {
+      const backBtn = button('lj-map-pick-back', '‹ 返回', () => {
         const previous = state.stack[state.stack.length - 1], stack = state.stack.slice(0, -1);
         startCapitalPick({...previous, stack});
         const items=pickLayer?.querySelector('.lj-map-pick-items');if(items)items.scrollTop=previous.scroll || 0;
@@ -1094,18 +1094,19 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const pageCount = Math.max(1, Math.ceil(filtered.length / 30)); state.page = Math.max(1, Math.min(state.page || 1, pageCount));
     const list = element('div', 'lj-map-pick-items'); list.setAttribute('role', 'list');
     const pageMembers = filtered.slice((state.page - 1) * 30, state.page * 30);
+    const layout=doc.body?.dataset?.layout, showDetailButton=layout!=='portrait' && layout!=='mobile';
     for (const entity of pageMembers) {
       const name = entity.name || entity.n || entity.id, category = MAP_POINT_CATEGORIES.find(row => row.id === mapPointCategoryIds(entity)[0]);
       const typeName = entity.type || category?.label || MAP_POINT_GROUPS.find(group => group.id === capitalGroup(entity))?.label || '地点';
-      const row = element('div', 'lj-map-pick-row'); row.dataset.id = entity.id; row.setAttribute('role', 'listitem');
-      const nested=facilityGroups.get(entity.id),nestedCount=nested?.members.length ?? countedAnchors[entity.id];
-      const canDrill=nestedCount!=null ? nestedCount>0 : entity.kind==='facility' || entity.hasChildren===true;
+      const row = element('div', 'lj-map-pick-row lj-map-list-row'); row.dataset.id = entity.id; row.setAttribute('role', 'listitem');
+      const nestedCount=Number(facilityGroups.get(entity.id)?.members.length ?? countedAnchors[entity.id] ?? entity.nestedCount ?? entity.childCount);
+      const canDrill=nestedCount>0;
       const drill=()=>{
         const previous={...state,scroll:list.scrollTop};
-        showCapitalFacilityList(entity,state.point,[...(state.stack || []),previous]);
+        showCapitalFacilityList(entity,state.point,[...(state.stack || []),previous],null,nestedCount);
       };
       const open=expand=>openPickEntity(entity,expand,state.kind==='search');
-      const choose=button('lj-map-pick-choice','',canDrill?drill:()=>open(Boolean(hasIndependentContent?.(entity))), 'entity-'+entity.id);
+      const choose=button('lj-map-pick-choice lj-map-row-main','',()=>open(Boolean(hasIndependentContent?.(entity))), 'entity-'+entity.id);
       if (state.kind === 'search') choose.appendChild(element('span','lj-map-pick-index','#' + state.numbers.get(entity.id)));
       const fav=favoriteOf(entity) || facilityHasFavorite(entity), content=bodyOf(entity) || facilityHasContent(entity);
       choose.title=name;choose.setAttribute('aria-label',[name,typeName,fav?'收藏':'',content?'有稿':''].filter(Boolean).join('，'));
@@ -1115,19 +1116,21 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       iconHost.appendChild(icon);iconHost.insertAdjacentHTML('beforeend',placeMarkIcon(fav,content));choose.appendChild(iconHost);
       const copy=element('span','lj-map-pick-copy'),nameLine=element('span','lj-map-pick-name',name);
       copy.appendChild(nameLine);
-      const info=catalog.get?.(entity.id);
-      const admin=entity.adminNodes?.at?.(-1) || info?.adminNodes?.at?.(-1) || entity.adminPath?.at?.(-1) || info?.adminPath?.at?.(-1);
-      const hint=state.kind==='facility' ? info?.floor || info?.floorLabel || info?.shortIntro || ''
+      const info=catalog.get?.(entity.id) || facilityGroups.get(entity.id)?.parent;
+      const admin=entity.adminNodes?.at?.(-1) || info?.adminNodes?.at?.(-1) || entity.adminNodeId || info?.adminNodeId || entity.adminPath?.at?.(-1) || info?.adminPath?.at?.(-1);
+      const hint=state.kind==='facility' ? entity.floorLabel || entity.floor || info?.floorLabel || info?.floor || entity.shortIntro || info?.shortIntro || entity.summary || info?.summary || ''
         : entity.areaName || info?.areaName || admin?.name || (typeof admin==='string' && catalog.get?.(admin)?.name) || info?.districtName || '';
       const meta=element('span','lj-map-pick-meta');
       meta.appendChild(element('i','lj-place-chip',typeName));
       if(typeof hint==='string' && hint && hint!==name)meta.appendChild(element('span','lj-map-row-secondary',hint));
       copy.appendChild(meta);choose.appendChild(copy);row.appendChild(choose);
       const actions=element('div','lj-map-row-actions');
-      const mainAction=canDrill ? button('lj-map-pick-members',(nestedCount || '')+'›',drill,'members-'+entity.id)
-        : button('lj-map-pick-detail','详',()=>open(true),'detail-'+entity.id);
-      mainAction.title=canDrill?'查看「'+name+'」的下属地点':'打开「'+name+'」详情';
-      mainAction.setAttribute('aria-label',mainAction.title);actions.appendChild(mainAction);
+      if(canDrill || showDetailButton) {
+        const mainAction=canDrill ? button('lj-map-pick-members',nestedCount+'›',drill,'members-'+entity.id)
+          : button('lj-map-pick-detail','详',()=>open(true),'detail-'+entity.id);
+        mainAction.title=canDrill?'查看下属（'+nestedCount+' 处）':'打开「'+name+'」详情';
+        mainAction.setAttribute('aria-label',mainAction.title);actions.appendChild(mainAction);
+      }
       for(const kind of ['origin','destination']) {
         const node=button('lj-map-pick-endpoint',kind==='origin'?'起':'终',()=>onEndpoint?.(kind,entity),kind+'-'+entity.id);
         node.dataset.listEndpoint=kind;node.dataset.rowId=entity.id;actions.appendChild(node);
@@ -1141,7 +1144,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     root.appendChild(list);
     state.rowById=new Map(pageMembers.map(entity=>[entity.id,entity]));
     updateListRouteButtons(root,getRouteEndpoints?.(),id=>state.rowById.get(id));
-    {
+    if(pageCount>1) {
       const footer=element('div','lj-map-pick-pages');footer.setAttribute('aria-label','清单分页');
       footer.innerHTML=mapPagerMarkup({page:state.page,pages:pageCount});
       root.appendChild(footer);
@@ -1173,9 +1176,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       style.bottom=height-lower+8+'px';
       style.maxHeight=Math.max(0,Math.min(640,lower-upper-16))+'px';
-      const top=lower-8-Math.min(pickLayer.offsetHeight || 320,lower-upper-16);
-      const leftControls=controls.filter(r=>r.left<12 && r.right<width*.5 && r.bottom>top && r.top<lower);
-      style.left=Math.max(8,...leftControls.map(r=>r.right+4))+'px';
+      if (pickLayer.ownerDocument.body?.dataset.layout === 'desktop') {
+        const top=lower-8-Math.min(pickLayer.offsetHeight || 320,lower-upper-16);
+        const leftControls=controls.filter(r=>r.left<12 && r.right<width*.5 && r.bottom>top && r.top<lower);
+        style.left=Math.max(8,...leftControls.map(r=>r.right+4))+'px';
+      }
       return;
     }
     const point = pickState.point, edge = 8, tallest = Math.max(120, Math.min(640, shown - edge * 2));
@@ -1230,12 +1235,17 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   function showCapitalPickList(members, point) {
     startCapitalPick({ kind: 'generic', status: 'ready', members, point, stack: [] });
   }
-  async function showCapitalFacilityList(parent, point, stack = [], restore = null) {
+  async function showCapitalFacilityList(parent, point, stack = [], restore = null, childCount = 0) {
     const token = startCapitalPick({ kind: 'facility', status: 'loading', parent, point, stack, restore, page: restore?.page, filter: restore?.filter });
     if (token === null) return;
     const epoch = viewEpoch;
     try {
-      const record = await facilityGroup(parent.id, true);
+      // A shopping street inside a building can own directory children through a different membership relation.
+      let record = parent.kind==='facility' || !childCount ? await facilityGroup(parent.id, true) : null;
+      if (!record && childCount>0) {
+        const children=await catalog.browsePage(parent.id,{limit:childCount,favoriteIds:[...favoritePlaceIds]});
+        record={parent,members:children.items};
+      }
       if (dead || token !== pickToken || epoch !== viewEpoch) return;
       if (!record?.members.length) { const leaf=record?.parent || parent;await openPickEntity(leaf,Boolean(hasIndependentContent?.(leaf)));return; }
       pickState = { ...pickState, status: 'ready', record, parent: record.parent, page: restore?.page || 1, filter: restore?.filter || 'all' };
