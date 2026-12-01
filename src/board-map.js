@@ -8,7 +8,7 @@ export { sheetId, boardCoordinateLabel, positionOnSheet, coordinatesInSheet } fr
 const maximumZoom = 4096;
 const limitZoom = value => Math.max(.6, Math.min(maximumZoom, value));
 
-export function createBoardMap(surface, {board, baseUrl, catalog, interactionViewport, onSelect, onAppend, onPickPosition, onViewChange}) {
+export function createBoardMap(surface, {board, baseUrl, catalog, interactionViewport, onSelect, onAppend, onEmptyClick, onPickPosition, onViewChange}) {
   const doc = surface.ownerDocument, win = doc.defaultView;
   const layer = doc.createElement('div'), artwork = doc.createElement('div'), marks = doc.createElement('div');
   const source = doc.createElement('a'), error = doc.createElement('p');
@@ -173,10 +173,16 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   };
   layer.onpointerup = e => {
     if (gesture?.id!==e.pointerId) return;
-    const {drag}=gesture; gesture=null;
-    if (drag) { changed(); return; }
-    if (!picking) return;
-    const f=frame(), [x,y]=pointer(e), point=coordinatesInSheet((x-f.left)/f.sheetWidth,(y-f.top)/f.sheetHeight,sheet);
+    const start=gesture; gesture=null;
+    const [x,y]=pointer(e);
+    if (start.drag || Math.hypot(x-start.x,y-start.y)>4) { changed(); return; }
+    if (!picking) {
+      // Pointer capture retargets the release to the layer even over a marker or source link.
+      const releasedOn=doc.elementFromPoint(e.clientX,e.clientY);
+      if (releasedOn && layer.contains(releasedOn) && !releasedOn.closest('button,a')) onEmptyClick?.();
+      return;
+    }
+    const f=frame(), point=coordinatesInSheet((x-f.left)/f.sheetWidth,(y-f.top)/f.sheetHeight,sheet);
     if (point) { picked=point; markers(); onPickPosition?.(point); }
   };
   layer.onpointercancel = () => { gesture=null; };

@@ -184,7 +184,7 @@ function capitalGroup(entity) {
 }
 
 // LJ-NATIONAL-MAP-01: canvas viewport; selection and name append are separate actions.
-export function createNationalMap(container, { catalog, interactionViewport, viewportScope = 'map-viewport', preparationSize, getLivingAreaFrame = () => null, onSelect = () => {}, onAppend = () => {}, onEmptyClick = () => {}, onError = () => {}, onViewChange = () => {}, onPickPosition = () => {}, onDeselect = null, getPickObstacles = () => [] } = {}) {
+export function createNationalMap(container, { catalog, interactionViewport, viewportScope = 'map-viewport', preparationSize, getLivingAreaFrame = () => null, onSelect = () => {}, onAppend = () => {}, onEmptyClick = () => {}, onError = () => {}, onViewChange = () => {}, onPickPosition = () => {}, onPickListChange, onDeselect = null, getPickObstacles = () => [] } = {}) {
   if (!container || !catalog) throw new Error('地图缺少容器或资料目录');
   const canvas = container.ownerDocument.createElement('canvas');
   canvas.setAttribute('aria-label', 'Living Japan 地图，可拖动、缩放和选择地点');
@@ -535,9 +535,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     ctx.restore();
   }
   function hideCapitalPickList() {
+    const wasOpen = Boolean(pickLayer);
     ++pickToken; pickState = null;
     if (pickLayer) { pickLayer.remove(); pickLayer = null; }
     if (pickBackdrop) { pickBackdrop.remove(); pickBackdrop = null; }
+    if (wasOpen) onPickListChange?.(false);
   }
   const capitalAreaName = (area, full = false) => (!full && map?.areaLabels?.[area.id]) || area.name || area.n;
   function capitalBreadcrumbRect(view, visible, band) {
@@ -594,6 +596,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     points = points.map(entry => { const mapPoint = xy(entry.entity), point = mapPoint && screen(mapPoint); return point ? { ...entry, x: point[0], y: point[1], mapX: mapPoint[0], mapY: mapPoint[1], role: roleOf(entry.entity) } : null; }).filter(Boolean);
     const band = capitalZoomBand(scale), pal = palette, coarse = coarseLayout(), gap = coarse ? 10 : 8;
     const baseLabels = [], baseIcons = [], baseDots = [], baseRings = [], baseMarkers = [], activeLabels = [], activeIcons = [], activeRings = [];
+    const activeLabelRequests = [];
     let solid = rectangleIndex(), placed = rectangleIndex();
     const activeIds = new Set();
     const breadcrumbRect = capitalBreadcrumbRect(view, visible, band); if (breadcrumbRect) solid.add(breadcrumbRect);
@@ -618,6 +621,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       ctx.font = weight + ' ' + fs + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
       const w = Math.ceil(textWidth(text, spacing)), h = Math.ceil(fs + 4), offset = options.offset ?? 3;
       const positions = options.center ? ['center'] : options.positions || ['right', 'left', 'bottom', 'top'];
+      let fallback;
       for (const position of positions) {
         let left, top;
         if (position === 'center') { left = x - w / 2; top = y - h / 2; }
@@ -628,11 +632,21 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         const rect = { left, top, right: left + w, bottom: top + h, id: entity?.id || options.id, kind: 'label' };
         if (rect.left < 2 || rect.top < 2 || rect.right > width - 2 || rect.bottom > height - 2) continue;
         if (options.markerBadge && intersects(expand(rect, options.selected ? 4 : 2), options.markerBadge)) continue;
-        if (!options.force && (options.avoid?.(rect) || placed.hits(expand(rect, gap - 2)) || solid.hits(rect, other => other.id !== entity?.id && !options.ignore?.(other, rect)))) continue;
-        const command = { entity, text, x: left, y: top + h / 2 + fs * 0.35, rect, fontSize: fs, weight, spacing, color: options.color || pal.ink, selected: !!options.selected, watermark: !!options.watermark, alpha: options.alpha ?? 1, badge: options.badge };
-        target.push(command); placed.add(rect); return true;
+        const bounds = options.selected ? { ...rect, left:left-4, top:top-2, right:rect.right+4, bottom:rect.bottom+2 } : rect;
+        if (bounds.left < 0 || bounds.top < 0 || bounds.right > width || bounds.bottom > height) continue;
+        const blocked = options.avoid?.(bounds) || placed.hits(expand(bounds, gap - 2)) || solid.hits(bounds, other => other.id !== entity?.id && !options.ignore?.(other, bounds));
+        if (blocked) {
+          if (options.force && !fallback) fallback = rect;
+          continue;
+        }
+        return place(rect);
       }
-      return false;
+      return fallback ? place(fallback) : false;
+      function place(rect) {
+        const {left,top} = rect;
+        const command = { entity, text, x: left, y: top + h / 2 + fs * 0.35, rect, fontSize: fs, weight, spacing, color: options.color || pal.ink, selected: !!options.selected, watermark: !!options.watermark, alpha: options.alpha ?? 1, badge: options.badge };
+        target.push(command); placed.add(options.selected ? expand(rect,4) : rect); return true;
+      }
     }
     function decorationRadius(entity, radius, selected) { return radius + (selected ? 3 : 0); }
     function addNamedIcon(entity, x, y, options, icons, labels, marker) {
@@ -643,8 +657,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (!retain && (options.avoid?.(rect) || solid.hits(rect, other => other.id !== entity.id && !options.ignore?.(other)) || placed.hits(rect))) return false;
       const full = options.text || cutMapName(entity.name || entity.n), compact = full.replace(/ ·\d+处$/u, '');
       const placement = { fontSize: options.fontSize, weight: options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, color: options.selected ? pal.accent : pal.ink, avoid: options.avoid };
-      const label = addLabel(entity, full, x, y, placement, labels) || compact !== full && addLabel(entity, compact, x, y, placement, labels);
-      if (!label && !retain) return false;
+      const placeLabel = () => addLabel(entity, full, x, y, placement, labels) || compact !== full && addLabel(entity, compact, x, y, placement, labels);
+      if (options.selected) activeLabelRequests.push(placeLabel);
+      else if (!placeLabel() && !retain) return false;
       solid.add(rect); icons.push({ entity, x, y, radius, badge, selected: options.selected, color: options.color });
       if (marker) { marker.radius = hitRadius; marker.badge = badge; }
       return true;
@@ -671,13 +686,20 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         activeRings.push({ entity, x, y, radius, badge, selected: true });
         baseMarkers.push({ entity, x, y, radius: radius + 4, badge });
         solid.add({ ...badgeBounds(x, y, radius + 4, badge), id: entity.id, kind: 'active' });
-        addLabel(entity, text, x, y, { fontSize: 12, weight: 700, radius: radius + 4, force: true, selected: true, markerBadge: badge }, activeLabels);
+        activeLabelRequests.push(() => addLabel(entity, text, x, y, { fontSize: 12, weight: 700, radius: radius + 4, force: true, selected: true, markerBadge: badge }, activeLabels));
       } else {
         const marker = { entity, x: point[0], y: point[1], radius: 15 }; baseMarkers.push(marker);
         addNamedIcon(entity, point[0], point[1], { radius: (entity.anchorRole || entity.mapPriority) === 'landmark' ? 11 : 10, fontSize: 12, weight: 600, force: true, selected: true, text }, activeIcons, activeLabels, marker);
       }
     }
-    markActive(selected); route.forEach((endpoint, index) => markActive(endpoint, [index ? '终点' : '起点']));
+    const active = new Map();
+    for (const [entity, role] of [[selected,null],[route[0],'起点'],[route[1],'终点']]) {
+      if (!entity) continue;
+      if (!active.has(entity.id)) active.set(entity.id,{entity,roles:[]});
+      if (role) active.get(entity.id).roles.push(role);
+    }
+    for (const {entity,roles} of active.values()) markActive(entity,roles);
+    for (const placeLabel of activeLabelRequests) placeLabel();
     if (searchResults.length) {
       searchHits = layoutSearchResults();
       for (const v of searchHits) {
@@ -1160,7 +1182,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       // A touch that opens the sheet can deliver its subsequent click to the new backdrop.
       pickBackdrop.addEventListener('pointerdown', () => pickBackdrop.addEventListener('click', hideCapitalPickList, {once:true})); container.appendChild(pickBackdrop);
     }
-    container.appendChild(pickLayer); renderCapitalPick();
+    container.appendChild(pickLayer);
+    onPickListChange?.(true);
+    if (!pickLayer) return null;
+    renderCapitalPick();
     pickLayer.focus?.({ preventScroll: true });
     return pickState.token;
   }
@@ -1393,7 +1418,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     } else if (a && b) {
       const [ax, ay] = screen(a), [bx, by] = screen(b); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
       ctx.strokeStyle = palette.route; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = palette.route; ctx.fillText('端点连线', (ax + bx) / 2 + 5, (ay + by) / 2 - 5);
+      if (Math.hypot(bx-ax,by-ay) >= 76) { ctx.fillStyle = palette.route; ctx.fillText('端点连线', (ax+bx)/2+5, (ay+by)/2-5); }
     }
     if (map.capitalRailVersion === 1) {
       labelCandidates = []; markerRects = [];
@@ -1684,9 +1709,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     cancelDeselect();
     pendingDeselect = setTimeout(() => { pendingDeselect = null; if (!dead && selected?.id === id) deselectLocal(); }, 350);
   }
-  function selectLocal(entity, searchResult = false) {
+  function selectLocal(entity, searchResult = false, openingPickList = false) {
     cancelDeselect(); releaseLivingFocus(entity?.id); syncSelection(entity);
-    if (searchResult) onSelect(entity,{searchResult:true}); else onSelect(entity);
+    if (searchResult) onSelect(entity,{searchResult:true});
+    else if (openingPickList) onSelect(entity,{openingPickList:true});
+    else onSelect(entity);
   }
   const listen = (name, handler, options) => { canvas.addEventListener(name, handler, options); handlers.push([name, handler, options]); };
   listen('wheel', event => { event.preventDefault(); wheelActive = true; zoom(-Math.sign(event.deltaY), localPoint(event), event.timeStamp); }, { passive: false });
@@ -1719,7 +1746,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       else if (entity?.capitalPickList) {
         showCapitalPickList(entity.capitalPickList, entity.capitalPickPoint);
       } else if (!pin && map?.capitalRailVersion === 1 && entity?.kind === 'facility') {
-        if (!selected) selectLocal(entity);
+        if (!selected) selectLocal(entity,false,true);
         showCapitalFacilityList(entity, localPoint(event));
       } else if (entity) {
         hideCapitalPickList();
@@ -1727,7 +1754,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         if (!pin && !second && !event.button && deselectable() && sameMapPoint(entity, selected)) scheduleDeselect(selected.id); else selectLocal(entity,Boolean(pin));
         if (second) { onAppend(entity); suppressDoubleClickUntil = now + 500; lastTouch = null; }
         else if (event.pointerType === 'touch') lastTouch = { id: entity.id, time: now };
-      } else { hideCapitalPickList(); releaseLivingFocus(); onEmptyClick(); if (!event.button && deselectable() && selected) deselectLocal(); }}
+      } else { hideCapitalPickList(); releaseLivingFocus(); const consumed = onEmptyClick() === true; if (!consumed && !event.button && deselectable() && selected) deselectLocal(); }}
     }
     drag = null; canvas.style.cursor = 'grab';
     if (!touches.size && (was?.moved || refreshDeferred || committed)) { refreshDeferred = false; changed(!committed, 0); }
@@ -1741,7 +1768,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const point = localPoint(event), target = hit(point), pin = target?.searchVisual, entity = pin?.entity || target;
     if (pin?.kind === 'cluster') showSearchGroup(pin,point);
     else if (entity?.capitalPickList) showCapitalPickList(entity.capitalPickList, entity.capitalPickPoint);
-    else if (!pin && map?.capitalRailVersion === 1 && entity?.kind === 'facility') { if (!selected) selectLocal(entity); showCapitalFacilityList(entity, point); }
+    else if (!pin && map?.capitalRailVersion === 1 && entity?.kind === 'facility') { if (!selected) selectLocal(entity,false,true); showCapitalFacilityList(entity, point); }
     else if (entity) { hideCapitalPickList(); selectLocal(entity,Boolean(pin)); onAppend(entity); } });
   const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null; observer?.observe(container);
   if (interactionViewport) observer?.observe(interactionViewport);
@@ -1811,7 +1838,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       await new Promise(resolve => frameRequest(resolve));
     }
   }
-  async function locate(entity, { showAreaOutline = true, animate = false, isCurrent = () => true } = {}) {
+  async function locate(entity, { showAreaOutline = true, animate = false, avoidControls = false, isCurrent = () => true } = {}) {
     if (!entity || dead) return;
     endDragPreview();
     releaseLivingFocus();
@@ -1846,7 +1873,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (adminFrame || boundary) {
       if (area && mode !== 'ultra') setMode('ultra', true);
       else if (mode === 'schem') setMode('detail', true);
-      outline = boundary; fit(boundary?.b || adminFrame);
+      outline = boundary; fit(boundary?.b || adminFrame, 100, avoidControls);
     } else {
       // A nested neighbourhood has no outline by design: its own point is shown at street level.
       pointArea = area && showAreaOutline && entity.mapAreaMode === 'neighborhoodPoint' && map?.capitalRailVersion === 1 && Boolean(anchor);
@@ -1854,7 +1881,13 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       else if (mode === 'schem' && map?.schematic && (area || !presentationAnchors.has(entity.id) && !map.schematic.stations.some(s => s.id === entity.id || s.id === entity.legacyPlaceId))) setMode('detail', true);
       // The street-level view centers on the point the map draws, which can sit apart from the area's own coordinates.
       const p = pointArea && xy(entity) || anchor || xy(entity);
-      if (p) { pendingFit = null; center = p; scale = Math.max(scale, pointArea ? CAPITAL_ZOOM_BANDS[5].min : mode === 'schem' ? 1 : 1.6); changed(); }
+      if (p) {
+        pendingFit = null;
+        scale = Math.max(scale, pointArea ? CAPITAL_ZOOM_BANDS[5].min : mode === 'schem' ? 1 : 1.6);
+        const frame = avoidControls && getLivingAreaFrame(1, 1, width, viewportHeight);
+        center = frame ? [p[0] + (width / 2 - frame.x) / scale, p[1] + (viewportHeight / 2 - frame.y) / scale] : p;
+        changed();
+      }
     }
     if (pendingRefresh) { clearTimeout(pendingRefresh); pendingRefresh = null; wheelActive = false; }
     if (animate && hasSize && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) await flyFrom(start, current);
@@ -1891,6 +1924,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     hasAnchor: entity => isLivingArea(entity) ? Boolean(project(navigationCoordinates(entity)) || catalog.hasLivingAreaBoundaryPart?.(entity)) : Boolean(xy(entity)),
     setReadingFilter(value){if(readingFilter!==value){readingFilter=value;schedule();}},
     setTheme(value) { const next = value === 'night' ? 'night' : 'day'; if (next === theme) return; theme = next; palette = map?.capitalRailVersion === 1 ? capitalMapPalette(next) : mapPalette(next); if(pickState)renderCapitalPick();schedule(); },
+    closePickList: hideCapitalPickList,
     setRoute(origin, destination, estimate = null) { route = [origin, destination]; routeEstimate = estimate; schedule(); }, zoom, fit,
     setDetail(value) { const names = { 0: 'overview', 1: 'standard', 2: 'fine', 3: 'detailed' }; detail = names[value] || (['overview', 'standard', 'fine', 'detailed'].includes(value) ? value : 'standard'); changed(); },
     getView,

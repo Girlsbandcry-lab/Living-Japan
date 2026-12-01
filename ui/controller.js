@@ -25,7 +25,7 @@ const pageLabels={'地图':'map','地点':'region','地区':'region','资料':'p
 const layoutButton='button[title^="切换横版"],button[title="切换到横版"]';
 // LJ-PLACE-READER-RETURN-20261119: resume the originating reader and scrolling context after a place edit.
 const readerScrollTargets = {
-  map: '#mapFeed,.related-list7,[data-dock-related],[data-map-search-list]',
+  map: '#mapFeed,.related-list7,#mapFullRelated7 .lj-related-page-list,#fullMapRelated .lj-related-page-list,[data-dock-related],[data-map-search-list]',
   diagnostic: '#check11Content,#diagScroll,[data-lj-diag-list]',
   region: '#loc10List,.region-list-scroll',
   package: '#pkg10List,.package-scroll'

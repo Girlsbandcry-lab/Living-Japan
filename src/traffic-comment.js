@@ -8,12 +8,21 @@ function compactRailLineLabel(value) {
   return withoutRouteNumber || label;
 }
 
-function travelModePhrase(mode, railPath) {
+export function isSameStationWalk(mode, estimate, railPath = estimate?.railPath) {
+  return mode === 'public_transit' && estimate?.ok === true && Array.isArray(railPath?.lineSegments) && railPath.lineSegments.length === 0;
+}
+
+export function canAppendRoute(origin, destination, mode, estimate, resolved) {
+  return Boolean(origin && destination && origin.id !== destination.id && resolved && estimate?.ok &&
+    (mode !== 'public_transit' || Array.isArray(estimate.railPath?.lineSegments)));
+}
+
+function travelModePhrase(mode, railPath, estimate) {
   if (mode === 'public_transit' && railPath && Array.isArray(railPath.lineSegments) && railPath.lineSegments.length) {
     var names = railPath.lineSegments.map(function (item) { return compactRailLineLabel(item.lineLabel); }).filter(Boolean);
     return names.length ? '乘坐（' + names.join('→') + '）' : '';
   }
-  if (mode === 'public_transit') return '';
+  if (mode === 'public_transit') return isSameStationWalk(mode,estimate,railPath) ? '步行' : '';
   if (mode === 'driving') return '驾车（或出租）';
   if (mode === 'walking') return '步行';
   if (mode === 'bicycle') return '骑自行车';
@@ -27,7 +36,7 @@ export function buildTrafficComment(input) {
   var mode = value.mode;
   var estimate = value.estimate;
   if (!origin || !destination || !["public_transit","driving","walking","bicycle"].includes(mode) || !estimate || !Number.isFinite(Number(estimate.minutes))) return '';
-  var phrase = travelModePhrase(mode, value.railPath || estimate.railPath);
+  var phrase = travelModePhrase(mode, value.railPath || estimate.railPath, estimate);
   if (!phrase) return '';
   var directions = '处出发 ' + phrase;
   var modeKinds = mode === 'driving'
