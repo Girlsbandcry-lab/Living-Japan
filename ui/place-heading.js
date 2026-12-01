@@ -32,7 +32,9 @@ export function updateDockCornerMedal(node, collapsed, favorite, hasContent) {
 
 // LJ-R9-SEARCH-NUMBER: put the mark on the numbered pin in both map searches.
 export function searchNumber(rank, favorite, hasContent) {
-  return '<span>' + esc(String(rank)) + '</span>' + placeMarkIcon(favorite, hasContent);
+  const text = String(rank);
+  const digits = text.length >= 3 ? ' class="lj-search-three-digits"' : '';
+  return '<span' + digits + '>' + esc(text) + '</span>' + placeMarkIcon(favorite, hasContent);
 }
 
 export function focusMetadata(entity, trails, links) {

@@ -337,7 +337,7 @@ const PEEK_STOP_REASONS = {
 };
 let storyPeekNode = null, storyPeekBusy = false, storyPeekAnchor = null;
 let calendarContext = null, calendarOpening = 0, calendarSettings, calendarSettingsRevision;
-let peekActual=null,peekPreview=null,peekAnchorRect=null,peekBoxHeight=0,peekParts=[],peekAnchorSize;
+let peekActual=null,peekPreview=null,peekAnchorRect=null,peekParts=[],peekAnchorSize;
 const storyCalendar = ui.storyCalendar = createStoryCalendar(ui, PEEK_WEATHER, renderStoryPeek);
 function isStoryPeekOpen() { return Boolean(storyPeekNode && !storyPeekNode.hidden); }
 function syncStoryPeekButtons() {
@@ -362,11 +362,13 @@ function positionStoryPeek(readAnchor=false) {
   }
   if(!peekAnchorRect || !peekAnchorRect.width && !peekAnchorRect.height)return;
   const reading=Boolean(storyPeekNode.querySelector('.lj-cal-output[open]'));
-  const width=Math.min(reading ? (layout==='desktop' ? 540 : window.innerWidth) : 418, window.innerWidth-16);
+  // LJ-R18-PEEK-HEIGHT: measure the rendered card at its final width before placing it.
+  const width=Math.min(reading ? (layout==='desktop' ? 540 : window.innerWidth) : 460, window.innerWidth-16);
   const maxHeight=reading ? Math.min(680,window.innerHeight-20) : window.innerHeight-16;
   const left=Math.max(8,Math.min(Math.round(peekAnchorRect.left),window.innerWidth-width-8));
-  const top=Math.max(8,Math.min(Math.round(peekAnchorRect.bottom+5),window.innerHeight-Math.min(peekBoxHeight,maxHeight)-8));
-  Object.assign(storyPeekNode.style,{width:width+'px',maxHeight:maxHeight+'px',left:left+'px',right:'auto',top:top+'px'});
+  Object.assign(storyPeekNode.style,{width:width+'px',maxHeight:maxHeight+'px',left:left+'px',right:'auto'});
+  const top=Math.max(8,Math.min(Math.round(peekAnchorRect.bottom+5),window.innerHeight-storyPeekNode.offsetHeight-8));
+  storyPeekNode.style.top=top+'px';
 }
 // Keep the live controls, reader and scroll containers when only their contents or pressed states change.
 function updatePeekElement(live,next) {
@@ -409,7 +411,7 @@ function renderPeekParts(parts) {
 function closeStoryPeek(keepTrial = false) {
   if (!storyPeekNode || storyPeekNode.hidden) return;
   storyPeekNode.hidden = true;
-  storyPeekNode.replaceChildren();peekParts=[];peekAnchorRect=null;peekBoxHeight=0;peekAnchorSize?.disconnect();
+  storyPeekNode.replaceChildren();peekParts=[];peekAnchorRect=null;peekAnchorSize?.disconnect();
   calendarOpening++;
   calendarContext=null;
   if(!keepTrial)storyCalendar.reset();
@@ -492,11 +494,7 @@ async function toggleStoryPeek(triggerBtn = null) {
       }
     },true);
     document.body.append(storyPeekNode);
-    const sizeChanges=new ResizeObserver(entries=>{
-      if(!isStoryPeekOpen())return;
-      const height=entries[0].borderBoxSize[0].blockSize;
-      if(height!==peekBoxHeight){peekBoxHeight=height;positionStoryPeek();}
-    });
+    const sizeChanges=new ResizeObserver(()=>positionStoryPeek());
     sizeChanges.observe(storyPeekNode,{box:'border-box'});
     peekAnchorSize=new ResizeObserver(()=>positionStoryPeek(true));
     window.addEventListener('resize', () => positionStoryPeek(true));
@@ -509,9 +507,8 @@ async function toggleStoryPeek(triggerBtn = null) {
   storyPeekAnchor = triggerBtn || storyPeekAnchor;
   if(storyPeekAnchor)peekAnchorSize.observe(storyPeekAnchor);
   storyPeekNode.hidden = false;
-  syncStoryPeekButtons();
-  positionStoryPeek(true);
   renderStoryPeek();
+  positionStoryPeek(true);
   const ticket=++calendarOpening;
   const state=await bridge.session.preview(undefined,{calendarContext:true});
   if(ticket===calendarOpening){calendarContext=state || {};renderStoryPeek();}

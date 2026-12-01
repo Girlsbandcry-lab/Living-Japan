@@ -211,6 +211,7 @@ export function mountMap(ui, initialState = ui.state) {
     local.fullSearchOpen = search;
     local.fullRelatedOpen = related;
     local.fullPickOpen = pick;
+    if (!related && !pick) local.dockYielded = false;
     if (!desktop && !pick && kind !== 'none' && changed) map?.closePickList?.();
     if (changed || kind === 'card') {
       renderSelection();
@@ -481,8 +482,7 @@ export function mountMap(ui, initialState = ui.state) {
         },
         onEndpoint:(kind,entity)=>run(()=>endpoint(kind,entity)),
         getRouteEndpoints:()=>({origin:state.routeOrigin,destination:state.routeDestination,board:Boolean(board),isAdmin:isAdministrativeEndpoint}),
-        onOpenDetail:(entity,expand=true)=>run(()=>openEntityFocusCard(entity,expand)),
-        hasIndependentContent:entity=>Boolean(bridge.placeReadingIndex?.hasIndependentContent?.(entity)),
+        onOpenDetail:(entity,expand)=>run(()=>openEntityFocusCard(entity,expand)),
         onPickListChange(open) {
           if (desktop || !layoutActive || !local.full || state.placeEditor?.picker) return;
           if (open) setFullMapOverlay('pick');
@@ -758,16 +758,21 @@ export function mountMap(ui, initialState = ui.state) {
     redraw: () => { if (!dead) { renderRelated(); renderSummary(); splitter?.refresh(); } }, onError: error => ui.notify(error.message, 'error')
   });
   function dockCollapsed() {
-    return Boolean(local.fullMapDock?.[ui.layout]?.collapsed || local.fullSearchOpen || local.fullRelatedOpen || local.fullPickOpen);
+    return Boolean(local.dockYielded && ui.layout !== 'desktop' || local.dockDetailLayout !== ui.layout &&
+      (local.fullMapDock?.[ui.layout]?.collapsed ?? (ui.layout === 'desktop' && local.details === false)));
   }
   function setDockCollapsed(collapsed) {
+    local.dockDetailLayout = null;
+    local.dockYielded = false;
+    if (ui.layout === 'desktop') local.details = !collapsed;
     local.fullMapDock ||= {};
-    if (local.fullMapDock[ui.layout]?.collapsed === collapsed) return;
-    local.fullMapDock[ui.layout] = {collapsed};
-    bridge.store.update(data => {
-      const prefs = data.livingJapanUIPreferences ||= {};
-      (prefs.fullMapDock ||= {})[ui.layout] = {collapsed};
-    }).catch(error => ui.notify(error.message,'error'));
+    if (local.fullMapDock[ui.layout]?.collapsed !== collapsed) {
+      local.fullMapDock[ui.layout] = {collapsed};
+      bridge.store.update(data => {
+        const prefs = data.livingJapanUIPreferences ||= {};
+        (prefs.fullMapDock ||= {})[ui.layout] = {collapsed};
+      }).catch(error => ui.notify(error.message,'error'));
+    }
     renderSelection();
   }
   function renderRelated() {
@@ -808,6 +813,7 @@ export function mountMap(ui, initialState = ui.state) {
       const target = !desktop && dockCollapsed() ? $('#dockToggle') : control;
       if (!target.disabled) target.focus({preventScroll:true});
     }
+    if (!desktop && bottomSheet) bottomSheet.watch(opened ? drawer : local.fullPickOpen ? surface.querySelector('.lj-map-pick-list') : null);
   }
   function renderSummary() {
     const preview = summarize(current(), {selected:true}).text;
@@ -826,16 +832,17 @@ export function mountMap(ui, initialState = ui.state) {
     if (desktop) {
       updatePath($('.side7 .eyebrow7'), meta); $('.side7 .eyebrow7').hidden = false; $('.side7 .sub7').textContent = preview.text; $('.side7 .sub7').hidden = !preview.text.trim(); $('.side7 .sub7').title = '';
       const compactCard = $('#mapCompact7');
-      compactCard.dataset.collapsed = String(!local.details);
+      const expanded = !dockCollapsed();
+      compactCard.dataset.collapsed = String(!expanded);
       updatePath(compactCard.querySelector('.lj-full-path'),meta);
       const compactSummary=compactCard.querySelector('.lj-selected-summary');
       compactSummary.textContent=preview.text;
-      compactSummary.hidden=!local.details || !preview.text.trim();
-      compactCard.querySelector('.lj-full-detail').hidden = !local.details;
+      compactSummary.hidden=!expanded || !preview.text.trim();
+      compactCard.querySelector('.lj-full-detail').hidden = !expanded;
       const fold = compactCard.querySelector('[data-lj-map="collapse-card"]');
-      fold.textContent = local.details ? '▾' : '▴';
-      fold.setAttribute('aria-expanded',String(Boolean(local.details)));
-      fold.setAttribute('aria-label',local.details ? '收起地点卡片' : '展开地点卡片');
+      fold.textContent = expanded ? '收起 ▾' : '展开 ▴';
+      fold.setAttribute('aria-expanded',String(expanded));
+      fold.setAttribute('aria-label',expanded ? '收起地点卡片' : '展开地点卡片');
 
     } else {
       updatePath($('#mainPlaceKind'), meta); $('#mainPlaceKind').hidden = false; updatePath($('#dockPlaceMeta'), meta); $('#dockPlaceMeta').hidden = false; $('#mainPlaceIntro').textContent = preview.text; $('#mainPlaceIntro').hidden = !preview.text.trim(); $('[data-map-dock-summary]').textContent = preview.text;
@@ -903,11 +910,15 @@ export function mountMap(ui, initialState = ui.state) {
   function renderSearchResult({ entity, name, metaText }) {
     const nameClass = desktop ? 'map-search-name7' : 'search-result-name', metaTag = desktop ? 'small' : 'span';
     const content = `<button type="button" class="${nameClass}" data-lj-map="search-choose" ${attr(entity)}><i class="lj-search-number" aria-hidden="true"></i><span class="lj-search-copy"><b>${esc(name)}</b><${metaTag} class="lj-place-summary">${esc(metaText)}</${metaTag}></span></button>`;
-    const actions = (desktop ? action('search-open-detail','详',entity,`title="打开「${esc(name)}」焦点详情卡片"`) : '')
+    const count = Number(entity.childCount) || 0;
+    const firstAction = count > 0
+      ? action('search-children',count+'›',entity,`title="查看下属（${count} 处）" aria-label="查看「${esc(name)}」下属（${count} 处）"`)
+      : desktop ? action('search-open-detail','详',entity,`title="打开「${esc(name)}」焦点详情卡片"`) : '';
+    const actions = firstAction
       + action('origin','起',entity,'aria-label="设为起点"')
       + action('destination','终',entity,'aria-label="设为终点"')
       + action('append','＋',entity,'aria-label="追加地点名称" title="追加地点名称"');
-    return `<div class="${desktop ? 'map-search-row7' : 'search-result lj-compact-search-row'}" data-map-search-row="${esc(entity.id)}">${content}<div class="${desktop ? 'result-actions7 map-search-actions7 lj-result-actions' : 'lj-inline-search-actions'}">${actions}</div></div>`;
+    return `<div class="${desktop ? 'map-search-row7' : 'search-result lj-compact-search-row'}" data-map-search-row="${esc(entity.id)}" data-child-count="${count}">${content}<div class="${desktop ? 'result-actions7 map-search-actions7 lj-result-actions' : 'lj-inline-search-actions'}">${actions}</div></div>`;
   }
   function updateCategoryOverflow(strip) {
     const track=strip?.querySelector('.lj-category-query'), arrows=strip?.lastElementChild;
@@ -954,13 +965,12 @@ export function mountMap(ui, initialState = ui.state) {
       }
     }
   }
-  async function openEntityFocusCard(entity,expand=true) {
+  async function openEntityFocusCard(entity,expand=false) {
     if (!entity || state.placeEditor?.picker) return false;
     if (!(await choose(entity,false,focusIntent(entity.id),[],false,true))) return false;
     local.lastSearchTap=null;
     if(local.full) {
-      if(desktop) local.details=expand;
-      else setDockCollapsed(!expand);
+      local.dockDetailLayout = expand ? ui.layout : null;
       setFullMapOverlay(expand?'card':'none');
     } else if(local.query.trim()) {
       local.normalSearchSuspended=true;
@@ -1045,6 +1055,9 @@ export function mountMap(ui, initialState = ui.state) {
     rendered.empty = '';
     items.forEach((item, index) => {
       let row = rendered.rows.get(item.id);
+      if (row && Number(row.dataset?.childCount || 0) !== Number(item.entity.childCount || 0)) {
+        row.remove(); row = null;
+      }
       if (!row) {
         list.insertAdjacentHTML('beforeend', renderSearchResult(item));
         row = list.lastElementChild; rendered.rows.set(item.id, row);
@@ -1069,13 +1082,15 @@ export function mountMap(ui, initialState = ui.state) {
         pin.setAttribute('aria-label', `只定位${item.name}`);
       }
       const picking=Boolean(ui.state?.placeEditor?.picker);
+      const children=row.querySelector('[data-lj-map="search-children"]');
+      if (children) children.disabled=picking;
       const detail=row.querySelector('[data-lj-map="search-open-detail"]');
       if (detail) {
         detail.disabled=picking;
         detail.title=picking?'选择坐标时只定位地点':`打开「${item.name}」焦点详情卡片`;
       }
       row.querySelector('[data-lj-map="search-choose"]').title = item.name +
-        (picking?'（点击定位，以此选择坐标）':'（单击定位 · 再点直接打开卡片）');
+        (picking?'（点击定位，以此选择坐标）':host.closest?.('#mapFullSearch7')?'（点击选中并定位）':'（单击定位 · 再点直接打开卡片）');
     });
   }
   function renderSearch() {
@@ -1171,6 +1186,8 @@ export function mountMap(ui, initialState = ui.state) {
       returnBar.hidden = !active || !local.normalSearchSuspended || local.full;
       if (!returnBar.hidden) returnBar.firstElementChild.textContent = `← 返回「${local.query}」搜索结果`;
     }
+    // Returning from a yielded directory changes the full-map search viewport immediately.
+    if (openedLists.length && local.full && !desktop) bottomSheet?.refresh();
     for(const {list,top} of openedLists) list.scrollTop=top;
     if(openedLists.length && models.length) renderRoute();
     if (local.lastSearchTap) syncSearchTapHints();
@@ -1330,6 +1347,7 @@ export function mountMap(ui, initialState = ui.state) {
   }
   async function select(entity, options = {}) {
     const ticket = options.focusTicket ?? focusIntent(entity?.id);
+    local.dockDetailLayout = null;
     local.parentContext = options.pathIds?.length ? {id:entity.id, pathIds:options.pathIds} : null;
     remember(entity); renderSelection(); await ensureMap();
     if (!focusCurrent(ticket)) return;
@@ -1379,6 +1397,8 @@ export function mountMap(ui, initialState = ui.state) {
     if (state.page !== 'map') { await ui.showPage('map'); if (state.page !== 'map') return; }
     const entering = Boolean(value) && !local.full;
     if (entering || !value) {
+      local.dockDetailLayout = null;
+      local.dockYielded = false;
       local.fullSearchOpen = Boolean(entering && desktop && local.query.trim() && !local.normalSearchSuspended);
       local.fullRelatedOpen = false;
       local.fullPickOpen = false;
@@ -1463,6 +1483,8 @@ export function mountMap(ui, initialState = ui.state) {
       if (!host.contains(recenterButton)) host.append(recenterButton);
     }
     if (local.full && local.fullOverlayLayout !== ui.layout) {
+      local.dockDetailLayout = null;
+      local.dockYielded = false;
       local.fullOverlayLayout = ui.layout;
       local.fullSearchOpen = Boolean(desktop && local.query.trim() && !local.normalSearchSuspended);
       local.fullRelatedOpen = false;
@@ -1559,7 +1581,7 @@ export function mountMap(ui, initialState = ui.state) {
       return relatedSelection.act(relatedButton,async row=>{
         if(inDrawer || !board) {
           const entity=await catalog.resolve(row.id) || row;
-          return openEntityFocusCard(entity,Boolean(bridge.placeReadingIndex?.hasIndependentContent?.(entity)));
+          return openEntityFocusCard(entity);
         }
         const ticket=focusIntent(row.id);
         return choose(await catalog.resolve(row.id)||row,false,ticket);
@@ -1594,7 +1616,7 @@ export function mountMap(ui, initialState = ui.state) {
       local.searchFocusId = null; invalidateSearch(); local.searchCategoryId = node.dataset.categoryId; local.query = node.dataset.categoryName;
       renderControls(); await search(); return;
     }
-    const changeTarget = ['choose','history','search-choose','locate','favorite'].includes(cmd);
+    const changeTarget = ['choose','history','search-choose','search-children','locate','favorite'].includes(cmd);
     const ticket = changeTarget ? focusIntent(node.dataset.mapEntity || (cmd === 'favorite' ? null : current()?.id)) : null;
     const entity = node.dataset.mapEntity ? local.history.find(item => item.id === node.dataset.mapEntity) || await resolve(node.dataset.mapEntity) : current();
     if (changeTarget && !focusCurrent(ticket)) return;
@@ -1602,9 +1624,9 @@ export function mountMap(ui, initialState = ui.state) {
     if(state.placeEditor?.picker){if(['read','locate-region','append','origin','destination','depart','clear-route','swap-route'].includes(cmd))return;if(['full','normal'].includes(cmd)){await finishPositionPick(false);return;}if(cmd==='mode'&&node.dataset.mapMode==='schem')return;if(['choose','history','search-choose'].includes(cmd)){await locate(entity,ticket,false);return;}}
     if (cmd === 'search-choose') {
       const now=Date.now(), tap=local.lastSearchTap, navEpoch=local.userNavEpoch||0;
-      if(entity && tap?.id===entity.id && now-tap.at<=2500 && tap.navEpoch===navEpoch) {
+      if(entity && tap?.id===entity.id && now-tap.at<=2500 && tap.navEpoch===navEpoch && !(local.full && target.closest('.map-search-row7'))) {
         local.lastSearchTap=null;
-        await openEntityFocusCard(entity);
+        await openEntityFocusCard(entity,true);
       } else {
         const currentTap=local.lastSearchTap={id:entity?.id,at:now,navEpoch};
         if(target.closest('.lj-compact-search-row')) {
@@ -1618,12 +1640,19 @@ export function mountMap(ui, initialState = ui.state) {
         await choose(entity,false,ticket,[],false,true);
       }
     }
+    else if (cmd === 'search-children') {
+      if (state.placeEditor?.picker || !(await choose(entity,false,ticket,[],false,true))) return;
+      local.lastSearchTap=null;
+      relatedSelection.showOwnChildren(true);
+      if (local.full) setFullMapOverlay('related');
+      else { local.normalSearchSuspended=true; renderSelection(); renderSearch(); }
+    }
     else if (cmd === 'resume-search') {
       local.normalSearchSuspended=false;renderSearch();renderRoute();
       const host=$$('[data-map-results]').find(el=>!el.hidden&&!el.closest('[hidden]'));
       host?.querySelector('.is-active-search-row [data-lj-map="search-choose"]')?.focus({preventScroll:true});
     }
-    else if (cmd === 'search-open-detail') await openEntityFocusCard(entity);
+    else if (cmd === 'search-open-detail') await openEntityFocusCard(entity,true);
     else if (cmd === 'choose' || cmd === 'history') await choose(entity, cmd === 'history' && Boolean(local.query.trim()), ticket, node.dataset.mapPath ? JSON.parse(node.dataset.mapPath) : []);
     else if (cmd === 'collapse-search-focus') {
       local.searchFocusId = null;
@@ -1642,7 +1671,10 @@ export function mountMap(ui, initialState = ui.state) {
       if(local.query.trim())renderSearch();
       flashActionFeedback(node);
     }
-    else if (cmd === 'locate') await locate(entity, ticket);
+    else if (cmd === 'locate') {
+      if (local.dockDetailLayout) { local.dockDetailLayout=null; renderSelection(); }
+      await locate(entity, ticket);
+    }
     else if (cmd === 'locate-region') { if (entity) await ui.locateRegion(entity); }
     else if (cmd === 'append') { if (entity) await ui.append(entity, node); }
     else if (cmd === 'read') {
@@ -1701,7 +1733,7 @@ export function mountMap(ui, initialState = ui.state) {
       setFullMapOverlay('search');
       $('#mapFullSearch7 [data-map-slot="search"]')?.focus({preventScroll:true});
     }
-    else if (cmd === 'collapse-card') { local.details = !local.details; renderSelection(); }
+    else if (cmd === 'collapse-card') setDockCollapsed(!dockCollapsed());
     else if (cmd === 'collapse-dock') {
       if (dockCollapsed()) { setDockCollapsed(false); setFullMapOverlay('card'); }
       else setDockCollapsed(true);
@@ -1777,11 +1809,16 @@ export function mountMap(ui, initialState = ui.state) {
   });
   for(const target of $$('[data-map-results]'))categoryResize.observe(target);
   touchEvents.signal.addEventListener('abort',()=>categoryResize.disconnect(),{once:true});
+  local.fullMapDock = {...local.fullMapDock,...bridge.store.read().livingJapanUIPreferences?.fullMapDock};
+  if (desktop && local.fullMapDock.desktop) local.details = !local.fullMapDock.desktop.collapsed;
   if (!desktop) {
-    local.fullMapDock ||= {...bridge.store.read().livingJapanUIPreferences?.fullMapDock};
     bottomSheet = mountMapBottomSheet({
       page:$('[data-page-root="fullmap"]'), dock:$('#placeDock'), footer:$('.full-route'),
-
+      canYield:()=>layoutActive && local.full && (local.dockDetailLayout === ui.layout || !local.fullMapDock?.[ui.layout]?.collapsed),
+      onYield(value) {
+        if (Boolean(local.dockYielded) === value) return;
+        local.dockYielded = value; renderSelection();
+      },
     });
     local.splitHeights ||= {};
     const saved = bridge.store.read().livingJapanUIPreferences?.mapSplitHeights || {};
@@ -1851,7 +1888,8 @@ export function mountMap(ui, initialState = ui.state) {
   function useLiveState() {
     const preparedHeights=local.splitHeights, savedDock=local.fullMapDock;
     state = ui.state; local = state.mapUi ||= local;
-    if (!desktop) local.fullMapDock = {...savedDock,...local.fullMapDock,...bridge.store.read().livingJapanUIPreferences?.fullMapDock};
+    local.fullMapDock = {...savedDock,...local.fullMapDock,...bridge.store.read().livingJapanUIPreferences?.fullMapDock};
+    if (desktop && local.fullMapDock.desktop) local.details = !local.fullMapDock.desktop.collapsed;
     if (splitter) splitter.useState(local.splitHeights ||= preparedHeights || {});
   }
   return { render, select, locate, clearSearch, focusIntent, focusCurrent, setRegion, setFullMap, renderBrandControl, beginPositionPick, previewPosition, prewarm, useLiveState, suspendLayout, activateLayout, destroy() { touchEvents.abort(); readResize?.disconnect(); ++focusRequest; dead = true; if (layoutActive) invalidateSearch(); composingInput = null; splitter?.destroy(); bottomSheet?.destroy(); parentSelection.destroy(); relatedSelection.destroy(); routeRefresh.destroy(); if (map && layoutActive) state.mapView = map.getView(); map?.destroy(); document.defaultView?.removeEventListener('blur', leaveMapWindow); document.removeEventListener('click', handleClick); document.removeEventListener('dblclick', doubleClick); document.removeEventListener('change', pageChange); document.removeEventListener('keydown', pageKeyDown); } };

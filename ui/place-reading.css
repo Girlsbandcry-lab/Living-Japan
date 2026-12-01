@@ -72,10 +72,11 @@ body[data-layout] .lj-search-number {
 }
 body[data-layout] .lj-search-number > .lj-place-medal {
   position: absolute;
-  left: calc(14% - .7px);
-  top: calc(14% - .7px);
-  width: 12px;
-  height: 12px;
+  left: 0;
+  top: 0;
+  width: 13.5px;
+  height: 13.5px;
+  pointer-events: none;
   margin: 0;
   transform: translate(-50%, -50%);
 }
