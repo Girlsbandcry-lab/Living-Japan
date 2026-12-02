@@ -477,8 +477,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         const anchored = ['facility','landmark'].includes(row.anchorRole || row.mapPriority);
         const owner = withRole(current.get(record.parent.id) || record.parent);
         const ownerLayer = sharedFacilityGroup(owner,anchorIds) ? entryLayer(owner) : 4;
+        const tenant = current.get(member.id) || row;
         const independentTenant = tenantBuildings[row.id]==='ordinary' && (mode==='detail' || mode==='ultra') &&
-          capitalTenantTier(row,bodyOf(row),favoriteOf(row))<3;
+          capitalTenantTier(tenant,bodyOf(tenant),favoriteOf(tenant))<3;
         const inherited = independentTenant || sourceLayers[row.id] && entryLayer(row) < ownerLayer;
         if (shut && !station && !anchored && !inherited) closed.add(member.id);
         if (!marked && !nested) continue;

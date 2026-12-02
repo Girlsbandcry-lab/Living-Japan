@@ -269,6 +269,24 @@ test('有楼内稿的银座 Place 即使档案标为杂居楼，在155倍和620�
   }
 });
 
+test('同一无星无稿的店在选材显示后，排摸读取省略简介的楼内名册也保留其店名和图标', async t=>{
+  const coords={x:100,y:100}, shop={id:'04GAI',name:'新富鮨',kind:'poi',type:'板前寿司店',regionCode:'13',coordinates:coords,hasSummary:true};
+  const office={...shop,id:'04GAB',name:'コンワビル',kind:'facility',type:'办公楼',mapPriority:'facility',coordinates:{x:102,y:100},hasSummary:false};
+  const {hasSummary,...lightShop}=shop;
+  const member={...lightShop,id:'other',name:'另家店'};
+  let groupReads=0;
+  const h=scene(t,[],{viewport:async()=>({entities:[shop,office],anchors:[office],sourceLayers:{'04GAI':3,'04GAB':4},
+    buildingKinds:{'04GAB':'ordinary'},tenantBuildings:{'04GAI':'ordinary'}}),
+    requestFacilityGroup:async()=>{groupReads++;return {parent:office,members:[lightShop,member]};}});
+  for (const mode of ['detail','ultra']) {
+    await h.paint(mode,45);
+    assert.equal(h.renderer.getView().selectedId,null);
+    assert.ok(h.drawn.map(r=>r.text || '').join('').includes(shop.name),'店名 '+mode);
+    assert.ok(h.drawn.some(r=>r.x===400 && r.y===120 && r.radius>=8),'独立图标 '+mode);
+  }
+  assert.ok(groupReads>0);
+});
+
 test('同一视野任意换档，已出地名保留相同坐标，四档额外资料不能重排三档', async t => {
   const poi = (id, name, x, extra={}) => ({id,name,type:'餐厅',kind:'poi',regionCode:'13',coordinates:{x,y:100},...extra});
   const station = poi('transit','东京站',62,{type:'车站',kind:'station',mapRole:'station',railLineCount:12});
