@@ -2488,12 +2488,12 @@ body[data-layout="desktop"] .v7 :is(.zoom7,.side-off .zoom7) button{
   padding:0!important;
 }
 
-body[data-layout] :is(.zoom7,.map .zoom) .lj-map-view-back:not([hidden]){
+body[data-layout] :is(#work7 .zoom7,#mapCanvas .zoom,#fullMapCanvas .zoom) > .lj-map-view-back:not([hidden]){
   position:absolute;right:100%;top:0;width:max-content!important;height:29px!important;
   margin-right:4px;padding:0 8px!important;white-space:nowrap;border:1px solid var(--control-line);
   border-radius:5px;font:600 12px/1 var(--lj-font-ui,sans-serif)!important;
 }
-body[data-layout] :is(.zoom7,.map .zoom):has(.lj-map-view-back:not([hidden])){overflow:visible!important}
+body[data-layout] :is(#work7 .zoom7,#mapCanvas.map .zoom,#fullMapCanvas.map .zoom):has(.lj-map-view-back:not([hidden])){overflow:visible!important}
 body[data-layout] .lj-map-view-back[hidden]{display:none!important}
 
 /* Capital-map breadcrumb clear of top-left search in all modes */
@@ -2965,7 +2965,7 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#mapCanvas,#fullMap
   display:flex!important; flex-direction:column!important; width:36px!important; right:0!important;
   align-items:stretch; gap:0; border-inline-end:0!important; overflow:hidden!important;
 }
-body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#mapCanvas,#fullMapCanvas).map .zoom>button {
+body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#mapCanvas,#fullMapCanvas).map .zoom>button:not(.lj-map-view-back) {
   width:36px!important;height:32px!important;min-height:32px!important;flex:none;
 }
 body[data-layout="desktop"] .v7 .density7>button[data-lj-map="reading-filter"] { border-top:1px solid var(--control-line)!important }

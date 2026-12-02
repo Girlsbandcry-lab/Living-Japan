@@ -757,10 +757,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const areaPoint = screenPoint(area);
       if (watermark && areaPoint && stations.some(s => s.entity.name?.replace(/[站駅]$/u,'') === area.name && Math.hypot(s.x-areaPoint[0],s.y-areaPoint[1]) < 65)) continue;
       const fontSize = watermark ? 12.5 : fullWidth < 120 ? 13 : fullWidth < 300 ? 15 : 18;
-      const center = screenPoint(area);
-      if (!watermark && center && (center[0]<0 || center[0]>width || center[1]<0 || center[1]>viewportHeight)) continue;
-      const x = center ? Math.max(left + 30, Math.min(right - 30, center[0])) : (left + right) / 2;
-      const y = center ? Math.max(top + 20, Math.min(bottom - 20, center[1])) : (top + bottom) / 2;
+      if (!watermark && (!areaPoint || areaPoint[0]<0 || areaPoint[0]>width || areaPoint[1]<0 || areaPoint[1]>viewportHeight)) continue;
+      const [anchorX,anchorY] = areaPoint || [(left+right)/2,(top+bottom)/2];
+      const x = watermark ? Math.max(left+30,Math.min(right-30,anchorX)) : anchorX;
+      const y = watermark ? Math.max(top+20,Math.min(bottom-20,anchorY)) : anchorY;
       const options = { center: true, fontSize, weight: watermark ? 500 : fullWidth >= 120 ? 700 : 600, spacing: watermark ? fontSize * 0.3 : 0, watermark, alpha: watermark ? 0.43 : 1, color: watermark ? pal.subtle : pal.ink };
       const name = capitalAreaName(area, band >= 5 || watermark);
       if (watermark) {
