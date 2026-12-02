@@ -121,6 +121,12 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
     const source = { ...clone(initialData), ...(input == null ? {} : clone(input)) };
     migratePersonalMaterialIds(source, { importing });
     keepNumberedPlaces(source);
+    // LJ-R23-SUMMARY-DEFAULT: migrate once on load/import and keep later manual choices.
+    const settings=isObject(source.livingJapanSettings) ? source.livingJapanSettings : {};
+    if(settings.migratedCurrentSummaryDefaultV3!==true) {
+      if(settings.placeExpansion?.currentSummary==='always') settings.placeExpansion.currentSummary='withoutBody';
+      settings.migratedCurrentSummaryDefaultV3=true;
+    }
     let result = {
       ...source,
       ...(boardId ? { boardId } : {}),
@@ -129,7 +135,7 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
       storageVersion: 1,
       schemaVersion: source.schemaVersion ?? 1,
       revision: source.revision ?? 0,
-      livingJapanSettings: isObject(source.livingJapanSettings) ? source.livingJapanSettings : {},
+      livingJapanSettings: settings,
       livingJapanTextOverrides: { schemaVersion: 1, records: {}, orphans: {}, ...(source.livingJapanTextOverrides || {}) },
       livingJapanUIPreferences: isObject(source.livingJapanUIPreferences) ? source.livingJapanUIPreferences : {},
       customSlots: customSlotMap(source.customSlots),

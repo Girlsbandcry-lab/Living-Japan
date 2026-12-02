@@ -75,6 +75,7 @@ export function normalizePlaceExclusiveEntry(raw = {}, fallbackPlaceId = '', { a
       ...(weatherTypes.length ? { weatherTypes } : {}),
     },
     activationKeywords,
+    ...(Array.isArray(raw.supersededEventIds) ? {supersededEventIds:[...new Set(raw.supersededEventIds.filter(id=>typeof id==='string' && id.trim()))]} : {}),
     body: typeof raw.body === 'string' ? raw.body : '',
     ...(source ? { source } : {}),
     ...(raw.customized === true ? { customized: true } : {}),
@@ -107,6 +108,7 @@ export function sameExclusiveEntryContent(left, right, { ignoreEnabled = false }
     (ignoreEnabled || a.enabled === b.enabled) &&
     a.body === b.body &&
     JSON.stringify(a.conditions) === JSON.stringify(b.conditions) &&
+    JSON.stringify(a.supersededEventIds || []) === JSON.stringify(b.supersededEventIds || []) &&
     JSON.stringify(a.activationKeywords) === JSON.stringify(b.activationKeywords);
 }
 
@@ -378,7 +380,7 @@ function exclusivePicker(key,label,conditions) {
   return '<fieldset class="lj-ex-choices" data-ex-group="'+key+'"><legend>'+label+'</legend><div class="lj-ex-presets">'+presets+'</div><div class="lj-ex-pills">'+pills+'</div></fieldset>';
 }
 
-export function openPlaceExclusiveModal({ doc, entity, entryId=null, existingEntries=[], authorEntries=[], onSave }) {
+export function openPlaceExclusiveModal({ doc, entity, entryId=null, existingEntries=[], authorEntries=[], publicEvents=[], onSave }) {
   if (!doc?.body || !entity) return Promise.resolve(false);
   openEditors.get(doc)?.(false);
   const current=existingEntries.find(item=>item.id===entryId), base=authorEntries.find(item=>item.id===entryId);
@@ -387,6 +389,9 @@ export function openPlaceExclusiveModal({ doc, entity, entryId=null, existingEnt
   wrap.id='lj-place-exclusive-editor';
   wrap.setAttribute('data-lj-exclusive-modal','');
   const field=(label,key,type,value='',extra='')=>'<label>'+label+'<input data-ex-'+key+' type="'+type+'" value="'+esc(value)+'" '+extra+'></label>';
+  const replacements = new Set(current?.supersededEventIds || []);
+  const eventLabels = new Map(publicEvents.map(row=>[row.officialEventSourceId || row.id,row.title]));
+  const selectedEvents = () => [...replacements].map(id=>'<button type="button" class="lj-button" data-ex-remove-event="'+esc(id)+'" aria-label="移除 '+esc(eventLabels.get(id)||id)+'">'+esc(eventLabels.get(id)||id)+' ×</button>').join('');
   const timeShortcuts=Object.keys(exclusiveTimePresets).map(name=>'<button type="button" class="lj-button" data-ex-time="'+name+'">'+name+'</button>').join('');
   wrap.innerHTML='<section class="lj-ex-dialog" role="dialog" aria-modal="true" aria-labelledby="lj-ex-heading">'+
     '<header><h2 id="lj-ex-heading">'+(current?'编辑':'新增')+'专属条件词条</h2><span>'+esc(entity.name||entity.id)+'</span></header>'+
@@ -398,6 +403,8 @@ export function openPlaceExclusiveModal({ doc, entity, entryId=null, existingEnt
     exclusivePicker('weekdays','限定星期',c)+field('每月固定日期','month-days','text',(c.daysOfMonth || []).join('、'),'placeholder="例如 1、15、28"')+
     '<fieldset><legend>限定时段</legend><div class="lj-ex-pair">'+field('开始时刻','start','time',c.startTime)+field('结束时刻','end','time',c.endTime)+'</div>'+
     '<div class="lj-ex-presets">'+timeShortcuts+'</div></fieldset>'+exclusivePicker('weatherTypes','限定天气（不选即不限）',c)+
+    '<fieldset class="lj-ex-replacements"><legend>本条激活时自动替代的同题公共节庆</legend><div data-ex-selected-events>'+selectedEvents()+'</div>'+
+    '<input type="search" data-ex-event-query placeholder="搜索节庆名称" aria-label="搜索节庆名称"><div data-ex-event-results></div></fieldset>'+
     '<label class="lj-ex-enabled"><input type="checkbox" data-ex-enabled '+(current?.enabled===false?'':'checked')+'>启用这条词条</label></div>'+
     '<div class="lj-exclusive-error" role="alert"></div><footer>'+
     (current?'<button class="lj-button" type="button" data-ex-delete>'+(base?'撤下':'删除')+'</button>':'')+
@@ -419,10 +426,20 @@ export function openPlaceExclusiveModal({ doc, entity, entryId=null, existingEnt
       primary.disabled=true;
       try {await onSave(list);close(true);} catch(error){banner.textContent='保存失败：'+error.message;primary.disabled=false;}
     }
+    function filterEvents() {
+      const query=get('event-query').value.trim().toLocaleLowerCase();
+      get('event-results').innerHTML=query ? [...eventLabels].filter(([id,name])=>!replacements.has(id) && (id+' '+name).toLocaleLowerCase().includes(query)).slice(0,15)
+        .map(([id,name])=>'<button type="button" class="lj-button" data-ex-add-event="'+esc(id)+'">'+esc(name)+'</button>').join('') : '';
+    }
+    wrap.addEventListener('input',ev=>{if(ev.target.hasAttribute('data-ex-event-query')) filterEvents();});
     wrap.addEventListener('click',async ev=>{
       const btn=ev.target.closest('button');
       if(ev.target===wrap||btn?.hasAttribute('data-ex-cancel')){close(false);return;}
       if(!btn)return;
+      if(btn.hasAttribute('data-ex-add-event') || btn.hasAttribute('data-ex-remove-event')) {
+        if(btn.dataset.exAddEvent) replacements.add(btn.dataset.exAddEvent); else replacements.delete(btn.dataset.exRemoveEvent);
+        get('selected-events').innerHTML=selectedEvents(); filterEvents(); return;
+      }
       const group=btn.closest('[data-ex-group]'),key=group?.dataset.exGroup;
       if(btn.hasAttribute('data-ex-choice')){btn.setAttribute('aria-pressed',String(btn.getAttribute('aria-pressed')!=='true'));return;}
       if(btn.hasAttribute('data-ex-preset')){
@@ -448,7 +465,7 @@ export function openPlaceExclusiveModal({ doc, entity, entryId=null, existingEnt
       try {validateConditions(conditions);}catch(error){banner.textContent=error.message;get(error.message.includes('月日')?'end-date':'end').focus();return;}
       const item=normalizePlaceExclusiveEntry({...current,id:current?.id||'pex_'+Date.now().toString(36),placeId:entity.id,title,
         enabled:get('enabled').checked,conditions,activationKeywords:get('kw').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),
-        body:get('body').value,updatedAt:new Date().toISOString()},entity.id);
+        supersededEventIds:[...replacements],body:get('body').value,updatedAt:new Date().toISOString()},entity.id);
       await save(current?existingEntries.map(row=>row.id===entryId?item:row):[...existingEntries,item]);
     });
     doc.addEventListener('keydown',onKey,true);openEditors.set(doc,close);doc.body.append(wrap);get('title').focus();

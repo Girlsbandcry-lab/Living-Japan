@@ -10,7 +10,7 @@ import { hasPersonalPlaceWork } from './personal-place-data.js';
 import { isSpatialPlace } from './place-admin-context.js';
 import { storyDatesIn } from './story-time-nodes.js';
 import { createLivingAreaExpansion } from './living-area-expansion.js';
-import { expandInternalPlaces, logicalRelatives, isFloorSection, isPlaceContainer, normalizePlaceExpansion } from './place-expansion-options.js';
+import { expandInternalPlaces, logicalRelatives, isSpatialShell, isPlaceContainer, normalizePlaceExpansion } from './place-expansion-options.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from './place-favorites.js';
 import { mergePlaceExclusiveMaps } from './place-exclusive-entries.js';
 import { compactBrandKey, completePersonalMatchParents, guardPersonalActivationNames } from './place-surface-names.js';
@@ -248,7 +248,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       return accepted;
     }
     const anyMember = () => true;
-    const up = row => logicalRelatives(row, parents);
+    const up = row => logicalRelatives(row, parents, isSpatialShell);
     async function retainChildren(owner) {
       const queue = [owner], seen = new Set();
       for (let i = 0; i < queue.length; i++) {
@@ -256,7 +256,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
         if (!subject || seen.has(subject.id)) continue;
         seen.add(subject.id);
         for (const row of await retainMembers(subject, anyMember)) {
-          if (isFloorSection(row) && !seen.has(row.id)) queue.push(await retainFull(row.id));
+          if (isSpatialShell(row) && !seen.has(row.id)) queue.push(await retainFull(row.id));
         }
       }
     }

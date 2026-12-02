@@ -285,7 +285,7 @@ export function mountBrowser(ui) {
       crumbLink(rootName, `data-enter="${esc(top)}" ${pathAttribute([])}`, current === top),
       ...path.map((n, i) => crumbLink(n.name || n.label || n.nameJa, `data-enter="${esc(n.id)}" ${pathAttribute(path.slice(0, i + 1).map(e => e.id))}`, n.id === current)),
     ];
-    const capsule = history.hasReturn() ? '<span class="lj-search-return-capsule"><button type="button" data-action="browse-search-back">← 搜索</button><button type="button" data-action="browse-search-clear" title="结束搜索并留在当前目录" aria-label="结束搜索">×</button></span>' : '';
+    const capsule = history.hasReturn() ? '<span class="lj-search-return-capsule"><button type="button" class="lj-nav-back-accent" data-action="browse-search-back">← 搜索</button><button type="button" class="lj-nav-back-accent" data-action="browse-search-clear" title="结束搜索并留在当前目录" aria-label="结束搜索">×</button></span>' : '';
     const html = parts.join('<span class="lj-crumb-sep" aria-hidden="true">›</span>');
     if (desktop) {
       $('#loc10ListHead').innerHTML = `${capsule}<div class="lj-crumb-strip">${html}</div><span class="lj-region-head-tools" data-region-head-tools></span>`;
@@ -349,10 +349,10 @@ export function mountBrowser(ui) {
       list.insertAdjacentHTML('afterbegin', `<div class="lj-pack-missing-bar"><span>${msg}</span><button type="button" class="lj-button ${someLoaded ? 'is-accent' : 'primary'}" data-region-package="${esc(missing[0])}">${btnLabel}</button></div>`);
     }
     if (result?.complete === false) {
-      list.insertAdjacentHTML('afterbegin', `<div class="lj-page-note">${esc(searchRegionName())} · 正在继续搜索 ${button('退出搜索', 'browse-search-clear')}</div>`);
+      list.insertAdjacentHTML('afterbegin', `<div class="lj-page-note">${esc(searchRegionName())} · 正在继续搜索 ${button('退出搜索', 'browse-search-clear', 'class="lj-nav-back-accent"')}</div>`);
     } else if (result) {
       offset = result.page * 48;
-      list.insertAdjacentHTML('afterbegin', `<div class="lj-page-note">${esc(searchRegionName())} · ${categoryId ? '分类 · ' + esc(query) : '名称、分类与地理位置'} · ${result.total} 项匹配 ${button('退出搜索', 'browse-search-clear')}</div>`);
+      list.insertAdjacentHTML('afterbegin', `<div class="lj-page-note">${esc(searchRegionName())} · ${categoryId ? '分类 · ' + esc(query) : '名称、分类与地理位置'} · ${result.total} 项匹配 ${button('退出搜索', 'browse-search-clear', 'class="lj-nav-back-accent"')}</div>`);
       list.insertAdjacentHTML('beforeend', `<div class="lj-inline lj-browse-pages"><span>${result.total ? offset + 1 : 0}–${Math.min(offset + 48, result.total)} / ${result.total}</span>${button('上一页', 'browse-search-prev', result.page > 0 ? '' : 'disabled')}${button('下一页', 'browse-search-next', result.page + 1 < result.pages ? '' : 'disabled')}</div>`);
     } else if (found.length || offset) {
       list.insertAdjacentHTML('beforeend', `<div class="lj-inline lj-browse-pages"><span>${page.total ? offset + 1 : 0}–${Math.min(offset + found.length, page.total)} / ${page.total}</span>${button('上一页', 'browse-prev', offset ? '' : 'disabled')}${button('下一页', 'browse-next', page.hasMore ? '' : 'disabled')}</div>`);
@@ -466,7 +466,7 @@ export function mountBrowser(ui) {
       ? `<button type="button" class="lj-button lj-mini-act" data-action="browse-own-body-switch" data-id="${esc(e.id)}" aria-pressed="${proseEnabled}">常驻正文 · ${proseEnabled ? '启用中' : '已暂停'}</button>` : '';
 
     const compareBtn = hasDiffOrig
-      ? `<button type="button" class="lj-button lj-mini-act" data-action="browse-compare-orig" aria-pressed="${detailCompareOriginal}">${detailCompareOriginal ? '返回当前稿' : '对照原文'}</button>`
+      ? `<button type="button" class="lj-button lj-mini-act${detailCompareOriginal ? ' lj-nav-back-accent' : ''}" data-action="browse-compare-orig" aria-pressed="${detailCompareOriginal}">${detailCompareOriginal ? '返回当前稿' : '对照原文'}</button>`
       : '';
     const editProseBtn = !simple && !e.browseOnly
       ? `<button type="button" class="lj-button is-accent lj-mini-act" data-action="browse-edit-prose" data-id="${esc(e.id)}" data-slot-key="${esc(activeVar?.slotKey || '')}">${charLen ? '✎ 编辑正文' : '＋撰写正文'}</button>`

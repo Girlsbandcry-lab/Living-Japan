@@ -343,14 +343,13 @@ export function eventPlanningWindow(rule, fragment, story = {}, occurrence = fal
 }
 
 // LJ-R22-OFFICIAL-CALENDAR: specific celebrations and venue entries take precedence on their shared day.
-export function supersededCalendarEvents(ids, date, exclusiveIds = new Set()) {
+export function supersededCalendarEvents(ids, date, replacedEventIds = []) {
   const muted = new Set();
   if (ids.has('FKF4K3Y9A') && date?.month === 12 && date.day === 24) muted.add('FUWE5SSTF');
   if (ids.has('F57WTCPBX') && date?.month === 1 && date.day === 1) muted.add('F1M9MVJEO');
   if (['FU345VRX3','FZ7A3I91O','FXZIWR2AE','FD7QOD4OB','FCSP3Q65W'].some(id => ids.has(id)) &&
       (date?.month === 4 && date.day === 29 || date?.month === 5 && [3,4,5].includes(date.day))) muted.add('FOSHD90XE');
-  if (exclusiveIds.has('pex_064ds_01')) muted.add('FOVN411SI');
-  if (exclusiveIds.has('pex_03x1f_02')) muted.add('FQ4IPS0AV');
+  for (const id of replacedEventIds) if (ids.has(id)) muted.add(id);
   return muted;
 }
 

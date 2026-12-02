@@ -69,6 +69,7 @@ export const RETIRED_LEGACY_SCAFFOLD_PREFIXES = [
   'ex.architecture', 'ex.greenery', 'ex.street-objects', 'ex.daily-use', 'ex.users', 'ex.communities',
   'ex.living-conditions', 'ex.sounds-smells', 'ex.operating-state', 'in.content-parts', 'in.community',
 ];
+export const isLegacyVenueScaffold = id => /^(?:in\.content-parts|in\.community)(?:\.|$)/u.test(id || '');
 export const ZERO_PROSE_PLACE_TYPE_IDS = new Set([
   ...EX_PLACE_TAXONOMY_V3.filter(row => row.id === 'ex.living-belt' || row.id.startsWith('ex.living-belt.')).map(row => row.id),
   'in.retail.home-kiosk.general-specialty-shop', 'in.culture-leisure.sports-onsen.ball-court-ground',

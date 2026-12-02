@@ -6,7 +6,7 @@ import { capturePersonalPlace } from '../src/personal-place-data.js';
 import { isPlaceNumber } from '../src/place-numbers.js';
 import { categoryPath } from '../src/material-library.js';
 import { MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
-import { buildPlaceMaterialIndex, materialPickerPage, summarizeCategoryContent, materialContentLabels, materialPickerHome, materialTypeLabel } from './place-materials.js';
+import { buildPlaceMaterialIndex, materialPickerPage, summarizeCategoryContent, materialContentLabels, materialPickerHome, foldedRegionalRows, regionalPickerNote } from './place-materials.js';
 import {loadMaterialPreview,renderMaterialPreview,previewClimateRegion} from './material-preview.js';
 import { interfaceMode } from './interface-mode.js';
 
@@ -19,7 +19,6 @@ const control = (action, label, attrs = '') => {
   rest = rest.replace(/\bclass="([^"]*)"/g, (_, c) => { cls += ' ' + c; return ''; }).trim();
   return `<button type="button" class="${cls.trim()}" data-bulk-action="${action}"${rest ? ' ' + rest : ''}>${esc(label)}</button>`;
 };
-const typeHint = '给所选地点添加或移除相关词条。地点类型可在「点位资料」中更改。';
 
 export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}={}) {
   const library = ui.engine.data.materialLibrary;
@@ -37,7 +36,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
   }
   const sample = places.slice(0, 2).map(nameOf).join('、') + (places.length > 2 ? ` 等 ${places.length} 处点位` : `（共 ${places.length} 处点位）`);
   const climateRegions=[...new Set(places.map(p=>previewClimateRegion(p,ui.engine.data)))];
-  const state = savedState || { actionMode: 'add', group: 'ordinary', layer: '', parentId: null, query: '', list: 'browse', page: 0, pending: [], preview: null };
+  const state = savedState || { actionMode: 'add', layer: '', parentId: null, query: '', list: 'browse', page: 0, pending: [], preview: null };
 
   return new Promise(resolve => {
     const dialog = document.createElement('dialog');
@@ -56,6 +55,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
     const btn = (action, label, extra = '') => {
       let cls = 'lj-button', rest = String(extra || '');
       rest = rest.replace(/\bclass="([^"]*)"/g, (_, c) => { cls += ' ' + c; return ''; }).trim();
+      if (['up','back-preview','browse'].includes(action)) cls+=' lj-nav-back-accent';
       return `<button type="button" class="${cls.trim()}" data-bp-action="${action}"${rest ? ' ' + rest : ''}>${label}</button>`;
     };
     const pathHTML = row => `<small class="lj-material-path">${esc(row?.pathText || '')}</small>`;
@@ -68,24 +68,20 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
 
     function renderResults() {
       const search = Boolean(state.query.trim());
-      const root = state.list === 'browse' && !search && !state.layer && state.group === 'ordinary' && !state.parentId;
-      if (root) return materialPickerHome(btn, typeHint);
-      const page = materialPickerPage(model, state, [], 40, contentStats);
+      const root = state.list === 'browse' && !search && !state.layer && !state.parentId;
+      if (root) return materialPickerHome(btn);
+      const bindings=[...coverage.keys()].map(categoryId=>({categoryId}));
+      const regional=state.actionMode==='add' ? foldedRegionalRows(model,library,storeSnap.livingJapanSettings,bindings,state.pending) : null;
+      const page = materialPickerPage(model,state,bindings,40,contentStats,regional);
       state.page = page.page;
       const parent = model.byId.get(state.parentId);
-      const location = parent?.pathText || (state.group === 'types' ? materialTypeLabel : MATERIAL_LAYER_LABELS[state.layer]);
-      let lastGroup = null;
+      const location = parent?.pathText || MATERIAL_LAYER_LABELS[state.layer];
       const rowsHTML = page.rows.map(row => {
-        let heading = '';
-        if (row.group !== lastGroup && (search || state.list === 'pending')) {
-          heading = `<div class="lj-place-binding-heading">${row.group === 'types' ? materialTypeLabel : '主题词条'}</div>${row.group === 'types' ? `<p class="lj-place-binding-hint">${esc(typeHint)}</p>` : ''}`;
-        }
-        lastGroup = row.group;
         const checked = state.pending.includes(row.id), id = esc(row.id);
         const drillBtn = renderDrillButton(row.children.length, `data-bp-action="children" data-id="${id}"`);
-        return `${heading}<div class="lj-material-candidate"><label class="lj-material-choice"><input type="checkbox" data-bp-choice="${id}" ${checked ? 'checked' : ''}><span><span class="lj-material-title-row"><strong>${esc(row.category.name)}</strong>${metaBadges(row.id)}</span>${pathHTML(row)}</span></label><div class="lj-material-actions">${btn('preview', '预览', `data-id="${id}"`)}${drillBtn}</div></div>`;
+        return `<div class="lj-material-candidate"><label class="lj-material-choice"><input type="checkbox" data-bp-choice="${id}" ${checked ? 'checked' : ''}><span><span class="lj-material-title-row"><strong>${esc(row.category.name)}</strong>${metaBadges(row.id)}</span>${pathHTML(row)}</span></label><div class="lj-material-actions">${btn('preview', '预览', `data-id="${id}"`)}${drillBtn}</div></div>`;
       }).join('');
-      return `${!search && state.list === 'browse' ? `<div class="lj-material-location">${btn('up', '‹ 上一级')}<span>${esc(location)}</span></div>${state.group === 'types' ? `<p class="lj-place-binding-hint">${esc(typeHint)}</p>` : ''}` : ''}<div class="lj-material-result-count">${state.list === 'pending' ? '本次已勾选' : search ? '搜索结果' : '当前分类'} · ${page.total} 项</div>${rowsHTML || `<div class="lj-material-empty"><strong>${state.list === 'pending' ? '尚未勾选任何词条' : search ? '没有匹配的词条' : '此分类下暂无下级词条'}</strong>${state.list === 'pending' ? btn('browse', '返回分类浏览') : search ? btn('clear-search', '清空搜索词') : ''}</div>`}${page.pageCount > 1 ? `<div class="lj-material-pagination">${btn('previous', '上一页', page.page === 0 ? 'disabled' : '')}<span>${page.page + 1} / ${page.pageCount}</span>${btn('next', '下一页', page.page >= page.pageCount - 1 ? 'disabled' : '')}</div>` : ''}`;
+      return `${!search && state.list === 'browse' ? `<div class="lj-material-location">${btn('up', '‹ 上一级')}<span>${esc(location)}</span></div>` : ''}${regionalPickerNote(regional,state,btn)}<div class="lj-material-result-count">${state.list === 'pending' ? '本次已勾选' : search ? '搜索结果' : '当前分类'} · ${page.total} 项</div>${rowsHTML || `<div class="lj-material-empty"><strong>${state.list === 'pending' ? '尚未勾选任何词条' : search ? '没有匹配的词条' : '此分类下暂无下级词条'}</strong>${state.list === 'pending' ? btn('browse', '返回分类浏览') : search ? btn('clear-search', '清空搜索词') : ''}</div>`}${page.pageCount > 1 ? `<div class="lj-material-pagination">${btn('previous', '上一页', page.page === 0 ? 'disabled' : '')}<span>${page.page + 1} / ${page.pageCount}</span>${btn('next', '下一页', page.page >= page.pageCount - 1 ? 'disabled' : '')}</div>` : ''}`;
     }
 
     function renderPreview() {
@@ -158,17 +154,17 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
       const n = event.target.closest('[data-bp-action]');
       if (!n || n.disabled) return;
       const cmd = n.dataset.bpAction, id = n.dataset.id;
+      if (cmd === 'global') { state.showGlobal=!state.showGlobal; state.page=0; paint(); return; }
       if (cmd === 'cancel') { finish([], state.actionMode); return; }
       if (cmd === 'confirm') { finish([...state.pending], state.actionMode); return; }
       if (cmd === 'mode-add') state.actionMode = 'add';
       else if (cmd === 'mode-remove') state.actionMode = 'remove';
-      else if (cmd === 'layer') Object.assign(state, { group: 'ordinary', layer: n.dataset.layer, parentId: null, page: 0, list: 'browse', query: '' });
-      else if (cmd === 'types') Object.assign(state, { group: 'types', layer: '', parentId: null, page: 0, list: 'browse', query: '' });
-      else if (cmd === 'children') { const row = model.byId.get(id); if (row) Object.assign(state, { group: row.group, layer: row.category.layer, parentId: id, page: 0, list: 'browse', query: '' }); }
+      else if (cmd === 'layer') Object.assign(state, { layer: n.dataset.layer, parentId: null, page: 0, list: 'browse', query: '' });
+      else if (cmd === 'children') { const row = model.byId.get(id); if (row) Object.assign(state, { layer: row.category.layer, parentId: id, page: 0, list: 'browse', query: '' }); }
       else if (cmd === 'up') {
         const row = model.byId.get(state.parentId);
-        if (row) { state.parentId = row.parentId; if (state.group === 'types' && !state.parentId) state.layer = ''; }
-        else Object.assign(state, { group: 'ordinary', layer: '', parentId: null });
+        if (row) state.parentId = row.parentId;
+        else Object.assign(state, { layer: '', parentId: null });
         state.page = 0;
       }
       else if (cmd === 'tab-browse' || cmd === 'browse') { state.list = 'browse'; state.page = 0; }

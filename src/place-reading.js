@@ -27,6 +27,7 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
     const n=textLength(branches.main.body);chars.set(id,n);
     if(n)bodyIds.add(id);else bodyIds.delete(id);
   }
+  const proseIds=new Set(bodyIds);
   for(const id of new Set([...Object.keys(authored),...Object.keys(store.placeExclusiveEntries || {})])){
     const rows=mergePlaceExclusiveEntriesForPlace(id,authored[id],store.placeExclusiveEntries?.[id]);
     exclusive.set(id,rows);
@@ -54,6 +55,7 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
     const personal=store.placeBodyOverrides?.[placeId]?.main?.body;
     if(typeof personal==='string'){count=textLength(personal);has=count>0;}
     chars.set(placeId,count);
+    if(has)proseIds.add(placeId);else proseIds.delete(placeId);
     if(has || exclusive.get(placeId)?.length)bodyIds.add(placeId);else bodyIds.delete(placeId);
   });
   const identities=e=>[...new Set([e?.id,...placeIdentityIds(e,data)].filter(Boolean))];
@@ -64,22 +66,27 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
   function hasIndependentContent(e){return identities(e).some(id=>bodyIds.has(id)) || !!entries(e).length;}
   function stats(e){
     const ids=identities(e), standalone=entries(e), linked=ids.flatMap(id=>bindings.get(id)||[]);
+    let inheritedOwn = null;
     const categories=new Set(linked.filter(b=>b.enabled!==false).map(b=>b.categoryId));
     const canonical=linked.length && (e?.canonicalPlace || canonicalPlaceContext(e,data));
     if(canonical)for(const link of linked)if(link.enabled===false)categories.delete(link.categoryId);
     if(!hasIndependentContent(e)){
-      const auto=resolveAutoPlaceTypeCategory(e,data,id=>byCategory.has(id));
+      const auto=resolveAutoPlaceTypeCategory(e,data,(id,ownOnly)=>{
+        const found=byCategory.get(id)?.some(f=>!ownOnly||f.ownBody);
+        if(found && ownOnly && !categories.has(id))inheritedOwn=id;
+        return found;
+      });
       if(auto && linked.some(b=>b.categoryId===auto && b.enabled===false))categories.delete(auto);
       else if(auto && !autoTypeReplaced(auto,linked,library))categories.add(auto);
     }
-    const fragments=[...new Map([...categories].flatMap(id=>byCategory.get(id)||[]).map(f=>[f.id,f])).values()];
+    const fragments=[...new Map([...categories].flatMap(id=>(byCategory.get(id)||[]).filter(f=>id!==inheritedOwn||f.ownBody)).map(f=>[f.id,f])).values()];
     const count=Math.max(0,...ids.map(id=>chars.get(id)||0));
     const packageIds=[...new Set([...(e?.packageIds||[]),...ids.flatMap(id=>byPlace.get(id)||[])])].filter(id=>packages.has(id)&&!packages.get(id).materialAnchor);
     const hasProse=count>0||packageIds.some(id=>{const p=packages.get(id);return !p.materialFragmentId && p.body==null && (p.hasBody||p.authorBodyRef?.hasText) && overrides['P/'+id]==null && store.placeBodyOverrides?.[p.placeId]?.main==null});
     const boundCount=canonical?new Set(linked.map(b=>b.categoryId)).size:linked.length;
     return {hasProse,chars:count,packageIds,entries:standalone,indepCount:standalone.length,fragments,genCount:fragments.length,boundCount,needsLazyLoad:hasProse&&!count};
   }
-  return {bodyIds,hasIndependentContent,stats};
+  return {bodyIds,proseIds,hasIndependentContent,stats};
 }
 export function createPlaceReadingLookup(session,store,currentRevision){
   let cache;

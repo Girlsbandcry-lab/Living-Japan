@@ -27,7 +27,7 @@ function mergeLeafBatch(previous, next) {
 }
 
 // LJ-SHARED-MATERIALS: receipts store body references; only an explicitly adopted release enters this board.
-export function createSharedMaterials({ mapId, transportFor, bundledRelease, bundledConditions, otherBundledReleases = [] }) {
+export function createSharedMaterials({ mapId, transportFor, bundledRelease, otherBundledReleases = [] }) {
   const catalogName = 'living-japan-material-receipts-' + mapId + '.json';
   const catalog = transportFor(catalogName);
   const bodyFile = hash => transportFor('living-japan-material-body-' + hash + '.json');
@@ -43,7 +43,9 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, bun
     for (const [key, bundled] of bundledWorks) {
       const existing = works.get(key), version = bundled.versions[0];
       if (!existing) works.set(key, bundled);
-      else if (!workVersion(existing, version.version)) {
+      else if (workVersion(existing, version.version)) {
+        works.set(key, { ...existing, versions:existing.versions.map(v => v.version === version.version ? version : v) });
+      } else {
         const autoAdvance = existing.versions.length === 0 && existing.active !== null && existing.active < version.version;
         works.set(key, { ...existing, ...(autoAdvance ? { active: version.version } : {}), versions:[version, ...existing.versions] });
       }
@@ -82,11 +84,6 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, bun
     bundledPreparation ??= (async () => {
       for (const file of [bundledRelease, ...otherBundledReleases].filter(Boolean)) {
         const { header, bodies } = await prepareRelease(file);
-        if (file === bundledRelease && bundledConditions && (bundledConditions.schemaVersion !== 1 ||
-          bundledConditions.authorId !== header.authorId || bundledConditions.workId !== header.workId ||
-          bundledConditions.version !== header.version)) {
-          throw new Error('内置节庆条件与采用的正式作品编号或版本不一致');
-        }
         bundledWorks.set(sourceKey(header), { key:await workKey(header), authorId:header.authorId,
           workId:header.workId, active:header.version, versions:[header] });
         for (const [hash, body] of bodies) bundledBodies.set(hash, body);
@@ -201,25 +198,11 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, bun
     return { added: [...latest.keys()].filter(k => !current.has(k)), removed: [...current.keys()].filter(k => !latest.has(k)),
       updated: [...latest].filter(([k,v]) => current.has(k) && !same(v, current.get(k))).map(([k]) => k) };
   }
-  function reviewedConditions(work, version) {
-    return bundledRelease && sourceKey(work) === sourceKey(bundledRelease) && version === bundledRelease.version ? bundledConditions : null;
-  }
-  function applyReviewedFragment(fragment, change) {
-    if (!change) return fragment;
-    return { ...fragment,
-      ...(change.conditions ? { conditions: { ...fragment.conditions, ...change.conditions } } : {}),
-      ...(change.calendar ? { calendar: { ...fragment.calendar, ...change.calendar } } : {}),
-      ...(typeof change.dateTrigger === 'boolean' ? { dateTrigger: change.dateTrigger } : {}),
-      ...(change.eventPreview ? { eventPreview: { ...change.eventPreview } } : {}),
-      regionId: change.regionId ?? fragment.regionId };
-  }
   function list() {
     return worksFor(index).flatMap(work => work.versions.map(v => {
-      const reviewed = reviewedConditions(work, v.version);
       return {
         key: work.key, workId: work.workId, authorId: work.authorId, title: v.title, version: v.version, active: work.active === v.version,
-        fragments: v.fragments.map(raw => {
-          const f = applyReviewedFragment(raw, reviewed?.fragments?.[raw.id]);
+        fragments: v.fragments.map(f => {
           return { id: f.id, categoryId:f.categoryId, runtimeId:sharedMaterialId(work.key,f.id,'fragment'), termId:sharedMaterialId(work.key,f.categoryId,'category'), title: f.title, path: f.sourcePath, regionId:f.regionId, conditions: f.conditions, calendar:f.calendar, pending: Boolean(f.pendingCondition) };
         }),
         ...difference(work, v),
@@ -248,7 +231,7 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, bun
     for (const work of worksFor(source)) {
       const v = workVersion(work, work.active);
       if (!v) continue;
-      const conditions = reviewedConditions(work, v.version);
+      const officialEvent = bundledRelease && sourceKey(work) === sourceKey(bundledRelease) && v.version === bundledRelease.version;
       const idFor = (id, kind='category') => sharedMaterialId(work.key,id,kind);
       const regionFor = id => id === '@any' || regionIds.has(id) ? id : idFor(id,'region');
       for (const r of v.regions || []) if (!regionIds.has(r.id)) {
@@ -257,16 +240,14 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, bun
       }
       for (const c of v.categories) {
         const id = idFor(c.id);
-        const activationKeywords = conditions?.categories?.[c.id]?.activationKeywords;
-        library.categories[id] = { ...c, ...(activationKeywords ? { activationKeywords } : {}), id, canOwnBody:false, parentId:c.parentId ? idFor(c.parentId) : null };
+        library.categories[id] = { ...c, id, canOwnBody:false, parentId:c.parentId ? idFor(c.parentId) : null };
       }
       for (const f of v.fragments) {
         const id = idFor(f.id,'fragment');
-        const { bodyRef, ...raw } = f;
-        const fragment = applyReviewedFragment(raw, conditions?.fragments?.[f.id]);
+        const { bodyRef, ...fragment } = f;
         const bundledBody = bundledBodies.get(bodyRef.hash);
         const sharedBodyRef = bundledBody === undefined ? bodyRef : { ...bodyRef, charCount: bundledBody.trim().length };
-        library.fragments[id] = { ...fragment, ...(conditions ? { officialJapanEvent: true, officialEventSourceId:f.id } : {}), id, categoryId:idFor(f.categoryId), regionId:regionFor(fragment.regionId), sharedBodyRef };
+        library.fragments[id] = { ...fragment, ...(officialEvent ? { officialJapanEvent: true, officialEventSourceId:f.id } : {}), id, categoryId:idFor(f.categoryId), regionId:regionFor(fragment.regionId), sharedBodyRef };
       }
       for (const b of v.bindings || []) {
         const id = JSON.stringify([b.entityId,idFor(b.categoryId)]);

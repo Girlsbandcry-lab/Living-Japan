@@ -71,17 +71,12 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     const settings = baseline.data.defaultSettings;
     settings.builtinFavoritePlaceIds = [...new Set([...(settings.builtinFavoritePlaceIds || []), ...board.bundledFavoriteIds])];
   }
-  let bundledRelease, bundledConditions;
+  let bundledRelease;
   const officialJapan = !workflowDemo && board?.id === 'japan' && board.mapId === 'japan' && sharedMaterialTransportFor;
   if (usesOfficialJapanEvents && officialJapan) {
-    const [response, tuning] = await Promise.all([
-      bundledMaterialFetcher(new URL('data/materials/japan-ev-SDQ20261126.4.json', baseUrl)),
-      bundledMaterialFetcher(new URL('data/materials/japan-ev-conditions-SDQ20261126.4.json', baseUrl)),
-    ]);
+    const response = await bundledMaterialFetcher(new URL('data/materials/japan-ev-SDQ20261126.4.json', baseUrl));
     if (!response.ok) throw new Error('日本板块内置节庆资料读取失败：' + response.status);
-    if (!tuning.ok) throw new Error('日本板块内置节庆条件读取失败：' + tuning.status);
     bundledRelease = await response.json();
-    bundledConditions = await tuning.json();
     baseline.data.usesOfficialJapanEvents = true;
   }
   const otherBundledReleases = [];
@@ -97,7 +92,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   }
   const terms = sharedMaterialTransportFor && createSharedMaterials({
     mapId: board?.mapId || board?.id || 'japan', transportFor: sharedMaterialTransportFor,
-    bundledRelease, bundledConditions, otherBundledReleases,
+    bundledRelease, otherBundledReleases,
   });
   const regionRows = () => externalBoard ? Object.values(baseline.data.boardFolderRegions || {}) : undefined;
   if (terms) { await terms.load(); baseline.data.sharedMaterials = terms.registration(undefined, regionRows()); }

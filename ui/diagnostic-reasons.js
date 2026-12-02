@@ -11,6 +11,13 @@ const conditionLabels = {
   date_window_mismatch:'日期', time_window_mismatch:'时段', weather_mismatch:'天气',
 };
 
+export function ambiguousAreaMessage(match) {
+  const info = match?.ambiguousAdministrativeContext;
+  if (!info?.trigger || !info.candidates?.length) return '';
+  const examples = info.candidates.slice(0, 3).join('、');
+  return '文中提到的「'+info.trigger+'」在多处同名行政区出现（如'+examples+'）。请补充都道府县或城市名，例如「'+info.candidates[0]+'」。';
+}
+
 function unmetCondition(reason, conditions) {
   const fields = conditionFields[reason];
   if (!fields) return '';
@@ -63,8 +70,7 @@ function unmetReason(code, input, conditions) {
   // A fragment calendar can itself reject the date independently of its ordinary conditions.
   if (cause === 'time_or_weather_mismatch' && storyState && !fragment.calendar) {
     const result = evaluateConditionWindow(conditions,storyState,{
-      allowPartialDate:kind === 'material', leadMinutes:layer === 'EV' ? 0 : 90,
-      hasProspectiveCue:layer !== 'EV' && Boolean(storyState.hasProspectiveCue),
+      allowPartialDate:kind === 'material',
     });
     if (!result.matched) cause = result.reason;
   }
@@ -110,7 +116,6 @@ export function diagnosticWording({status, kind, detail={}, evidence={}, fragmen
     reason = '聊天提到「'+trigger+'」，并且符合这篇的触发条件';
   } else if (evidence.attached || kind === 'exclusive') {
     if (evidence.overnightFromPreviousDay || selected.overnightFromPreviousDay) reason = '现在仍在前一晚开始的跨夜时段内';
-    else if (evidence.matchMode === 'lead_buffer' || selected.matchMode === 'lead_buffer') reason = '已进入开始前的预告时段，'+will+'这篇参考';
     else {
       const parts = [];
       if (conditions.months?.length || conditions.monthParts?.length || conditions.daysOfMonth?.length || conditions.weekdays?.length || conditions.startDate) parts.push('日期');

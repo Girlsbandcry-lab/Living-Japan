@@ -1556,6 +1556,7 @@
         },
         {
           "id": "pex_00fhd_02",
+          "supersededEventIds": ["FL5QYCWPN"],
           "title": "川越祭与神幸祭",
           "enabled": true,
           "conditions": {
@@ -1838,6 +1839,7 @@
         },
         {
           "id": "pex_00sbh_02",
+          "supersededEventIds": ["FPHTL1YII"],
           "title": "秩父夜祭巨型彩车巡行与团子坂拽车",
           "enabled": true,
           "conditions": {
@@ -2502,6 +2504,7 @@
         },
         {
           "id": "pex_023g8_02",
+          "supersededEventIds": ["F66GC0QNW"],
           "title": "大型户外摇滚音乐节",
           "enabled": true,
           "conditions": {
@@ -3231,6 +3234,7 @@
         },
         {
           "id": "pex_02b7i_03",
+          "supersededEventIds": ["FNYPG5F4V"],
           "title": "八月夏日音速音乐节",
           "enabled": true,
           "conditions": {
@@ -3275,6 +3279,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_02b8e_01",
+          "supersededEventIds": ["F84AXVMKL"],
           "title": "一月东京改装车展",
           "enabled": true,
           "conditions": {
@@ -3772,6 +3777,7 @@
         },
         {
           "id": "pex_02m9p_02",
+          "supersededEventIds": ["F9OQEXWAP"],
           "title": "有马纪念日",
           "enabled": true,
           "conditions": {
@@ -4071,6 +4077,7 @@
         },
         {
           "id": "pex_02y5x_02",
+          "supersededEventIds": ["FDYURVB2Y"],
           "title": "正月初诣参道",
           "enabled": true,
           "conditions": {
@@ -5155,6 +5162,7 @@
         },
         {
           "id": "pex_03wqc_02",
+          "supersededEventIds": ["FBFKDBASC"],
           "title": "神田祭（神幸祭与神舆宫入）",
           "enabled": true,
           "conditions": {
@@ -5218,6 +5226,7 @@
         },
         {
           "id": "pex_03x1f_02",
+          "supersededEventIds": ["FQ4IPS0AV"],
           "title": "冬季香槟金彩灯展",
           "enabled": true,
           "conditions": {
@@ -5245,6 +5254,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_03x22_01",
+          "supersededEventIds": ["FW73LN6LY"],
           "title": "大江户骨董市",
           "enabled": true,
           "conditions": {
@@ -5531,6 +5541,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_0480t_01",
+          "supersededEventIds": ["F68IL1DOK"],
           "title": "一般参贺",
           "enabled": true,
           "conditions": {
@@ -7043,6 +7054,7 @@
         },
         {
           "id": "pex_05qp9_02",
+          "supersededEventIds": ["F65KZ4AZM"],
           "title": "早稻田祭",
           "enabled": true,
           "conditions": {
@@ -7069,6 +7081,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_05rdq_01",
+          "supersededEventIds": ["FHHVL9ULF"],
           "title": "深秋银杏季",
           "enabled": true,
           "conditions": {
@@ -7158,6 +7171,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_05sad_01",
+          "supersededEventIds": ["FV63AFNRE"],
           "title": "五月祭",
           "enabled": true,
           "conditions": {
@@ -7520,6 +7534,7 @@
         },
         {
           "id": "pex_05wc1_02",
+          "supersededEventIds": ["FJPZ47KFM"],
           "title": "三社祭",
           "enabled": true,
           "conditions": {
@@ -7538,6 +7553,7 @@
         },
         {
           "id": "pex_05wc1_03",
+          "supersededEventIds": ["FLH4GJ3UG"],
           "title": "四万六千日酸浆市",
           "enabled": true,
           "conditions": {
@@ -7550,6 +7566,7 @@
         },
         {
           "id": "pex_05wc1_04",
+          "supersededEventIds": ["FTHULYVL5"],
           "title": "岁之市羽子板市",
           "enabled": true,
           "conditions": {
@@ -7629,6 +7646,7 @@
         },
         {
           "id": "pex_05yg1_03",
+          "supersededEventIds": ["FKUJ00GCL"],
           "title": "隅田川花火大会",
           "enabled": true,
           "conditions": {
@@ -7777,6 +7795,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_064ds_01",
+          "supersededEventIds": ["FOVN411SI"],
           "title": "上野樱花祭",
           "enabled": true,
           "conditions": {
@@ -8243,6 +8262,7 @@
         },
         {
           "id": "pex_06cf5_03",
+          "supersededEventIds": ["FEDIHF1SQ"],
           "title": "深川八幡祭",
           "enabled": true,
           "conditions": {
@@ -8414,6 +8434,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_06ij4_01",
+          "supersededEventIds": ["F0U04KZM6", "FP9LI94U4"],
           "title": "Comic Market同人展",
           "enabled": true,
           "conditions": {
@@ -8815,6 +8836,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_06wef_01",
+          "supersededEventIds": ["F5NNNQ9Y3"],
           "title": "樱花季与夜樱灯笼",
           "enabled": true,
           "conditions": {
@@ -9044,6 +9066,7 @@
         },
         {
           "id": "pex_07df2_03",
+          "supersededEventIds": ["F9KEWP55S"],
           "title": "下北泽咖喱节",
           "enabled": true,
           "conditions": {
@@ -9328,6 +9351,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_07saf_01",
+          "supersededEventIds": ["FBXDJKHNY"],
           "title": "万圣节与跨年夜站前封控",
           "enabled": true,
           "conditions": {
@@ -9422,6 +9446,7 @@
         },
         {
           "id": "pex_07th9_03",
+          "supersededEventIds": ["FBXDJKHNY"],
           "title": "万圣节夜间严管",
           "enabled": true,
           "conditions": {
@@ -9758,6 +9783,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_086k5_01",
+          "supersededEventIds": ["FBJ6E1RTF"],
           "title": "新年初诣与除夕通宵参拜",
           "enabled": true,
           "conditions": {
@@ -9886,6 +9912,7 @@
         },
         {
           "id": "pex_08g2h_03",
+          "supersededEventIds": ["F65C9WN10"],
           "title": "东京高圆寺阿波舞大会",
           "enabled": true,
           "conditions": {
@@ -14521,6 +14548,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_0c1g7_01",
+          "supersededEventIds": ["FBJPUTLLO"],
           "title": "周末夜车迷聚集与警方清场",
           "enabled": true,
           "conditions": {
@@ -14949,6 +14977,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_0cbuv_01",
+          "supersededEventIds": ["FH4W14F1N"],
           "title": "开港纪念国际化妆游行",
           "enabled": true,
           "conditions": {
@@ -15331,6 +15360,7 @@
         },
         {
           "id": "pex_0cey1_02",
+          "supersededEventIds": ["F6ZJW5SS4"],
           "title": "春节与传统庙会巡游",
           "enabled": true,
           "conditions": {
@@ -15472,6 +15502,7 @@
         },
         {
           "id": "pex_0cft5_02",
+          "supersededEventIds": ["F0A0FAMRS"],
           "title": "秋季德国啤酒节",
           "enabled": true,
           "conditions": {
@@ -16735,6 +16766,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_0dhnr_01",
+          "supersededEventIds": ["FAB7S80GX"],
           "title": "初夏紫阳花与花菖蒲季",
           "enabled": true,
           "conditions": {
@@ -16837,6 +16869,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_0dj6q_01",
+          "supersededEventIds": ["FAB7S80GX"],
           "title": "梅雨紫阳花季",
           "enabled": true,
           "conditions": {
@@ -16999,6 +17032,7 @@
         },
         {
           "id": "pex_0dk2x_04",
+          "supersededEventIds": ["FK7UZIW3Z"],
           "title": "例大祭与流镝马神事",
           "enabled": true,
           "conditions": {
@@ -17208,6 +17242,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_0dnis_01",
+          "supersededEventIds": ["FC6I0NX90"],
           "title": "夏季海之家与海水浴",
           "enabled": true,
           "conditions": {
@@ -18599,6 +18634,7 @@
         },
         {
           "id": "pex_0ehgf_02",
+          "supersededEventIds": ["FG7SCX66S"],
           "title": "超级夜来舞封街巡游",
           "enabled": true,
           "conditions": {
@@ -19344,6 +19380,7 @@
         },
         {
           "id": "pex_0f0fu_02",
+          "supersededEventIds": ["FWEO9ITCN"],
           "title": "正月箱根驿传箱根町港冲线与发车",
           "enabled": true,
           "conditions": {

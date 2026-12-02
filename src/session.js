@@ -623,6 +623,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
         entryId,
         existingEntries: currentList,
         authorEntries: authorList,
+        publicEvents: Object.values(engine.data.materialLibrary?.fragments || {}).filter(f=>f.officialEventSourceId || !f.ownBody && engine.data.materialLibrary?.categories[f.categoryId]?.layer==='EV'),
         onSave: list => runtime.savePlaceExclusiveEntries(pid, list),
       });
     },

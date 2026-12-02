@@ -18,7 +18,7 @@ import { createCanonicalPlaces, placeDistanceMeters } from './canonical-places.j
 import { searchPresentationKey } from './search-candidate-index.js';
 import { buildStationNameRules, createStationPresenter } from './station-presentation.js';
 import { chooseRelatedPlaces, chooseRelatedIntroductions } from './related-place-selection.js';
-import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels } from './map-levels.js';
+import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations } from './map-levels.js';
 import { isRetiredLivingArea } from './living-area-retirement.js';
 import { regionSelectionRelations, applyRegionSelection } from './region-selections.js';
 import { createMapSearchSession } from './map-search-session.js';
@@ -398,6 +398,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
             ? {livingAreaRole:anchor.mapPriority==='largeArea'?'large':'small',displayAnchorCoordinates:point}
             : {coordinates:point})};
       });
+      const outlyingLines = new Set(railStations.filter(capitalPeripheral).flatMap(station => station.lineIds || []));
       const rawRailways = raw.transport?.railways || [];
       const railColors = new Map(), railTiers = new Map(), tierRank = { core: 0, major: 1, local: 2, branch: 3 };
       for (const oldFirst of [true, false]) for (const rail of rawRailways) {
@@ -416,7 +417,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
         railways: rawRailways.map(g => {
           if (!capitalRail) return {n:g.n,c:g.c,d:simplifyPath(g.d,tolerance)};
           const identity = capitalRailIdentity(g);
-          return {id:g.id,n:identity.name,sourceName:g.n,operators:g.operators,originalNames:g.ja,c:railColors.get(identity.name) || identity.color,b:g.b,d:g.d,railTier:railTiers.get(identity.name) || identity.railTier};
+          return {id:g.id,peripheral:outlyingLines.has(g.id),n:identity.name,sourceName:g.n,operators:g.operators,originalNames:g.ja,c:railColors.get(identity.name) || identity.color,b:g.b,d:g.d,railTier:railTiers.get(identity.name) || identity.railTier};
         }).sort((a, b) => Number(a.id?.startsWith('rail-')) - Number(b.id?.startsWith('rail-'))),
         ...(capitalRail ? {capitalRailVersion:1,areaLabels:capitalAreaLabels(mapAnchors,railStations)} : {}),
         pbfRailways: !capitalRail && spec.overlayCoverage?.railwaysComplete === true && Boolean(spec.overlayParts?.length) };
@@ -426,6 +427,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       }
       const region = { code, raw, stores, stations, map, metrics: { fetchDecodeMs: +(fetchedAt - start).toFixed(1), prepareMs: +(at() - fetchedAt).toFixed(1), rawBytes: spec.jsonBytes || 0 } };
       if (capitalRail) {
+        markMunicipalStations(railStations,raw.geo?.land);
         region.railStations=railStations;
         region.mapAnchors=mapAnchors;
         region.prioritizedRows=new Map([...railStations,...(mapAnchors || [])].map(row=>[row.id,row]));
@@ -609,7 +611,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     const grid = [Math.floor(minX / cell), Math.floor(minY / cell), Math.floor(maxX / cell), Math.floor(maxY / cell)];
     const scan = [grid[0] * cell, grid[1] * cell, (grid[2] + 1) * cell, (grid[3] + 1) * cell];
     const intersectsScan = part => !part.bounds || !(part.bounds[2] < scan[0] || part.bounds[0] > scan[2] || part.bounds[3] < scan[1] || part.bounds[1] > scan[3]);
-    const readLocal = region.railStations ? mode === 'ultra' && policy.capitalBand >= 5 : policy.stations || policy.ordinary;
+    const readLocal = region.railStations ? (mode === 'ultra' || mode === 'detail') && policy.capitalBand >= 5 : policy.stations || policy.ordinary;
     const localMode = region.railStations || policy.ordinary ? 'ultra' : 'detail';
     const spec = specs.get(region.code);
     let sources;
@@ -663,7 +665,10 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     }
     if (memo) Object.assign(memo, { cell, sources, samples: truncated ? null : samples });
     let roads = mode === 'ultra' && (maxX - minX) < 250 ? (region.raw.roads || []).filter(r => !r.b || !(r.b[2] < minX || r.b[0] > maxX || r.b[3] < minY || r.b[1] > maxY)).slice(0, 160).map(r => ({ d: r.d, k: r.k })) : [];
-    if (index.metroRoadsPath && ['metro', '11', '12', '13', '14'].includes(region.code) && policy.ordinary && maxX - minX < 250) roads = await localRoads(bounds, signal);
+    if (index.metroRoadsPath && ['metro', '11', '12', '13', '14'].includes(region.code) && (policy.ordinary || region.railStations && mode !== 'schem') && maxX - minX < 250) {
+      roads = await localRoads(bounds, signal);
+      if (mode === 'map') roads = roads.filter(road => ['mw','tr','pr'].includes(road.k));
+    }
     if (!canonical && region.code === 'metro' && mode === 'ultra' && maxX - minX < 900) {
       const center = [(minX + maxX) / 2, (minY + maxY) / 2], covered = specs.get('metro')?.coverage || [];
       const target = covered.find(r => r.code === focusRegionCode) || covered.filter(r => center[0] >= r.bounds[0] && center[0] <= r.bounds[2] && center[1] >= r.bounds[1] && center[1] <= r.bounds[3]).sort((a, b) => (a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1]) - (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1]))[0];
@@ -797,6 +802,24 @@ function requestCache(entryLimit, rowLimit, countRows) {
     clear() { entries.clear(); rows = 0; },
     stats: () => ({ entries: entries.size, rows }),
   };
+}
+
+// Count original tenants through internal floors. A station represents its own contents independently.
+export function notableTenantCounts(markedIds, memberParents, favoriteParents, writtenParents) {
+  const counts = new Map();
+  for (const sourceId of new Set(markedIds)) {
+    const seen = new Set([sourceId]), ancestors = [sourceId];
+    for (let cursor = 0; cursor < ancestors.length; cursor++) {
+      for (const parentId of memberParents.get(ancestors[cursor]) || []) {
+        const kind = favoriteParents.get(parentId) || writtenParents.get(parentId);
+        if (!kind || seen.has(parentId)) continue;
+        seen.add(parentId);
+        counts.set(parentId, (counts.get(parentId) || 0) + 1);
+        if (kind === 'facility') ancestors.push(parentId);
+      }
+    }
+  }
+  return counts;
 }
 
 export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fetch, useWorker = true, packSnapshot, onChunkError, programVersion, startupThread } = {}) {
@@ -1510,7 +1533,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   }
 
   let favoriteContainerKey = '', favoriteContainerPromise, membershipRevision = 0;
-  const noFavoriteContainers = { containers:new Map(),contentContainers:new Map(),stationSections:new Map(),contentStationSections:new Map(),revision:0 };
+  const noFavoriteContainers = { notableMembers:new Map(), containers:new Map(),contentContainers:new Map(),stationSections:new Map(),contentStationSections:new Map(),revision:0 };
   function favoriteMemberContainers(favoriteIds,bodyIds=[]) {
     if (!favoriteIds.length && !bodyIds.length) return noFavoriteContainers;
     const key = JSON.stringify([supplementVersion, [...new Set(favoriteIds)].sort(), [...new Set(bodyIds)].sort()]);
@@ -1519,6 +1542,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const revision = ++membershipRevision;
     favoriteContainerPromise = (async () => {
       const containers=new Map(),contentContainers=new Map(),stationSections=new Map(),contentStationSections=new Map();
+      const memberParents = new Map();
       const visited=new Map(),flags=new Map(),queue=[];
       const STAR=1,BOOK=2;
       function enqueue(id,bits){
@@ -1582,6 +1606,10 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
           try { row = await resolveRequestPlace(id, readRaw); } catch { continue; }
           recordStationSection(row,bits);
           for (const edge of row?.related || []) {
+            if (edge.kind === 'within' && edge.membershipKind === 'facility_member' && edge.id !== id) {
+              if (!memberParents.has(id)) memberParents.set(id, new Set());
+              memberParents.get(id).add(edge.id);
+            }
             if (!needsParent(edge,id,bits)) continue;
             let parent;
             try { parent = await resolveRequestPlace(edge.id, readRaw); } catch { continue; }
@@ -1594,7 +1622,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
           }
         }
       }
-      return { containers,contentContainers,stationSections,contentStationSections,revision };
+      const notableMembers = notableTenantCounts([...favoriteIds, ...bodyIds], memberParents, containers, contentContainers);
+      return { containers,contentContainers,stationSections,contentStationSections,notableMembers,revision };
     })().catch(() => ({ ...noFavoriteContainers, revision }));
     return favoriteContainerPromise;
   }
@@ -1999,7 +2028,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       // Container priority is a separate view-only channel: parents never join the saved/body priority set.
       const resolved = await Promise.all(priorityIds.map(id => resolveEntity(id, { regionCode: code })));
       const bodyIds=[...new Set((options.bodyIds || []).filter(id=>priorityIds.includes(id)))];
-      const {containers:favoriteContainers,contentContainers,stationSections,contentStationSections}=await favoriteMemberContainers(favoriteIds,bodyIds);
+      const {containers:favoriteContainers,contentContainers,stationSections,contentStationSections,notableMembers}=await favoriteMemberContainers(favoriteIds,bodyIds);
       const editedIds = [...new Set([...authored.keys(), ...personal, ...priorityIds, ...favoriteContainers.keys(), ...stationSections.keys(), ...contentContainers.keys(), ...contentStationSections.keys()])];
       const result = await run('viewport', code, bounds, { ...options, requestVersion, ...(editedIds.length ? {editedIds} : {}) });
       const displayAnchor = (row,entity) => ({...row,...entity,mapRole:row.mapRole,anchorRole:row.anchorRole,mapPriority:row.mapPriority,railTier:row.railTier,railLineCount:row.railLineCount,railLines:row.railLines,lineIds:row.lineIds,interchange:row.interchange,childCount:row.childCount});
@@ -2059,6 +2088,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         ringSections.set(ringId,[...sections.values()].map(place=>({place,hasFavoriteMembers:favoriteContainers.has(place.id),hasContentMembers:contentContainers.has(place.id)})));
       }
       const flagsFor = id => ({
+        capitalNotableMemberCount:notableMembers.get(id) || 0,
         ...(favoriteContainerIds.has(id) ? {capitalFavoriteContainer:true} : {}),
         ...(contentContainerIds.has(id) ? {capitalContentContainer:true} : {}),
       });

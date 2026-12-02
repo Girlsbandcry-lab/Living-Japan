@@ -72,7 +72,7 @@ export function createContextReturn(ui) {
         continue;
       }
       bar.innerHTML =
-        `<button type="button" class="lj-context-return-back" data-context-return="back">${esc(entry.label)}</button>` +
+        `<button type="button" class="lj-context-return-back lj-nav-back-accent" data-context-return="back">${esc(entry.label)}</button>` +
         (entry.note ? `<span class="lj-context-return-note">${esc(entry.note)}</span>` : '<span class="lj-context-return-spacer"></span>') +
         (entry.dismissible !== false
           ? '<button type="button" class="lj-context-return-dismiss" data-context-return="dismiss" title="留在当前页并收起返回条" aria-label="留在当前页并收起返回条">×</button>'

@@ -184,6 +184,22 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
     for (const event of occurrenceLists[index]) {
       context = advance(context, event);
     }
+    // LJ-R23-D1: only a complete named place in this scene can resolve a shared ward.
+    if (context?.ids.length > 1 && context.evidence.entry === entry) {
+      const evidence = context.evidence;
+      const compatible = new Set();
+      const sceneNames = fullNameSpans.filter(span => span.entry === entry && span.position >= travelBoundaries[index]);
+      for (const span of sceneNames) {
+        if (span.item?.chainBrand || !isSpatialPlace(span.item)) continue;
+        if (sceneNames.some(other => other.position <= span.position && other.end >= span.end &&
+          (other.position < span.position || other.end > span.end))) continue;
+        if (span.position >= evidence.position && span.end <= evidence.end) continue;
+        if (!identities.has(span.item)) identities.set(span.item, placeAdministrativeIdentity(span.item, data));
+        const identity = identities.get(span.item);
+        for (const node of identity?.path || []) if (context.ids.includes(node.id)) compatible.add(node.id);
+      }
+      if (compatible.size === 1) context = { ids:[...compatible], evidence, disambiguatedByPlace:true };
+    }
     ends[index] = context;
   }
   const hardBoundaries = new Set(entries.filter((entry, index) => {
@@ -215,6 +231,11 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
       const tail = text.slice(end, clauseEnd < 0 ? undefined : end + clauseEnd);
       if (tail.trimStart().search(addressNumber) !== 0) return false;
       return occurrenceLists[entries.indexOf(entry)]?.some(event => event.position >= clauseStart && event.end <= start);
+    },
+    ambiguousContext() {
+      if (!context || context.ids.length < 2) return null;
+      return { trigger:context.evidence.trigger, candidates:context.ids.map(id =>
+        pathFor(id).map(key => nodes.get(key)).filter(node => administrativeKinds.has(node?.kind)).map(displayName).join('')) };
     },
     activeContext() {
       if (!context || context.ids.length !== 1) return null;

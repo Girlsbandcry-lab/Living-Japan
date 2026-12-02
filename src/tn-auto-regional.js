@@ -1,3 +1,4 @@
+import { flattenPromptProse } from './prompt-prose.js';
 // LJ-TN-AUTO-REGIONAL-20261130: regional suggestions and explicit place/keyword matches have independent controls.
 export const tnModes = {
   urban_daily: '城市日常（默认）', nature_full: '郊野与公园', all: '全部开启',
@@ -43,31 +44,27 @@ export function regionalTnIds(choices, value) {
   }).map(row => row.id));
 }
 
-function sliceLabel(title, leaf) {
-  const cleaned = (title || '').replace(/[·・]\s*\d{1,2}月[^·・]*$/u, '')
-    .replace(/[（(](?:晴|阴|多云|降雨|降雪|小雨|大雨|已[经]?停雨|停雨|积雪|强风|风雪|雷雨|台风|雨雪|天气)[^（）()]*[）)]/gu, '').trim();
-  if (!cleaned || cleaned === leaf) return '';
-  const parts = cleaned.split(/[·・]/u).map(part => part.trim()).filter(Boolean);
-  if (parts[0] === leaf) parts.shift();
-  return parts.join('·');
-}
+// LJ-R23-P2: each built-in TN leaf has one position; personal leaves follow the built-in sequence.
+const tier = (prefix, names) => names.split(' ').map(name => 'tn.' + prefix + '.' + name);
+export const TN_NINE_TIER_ORDER = [
+  tier('weather', 'climate-baseline'),
+  [...tier('weather', 'clear cloudy overcast rain showers heavy-rain snow blizzard wind strong-wind typhoon thunder fog humidity dry-air'),
+    ...tier('surface', 'dry wet puddles mud fresh-snow packed-snow ice snowmelt frost fallen-leaves heat sand-dust')],
+  tier('light', 'daylength'),
+  tier('light', 'slot-00-03 slot-03-06 slot-06-09 slot-09-12 slot-12-15 slot-15-18 slot-18-21 slot-21-24 moonlight'),
+  tier('temperature', 'day-night-difference indoor-outdoor-difference severe-cold cold cool mild warm hot extreme-heat humid-heat wind-chill'),
+  tier('clothing', 'light layers coat heavy-winter summer-fabrics winter-accessories sun-protection rainwear snowwear indoor-adjustment'),
+  tier('seasonal', 'spring-transition rainy-season summer-cooling summer-evening typhoon-season autumn-transition winter-heating snow-season snow-removal seasonal-household seasonal-street-use'),
+  tier('wildlife', 'birds insects mammals amphibians-reptiles freshwater marine'),
+  tier('plants', 'street-trees garden-flowers grass sakura ume peach magnolia camellia azalea wisteria hydrangea iris lotus sunflower cosmos red-spider-lily osmanthus ginkgo maple pine cedar-cypress bamboo evergreen-broadleaf subtropical reeds moss-ferns'),
+];
+const rank = new Map(TN_NINE_TIER_ORDER.flat().map((id, index) => [id, index]));
 
 export function renderRegionalTn(items, library) {
-  const hasSlot = items.some(item => item.categoryId?.startsWith('tn.light.slot-'));
-  const grouped = new Map(), counts = new Map();
-  for (const item of items) {
-    const id = item.categoryId;
-    if (hasSlot && id === 'tn.light.daylength') continue;
-    const group = id && Object.keys(headings).find(key => id === key || id.startsWith(key + '.')) || '';
-    if (!grouped.has(group)) grouped.set(group, []);
-    grouped.get(group).push(item);
-    if (id) counts.set(id, (counts.get(id) || 0) + 1);
-  }
-  return [...Object.keys(headings), ''].filter(key => grouped.has(key)).map(key => {
-    const paragraphs = grouped.get(key).map(item => {
-      const label = counts.get(item.categoryId) > 1 && sliceLabel(library?.fragments?.[item.materialFragmentId]?.title || item.displayName, library?.categories?.[item.categoryId]?.name);
-      return label ? label + '：' + item.body : item.body;
-    });
-    return (key ? '【' + headings[key] + '】\n' : '') + paragraphs.join('\n\n');
-  }).join('\n\n');
+  const personalTitle = item => library?.categories?.[item.categoryId]?.name || item.displayName || '';
+  return [...items].sort((a,b) => {
+    const first = rank.get(a.categoryId) ?? Infinity, second = rank.get(b.categoryId) ?? Infinity;
+    if (first !== second) return first - second;
+    return Number.isFinite(first) ? 0 : personalTitle(a).localeCompare(personalTitle(b), 'zh');
+  }).map(item => '- ' + flattenPromptProse(item.body).replace(/\n/g, ' ')).join('\n');
 }

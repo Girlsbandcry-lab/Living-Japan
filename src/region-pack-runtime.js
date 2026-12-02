@@ -74,10 +74,11 @@ export function createRuntimeFetcher({baseUrl,index,emptyRuntime,resourceFetcher
     const response = await resourceFetcher(input, options);
     // LJ-006: the fixed offline region runtime predates the framework's curated favorites.
     const favoriteIds = emptyRuntime?.defaultSettings?.builtinFavoritePlaceIds;
-    if (!response.ok || !Array.isArray(favoriteIds)) return response;
+    if (!response.ok) return response;
     const runtime = await response.json();
     runtime.defaultSettings ??= {};
-    runtime.defaultSettings.builtinFavoritePlaceIds ??= favoriteIds;
+    if (Array.isArray(favoriteIds)) runtime.defaultSettings.builtinFavoritePlaceIds ??= favoriteIds;
+    if (emptyRuntime?.wrappers?.background) runtime.wrappers = {...runtime.wrappers, background: emptyRuntime.wrappers.background};
     return Response.json(runtime);
   };
   fetchRuntime.chunkFor = resourceFetcher.chunkFor;
