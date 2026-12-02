@@ -1,4 +1,5 @@
 import { $, $$, esc, ask, status, applyTheme, flashActionFeedback, pulseCue } from './dom.js';
+import { ambiguousAreaMessage } from './diagnostic-reasons.js';
 import { createStoryCalendar } from './story-calendar.js';
 import { createReader } from './reader.js';
 import { mountBrowser } from './browse.js';
@@ -443,7 +444,7 @@ function renderStoryPeek() {
   const w = state?.weather;
   const weatherText = PEEK_WEATHER[w?.type] || w?.trigger || (w?.type ? '已识别天气' : '');
   const {place,alternative,usingMap}=storyCalendar.location(diag);
-  const placeFallback=!masterOn?'自动注入已暂停':!calendarContext?'正在读取聊天环境':PEEK_STOP_REASONS[diag.placeMatch?.stopReason] || '未命中具体地点';
+  const placeFallback=!masterOn?'自动注入已暂停':!calendarContext?'正在读取聊天环境':ambiguousAreaMessage(diag.placeMatch) || PEEK_STOP_REASONS[diag.placeMatch?.stopReason] || '未命中具体地点';
   const count = rec?.packageIds?.length || 0;
   const trialLabel = diag.previewInput === 'draft' ? '草稿试算' : '聊天试算';
   const badgeText = !masterOn ? '注入暂停' : storyPeekBusy ? '试算中…' : !rec ? '聊天实况' : isPreview ? `${trialLabel} · ${count}项` : `上轮实际 · ${count}项`;

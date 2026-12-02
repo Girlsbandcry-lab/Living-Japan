@@ -3,7 +3,7 @@ import { ancestorLinks } from './ancestor-links.js';
 import { userPackageId } from '../src/baseline.js';
 import { buildMaterialsModel, materialState, placeBodyState, fragmentBodyState } from './materials.js';
 import { readingData, readingPackageIds, bindingsByCategory } from '../src/reading-data.js';
-import { isPlaceBodyPackage } from '../src/material-library.js';
+import { isPlaceBodyPackage, singleEntryCategoryTarget } from '../src/material-library.js';
 import { packageDisplayName, placeIdentityInfo, placeIntroduction } from '../src/place-metadata.js';
 import { fragmentConditionText } from './material-editor.js';
 import { canonicalPlaceContext, placeStorageId } from '../src/place-identities.js';
@@ -431,6 +431,12 @@ export function createReader(ui) {
         if (action === 'info-close') { const inf = $('[data-reader-info]', overlay); if (inf) inf.open = false; }
         if (action === 'edit') await edit();
         if (action === 'save') await save();
+        if (action === 'add-fragment') {
+          const library = engine().data.materialLibrary;
+          const f = library.fragments[packageById(active.variant?.packageId)?.materialFragmentId];
+          const c = f && library.categories[f.categoryId];
+          if (c) await ui.materialEditor.add({kind:'material-category', layer:c.layer, categoryId:c.id, name:c.name, regionId:f.regionId}, 'fragment');
+        }
         if (action === 'conditions') await ui.materialEditor.editFragment(packageById(active.variant?.packageId)?.materialFragmentId);
         if (action === 'keywords') await ui.materialEditor.editKeywords(engine().data.materialLibrary?.fragments[packageById(active.variant?.packageId)?.materialFragmentId]?.categoryId);
         if (action === 'rename-material') {
@@ -602,6 +608,7 @@ export function createReader(ui) {
     const shownBoundPlaces = boundPlaces.slice(0, MAX_BOUND_DISPLAY);
     const hiddenBoundCount = Math.max(0, boundCount - shownBoundPlaces.length);
     const keywords = fragment ? engine().data.materialLibrary.categories[fragment.categoryId]?.activationKeywords || [] : [];
+    const singleEntry = fragment && singleEntryCategoryTarget(engine().data.materialLibrary, fragment.categoryId, fragment.regionId, engine().data);
     const isUserFrag = Boolean(fragment && !fragment.ownBody && ui.materialEditor?.isUserFragment?.(fragment.id));
 
     const boundListHTML = !showBindings ? '' : shownBoundPlaces.length
@@ -672,7 +679,7 @@ export function createReader(ui) {
       ? `<button type="button" class="lj-reader-chip-btn" data-reader="children" hidden title="跳转至地区页下级列表">下级 ↗</button>` +
         (!simple ? `<button type="button" class="lj-reader-chip-btn${active.introOpen ? ' on' : ''}" data-reader="toggle-intro" title="原地修改一句话介绍">简介</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-materials" title="跳转到地区页挂接词条">挂词条 ↗</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-data" title="跳转到地区页编辑点位资料">点位资料 ↗</button>` : '')
       : (!simple && fragment ? `<button type="button" class="lj-reader-chip-btn" data-reader="conditions">适用条件</button><button type="button" class="lj-reader-chip-btn" data-reader="keywords">有效词${keywords.length ? `(${keywords.length})` : ''}</button>` : '') +
-        boundShortcut;
+        (!simple && singleEntry ? '<button type="button" class="lj-reader-chip-btn" data-reader="add-fragment">＋新增切片</button>' : '') + boundShortcut;
 
     const boundDrawer = fragment && active.boundOpen
       ? `<section class="lj-reader-bound-drawer" aria-label="已挂接点位反查清单"><div class="lj-reader-bound-head"><b>显式挂接「${esc(categoryName)}」的点位 · ${boundCount} 处</b><button type="button" class="lj-reader-chip-btn" data-reader="toggle-bound" data-category-id="${esc(categoryId)}">收起</button></div>${boundListHTML}</section>`

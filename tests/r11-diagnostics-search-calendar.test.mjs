@@ -123,7 +123,7 @@ r11EngineTest('真实引擎从实际段落与行政树取证，具名闸、上�
 
 r11EngineTest('官方节庆库关闭异季单篇后，保留其未到日期的客观证据；元旦、真实通道及提示词各自正确',async()=>{
   const store=r11Shared({mapId:'japan',bundledRelease:await r11EngineJson('data/materials/japan-ev-SDQ20261126.4.json'),
-    bundledConditions:await r11EngineJson('data/materials/japan-ev-conditions-SDQ20261126.4.json'),transportFor:()=>({read:async()=>null})});
+    transportFor:()=>({read:async()=>null})});
   await store.load();
   const base={...r11Runtime,sharedMaterials:store.registration(),usesOfficialJapanEvents:true};
   const raw=[{is_user:false,mes:'2026年1月1日 12:00 晴朗'}],starter=r11Engine(base);

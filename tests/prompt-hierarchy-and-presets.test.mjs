@@ -42,22 +42,22 @@ test('a shop shows its own introduction, keeps parent material and respects inde
   const bound = [{ attached: true, packageId: 'attachment', entityId: mall.id }];
   const render = options => preview(data, shop, settings({ placeExpansion: options }), packages, bound).text;
   const normal = render({});
-  assert.match(normal, /【周边街圈】：街圈简介/);
-  assert.match(normal, /【中野百老汇】：大楼简介/);
-  assert.match(normal, /【咖啡店】：咖啡店简介\n\n店铺独立正文/);
-  assert.doesNotMatch(normal, /大片区|无关街圈/);
+  assert.match(normal, /### 【周边街圈】（所属片区）\n街圈简介/);
+  assert.match(normal, /### 【中野百老汇】（所在场所）\n大楼简介/);
+  assert.match(normal, /### 【咖啡店】（大片区 › 周边街圈 › 中野百老汇）\n店铺独立正文/);
+  assert.doesNotMatch(normal, /### 【大片区】|无关街圈/);
   const exclusive = {id:'season', placeId:shop.id, placeExclusive:true, body:'季节专属资料'};
-  assert.match(preview(data,shop,settings({placeExpansion:{currentSummary:'withoutBody'}}),[exclusive]).text,/【咖啡店】：咖啡店简介/);
+  assert.match(preview(data,shop,settings({placeExpansion:{currentSummary:'withoutBody'}}),[exclusive]).text,/### 【咖啡店】（大片区 › 周边街圈 › 中野百老汇）\n咖啡店简介/);
   const building = render({grandparentEnabled:false});
   assert.match(building, /【中野百老汇】/);
-  assert.doesNotMatch(building, /周边街圈/);
+  assert.doesNotMatch(building, /### 【周边街圈】/);
   const wider = render({ outerAreaEnabled:true, grandparentSummary:false });
-  assert.match(wider, /【大片区】\n/);
+  assert.match(wider, /### 【大片区】（上级区域）/);
   assert.doesNotMatch(wider, /大区简介|街圈简介|无关街圈/);
   assert.match(render({parentEnabled:false,grandparentEnabled:false, currentSummary:'withoutBody'}), /楼内材料/);
-  assert.doesNotMatch(render({parentEnabled:false,grandparentEnabled:false, currentSummary:'withoutBody'}), /大楼简介|咖啡店简介|周边街圈/);
+  assert.doesNotMatch(render({parentEnabled:false,grandparentEnabled:false, currentSummary:'withoutBody'}), /大楼简介|咖啡店简介|### 【周边街圈】/);
   data.placeEdits = { overrides: { [shop.id]: {summary: ''} } };
-  assert.match(render({}), /【咖啡店】\n\n店铺独立正文/);
+  assert.match(render({}), /### 【咖啡店】（大片区 › 周边街圈 › 中野百老汇）\n店铺独立正文/);
 });
 
 test('a named building prints one heading, its own material first and grouped members immediately below', () => {
@@ -67,7 +67,7 @@ test('a named building prints one heading, its own material first and grouped me
   assert.equal(text.match(/【中野百老汇】/g).length, 1);
   assert.equal(plan.entries[0].members.length, 3);
   assert.deepEqual(plan.entries[0].peerLists, []);
-  assert.match(text, /【中野百老汇】：大楼简介\n\n楼内正文\n\n咖啡店：咖啡店简介\n书店：隔壁书店、站边旧书店/);
+  assert.match(text, /### 【中野百老汇】（大片区 › 周边街圈）\n楼内正文\n- 下属地点：\n  - 咖啡店：咖啡店简介\n  - 书店：隔壁书店、站边旧书店/);
   assert.doesNotMatch(text, /书店简介|内部直属地点/);
   const lines = preview(data, mall, settings({placeExpansion:{memberSummaries:0}})).text;
   assert.match(lines, /书店：隔壁书店、站边旧书店/);
@@ -151,7 +151,7 @@ test('the real request path resolves a station’s floors once and loads candida
   assert.deepEqual(detailBatches,[[written.id]]);
   assert.deepEqual(result.livingExpansion.entries[0].members.map(r=>r.id),[written.id]);
   const output = renderLivingAreaExpansion(data,result.livingExpansion,[],{diagnostics:{selected:[]}});
-  assert.match(output.text,/【市场前站】\n有简介店：当地简介/);
+  assert.match(output.text,/### 【市场前站】\n- 下属地点：\n  - 有简介店：当地简介/);
   assert.doesNotMatch(output.text,/B1|清空店|旧简介/);
 });
 
@@ -168,7 +168,7 @@ test('four independent spatial budgets flatten physical floors and deduplicate s
     parentPeerLimit:2,grandparentPeerLimit:1,parentPeerSummaries:0,peerSummaries:1};
   const render=extra=>preview(data,shop,settings({placeExpansion:{...cfg,...extra}}));
   const all=render({});
-  assert.match(all.text,/【中野百老汇】：大楼简介/);
+  assert.match(all.text,/### 【中野百老汇】（所在场所）\n大楼简介/);
   assert.match(all.text,/餐馆：楼外餐馆/);
   assert.match(all.text,/隔壁书店：书店简介/);
   assert.equal(all.text.split('隔壁书店').length,2);

@@ -170,7 +170,7 @@ export function createMaterialEditor(ui) {
     }
   }
 
-  async function add(node) {
+  async function add(node, initialTab = 'category') {
     if (!node || !library() || !(await allowed())) return;
     const parent = node.categoryId ? library().categories[node.categoryId] : null;
     const tabs = [
@@ -198,7 +198,7 @@ export function createMaterialEditor(ui) {
       });
     }
 
-    let activeTab = 'category';
+    let activeTab = initialTab;
     let drafts = { name: '', mode: 'bound', title: '', regionId: node.regionId || defaultMaterialRegion(library()), regionName: '' };
 
     while (true) {

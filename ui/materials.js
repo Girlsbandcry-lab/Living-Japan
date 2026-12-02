@@ -1,7 +1,7 @@
 import { packageDisplayName } from '../src/place-metadata.js';
 import { MATERIAL_LAYER_LABELS, ZERO_PROSE_PLACE_TYPE_IDS } from '../src/material-catalog.js';
 import { normalizeTnAutoRegional, regionalTnIds, tnLeafChoices, tnModes } from '../src/tn-auto-regional.js';
-import { materialFragmentHasContent, isPlaceBodyPackage, materialGroupId, materialLayerGroupId, materialRegionGroupId, materialCategoryNodeId, materialRegionPath, materialRegionRows, categoryPath, MATERIAL_ANY_REGION_ID } from '../src/material-library.js';
+import { materialPackageId, singleEntryCategoryTarget, materialFragmentHasContent, isPlaceBodyPackage, materialGroupId, materialLayerGroupId, materialRegionGroupId, materialCategoryNodeId, materialRegionPath, materialRegionRows, categoryPath, MATERIAL_ANY_REGION_ID } from '../src/material-library.js';
 import { readingData } from '../src/reading-data.js';
 import { canonicalPlaceContext, placeParentContexts } from '../src/place-identities.js';
 import { normalizeSearchText, tokenizeSearchQuery, prepareSearchFields, matchesPreparedSearchFields } from '../src/search-text.js';
@@ -82,6 +82,21 @@ export function buildMaterialsModel(engine, { readingOnly = false } = {}) {
     const place = places.get(item.placeId), canonical = canonicalPlaceContext(item.canonicalPlaceId || item.placeId, data);
     const node = register({ id: 'package:' + item.id, name: packageDisplayName(item, data), layer: item.layer, kind: 'package', type: (presentation.typeLabels || []).join('／') || (item.placeKind === 'station' ? '站点正文' : '正文'), parentId, children: [], packageId: item.id, package: item, control: { kind: 'package', id: item.id }, terms: [...nameFields(item), packageDisplayName(item, data), ...(item.fullTriggers || []), ...(item.aliasTriggers || []), ...nameFields(place), ...nameFields(canonical), ...(presentation.searchTerms || []), ...((data.placeNameAliases?.objects || {})[item.sourceObjectId] || [])], contextTerms: [...parentNames(place), ...parentNames(canonical)] });
     packageNodes.set(item.id, node);
+  }
+  if (library) for (const node of nodes.values()) {
+    if (node.kind !== 'material-category') continue;
+    const target = singleEntryCategoryTarget(library, node.categoryId, node.regionId, data);
+    if (!target) continue;
+    const child = packageNodes.get(materialPackageId(target.fragment.id));
+    if (!child) continue;
+    if (child !== node) {
+      if (node.packageId) packageNodes.delete(node.packageId);
+      nodes.delete(child.id);
+      node.terms.push(...child.terms);
+      Object.assign(node, {packageId:child.packageId, package:child.package, fragmentId:child.fragmentId});
+      packageNodes.set(child.packageId, node);
+    }
+    node.flattened = true;
   }
   for (const node of nodes.values()) {
     node.canOwnBody = Boolean(node.packageId);
@@ -184,12 +199,16 @@ function categorySteps(library,category,regionId) {
 }
 export function categoryBranchState(library,category,regionId,settings) {
   const path=categorySteps(library,category,regionId);
-  return stateAlongPath({...path.at(-1),layer:category.layer},settings,path,'branch');
+  const node={...path.at(-1),layer:category.layer};
+  const single=singleEntryCategoryTarget(library,category.id,regionId);
+  if(single) node.bodyControl={kind:'package',id:materialPackageId(single.fragment.id)};
+  return stateAlongPath(node,settings,path,'branch');
 }
 export function fragmentBodyState(library,fragment,item,settings) {
   const category=library.categories[fragment.categoryId];
   const path=categorySteps(library,category,category.layer==='TN'?fragment.regionId:'');
-  const node=fragment.ownBody ? {...path.at(-1),kind:'material-category',name:category.name} :
+  const flattened = singleEntryCategoryTarget(library, category.id, fragment.regionId)?.fragment.id === fragment.id;
+  const node=fragment.ownBody || flattened ? {...path.at(-1),kind:'material-category',name:category.name} :
     {kind:'package',name:fragment.title,control:{kind:'package',id:item.id}};
   Object.assign(node,{layer:category.layer,package:item,packageId:item.id,bodyControl:{kind:'package',id:item.id}});
   return stateAlongPath(node,settings,path,'body');
@@ -449,7 +468,7 @@ export function mountMaterials(ui) {
     const count = groupProseCount(node, ownProse, saved, records);
     const branchCount = count ? '<span class="lj-material-branch-count">共含 ' + count + ' 段正文</span>' : '';
     const conditionHTML = condition ? `<span class="lj-material-list-condition">${esc(condition)}</span>` : '';
-    const canReadRow = Boolean(node.packageId) && (desktop || ownProse || node.kind !== 'material-category');
+    const canReadRow = Boolean(node.packageId) && (desktop || ownProse || node.flattened || node.kind !== 'material-category');
     const action = pick ? 'data-material-pick' : canReadRow ? 'data-material-read' : 'data-material-focus';
     const pickHTML = pick ? `<input class="lj-material-pick" type="checkbox" data-material-pick="${esc(node.id)}" ${selected ? 'checked' : ''} aria-label="选择${esc(node.name)}本篇正文">` : '';
     const regionLabel = currentMode === 'search' ? nodeRegionBadge(node) : '';
@@ -459,7 +478,7 @@ export function mountMaterials(ui) {
     const pLabel = pauseLabel(node, control);
     const inlinePause = `<span class="lj-material-paused" data-material-reason="${esc(node.id)}" title="${esc(control.reasons.join('；'))}" ${control.effective ? 'hidden' : ''}>${esc(pLabel)}</span>`;
 
-    const hasBranch = node.children.length > 0 && node.branchControl;
+    const hasBranch = node.branchControl && (node.children.length > 0 || node.flattened && !control.branchOn);
     const branchSwitch = hasBranch ? `<span class="lj-material-switch-cell" data-switch-cell="branch"><span>全组</span>${multi ? `<small data-multi-branch>${control.branchOn ? '开' : '关'}</small>` : switchHTML(node, control.branchOn, 'branch')}</span>` : '';
     const bodySwitch = showOwnBodyControls ? `<span class="lj-material-switch-cell" data-switch-cell="body"><span>本篇</span>${multi ? `<small data-multi-body>${control.bodyOn ? '开' : '关'}</small>` : switchHTML(node, control.bodyOn, 'body')}</span>` : '';
     const switches = branchSwitch || bodySwitch ? `<div class="lj-material-switch-stack">${branchSwitch}${bodySwitch}</div>` : '';
@@ -789,8 +808,8 @@ export function mountMaterials(ui) {
     getModel(); const fromBody = model.packageNodes.has(id), node = model.packageNodes.get(id) || model.nodes.get(id) || [...model.nodes.values()].find(candidate => candidate.control?.id === id);
     if (!node || !model.termNodes.has(node.id) || !(await ui.showPage('packages', options))) return false;
     if (mode() !== 'normal') state.source = { ...snapshot(), mode: mode() };
-    state.currentId = fromBody ? node.parentId : node.id; state.drill = Boolean(state.query || state.modified); state.highlighted = node.id;
-    state.offset = fromBody ? Math.max(0, Math.floor(model.nodes.get(node.parentId).children.indexOf(node.id) / pageSize)) * pageSize : 0;
+    state.currentId = fromBody || node.flattened ? node.parentId : node.id; state.drill = Boolean(state.query || state.modified); state.highlighted = node.id;
+    state.offset = fromBody || node.flattened ? Math.max(0, Math.floor(model.nodes.get(node.parentId).children.indexOf(node.id) / pageSize)) * pageSize : 0;
     render(); list.querySelector(`[data-material-node="${CSS.escape(node.id)}"]`)?.scrollIntoView({ block: 'nearest' }); return true;
   } };
 }

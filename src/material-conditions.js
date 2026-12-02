@@ -131,7 +131,7 @@ function shiftedCalendarDates({ year, month, day, monthPart }, storyState, offse
   return days;
 }
 
-export function evaluateConditionWindow(c = {}, storyState = {}, { leadMinutes = 90, hasProspectiveCue = false, allowPartialDate = false } = {}) {
+export function evaluateConditionWindow(c = {}, storyState = {}, { allowPartialDate = false } = {}) {
   const sMin = clock(c.startTime), eMin = clock(c.endTime);
   const curMin = Number.isFinite(storyState?.clockEndpoint?.minutes) ? storyState.clockEndpoint.minutes
     : Number.isInteger(storyState?.clockEndpoint?.hour) ? storyState.clockEndpoint.hour * 60 + (storyState.clockEndpoint.minute ?? 0)
@@ -143,9 +143,7 @@ export function evaluateConditionWindow(c = {}, storyState = {}, { leadMinutes =
   const earlyHours = crossesMidnight && Number.isFinite(curMin) && curMin <= eMin;
   const timed = sMin !== null && eMin !== null;
   const exact = timed && Number.isFinite(curMin) && (crossesMidnight ? curMin >= sMin || earlyHours : curMin >= sMin && curMin <= eMin);
-  const untilStart = timed && Number.isFinite(curMin) ? (sMin - curMin + 1440) % 1440 : Infinity;
-  const lead = !exact && untilStart > 0 && untilStart <= (hasProspectiveCue ? Math.max(180,leadMinutes) : leadMinutes);
-  const offset = earlyHours ? -1 : lead && curMin > sMin ? 1 : 0;
+  const offset = earlyHours ? -1 : 0;
   const calendarNumber = value => value == null || value === '' ? NaN : Number(value);
   const day = calendarNumber(storyState?.date?.day ?? storyState?.day);
   const currentDate = {
@@ -186,7 +184,7 @@ export function evaluateConditionWindow(c = {}, storyState = {}, { leadMinutes =
     if (!matches) return { matched: false, reason: 'date_window_mismatch' };
   }
   if (sMin !== null && eMin !== null) {
-    if (!exact && !lead) return { matched: false, reason: 'time_window_mismatch' };
+    if (!exact) return { matched: false, reason: 'time_window_mismatch' };
   }
   if (Array.isArray(c.weatherTypes) && c.weatherTypes.length) {
     const curW = String(storyState?.weather?.type ?? storyState?.weather?.id ?? storyState?.weatherType ?? storyState?.weather ?? '').trim();
@@ -202,10 +200,5 @@ export function evaluateConditionWindow(c = {}, storyState = {}, { leadMinutes =
   const attributedDate = date && Number.isInteger(currentDate.day) && Number.isInteger(date.month) && Number.isInteger(date.day)
     ? { year:Number.isInteger(date.year) ? date.year : null, month:date.month, day:date.day } : null;
   const attributedWeekday = Number.isInteger(baseWeekday) ? (baseWeekday+offset+7)%7 : null;
-  return { matched:true, matchMode: lead ? 'lead_buffer' : earlyHours ? 'overnight_prev_day' : 'exact', overnightFromPreviousDay:earlyHours, attributedDate, attributedWeekday };
-}
-
-export const windowReference = c => '[时段参考：' + c.startTime + '–' + c.endTime + ']';
-export function hasTimePlanCue(text) {
-  return /待会儿|一会儿|今晚|今夜|入夜|稍后|接下来|打算|准备|计划|通宵|夜场/u.test(text || '');
+  return { matched:true, matchMode: earlyHours ? 'overnight_prev_day' : 'exact', overnightFromPreviousDay:earlyHours, attributedDate, attributedWeekday };
 }

@@ -8,7 +8,7 @@ import {calendarForecast,createStoryCalendar,enabledCalendarEvents} from '../ui/
 
 const read = async path=>JSON.parse(await readFile(new URL('../'+path,import.meta.url),'utf8'));
 const release=await read('data/materials/japan-ev-SDQ20261126.4.json');
-const terms=createSharedMaterials({mapId:'japan',bundledRelease:release,bundledConditions:await read('data/materials/japan-ev-conditions-SDQ20261126.4.json'),
+const terms=createSharedMaterials({mapId:'japan',bundledRelease:release,
   transportFor:()=>({read:async()=>null})});
 await terms.load();
 const data=await read('data/empty-runtime.json');
@@ -155,7 +155,9 @@ test('已安装的本地 /user/files 词条分片只在展开时读取，按命�
  const full=await session.preview(undefined,{calendarTrial:trial});
  const original=fragments.find(f=>f.title==='元日').body, hash=createHash('sha256').update(original).digest('hex');
  assert.deepEqual(reads,['/user/files/living-japan-material-body-'+hash+'.json']);
- assert.deepEqual(plan.packageIds,full.packageIds);assert.ok(full.prompt.includes(original.trim()));
+ assert.deepEqual(plan.packageIds,full.packageIds);
+ assert.equal(JSON.parse(files.get('/user/files/living-japan-material-body-'+hash+'.json')),original);
+ assert.ok(full.prompt.includes(original.trim().replace(/\r?\n(?:[ \t]*\r?\n)+/g,'\n')));
 });
 
 test('同一份日期试算在存档开关变更后重新选段，关闭与恢复均使用新设置', async () => {

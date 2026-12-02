@@ -2,12 +2,12 @@ import { createSmartTextScanner, foldSmartKey } from '../smart-name-folding.js';
 import { createEventVenueIndex, matchSceneEventVenues } from '../event-venues.js';
 import { parseCalendarNumberToken, yearToken, writtenDate, writtenMonth, storyDatesIn, storyTimeNodes } from '../story-time-nodes.js';
 import { trafficChannelText } from '../traffic-comment.js';
-import { hasTimePlanCue, localDayPeriods, windowReference } from '../material-conditions.js';
+import { localDayPeriods } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
 import { selectMaterialFragments, MATERIAL_ANY_REGION_ID, isPlaceBodyPackage } from '../material-library.js';
 import { createLivingAreaExpansion, renderLivingAreaExpansion, placeOwnBodyBlockReason, placeTextGroupBlockReason, placeTextAdminPath, administrativePlaceGroupId, blockedPlaceDiagnostics } from '../living-area-expansion.js';
 import { normalizeTnAutoRegional, renderRegionalTn } from '../tn-auto-regional.js';
-import { MATERIAL_LAYER_LABELS } from '../material-catalog.js';
+import { flattenPromptProse, promptItemLine, promptItemTitle, promptObject, promptSection } from '../prompt-prose.js';
 import { formatPlaceReference, placeIntroduction, placeReferenceType } from '../place-metadata.js';
 import { normalizePlaceExpansion } from '../place-expansion-options.js';
 import { canonicalPlaceContext, placeDistrictContexts, placeIdentityIds, placeParentContexts } from '../place-identities.js';
@@ -61,12 +61,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     IN: '内部场所',
     EV: '明确场景事件'
   };
-  var PROMPT_LAYER_LABELS = {
-    TN: '时间自然',
-    EX: '外部地域',
-    IN: '内部场所',
-    EV: '场景事件'
-  };
+
 
   function clone(value) {
     return JSON.parse(JSON.stringify(value));
@@ -544,6 +539,9 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     function weatherInSentence(sentence) {
       var best = null;
       var phase = null;
+      for (const hit of sentence.matchAll(/(?<![\p{L}\p{N}])晴(?![\p{L}\p{N}])/gu)) {
+        best = {type:'clear', trigger:'晴', index:hit.index, end:hit.index + 1, length:1};
+      }
       function currentTyphoon(index, end, trigger) {
         var prefix = sentence.slice(0, index);
         if (/(?:没有|并未|不是|没|未|听说|预报|下周|明年|去年|以前|从前|曾经?)\s*(?:(?:刮|有|来|遇)(?:过|上)?\s*){0,2}$/.test(prefix)) return false;
@@ -1322,7 +1320,6 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     }
     state.effectiveWeekday = state.weekday?.exact ?? null;
     state.weekdayCorrected = Number.isInteger(state.scannedWeekday?.exact) && Number.isInteger(state.date?.year) && Number.isInteger(state.date?.day) && state.scannedWeekday.exact !== state.effectiveWeekday;
-    state.hasProspectiveCue = hasTimePlanCue(entries.find(entry => entry.source === 'current_user')?.text);
     if (state.date && state.weekday) {
       state.date.weekdayDerived = state.weekday.derivedFromDate === true;
       if (Number.isInteger(state.weekday.exact)) state.date.weekday = state.weekday.exact;
@@ -1340,7 +1337,6 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     const anchor = resolveTimeStateDetailed(entries.slice(1));
     const nodes = storyTimeNodes(current.text,marks,anchor.state,parseTimeRangeState,parseWeatherState);
     if (!nodes.length) return null;
-    for (const node of nodes) node.state.hasProspectiveCue = hasTimePlanCue(current.text);
     return {anchor,nodes};
   }
 
@@ -2851,7 +2847,8 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     }
 
     const activeAdministrativeContext = prelimAdminMatcher.activeContext();
-    const stopReason = result.stopReason === 'administrative_context_missing' && activeAdministrativeContext
+    const ambiguity = !result.matches.length && prelimAdminMatcher.ambiguousContext();
+    const stopReason = ambiguity ? 'administrative_context_ambiguous' : result.stopReason === 'administrative_context_missing' && activeAdministrativeContext
       ? 'no_paired_place_in_context' : result.stopReason;
     return {
       directPlaceIds: Array.from(new Set(result.matches.map(function (match) { return match.item.id; }))),
@@ -2871,7 +2868,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       regionalBarrier: result.regionalBarrier || null,
       suppressedMatches: result.suppressedMatches || [],
       administrativeRejections: result.administrativeRejections || [], ambiguousPlaceIds: result.ambiguousPlaceIds || [],
-      activeAdministrativeContext
+      activeAdministrativeContext, ambiguousAdministrativeContext: ambiguity || null
     };
   }
 
@@ -4006,8 +4003,6 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       });
       return Object.assign({}, item, { body: focused.body });
     });
-    // Evaluate Place-Exclusive Conditional Entries upfront on directly matched places ONLY,
-    // so summary introductions, generic venue-type fallbacks, and 【地点名】 cohesive mounting all coordinate cleanly.
     var exclusiveMap = calendarScope?.exclusiveEntries;
     if (!exclusiveMap) {
       exclusiveMap = effectivePlaceExclusiveMap(options && Object.hasOwn(options, 'placeExclusiveEntries') ? options.placeExclusiveEntries : undefined);
@@ -4033,7 +4028,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         if (cid) directActivePlaceIdSet.add(cid);
       });
     }
-    var exclusiveEval = evaluatePlaceExclusiveEntries(exclusiveMap, Array.from(directActivePlaceIdSet), restoredTimeState, rawMessages, settings, {
+    const exclusiveOwnerIds = new Set(directActivePlaceIdSet);
+    for (const context of livingExpansion?.materialContexts || []) {
+      if (context.attachedOnly && !context.climateOnly) exclusiveOwnerIds.add(context.entity.id);
+    }
+    var exclusiveEval = evaluatePlaceExclusiveEntries(exclusiveMap, Array.from(exclusiveOwnerIds), restoredTimeState, rawMessages, settings, {
       normalizedSettings: true,
       normalizedEntries: true,
       requestType: requestType,
@@ -4098,7 +4097,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       placeContexts: livingExpansion ? livingExpansion.materialContexts : [], storyState: restoredTimeState,
       resolveBody: bodyForRun,
       blockReason: placeAwareBlockReason, bodyPlan:calendarPlan ? null : bodyPlan,
-      activeExclusivePlaceIds: activeExclusivePlaceIds, activeExclusiveEntryIds:new Set(exclusiveEval.diagnostics.selected.map(row=>row.id)) });
+      activeExclusiveEntryIds:new Set(exclusiveEval.diagnostics.selected.map(row=>row.id)) });
     const blockedMaterialRows = new Map(diagnostics.blockedPackages.filter(row=>getPackageById(row.id)?.materialFragmentId).map(row=>[row.id,row]));
     if (blockedMaterialRows.size) for (const evidence of materialResult.diagnostics.evaluated) {
       const row=blockedMaterialRows.get(evidence.packageId);
@@ -4228,9 +4227,9 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         const conditional = fragment?.calendar || Object.values(conditions || {}).some(v => Array.isArray(v) ? v.length : Boolean(v)) ||
           (!fragment && item.layer === 'TN' && item.activation && item.matchMode !== 'link_only');
         if (!conditional || !item.body?.trim()) continue;
-        included.add(item.id); added.push(item.body); addedPackages.push(item); record.addedPackageIds.push(item.id);
+        included.add(item.id); added.push(promptItemLine(item, DATA.materialLibrary)); addedPackages.push(item); record.addedPackageIds.push(item.id);
       }
-      if (added.length) timeSections.push('【' + node.label + ' · 适用参考】\n' + added.join('\n\n'));
+      if (added.length) timeSections.push(promptObject(node.label + ' · 日期关联参考', '', added));
     }
     var prompt = outputTextForScript(assemblePrompt(actualPackages, settings.wrapperMode, diagnostics.emittedNamedPlaceInterests, introductions, livingOutput, materialResult.diagnostics, settings.hiddenPlaceIds,timeSections), settings);
     actualPackages = actualPackages.concat(addedPackages);
@@ -4246,93 +4245,72 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     return String(value).split(/\r?\n/).map(function (line) { return '> ' + line; }).join('\n');
   }
 
-  function assemblePrompt(packages, wrapperMode, interestNames, introductions, livingOutput, materialDiagnostics, hiddenPlaceIds, timeSections = []) {
-    packages = packages || [];
-    interestNames = interestNames || [];
-    introductions = Object.assign({ own: [], parents: [], districts: [], regions: [] }, introductions);
-    if (!packages.length && !interestNames.length && !introductions.own.length && !introductions.parents.length && !introductions.districts.length && !introductions.regions.length && !livingOutput?.text && !timeSections.length) return '';
-    var wrapper = DATA.wrappers[wrapperMode] || DATA.wrappers.background;
-    // [D133-WRAPPER-LAYOUT] 外围提示与实际背景资料分层，单包正文保持原样。
-    var materialSections = DATA.layerOrder.map(function (layer) {
-      var layerPackages = packages.filter(function (item) {
-        return item.layer === layer && typeof item.body === 'string' && item.body.length > 0 && !livingOutput?.placedPackageIds.includes(item.id);
-      });
-      var layerBodies = [];
-      if (!livingOutput && (layer === 'EX' || layer === 'IN')) {
-        var groupedByPlace = new Map();
-        var orderedSlots = [];
-        layerPackages.forEach(function (item) {
-          if (item.placeId && !item.materialFragmentId) {
-            var gKey = canonicalPlaceContext(item.placeId, DATA)?.id || item.placeId;
-            if (!groupedByPlace.has(gKey)) {
-              var pEntity = canonicalPlaceContext(gKey, DATA) || (DATA.places || []).find(function (r) { return r && r.placeId === gKey; });
-              var pTitle = item.placeName || (pEntity && (pEntity.name || pEntity.label)) || (!item.placeExclusive ? item.displayName : gKey);
-              var bucket = { placeId: gKey, title: pTitle, items: [] };
-              groupedByPlace.set(gKey, bucket);
-              orderedSlots.push(bucket);
-            }
-            groupedByPlace.get(gKey).items.push(item);
-          } else {
-            orderedSlots.push({ single: item });
-          }
-        });
-        orderedSlots.forEach(function (slot) {
-          if (slot.single) {
-            layerBodies.push(slot.single.body);
-            return;
-          }
-          var hasExcl = slot.items.some(function (x) { return x.placeExclusive; });
-          var bodies = slot.items.map(function (x) { return x.body; });
-          if (hasExcl && slot.title && !isHiddenPlace(slot.placeId, hiddenPlaceIds, DATA)) {
-            var firstBody = bodies[0] || '';
-            var alreadyTitled = firstBody.indexOf('【' + slot.title + '】') === 0;
-            layerBodies.push((alreadyTitled ? '' : '【' + slot.title + '】\n') + bodies.join('\n\n'));
-          } else {
-            bodies.forEach(function (b) { layerBodies.push(b); });
-          }
-        });
-      } else {
-        layerBodies = layerPackages.map(function (item) { return item.body; });
+  function assemblePrompt(packages = [], wrapperMode, interestNames = [], introductions = {}, livingOutput, materialDiagnostics, hiddenPlaceIds, timeSections = []) {
+    const climate = new Map(), spaces = new Map(), generic = new Map(), events = [];
+    const selections = materialDiagnostics?.selected || [];
+    const contexts = materialDiagnostics?.contexts || [];
+    const byPackage = new Map();
+    for (const row of selections) {
+      if (!byPackage.has(row.packageId)) byPackage.set(row.packageId, []);
+      byPackage.get(row.packageId).push(row);
+    }
+    const placed = new Set(livingOutput?.placedPackageIds);
+    const library = DATA.materialLibrary;
+    const nearby = [];
+    const group = (table, key, item) => {
+      if (!table.has(key)) table.set(key, []);
+      table.get(key).push(item);
+    };
+    for (const item of packages) {
+      if (placed.has(item.id) || !String(item.body || '').trim()) continue;
+      placed.add(item.id);
+      const evidence = byPackage.get(item.id) || [];
+      if (item.layer === 'TN') {
+        const hits = evidence.filter(row => row.regional || row.keyword);
+        const applicable = hits.length ? contexts.filter(context => hits.some(row => row.entityId === context.entityId &&
+          (row.regional || row.regionId !== MATERIAL_ANY_REGION_ID))) : contexts.filter(context => !context.attachedOnly);
+        const names = [...new Set(applicable.filter(context => !isHiddenPlace(context.climateRegionId, hiddenPlaceIds, DATA))
+          .map(context => library?.regions?.[context.climateRegionId]?.name).filter(Boolean))];
+        group(climate, names.join('、'), item);
+      } else if (item.layer === 'EV') {
+        events.push(promptObject(promptItemTitle(item, library), '', [flattenPromptProse(item.body)]));
+      } else if (item.placeId && !item.materialFragmentId) {
+        const id = canonicalPlaceContext(item.placeId, DATA)?.id || item.placeId;
+        group(spaces, id, item);
+      } else if (item.layer === 'IN' || item.layer === 'EX') {
+        const name = library?.categories?.[item.categoryId]?.name || promptItemTitle(item, library, {time:false});
+        group(generic, name, flattenPromptProse(item.body));
       }
-      if (layer === 'TN' && materialDiagnostics) {
-        var contexts = materialDiagnostics.contexts || [], regionalBodies = new Map();
-        layerPackages.forEach(function (item) {
-          var selections = (materialDiagnostics.selected || []).filter(function (row) { return row.packageId === item.id; });
-          var selected = selections.filter(function (row) { return row.regional; });
-          var activeContexts = selected.length ? contexts.filter(function (context) { return selected.some(function (row) { return row.entityId === context.entityId; }); })
-            : contexts.filter(function (context) { return !context.attachedOnly; });
-          if (selections.some(function (row) { return row.keyword; }) && !selections.some(function (row) { return row.attached || row.regional; })) {
-            activeContexts = contexts.filter(function (context) { return selections.some(function (row) { return row.keyword && row.regionId !== MATERIAL_ANY_REGION_ID && row.entityId === context.entityId; }); });
-          }
-          var regionNames = [...new Set(activeContexts.filter(function (context) { return !isHiddenPlace(context.climateRegionId, hiddenPlaceIds, DATA); }).map(function (context) { return DATA.materialLibrary?.regions[context.climateRegionId]?.name; }).filter(Boolean))];
-          var regionTitle = regionNames.join('、');
-          if (!regionalBodies.has(regionTitle)) regionalBodies.set(regionTitle, []);
-          regionalBodies.get(regionTitle).push(item);
-        });
-        layerBodies = [...regionalBodies].map(function (entry) { return (entry[0] ? '【' + entry[0] + '】\n' : '') + renderRegionalTn(entry[1], DATA.materialLibrary); });
-      }
-      if (layer === 'EX') {
-        if (introductions.regions.length) layerBodies.push('所属地区：' + (introductions.regions.length === 1
-          ? introductions.regions[0].path.map(function (node) { return node.name; }).join(' › ')
-          : '\n' + introductions.regions.map(function (item) { return '- ' + item.name + '：' + item.path.map(function (node) { return node.name; }).join(' › '); }).join('\n')));
-        [['周边街区', introductions.districts], ['地点简介', introductions.own], ['所在地区与场所', introductions.parents]].forEach(function (section) {
-          if (section[1].length) layerBodies.push(section[0] + '：\n' + section[1].map(function (item) { return '- ' + formatPlaceReference(item, item.summary); }).join('\n'));
-        });
-      }
-      if (layer === 'EX' && interestNames.length) {
-        var interests = interestNames.map(function (item) { return typeof item === 'string' ? { name: item, summary: '' } : item; });
-        layerBodies.push('相关地点：\n' + interests.map(function (item) { return '- ' + formatPlaceReference(item, item.summary); }).join('\n'));
-      }
-      var layerText = layerBodies.length ? '### ' + (MATERIAL_LAYER_LABELS[layer] || PROMPT_LAYER_LABELS[layer] || layer) + '\n' + layerBodies.join('\n\n') : '';
-      return layer === 'EX' && livingOutput?.text ? [layerText, livingOutput.text].filter(Boolean).join('\n\n') : layerText;
-    }).filter(Boolean);
-    materialSections.push(...timeSections);
-    if (materialSections.length === 0) return '';
-    return '<' + DATA.outputTag + '>\n\n'
-      + markdownQuote(wrapper.top) + '\n\n'
-      + '<material>\n\n' + materialSections.join('\n\n') + '\n\n</material>\n\n'
-      + markdownQuote(wrapper.bottom) + '\n\n'
-      + '</' + DATA.outputTag + '>';
+    }
+    const main = [livingOutput?.directText ?? livingOutput?.text];
+    for (const [id, items] of spaces) {
+      const place = canonicalPlaceContext(id, DATA) || (DATA.places || []).find(row => row.placeId === id);
+      const own = items.find(item => !item.placeExclusive);
+      const name = isHiddenPlace(id, hiddenPlaceIds, DATA) ? '' : place?.name || place?.label || items[0].placeName || own?.displayName;
+      main.push(promptObject(name, '', items.map(item => item.placeExclusive ? promptItemLine(item, library) : flattenPromptProse(item.body).replace('【' + name + '】\n',''))));
+    }
+    for (const [name, bodies] of generic) main.push(promptObject(name, '同类场所通用参考', bodies));
+    for (const {name, summary} of introductions.own || []) main.push(promptObject(name, '', [flattenPromptProse(summary)]));
+    if (livingOutput?.nearbyText) nearby.push(livingOutput.nearbyText);
+    for (const [key, role] of [['districts','所属片区'],['parents','上级区域']]) {
+      for (const row of introductions[key] || []) nearby.push(promptObject(row.name, role, [flattenPromptProse(row.summary)]));
+    }
+    for (const row of introductions.regions || []) {
+      const path = row.path?.map(node => node.name).join(' › ');
+      if (path) nearby.push(promptObject(row.name, '所属地区', [path]));
+    }
+    if (interestNames.length) nearby.push('- 邻近场所：\n' + interestNames.map(item => {
+      const row = typeof item === 'string' ? {name:item} : item;
+      return '  - ' + formatPlaceReference(row, row.summary);
+    }).join('\n'));
+    const sections = [
+      ...[...climate].map(([region, rows]) => promptSection('时令与气候' + (region ? '（' + region + '）' : ''), [renderRegionalTn(rows, library)])),
+      promptSection('地点详情', main), promptSection('关联街区与周边', nearby), promptSection('节俗与活动参考', [...events, ...timeSections]),
+    ].filter(Boolean);
+    if (!sections.length) return '';
+    const wrapper = DATA.wrappers[wrapperMode] || DATA.wrappers.background;
+    return ['<' + DATA.outputTag + '>', markdownQuote(wrapper.top), '<material>', sections.join('\n\n'),
+      '</material>', markdownQuote(wrapper.bottom), '</' + DATA.outputTag + '>'].join('\n\n');
   }
 
   // LJ001-V31-TEXT-SCRIPT：仅在最终输出边界按简繁开关转换，正文库与自定义原文不改写。
@@ -4537,7 +4515,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     var sceneChannel = 'EX';
     var channelEntries = collectNormalizedChannelEntries(normalizedRawMessages, sceneChannel, effectiveSettings.historyDepth,
       reqType, effectiveSettings);
-    var requestPlaces = new Map((evalOptions?.livingExpansion?.entries || []).map(entry => [entry.entity.id, entry.entity]));
+    var requestPlaces = new Map((evalOptions?.livingExpansion?.materialContexts || []).map(entry => [entry.entity.id, entry.entity]));
     var placeMap = evalOptions?.placeMatch?.stayDirectLocations;
 
     var packages = [], evaluated = [], selected = [], blocked = [];
@@ -4557,7 +4535,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         var entry = normalizePlaceExclusiveEntry(rawEntry, pid);
         if (!entry) return;
         var candidate = entry.enabled === false ? { ...entry, enabled: true } : entry;
-        var res = matchPlaceExclusiveEntry(candidate, effectiveStoryState || {}, stayEntries, { hasProspectiveCue: effectiveStoryState?.hasProspectiveCue });
+        var res = matchPlaceExclusiveEntry(candidate, effectiveStoryState || {}, stayEntries);
         var hitSource = res.entry ? sourceSummary(res.entry) : (placeAnchorEntry ? sourceSummary(placeAnchorEntry) : null);
         var pkgId = 'LJ_PEX_' + pid + '_' + entry.id;
         var blocker = placeBlocker || (entry.enabled === false ? 'exclusive_off' : null);
@@ -4613,7 +4591,8 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
             placeName: placeName,
             layer: sceneChannel,
             displayName: entry.title,
-            body: (res.matchMode === 'lead_buffer' ? windowReference(entry.conditions) + '\n' : '') + entry.body.trim(),
+            conditions: entry.conditions,
+            body: entry.body.trim(),
             placeExclusive: true,
           });
           selected.push({

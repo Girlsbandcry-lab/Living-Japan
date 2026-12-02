@@ -10,7 +10,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MATERIALS = ROOT / 'data' / 'materials'
 RELEASE = MATERIALS / 'japan-ev-SDQ20261126.4.json'
-PUBLISHED = MATERIALS / 'japan-ev-conditions-SDQ20261126.4.json'
 REVIEW = Path(__file__).with_name('japan-event-review.json')
 
 
@@ -86,17 +85,54 @@ def compile_conditions(release, articles):
     return output
 
 
+def merge_review(release, articles):
+    rules = compile_conditions(release, articles)
+    categories = {c['id']: c for c in release['categories']}
+    for key, change in rules['categories'].items():
+        categories[key].update(change)
+    cleared = 0
+    for f in release['fragments']:
+        for key, value in rules['fragments'][f['id']].items():
+            if key in ('calendar', 'conditions'):
+                f[key] = {**(f.get(key) or {}), **value}
+            else:
+                f[key] = value
+        c = categories[f['categoryId']]
+        while c.get('parentId'):
+            c = categories[c['parentId']]
+        if conversational_clock(f, c['name']) and f.get('conditions', {}).get('startTime'):
+            f['conditions'].pop('startTime', None)
+            f['conditions'].pop('endTime', None)
+            cleared += 1
+    return cleared
+
+
+def conversational_clock(f, root):
+    # Only independent chat topics. A season range or a graduation month is still enforced.
+    if f.get('dateTrigger') or f.get('eventPreview', {}).get('placeNames'):
+        return False
+    name = f['title']
+    if root.startswith('人生仪礼'):
+        return not any(t in name for t in ('秀场', '成人歌舞秀', '生诞祭香槟塔'))
+    if root.startswith('社会人职场'):
+        return not any(t in name for t in ('商贸展', '工作始'))
+    if root == '教育与校园生活':
+        return any(t in name for t in ('引退式', '送别', '谢恩会', '聚餐', '恳亲', '交流聚会', '闲聊局', '聚会', '章鱼烧派对', '火锅局', '制服主题乐园出游', '毕业典礼', '入学式', '入园式', '卒园式', '迎新会', '新生对面式', '面谈', '入部', '新欢体验', '部室日常', '考前自习', '同室夜谈', '校外远足', '委员例会'))
+    return name in ('推活本人不在生诞祭祭坛聚会', '剧本杀线下推理聚会', '网络社区同好线下聚会', 'TRPG线下跑团聚会',
+                    '海滩蒙眼打西瓜聚会', '户外日归烧烤聚会', '胶片相机街拍交流会', '经典车友聚会', '散客五人制足球拼场局')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, help='Write to a new file. The published file is never overwritten.')
+    parser.add_argument('--write', action='store_true', help='Apply the reviewed conditions to the official material release.')
     args = parser.parse_args()
-    output = compile_conditions(read_json(RELEASE), read_json(REVIEW))
-    if args.output:
-        with args.output.open('x', encoding='utf-8', newline='\n') as path:
-            path.write(json.dumps(output, ensure_ascii=False, separators=(',', ':')))
-    elif output != read_json(PUBLISHED):
-        parser.exit(1, 'Published event conditions differ from the reviewed inputs.\n')
-    print(f"{len(output['categories'])} reviewed articles, {len(output['fragments'])} fragments")
+    release = read_json(RELEASE)
+    cleared = merge_review(release, read_json(REVIEW))
+    if args.write:
+        RELEASE.write_text(json.dumps(release, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    elif release != read_json(RELEASE):
+        parser.exit(1, 'Official event entries differ from the reviewed conditions.\n')
+    print(f"{len(release['fragments'])} verified fragments, {cleared} social clock windows cleared")
 
 
 if __name__ == '__main__':

@@ -10,8 +10,9 @@ const {createEventVenueIndex,matchSceneEventVenues} = await import(new URL('src/
 const {selectMaterialFragments} = await import(new URL('src/material-library.js', extension));
 const {sharedMaterialId} = await import(new URL('src/material-identifiers.js', extension));
 const release = await read('data/materials/japan-ev-SDQ20261126.4.json');
-const rules = await read('data/materials/japan-ev-conditions-SDQ20261126.4.json');
-const terms = createSharedMaterials({mapId:'japan',bundledRelease:release,bundledConditions:rules,transportFor:()=>({read:async()=>null})});
+const review = await read('scripts/japan-event-review.json');
+const reviewedTerms = new Map(review.map(row => [row.name, row.terms]));
+const terms = createSharedMaterials({mapId:'japan',bundledRelease:release,transportFor:()=>({read:async()=>null})});
 await terms.load();
 const work=terms.list().find(w=>w.workId===release.workId);
 const base=await read('data/empty-runtime.json');
@@ -41,9 +42,11 @@ function evaluate(f,when,venue,keyword=false,area=[]) {
 const checks={terms:0,bodies:0,windows:0,firstDay:0,dayBefore:0,wrongVenue:0,planning:0,planningOtherPlace:0,planningOutside:0,planningShortNameWithoutArea:0,planningShortNameWrongArea:0};
 const failures=[];
 const each = (label,title,fn) => { try {fn();checks[label]++;} catch(e) {failures.push({label,title,why:e.message.slice(0,220)});} };
-for(const [sourceId,change] of Object.entries(rules.categories)) {
+const articleCategories = new Set(release.fragments.map(f => f.categoryId));
+assert.equal(articleCategories.size,1005);
+for(const {id:sourceId,name} of release.categories.filter(c => articleCategories.has(c.id))) {
  const target=data.materialLibrary.categories[sharedMaterialId(work.key,sourceId,'category')];
- each('terms',sourceId,()=>assert.deepEqual(target.activationKeywords,change.activationKeywords));
+ each('terms',sourceId,()=>assert.deepEqual(target.activationKeywords,reviewedTerms.get(name)));
 }
 for(const [id,original] of source) {
  const f=data.materialLibrary.fragments[id];
@@ -65,12 +68,8 @@ for(const [id,original] of source) {
    checks.windows++;
    each('firstDay',f.title,()=>{
      const result=evaluate(f,first,venue,!venue&&!f.dateTrigger);
-     const startDate=new Date(start);
-     const dateLabel=spans.length===1 && c.start.day>0 && !c.start.ordinal && !f.eventPreview.timingNote
-       ? (startDate.getUTCMonth()+1)+'月'+startDate.getUTCDate()+'日' : '';
-     const title=f.title.startsWith(dateLabel)?f.title:dateLabel+f.title;
-     const expected=['【活动预告 · '+title+'】',f.eventPreview.timingNote,original.body].filter(Boolean).join('\n');
-     assert.equal(result?.body,expected,'预告应只有标题、已有会期说明与完整原稿');
+     assert.equal(result?.body,original.body,'预热准入后保留活动全文与原始换行');
+     assert.equal(result?.promptHeading?.title,f.displayTitle || f.title,'标题单列，供最终提示词组装');
    });
    const previous=first-day;
    const another=spans.some(s=>[-1,0,1].some(off=>{
@@ -123,8 +122,8 @@ for (const f of Object.values(data.materialLibrary.fragments)) {
   }));
   if(floating)assert.ok(!evaluate(f,hit,venue,false,fixture?.area),'未提及活动却带出宽窗会期');
   const result=evaluate(f,hit,venue,Boolean(floating),fixture?.area);
-  assert.ok(result?.body.startsWith('【会期参考 · '+f.title+'】'),'缺少会期参考标题');
-  assert.ok(result.body.endsWith(ref.body),'会期参考缺少完整原文');
+  assert.equal(result?.promptHeading?.title,f.displayTitle || f.title,'会期参考采用作者展示名');
+  assert.equal(result?.body,ref.body,'会期参考保留完整原文');
  });
  each('planningOtherPlace',f.title,()=>assert.ok(!evaluate(f,hit,'异地校验样例'),'异地误出会期参考'));
  if(fixture) {

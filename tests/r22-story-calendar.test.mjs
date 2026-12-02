@@ -12,9 +12,9 @@ import {diagnosticWording} from '../ui/diagnostic-reasons.js';
 const load=async file=>JSON.parse(await readFile(new URL('../data/'+file,import.meta.url),'utf8'));
 const [base,places,events,rules]=await Promise.all([
   load('empty-runtime.json'),load('materials/japan-metro-places-SDQ20261130-v4.json'),
-  load('materials/japan-ev-SDQ20261126.4.json'),load('materials/japan-ev-conditions-SDQ20261126.4.json'),
+  load('materials/japan-ev-SDQ20261126.4.json'),load('../scripts/japan-event-review.json'),
 ]);
-const terms=createSharedMaterials({mapId:'japan',bundledRelease:events,bundledConditions:rules,transportFor:()=>({read:async()=>null})});
+const terms=createSharedMaterials({mapId:'japan',bundledRelease:events,transportFor:()=>({read:async()=>null})});
 await terms.load();
 const engine=createBaselineEngine({...base,usesOfficialJapanEvents:true,sharedMaterials:terms.registration()});
 const settings=engine.normalizeSettings({});
@@ -91,15 +91,17 @@ test('浅草羽子板市在没有未来天气预报时仍按12月17至19日列�
 });
 
 test('官方节庆原件与发布条件的预热、尾期及赛事新旧档一致',()=>{
+  const byName=new Map(rules.map(r=>[r.name,r])), byId=new Map(events.categories.map(c=>[c.id,c.name]));
+  const registered=new Map(Object.values(engine.data.materialLibrary.fragments).map(f=>[f.officialEventSourceId,f]));
   for(const f of events.fragments){
-    const reviewed=rules.fragments[f.id]?.calendar;
+    const reviewed=byName.get(byId.get(f.categoryId));
     if(!f.calendar?.start || !reviewed)continue;
-    assert.equal(f.calendar.leadDays || 0,reviewed.leadDays,f.title);
+    assert.equal(f.calendar.leadDays || 0,reviewed.lead,f.title);
     assert.equal(f.calendar.tailDays || 0,0,f.title);
-    assert.equal(reviewed.tailDays,0,f.title);
+    assert.equal(registered.get(f.id).calendar.tailDays,0,f.title);
   }
   for(const id of ['FE3066SG2','FBGEI9UBB','F2M2OLQAM','F8V9XQ0GW']){
     assert.equal(events.fragments.find(f=>f.id===id).calendar.additionalDates?.length || 0,0);
-    assert.deepEqual(rules.fragments[id].calendar.additionalDates,[]);
+    assert.deepEqual(registered.get(id).calendar.additionalDates,[]);
   }
 });

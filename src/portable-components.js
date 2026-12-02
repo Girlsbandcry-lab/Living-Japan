@@ -24,8 +24,9 @@ const condition = record({
   endTime: text,
   weatherTypes: list(label),
 });
+const headingMode = { enum: ['formal', 'category', 'none'] };
 const category = record(
-  { id: key, name: label, parentId: key, layer: { enum: layers }, activationKeywords: list(label), autoRegional: boolean, canonicalId: key, nodeRole: { enum: ['place_type', 'material_tag', 'category'] } },
+  { id: key, name: label, headingMode, displayTitle: text, parentId: key, layer: { enum: layers }, activationKeywords: list(label), autoRegional: boolean, canonicalId: key, nodeRole: { enum: ['place_type', 'material_tag', 'category'] } },
   ['id', 'name', 'layer'],
 );
 const region = record({ id: key, name: label, parentId: key, prefectureCodes: list(label) }, ['id', 'name']);
@@ -36,8 +37,17 @@ const eventCalendar = record({ start: calendarPoint, end: calendarPoint, event:b
   japanSolarTerm: boolean, additionalDates: list(record({start:calendarPoint,end:calendarPoint},['start','end'])),
   timeWindows: list(record({from:{enum:authorTimePeriods},to:{enum:authorTimePeriods}},['from','to'])),
   phaseParagraphs: record({before:paragraphNumbers,during:paragraphNumbers,after:paragraphNumbers}) });
+const eventPlanning = record({
+  leadDays: nonnegative, note: text, weekdays: list({ type: 'integer', minimum: 0, maximum: 6 }),
+  months: list({ type: 'integer', minimum: 1, maximum: 12 }), floatingSession: boolean,
+  dates: list(record({ start: calendarPoint, end: calendarPoint }, ['start','end'])), yearCycle: list(nonnegative),
+});
+const eventPreview = record({
+  placeNames: list(label), planning: eventPlanning, requiresYear: boolean, timingNote: text,
+  venueScopes: list(record({ area: list(label), names: list(label), anchors: list(label) })),
+});
 const fragment = record(
-  { id: key, title: label, categoryId: key, regionId: key, body: text, conditions: condition, calendar:eventCalendar,
+  { id: key, title: label, headingMode, displayTitle: text, categoryId: key, regionId: key, body: text, conditions: condition, calendar:eventCalendar, eventPreview,
     pendingCondition:boolean, sourcePath:text, dateTrigger:boolean, defaultEnabled:boolean, scopeNote:text },
   ['id', 'title', 'categoryId', 'regionId', 'body'],
 );

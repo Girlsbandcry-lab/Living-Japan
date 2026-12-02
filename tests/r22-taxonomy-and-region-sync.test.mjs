@@ -13,8 +13,8 @@ const leaf = suffix => catalog.find(row => row.id.endsWith('.'+suffix)).id;
 const mall = leaf('shopping-mall'), puzzle='ex.streetscape-puzzle.ambient-community.rail-elevated-rumble';
 const json = name => readFile(new URL('../data/'+name,import.meta.url),'utf8').then(JSON.parse);
 async function officialData(saved={}) {
-  const [base,ev,conditions,venue,outdoor]=await Promise.all(['empty-runtime.json','materials/japan-ev-SDQ20261126.4.json','materials/japan-ev-conditions-SDQ20261126.4.json','materials/japan-venues-gemini-v2.json','materials/japan-outdoor-gemini-v2.json'].map(json));
-  const shared=createSharedMaterials({mapId:'japan',bundledRelease:ev,bundledConditions:conditions,otherBundledReleases:[venue,outdoor],transportFor:()=>({read:async()=>null,write:async()=>{}})});
+  const [base,ev,venue,outdoor]=await Promise.all(['empty-runtime.json','materials/japan-ev-SDQ20261126.4.json','materials/japan-venues-gemini-v2.json','materials/japan-outdoor-gemini-v2.json'].map(json));
+  const shared=createSharedMaterials({mapId:'japan',bundledRelease:ev,otherBundledReleases:[venue,outdoor],transportFor:()=>({read:async()=>null,write:async()=>{}})});
   await shared.load(); const official=shared.registration();
   const personal = Object.fromEntries(['categories','regions','fragments','places','bindings'].map(k=>[k,{...official[k],...saved[k]}]));
   Object.assign(base,{usesOfficialJapanEvents:true,usesOfficialJapanVenues:true});

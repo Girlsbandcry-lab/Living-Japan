@@ -54,7 +54,7 @@ test('名额确实截短时才将可选提醒交给正文，退出后恢复原�
     return renderLivingAreaExpansion(data,plan,[],{diagnostics:{selected:[]}}).text;
   };
   const base=output(false,1);
-  assert.ok(!base.includes('还有未列出的地点'));assert.equal(output(true,1),base+'\n\n还有未列出的地点。');
+  assert.ok(!base.includes('还有未列出的地点'));assert.equal(output(true,1),base+'\n还有未列出的地点。');
   assert.ok(!output(true,3).includes('还有未列出的地点'));
 });
 

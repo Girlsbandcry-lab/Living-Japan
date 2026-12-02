@@ -14,7 +14,7 @@ export const expansionDefaults = {
   grandparentEnabled: true, grandparentSummary: true, grandparentPeersEnabled: false,
   grandparentPeerLimit: 6, grandparentPeerSummaries: 2, outerAreaEnabled: false,
   parentEnabled: true, parentSummary: true, parentPeersEnabled: false, parentPeerLimit: 8, parentPeerSummaries: 3,
-  currentSummary: 'always', peers: true, peerLimit: 15, peerSummaries: 6, containerPeers: false,
+  currentSummary: 'withoutBody', peers: true, peerLimit: 15, peerSummaries: 6, containerPeers: false,
   members: 'all', memberPerCategory: 4, memberLimit: 24, memberSummaries: 8, memberSceneQuotas: false,
   onlyIntroducedOrFavorite: false, showOmitted: false,
 };
@@ -35,13 +35,13 @@ export function normalizePlaceExpansion(input = {}) {
 }
 
 // A physical floor sits inside its building and does not consume a spatial generation.
-export function logicalRelatives(subject, adjacent) {
+export function logicalRelatives(subject, adjacent, transparent = isFloorSection) {
   const seen = new Set([subject.id]), result = [], pending = [...adjacent(subject)];
   for (let index = 0; index < pending.length; index++) {
     const row = pending[index];
     if (seen.has(row.id)) continue;
     seen.add(row.id);
-    if (isFloorSection(row)) pending.push(...adjacent(row));
+    if (transparent(row)) pending.push(...adjacent(row));
     else result.push(row);
   }
   return result;
@@ -55,4 +55,11 @@ export function expandInternalPlaces(row, options) {
 export function isFloorSection(row) {
   return row?.kind === 'floor' ||
     /^(?:(?:地下|地上|负|Ｂ|B)?[一二三四五六七八九十百\d０-９]+(?:楼|层|階|F)|(?:B|地下)[\d０-９]+)(?:[东西南北]区)?$/iu.test(String(row?.name || '').trim());
+}
+
+export function isSpatialShell(row) {
+  if (isFloorSection(row)) return true;
+  return (row?.technicalShell || ['technical_shell', 'wrapper'].includes(row?.kind)) &&
+    !row.summary?.trim() && !row.hasSummary && !row.body?.trim() && !row.hasBody &&
+    !(row.packageIds?.length || row.exclusiveEntries?.length);
 }

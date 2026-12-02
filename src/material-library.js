@@ -33,6 +33,26 @@ export const materialRegionRows = library => [unrestrictedRegion, ...Object.valu
 export const materialRegionPath = (library, id) => id === MATERIAL_ANY_REGION_ID ? [unrestrictedRegion] : regionPath(library, id);
 export const isUniversalMaterial = fragment => fragment?.regionId === MATERIAL_ANY_REGION_ID && !fragment.calendar && !fragment.pendingCondition && !fragment.scopeNote && fragment.defaultEnabled !== false && !Object.values(fragment.conditions || {}).some(value => Array.isArray(value) ? value.length : Boolean(value));
 
+// LJ-R23-MATERIAL-TITLES: management names remain available to authors and diagnostics.
+export function cleanMaterialDisplayTitle(rawTitle, categoryName = '') {
+  const title = String(rawTitle || '').trim()
+    .replace(/[_＿](?:令和|平成|\d{4}年)[^_＿]*版$/u, '')
+    .replace(/[（(](?:(?:令和|平成)(?:\d+月\d+日)?版|[vV]?[\d.]+版)[）)]$/u, '')
+    .replace(/·\d{1,2}:\d{2}(?:至|[–—-])\d{1,2}:\d{2}$/u, '')
+    .replace(/·(?:常设(?:空间|基底|基座)?(?:[^·]*基底)?|基础通稿|日常基底|切片)$/u, '')
+    .replace(/(?:切片|时段|基底)$/u, '').replace(/·$/u, '').trim();
+  return title || String(categoryName || '').trim();
+}
+
+export function materialPromptHeading(fragment = {}, category = {}) {
+  const mode = fragment.headingMode || category.headingMode ||
+    (category.layer === 'TN' ? 'none' : category.layer === 'EV' ? 'formal' : 'category');
+  const title = mode === 'none' ? '' : mode === 'category'
+    ? cleanMaterialDisplayTitle(category.displayTitle || category.name)
+    : (fragment.displayTitle || cleanMaterialDisplayTitle(fragment.title, category.name)).trim();
+  return { mode, title };
+}
+
 export function normalizeMaterialLibrary(raw = {}) {
   if (!object(raw)) throw new Error('词条登记必须是有效对象');
   if (Number(raw.schemaVersion || 1) !== 1) throw new Error('词条登记版本暂不支持');
@@ -93,7 +113,7 @@ export function inferClimateRegion(entity = {}, library, data = null) {
   return [...MATERIAL_REGIONS].reverse().find(region => (region.prefectureCodes || []).map(String).map(x => x.padStart(2, '0')).includes(code))?.id || null;
 }
 
-import { evaluateConditionWindow,windowReference,validateConditions } from './material-conditions.js';
+import { evaluateConditionWindow,validateConditions } from './material-conditions.js';
 
 
 export function boardMaterialRegistrations(data, personal) {
@@ -104,10 +124,14 @@ export function boardMaterialRegistrations(data, personal) {
       const source = combined[key][id];
       if (!source) continue;
       if (key === 'categories' && row.activationKeywords) source.activationKeywords = row.activationKeywords;
+      if (key === 'categories' || key === 'fragments') {
+        for (const field of ['headingMode', 'displayTitle']) if (Object.hasOwn(row, field)) source[field] = row[field];
+      }
       if (key === 'fragments') {
         Object.assign(source, { title: row.title, regionId: row.regionId, conditions: row.conditions || {} });
         if (row.calendar) source.calendar = row.calendar;
         else if (row.clearCalendar) delete source.calendar;
+        if (Object.hasOwn(row, 'eventPreview')) source.eventPreview = row.eventPreview;
         if (row.clearPending) delete source.pendingCondition;
       }
     }
@@ -162,7 +186,7 @@ function retainedLegacyCategories(candidates, user, data, container) {
 export function addMaterialLibraryToData(data, raw = {}, container = {}) {
   const user = normalizeMaterialLibrary(raw);
   // LJ-VENUE-CLASS-20261101 & LJ-BUILTIN-TN-SDQ20261126.7: align dispatched IN & 110 builtin TN nodes; coalesce shared TN receipts onto builtin switches.
-  const mergedBuiltinKeywords = new Map();
+  const mergedBuiltinFields = new Map();
   if (!data.isolatedBoardRuntime) {
     const legacyRedirects = { ...LEGACY_CATEGORY_REDIRECTS, ...LEGACY_TN_CATEGORY_REDIRECTS };
     const knownIds = new Set([...BUILTIN_MATERIAL_CATEGORIES.filter(category => category.layer !== 'IN'), ...VENUE_MATERIAL_CATEGORIES].map(c => c.id));
@@ -215,8 +239,11 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
     if (tnCoalesce.size) {
       for (const [oldId, targetId] of tnCoalesce) {
         const oldRow = user.categories[oldId];
-        if (targetId && oldRow?.activationKeywords?.length) {
-          mergedBuiltinKeywords.set(targetId, [...new Set([...(mergedBuiltinKeywords.get(targetId) || []), ...oldRow.activationKeywords])]);
+        if (targetId && oldRow) {
+          const fields = mergedBuiltinFields.get(targetId) || {};
+          if (oldRow.activationKeywords?.length) fields.activationKeywords = [...new Set([...(fields.activationKeywords || []), ...oldRow.activationKeywords])];
+          for (const key of ['headingMode', 'displayTitle']) if (Object.hasOwn(oldRow, key)) fields[key] = oldRow[key];
+          mergedBuiltinFields.set(targetId, fields);
         }
         delete user.categories[oldId];
       }
@@ -247,7 +274,7 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
     const builtinCategories = builtin.filter(row => !retiredIds.has(row.id) || retained.has(row.id));
     const seededCategories = Object.fromEntries(builtinCategories.map(c => {
       const copyCat = clone(c);
-      if (mergedBuiltinKeywords.has(c.id)) copyCat.activationKeywords = mergedBuiltinKeywords.get(c.id);
+      Object.assign(copyCat, mergedBuiltinFields.get(c.id));
       return [c.id, copyCat];
     }));
     const mergedFragments = {};
@@ -268,6 +295,7 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
         const next = {
           ...base,
           title: u.title || base.title,
+          ...Object.fromEntries(['headingMode', 'displayTitle'].filter(k => Object.hasOwn(u, k)).map(k => [k, u[k]])),
           regionId: u.regionId || base.regionId,
           conditions: u.conditions || {},
         };
@@ -298,6 +326,7 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
     }
   }
   data.materialLibrary = library;
+  libraryOwners.set(library, data);
   data.materialTextRecords = container[data.textOverrideKey]?.records || {};
   for (const category of Object.values(library.categories)) {
     if (!category.name?.trim() || !['TN', 'EX', 'IN', 'EV'].includes(category.layer)) throw new Error('分类缺少名称或所属资料');
@@ -332,7 +361,7 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
     if (bodyRef && Object.hasOwn(data.sharedMaterialBodies || {},bodyHash)) fragment.body=resolvedBody;
     const controls = categoryPath(library, category.id).map(c => materialGroupId(c.id, category.layer === 'TN' ? fragment.regionId : ''));
     if (category.layer === 'TN') controls.unshift(...materialRegionPath(library, fragment.regionId).filter(r => library.isolatedBoard || r.id !== 'jp' || fragment.regionId === 'jp').map(r => materialRegionGroupId(r.id)));
-    const item = { id, order: order++, layer: category.layer, uiGroupId: controls.at(-1), displayName: fragment.title, parentGroup: category.name,
+    const item = { id, order: order++, layer: category.layer, uiGroupId: controls.at(-1), displayName: fragment.title, promptHeading: materialPromptHeading(fragment, category), parentGroup: category.name,
       matchMode: 'link_only', activation: null, directTriggers: [], conditionalTriggers: [], links: [], triggerLinks: [], controlGroupIds: controls,
       body: resolvedBody, ...(hasBuiltinText && !bodyRef ? { hasBody: true } : {}), bodySha256: bodyHash, ...(bodyRef ? {sharedBodyRef:bodyRef} : {}),
       allowEmptyBody: true, materialFragmentId: fragment.id, categoryId: category.id, regionId: fragment.regionId,
@@ -415,16 +444,52 @@ export function materialFragmentHasContent(fragment, pkg, data) {
   return Boolean(pkg?.hasBody || pkg?.sharedBodyRef?.hasText || fragment?.sharedBodyRef?.hasText || String(pkg?.body || fragment?.body || '').trim());
 }
 
-// LJ-R22-AUTO-TYPE: the reader, selection engine and both editors share a single effective type.
-export function resolveAutoPlaceTypeCategory(entity, data, hasCategoryContent) {
+const libraryOwners = new WeakMap(), categoryViews = new WeakMap();
+
+// LJ-R23-SINGLE-ENTRY: only the visible row is merged; category, package and text IDs stay addressable.
+export function singleEntryCategoryTarget(library, categoryId, regionId = '', data) {
+  const category = library?.categories?.[categoryId];
+  if (!category) return null;
+  data ||= libraryOwners.get(library);
+  let view = categoryViews.get(library);
+  if (!view || (data && view.data !== data)) {
+    const parents = new Set(Object.values(library.categories).map(c => c.parentId).filter(Boolean));
+    const entries = new Map();
+    for (const fragment of Object.values(library.fragments || {})) {
+      if (!entries.has(fragment.categoryId)) entries.set(fragment.categoryId, []);
+      entries.get(fragment.categoryId).push(fragment);
+    }
+    view = { parents, entries, data };
+    if (data) categoryViews.set(library, view);
+  }
+  if (view.parents.has(categoryId)) return null;
+  const rows = (view.entries.get(categoryId) || []).filter(f => {
+    if (category.layer === 'TN' && f.regionId !== regionId) return false;
+    if (!f.ownBody) return true;
+    const personal = view.data?.materialTextRecords?.['P/' + materialPackageId(f.id)]?.body;
+    return typeof personal === 'string' ? Boolean(personal.trim()) : Boolean(f.body?.trim() || f.sharedBodyRef?.hasText);
+  });
+  return rows.length === 1 ? {category, fragment:rows[0], flattened:true} : null;
+}
+
+function effectivePlaceType(entity, data, hasCategoryContent) {
   const library = data?.materialLibrary;
   if (!entity || !library) return null;
   const index = hasCategoryContent ? null : selectionIndex(data, library);
-  const hasContent = hasCategoryContent || (id => index.byCategory.get(id)?.some(fragment => materialFragmentHasContent(fragment, index.packages.get(fragment.id), data)));
-  for (const id of [entity.materialTypeId, entity.classificationId, entity.typeId, ...[...(entity.typePathIds || [])].reverse()]) {
-    if (id && (!library.categories || library.categories[id]) && library.categories?.[id]?.nodeRole !== 'material_tag' && hasContent(id)) return id;
-  }
+  const hasContent = hasCategoryContent || ((id, ownOnly) => index.byCategory.get(id)?.some(f =>
+    (!ownOnly || f.ownBody) && materialFragmentHasContent(f, index.packages.get(f.id), data)));
+  const path = [...(entity.typePathIds || [])].reverse();
+  const id = [entity.materialTypeId, entity.classificationId, entity.typeId, ...path].find(candidate =>
+    candidate && (!library.categories || library.categories[candidate]) && library.categories?.[candidate]?.nodeRole !== 'material_tag');
+  if (!id) return null;
+  if (hasContent(id, false)) return {id, ownOnly:false};
+  const ancestors = library.categories?.[id] ? categoryPath(library,id).slice(0,-1).reverse().map(c=>c.id) : path.filter(p=>p!==id);
+  for (const parent of ancestors) if (hasContent(parent, true)) return {id:parent, ownOnly:true};
   return null;
+}
+
+export function resolveAutoPlaceTypeCategory(entity, data, hasCategoryContent) {
+  return effectivePlaceType(entity, data, hasCategoryContent)?.id || null;
 }
 export function autoTypeReplaced(autoId, links, library) {
   return links.some(link => link.categoryId !== autoId && link.enabled !== false && library.categories?.[link.categoryId]?.nodeRole === 'place_type');
@@ -460,7 +525,7 @@ function bindingsForContexts(contexts, table) {
   return byContext;
 }
 
-export function selectMaterialFragments({ data, settings, eventVenueIds, eventStoryState, recognizedPackages = [], placeContexts = [], keywordMatches = [], storyState = {}, resolveBody, blockReason, bodyPlan, activeExclusivePlaceIds, activeExclusiveEntryIds }) {
+export function selectMaterialFragments({ data, settings, eventVenueIds, eventStoryState, recognizedPackages = [], placeContexts = [], keywordMatches = [], storyState = {}, resolveBody, blockReason, bodyPlan, activeExclusiveEntryIds }) {
   const library = data.materialLibrary;
   // LJ-MATERIAL-STATUS-20261103: permission and applicability are recorded independently of selection.
   const diagnostics = { contexts: [], keywordMatches, evaluated: [], selected: [], skipped: [], legacyClimateSkipped: [] };
@@ -468,7 +533,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
   const index = selectionIndex(data, library), contextMap = new Map();
   // LJ-R21-COLD-PLACE-PROSE: an unloaded authored body still takes precedence over its category.
   function hasPlaceBody(item) {
-    if (!item.id || item.materialAnchor || item.materialFragmentId) return false;
+    if (!item.id || item.materialAnchor || item.materialFragmentId || item.placeExclusive || settings.packages?.[item.id] === false) return false;
     const effective = resolveBody?.(item);
     return Boolean(effective?.body?.trim() || (!effective?.custom &&
       (item.authorBodyRef?.hasText || (item.body == null && item.hasBody))));
@@ -484,9 +549,8 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     const sourceIds = canonical ? placeIdentityIds(canonical, data) : [entityId];
     const personal = canonical ? personalPlaceRecord(canonical, data, 'climateRegionId') : null;
     const climateRegionId = personal ? personal.climateRegionId : Object.hasOwn(entity, 'climateRegionId') ? entity.climateRegionId : inferClimateRegion(entity, library, data);
-    const hasActiveExclusive = Boolean(activeExclusivePlaceIds && (activeExclusivePlaceIds.has(entityId) || sourceIds.some(sid => activeExclusivePlaceIds.has(sid))));
-    const hasAuthoredBody = Boolean(hasActiveExclusive || source.hasAuthoredBody ||
-      hasPlaceBody(p) || index.placePackages.get(entityId)?.some(hasPlaceBody));
+    const hasAuthoredBody = !sourceIds.some(id => settings.placeSwitches?.[id] === false) &&
+      Boolean(source.hasAuthoredBody || hasPlaceBody(p) || index.placePackages.get(entityId)?.some(hasPlaceBody));
     const materialTypeId = entity.materialTypeId || entity.classificationId || entity.typeId || (Array.isArray(entity.typePathIds) ? entity.typePathIds.at(-1) : null) || null;
     const typePathIds = Array.isArray(entity.typePathIds) ? entity.typePathIds : [];
     if (!contextMap.has(entityId)) contextMap.set(entityId, { entityId, name: entity.name || entity.label || p.displayName, climateRegionId, sourceIds, canonical: Boolean(canonical), attachedOnly: Boolean(source.attachedOnly), climateOnly: Boolean(source.climateOnly), hasAuthoredBody, materialTypeId, typePathIds });
@@ -518,10 +582,15 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     if (context.climateOnly && !context.keywordOnly && !context.dateOnly && !hasStorySignal) continue;
     const regionIds = regionIdsFor(context.climateRegionId);
     let bindings = attachedBindings.get(context);
-    const matchedCatId = !context.keywordOnly && !context.dateOnly && !context.climateOnly && !context.attachedOnly && !context.hasAuthoredBody ? resolveAutoPlaceTypeCategory(context, data) : null;
+    const matchedType = !context.keywordOnly && !context.dateOnly && !context.climateOnly && !context.attachedOnly && !context.hasAuthoredBody
+      ? effectivePlaceType(context, data, (id, ownOnly) => index.byCategory.get(id)?.some(f => {
+        const pkg = index.packages.get(f.id);
+        return (!ownOnly || f.ownBody && !blockReason(pkg)) && materialFragmentHasContent(f, pkg, data);
+      })) : null;
+    const matchedCatId = matchedType?.id;
     if (matchedCatId) {
       if (!bindings?.has(matchedCatId) && !autoTypeReplaced(matchedCatId, Array.from(bindings?.values() || []).flat(), library)) {
-        const binding = {id: `auto:${context.entityId}:${matchedCatId}`, entityId: context.entityId, categoryId: matchedCatId, enabled: true, autoVenueFallback: true};
+        const binding = {id: `auto:${context.entityId}:${matchedCatId}`, entityId: context.entityId, categoryId: matchedCatId, enabled: true, autoVenueFallback: true, ownOnly: matchedType.ownOnly};
         bindings = new Map([...(bindings || []), [matchedCatId, [binding]]]);
       }
     }
@@ -537,7 +606,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     }
     for (const fragment of fragments) {
       const category = library.categories[fragment.categoryId];
-      const links = bindings?.get(fragment.categoryId) || emptyRows;
+      const links = (bindings?.get(fragment.categoryId) || emptyRows).filter(b => !b.ownOnly || fragment.ownBody);
       const attached = links.length > 0;
       const keywordMatch = context.keywordOnly ? keywordsByCategory.get(category.id) : null;
       const keyword = Boolean(keywordMatch);
@@ -546,7 +615,8 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const localEvent = context.dateOnly && eventVenueIds?.has(fragment.id);
       const regionMatches = localEvent || fragment.regionId === MATERIAL_ANY_REGION_ID || regionIds.includes(fragment.regionId) || regionUnspecified;
       const calendar = Boolean(context.dateOnly && (fragment.dateTrigger || localEvent));
-      const regional = !context.dateOnly && !context.keywordOnly && !attached && !context.attachedOnly && category.layer === 'TN' && allowedTn.has(category.id);
+      const regional = !context.dateOnly && !context.keywordOnly && !context.attachedOnly && category.layer === 'TN' && allowedTn.has(category.id) &&
+        (!attached || ['nature_full', 'all', 'custom'].includes(settings.tnAutoRegional?.mode));
       if (!attached && !regional && !keyword && !calendar) continue;
       if (context.dateOnly && fragment.eventPreview?.requiresYear && !storyState?.date?.year) continue;
       const item = packagesByFragment.get(fragment.id);
@@ -564,8 +634,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const conditionState = category.layer === 'EV' && keyword && !state?.weather?.type && fragment.conditions?.weatherTypes?.includes('clear')
         ? { ...(state || {}), weather:{type:'clear'} } : state || {};
       const window = advanceNotice ? {matched:true} : evaluateConditionWindow(fragment.conditions, conditionState, {
-        allowPartialDate: true, leadMinutes: ['EV','TN'].includes(category.layer) ? 0 : 90,
-        hasProspectiveCue: !['EV','TN'].includes(category.layer) && Boolean(storyState?.hasProspectiveCue),
+        allowPartialDate: true,
       });
       const reason = fragment.pendingCondition ? 'pending_condition' : !regionMatches ? 'region_mismatch' :
         (localEvent && plan && !planning || fragment.calendar && !phase || !window.matched) ? 'time_or_weather_mismatch' : null;
@@ -601,18 +670,8 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       if (fragment.officialEventSourceId && (effective.body?.trim() || !effective.custom && item.sharedBodyRef?.hasText)) eligibleEvents.set(fragment.officialEventSourceId,fragment.id);
       if (bodyPlan && item.sharedBodyRef?.hasText && !effective.custom) { bodyPlan.add(item.id); continue; }
       if (!effective.body?.trim()) { evidence.reason = 'empty_body'; diagnostics.skipped.push({ id: fragment.id, entityId: context.entityId, reason: evidence.reason }); continue; }
-      let body = evidence.matchMode === 'lead_buffer' ? windowReference(fragment.conditions) + '\n' + effective.body : effective.body;
-      if (phase?.stage === 'planning') {
-        body = '【会期参考 · ' + fragment.title + '】' + fragment.eventPreview.planning.note + '\n' + body;
-      } else if (phase?.daysUntil > 0) {
-        // LJ-EVENT-PREVIEW: the scanned date selects material without dating the next scene.
-        const {start, additionalDates} = fragment.calendar;
-        const {timingNote} = fragment.eventPreview;
-        const fixedDate = !timingNote && !additionalDates?.length && !start.ordinal && start.day > 0
-          ? start.month + '月' + start.day + '日' : '';
-        const title = fragment.title.startsWith(fixedDate) ? fragment.title : fixedDate + fragment.title;
-        body = ['【活动预告 · ' + title + '】', timingNote, body].filter(Boolean).join('\n');
-      } else if (!effective.custom && phase && (phase.stage==='before' || phase.stage==='after')) {
+      let body = effective.body;
+      if (!effective.custom && phase && !phase.daysUntil && (phase.stage === 'before' || phase.stage === 'after')) {
         const selected = phase.paragraphs ?? (effective.metadataOnly ? [0] : phaseParagraphs(body)[phase.stage]);
         const paragraphs = body.split(/\r?\n\s*\r?\n/).map(p=>p.trim()).filter(Boolean);
         body = effective.metadataOnly && selected.length ? body : selected.map(n=>paragraphs[n]).filter(Boolean).join('\n\n');
@@ -622,18 +681,12 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
           continue;
         }
       }
-      if (phase?.stage !== 'before' && fragment.eventPreview?.timingNote) {
-        body = '【时令参考 · ' + fragment.title + '】' + fragment.eventPreview.timingNote + '\n' + body;
-      }
-      if (fragment.officialJapanEvent && phase?.stage !== 'planning' && !phase?.daysUntil && !fragment.eventPreview?.timingNote) {
-        const heading = '【' + (phase?.stage === 'after' ? '节后参考 · ' : '') + fragment.title + '】';
-        if (!body.startsWith(heading)) body = heading + '\n' + body;
-      }
       if (!picked.has(item.id)) picked.set(item.id, { ...item, body, materialFragmentId: fragment.id,
         ...(effective.custom ? { textOverride: { custom: true, slotKey: effective.slotKey, calendarSegmentId: effective.calendarSegmentId, baseChanged: effective.baseChanged } } : {}) });
       diagnostics.selected.push({ id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,
         attached: evidence.attached, regional: evidence.regional, keyword: evidence.keyword, calendar:evidence.calendar, matchMode:evidence.matchMode, overnightFromPreviousDay:evidence.overnightFromPreviousDay, ...(evidence.regionMatchNote ? { regionMatchNote: evidence.regionMatchNote } : {}),
         ...(phase?.label ? {phase:phase.label,phaseStage:phase.stage} : {}), ...(Number.isFinite(phase?.daysUntil) ? {daysUntil:phase.daysUntil} : {}),
+        typeReference: evidence.attached && (fragment.categoryId === matchedCatId || library.categories[fragment.categoryId]?.nodeRole === 'place_type'),
         bindingIds: links.filter(b => b.enabled !== false).map(b => b.id) });
     }
   }

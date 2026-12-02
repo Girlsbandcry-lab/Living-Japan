@@ -99,9 +99,8 @@ test('Phase 1 四大成品包计数、收藏星、命名与分类树不变量全
 });
 
 test('Phase 1 引擎联调：IN/EX 自动兜底、08:30–18:30 白天收窄、特殊切片与街景拼图隔离、有稿地点避让', async () => {
-  const [evRel, evCond, venuesV2, outdoorV2, baseRaw, placesV4] = await Promise.all([
+  const [evRel, venuesV2, outdoorV2, baseRaw, placesV4] = await Promise.all([
     readJson('../data/materials/japan-ev-SDQ20261126.4.json'),
-    readJson('../data/materials/japan-ev-conditions-SDQ20261126.4.json'),
     readJson('../data/materials/japan-venues-gemini-v2.json'),
     readJson('../data/materials/japan-outdoor-gemini-v2.json'),
     readJson('../data/empty-runtime.json'),
@@ -111,7 +110,6 @@ test('Phase 1 引擎联调：IN/EX 自动兜底、08:30–18:30 白天收窄、�
   const terms = createSharedMaterials({
     mapId: 'japan',
     bundledRelease: evRel,
-    bundledConditions: evCond,
     otherBundledReleases: [venuesV2, outdoorV2],
     transportFor: () => ({ read: async () => null, write: async () => {} }),
   });

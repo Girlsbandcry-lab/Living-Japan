@@ -3,7 +3,15 @@ import { samePublicationContent } from './portable-components.js';
 
 // LJ-PERSONAL-SHARED-IDS: migrate identity fields before matching personal drafts and switches to the installed work.
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const category = id => compactLegacySharedId(id, 'category');
+// The six retired branch IDs belonged only to the official Japanese events edition.
+const eventBranches = {
+  '@TH6S7RMB3':'@TFG4ZXYUN', '@TPZ4R0JWJ':'@TEPQ2SSPI', '@TOZE6K6OF':'@TK7XH5REG',
+  '@T9HN0NI1P':'@T5E8F24OY', '@TC6LVSEXE':'@TWMKG5NX9', '@TPR8APPVE':'@TVX5WLIM5',
+};
+function category(id) {
+  const compact = compactLegacySharedId(id, 'category');
+  return eventBranches[compact] || compact;
+}
 const region = id => compactLegacySharedId(id, 'region');
 
 function encodedPart(value, convert) {
@@ -23,12 +31,12 @@ function fragment(id) {
 
 function pkg(id) {
   const prefix = 'LJ_FRAGMENT_';
-  return typeof id === 'string' && id.startsWith(prefix) && id.includes('shared')
+  return typeof id === 'string' && id.startsWith(prefix)
     ? prefix + encodedPart(id.slice(prefix.length), fragment) : id;
 }
 
 function group(id) {
-  if (!id.startsWith('LJ_MATERIAL_') || !id.includes('shared')) return id;
+  if (!id.startsWith('LJ_MATERIAL_')) return id;
   const regionPrefix = 'LJ_MATERIAL_REGION_';
   if (id.startsWith(regionPrefix) && !id.includes('/')) return regionPrefix + encodedPart(id.slice(regionPrefix.length), region);
   const parts = id.slice('LJ_MATERIAL_'.length).split('/');
@@ -36,7 +44,7 @@ function group(id) {
 }
 
 function slot(id) {
-  if (typeof id !== 'string' || !id.includes('shared')) return id;
+  if (typeof id !== 'string') return id;
   const match = /^(P\/|V\/[^/]+\/)(LJ_FRAGMENT_.+)$/.exec(id);
   return match ? match[1] + pkg(match[2]) : id;
 }

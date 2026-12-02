@@ -1,4 +1,5 @@
 import { MATERIAL_LAYER_LABELS as LABELS } from '../src/material-catalog.js';
+import { ambiguousAreaMessage } from './diagnostic-reasons.js';
 import {diagnosticEntries} from './diagnostic-entries.js';
 import {currentDisabledScopes} from './diagnostic-disabled.js';
 import { interfaceMode } from './interface-mode.js';
@@ -135,7 +136,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     if (!Array.isArray(matchesIds)) return { entries: [], message: '这轮没有记录所在地点' };
     const ids = [...new Set(matchesIds)];
     if (!ids.length && match?.activeAdministrativeContext?.name) return { entries: [], message: `已读到${match.activeAdministrativeContext.name}，未匹配到具体地点` };
-    if (!ids.length) return { entries: [], message: match?.boardFolders ? '同名地点待辨，请补充地域名或上级名' : administrativePlaceReasons[match?.stopReason] || '本轮没有读到具体地点' };
+    if (!ids.length) return { entries: [], message: match?.boardFolders ? '同名地点待辨，请补充地域名或上级名' : ambiguousAreaMessage(match) || administrativePlaceReasons[match?.stopReason] || '本轮没有读到具体地点' };
     const contexts = ui.engine.data.canonicalPlaceContexts || {};
     return {
       entries: ids.map(id => {

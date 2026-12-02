@@ -64,15 +64,20 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
   function hasIndependentContent(e){return identities(e).some(id=>bodyIds.has(id)) || !!entries(e).length;}
   function stats(e){
     const ids=identities(e), standalone=entries(e), linked=ids.flatMap(id=>bindings.get(id)||[]);
+    let inheritedOwn = null;
     const categories=new Set(linked.filter(b=>b.enabled!==false).map(b=>b.categoryId));
     const canonical=linked.length && (e?.canonicalPlace || canonicalPlaceContext(e,data));
     if(canonical)for(const link of linked)if(link.enabled===false)categories.delete(link.categoryId);
     if(!hasIndependentContent(e)){
-      const auto=resolveAutoPlaceTypeCategory(e,data,id=>byCategory.has(id));
+      const auto=resolveAutoPlaceTypeCategory(e,data,(id,ownOnly)=>{
+        const found=byCategory.get(id)?.some(f=>!ownOnly||f.ownBody);
+        if(found && ownOnly && !categories.has(id))inheritedOwn=id;
+        return found;
+      });
       if(auto && linked.some(b=>b.categoryId===auto && b.enabled===false))categories.delete(auto);
       else if(auto && !autoTypeReplaced(auto,linked,library))categories.add(auto);
     }
-    const fragments=[...new Map([...categories].flatMap(id=>byCategory.get(id)||[]).map(f=>[f.id,f])).values()];
+    const fragments=[...new Map([...categories].flatMap(id=>(byCategory.get(id)||[]).filter(f=>id!==inheritedOwn||f.ownBody)).map(f=>[f.id,f])).values()];
     const count=Math.max(0,...ids.map(id=>chars.get(id)||0));
     const packageIds=[...new Set([...(e?.packageIds||[]),...ids.flatMap(id=>byPlace.get(id)||[])])].filter(id=>packages.has(id)&&!packages.get(id).materialAnchor);
     const hasProse=count>0||packageIds.some(id=>{const p=packages.get(id);return !p.materialFragmentId && p.body==null && (p.hasBody||p.authorBodyRef?.hasText) && overrides['P/'+id]==null && store.placeBodyOverrides?.[p.placeId]?.main==null});

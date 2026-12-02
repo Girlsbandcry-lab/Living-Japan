@@ -31,10 +31,10 @@ test('Gregorian dates retain the wording but supply the actual weekday',()=>{
   assert.equal(time('2026年5月4日').scannedWeekday,null);
   assert.equal(time('周一，2026年5月4日').weekdayCorrected,false);
 });
-test('a place can anticipate a weekend night, while the time channel waits for its actual start',()=>{
+test('place and material windows wait for their actual start, including prospective chat',()=>{
   for(const [text,cue,mode] of [
-    ['2026年5月2日20:59',false,null],['2026年5月2日21:00',false,'lead_buffer'],
-    ['2026年5月2日19:29',true,null],['2026年5月2日19:30',true,'lead_buffer'],
+    ['2026年5月2日20:59',false,null],['2026年5月2日21:00',false,null],
+    ['2026年5月2日19:29',true,null],['2026年5月2日19:30',true,null],
     ['2026年5月2日22:30',false,'exact'],['2026年5月3日02:00',false,'overnight_prev_day'],
     ['2026年5月3日05:00',false,'overnight_prev_day'],['2026年5月3日05:01',false,null],
     ['2026年5月4日02:00',false,null],
@@ -45,7 +45,7 @@ test('a place can anticipate a weekend night, while the time channel waits for i
     const material=shared(state);
     assert.equal(window.matched,Boolean(mode),text);
     assert.equal(place.matched,Boolean(mode),text);
-    const active=Boolean(mode && mode!=='lead_buffer');
+    const active=Boolean(mode);
     assert.equal(material.packages.length,active?1:0,text);
     if(mode){
       assert.equal(window.matchMode,mode);
@@ -90,7 +90,7 @@ test('the historical date anchors three ordered local scenes and ranges stop aft
   for(const [i,n] of timeline.nodes.entries())main.timeNodePlaces[n.key]={directPlaceIds:[places[i]],livingExpansion:undefined};
   const result=venueEngine.runEngine(raw,{}, {directPlaceIds:[places[0]],livingExpansion:main,placeExclusiveEntries:items});
   for(const [i,n] of timeline.nodes.entries()){
-    assert.ok(result.prompt.includes('【'+n.label+' · 适用参考】'),n.label);
+    assert.ok(result.prompt.includes('### 【'+n.label+' · 日期关联参考】'),n.label);
     assert.equal(result.prompt.split('地点资料'+i).length,2);
   }
   assert.equal(new Set(result.packageIds).size,result.packageIds.length);

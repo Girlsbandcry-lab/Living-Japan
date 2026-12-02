@@ -1,5 +1,6 @@
+import { flattenPromptProse, promptItemLine, promptObject } from './prompt-prose.js';
 import { canonicalPlaceContext } from './place-identities.js';
-import { expandInternalPlaces, logicalRelatives, isPlaceContainer, normalizePlaceExpansion } from './place-expansion-options.js';
+import { expandInternalPlaces, logicalRelatives, isSpatialShell, isPlaceContainer, normalizePlaceExpansion } from './place-expansion-options.js';
 import { placeReferenceType, placeIntroduction } from './place-metadata.js';
 import { selectPeerPlaces } from './peer-place-selection.js';
 import { isHiddenPlace, normalizeHiddenPlaceIds } from './place-hidden.js';
@@ -79,19 +80,35 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
   const peerPlans = new Map(), selectionCache = options.peerPlaceSelectionCache || {};
   const entries = subjects.map(entity => {
     const ancestorsWithDepth = ancestors(entity);
-    const materialParents = ancestorsWithDepth.filter(entry => entry.depth <= 2).map(entry => entry.entity);
+    const up = row => logicalRelatives(row, parents, isSpatialShell), down = row => logicalRelatives(row, children, isSpatialShell);
+    const level1 = up(entity), level2 = unique(level1.flatMap(up)), level3 = unique(level2.flatMap(up));
+    const level4 = unique(level3.flatMap(up));
+    const materialParents = unique([...level1, ...level2]);
     for (const row of [...materialParents.slice().reverse(), entity])
       materialContexts.set(row.id, { entity: row, attachedOnly: !directIds.has(row.id) });
     const blocker = placeTextGroupBlockReason(settings, entity);
     if (blocker) placeTextBlockers.set(entity.id, blocker);
     const showPlaceText = !blocker;
     if (!showPlaceText || explicitAdminIds.has(entity.id)) return { entity, materialParents, showPlaceText, administrativePlace: explicitAdminIds.has(entity.id) };
-    const up = row => logicalRelatives(row, parents), down = row => logicalRelatives(row, children);
-    const level1 = up(entity), level2 = unique(level1.flatMap(up)), level3 = unique(level2.flatMap(up));
+    const buildingParent = level1.some(row => !row.livingAreaRole && isPlaceContainer(row));
+    const outer = unique([...level3, ...(buildingParent ? level4 : [])]).filter(row => row.livingAreaRole === 'large');
     const displayParents = unique([
       ...(expansion.parentEnabled ? level1 : []), ...(expansion.grandparentEnabled ? level2 : []),
-      ...(expansion.outerAreaEnabled ? level3.filter(row => row.livingAreaRole === 'large') : []),
+      ...(expansion.outerAreaEnabled ? outer : []),
     ]).filter(row => row.id !== entity.id);
+    for (const row of displayParents) {
+      if (!materialContexts.has(row.id)) materialContexts.set(row.id, {entity:row, attachedOnly:!directIds.has(row.id)});
+    }
+    const parentRoles = new Map();
+    for (const [depth, rows] of [level1, level2, level3, level4].entries()) {
+      for (const row of rows) {
+        if (parentRoles.has(row.id)) continue;
+        const role = row.livingAreaRole === 'small' ? (depth === 0 || buildingParent && depth === 1 ? '所属片区' : '上级区域') : row.livingAreaRole === 'large' ?
+          (depth >= 2 && !buildingParent || depth >= 3 ? '周边大圈' : '上级区域') :
+          isPlaceContainer(row) ? '所在场所' : ['所属片区','上级区域','周边大圈','周边大圈'][depth];
+        parentRoles.set(row.id, role);
+      }
+    }
     const parentIntroIds = new Set([
       ...(expansion.parentEnabled && expansion.parentSummary ? level1 : []),
       ...(expansion.grandparentEnabled && expansion.grandparentSummary ? level2 : []),
@@ -139,153 +156,174 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
       level1.map(parent => ({parent, candidates: adjacentNodes(parent)})), expansion.parentPeerLimit, expansion.parentPeerSummaries);
     if (expansion.grandparentEnabled && expansion.grandparentPeersEnabled) siblings('p2:',
       level2.map(parent => ({parent, candidates: adjacentNodes(parent)})), expansion.grandparentPeerLimit, expansion.grandparentPeerSummaries);
-    return { entity, omitted, members, peerLists, peerIntroIds, parentIntroIds, displayParents, materialParents, showPlaceText };
+    return { entity, omitted, members, peerLists, peerIntroIds, parentIntroIds, displayParents, parentRoles, ancestors: ancestorsWithDepth.map(item => item.entity).filter(row => !isSpatialShell(row)), materialParents, showPlaceText };
   });
-  return { entries, directIds, expansion, placeTextBlockers, placeTextSettings: {
+  return { entries, directIds, expansion, preferRegional: ['nature_full','all','custom'].includes(settings.tnAutoRegional?.mode), placeTextBlockers, placeTextSettings: {
     masterEnabled: settings.masterEnabled, layers: settings.layers, namedPlaceBodiesEnabled: settings.namedPlaceBodiesEnabled,
     groups: settings.groups, placeSwitches: settings.placeSwitches,
   }, hiddenPlaceIds: normalizeHiddenPlaceIds(settings.hiddenPlaceIds), materialContexts: [...materialContexts.values()],
     peerSelections: [...peerPlans.values()].map(({ parentId, groups }) => ({ parentId, groups })) };
 }
 
-// LJ-SPACE-OUTPUT-20261103: introductions, owned material and peer references retain their own spatial meaning.
+// LJ-R23-P3: choose a single owner for each package before arranging subjects and their surroundings.
 export function renderLivingAreaExpansion(data, plan, packages, materialResult) {
   const hidden = new Set(plan.hiddenPlaceIds || []);
   const visible = row => row && !isHiddenPlace(row, hidden, data);
-  const visiblePlaceText = row => visible(row) && !placeTextGroupBlockReason(plan.placeTextSettings, row);
-  const identity = id => canonicalPlaceContext(id, data)?.id || id;
-  const packageMap = new Map(packages.map(item => [item.id, item]));
-  const selections = materialResult.diagnostics.selected || [];
-  const attachedIds = new Set(selections.filter(row => row.attached).map(row => row.packageId));
-  const globalIds = new Set(selections.filter(row => (row.regional || row.keyword || row.calendar) && !attachedIds.has(row.packageId)).map(row => row.packageId));
-  const attached = new Map();
-  for (const row of selections) if (row.attached) {
-    if (!attached.has(row.entityId)) attached.set(row.entityId, []);
-    attached.get(row.entityId).push(row.packageId);
+  const textVisible = row => visible(row) && !placeTextGroupBlockReason(plan.placeTextSettings, row);
+  const library = data.materialLibrary;
+  const selections = new Map();
+  for (const row of materialResult.diagnostics.selected || []) {
+    if (!selections.has(row.packageId)) selections.set(row.packageId, []);
+    selections.get(row.packageId).push(row);
   }
-  const directPackages = new Map();
-  for (const item of packages) if (item.placeId && !item.materialFragmentId && plan.directIds.has(identity(item.placeId))) {
-    const id = identity(item.placeId);
-    if (!directPackages.has(id)) directPackages.set(id, []);
-    directPackages.get(id).push(item.id);
+  const blocks = new Map(), emittedIds = new Set(), placedIds = new Set(), duplicateIds = new Set(), placedMaterials = [], emittedPlaces = [];
+  function block(row) {
+    if (!blocks.has(row.id)) blocks.set(row.id, {row, own:[], attachments:[], types:new Map(), lists:new Map(), intro:'', context:'', show:false});
+    return blocks.get(row.id);
   }
-  const placedIds = new Set(), emittedIds = new Set(), duplicateIds = new Set(), detailedIds = new Set(), content = new Map();
-  const placedMaterials = [], emittedOwnBodies = new Set();
-  const reserve = item => {
-    const body = String(item?.body || '').trim();
-    if (!body) return '';
-    if (emittedIds.has(item.id)) { duplicateIds.add(item.id); return ''; }
-    emittedIds.add(item.id); return body;
-  };
-  for (const item of packages) if (globalIds.has(item.id) || !item.placeId && !item.materialFragmentId) reserve(item);
-  for (const { entity, climateOnly } of plan.materialContexts) {
-    if (climateOnly) continue;
-    const direct = directPackages.get(entity.id) || [], bound = attached.get(entity.id) || [];
-    const isEvent = id => packageMap.get(id)?.layer === 'EV';
-    const isExclusive = id => Boolean(packageMap.get(id)?.placeExclusive);
-    if (direct.some(id => {
-      const item = packageMap.get(id);
-      return item && !isEvent(id) && !item.placeExclusive && !item.materialAnchor && !item.materialFragmentId && String(item.body || '').trim();
-    })) detailedIds.add(entity.id);
-    content.set(entity.id, [...new Set([
-      ...direct.filter(id => !isEvent(id) && !isExclusive(id)),
-      ...direct.filter(id => !isEvent(id) && isExclusive(id)),
-      ...bound.filter(id => !isEvent(id)),
-      ...bound.filter(isEvent),
-      ...direct.filter(isEvent),
-    ])].filter(id => !globalIds.has(id)));
-  }
-  const takeContent = row => {
-    const bodies = [];
-    for (const id of content.get(row.id) || []) {
-      const body = reserve(packageMap.get(id));
-      if (!body) continue;
-      placedIds.add(id);
-      const item=packageMap.get(id);
-      if (item.materialFragmentId) placedMaterials.push({ packageId: id, entityId: row.id });
-      else if (item.placeId && !item.placeExclusive && !item.materialAnchor) emittedOwnBodies.add(row.id);
-      bodies.push(body);
-    }
-    content.delete(row.id);
-    return bodies.join('\n\n');
-  };
-  const adminNodes = data.canonicalPlaceContexts?.adminNodes || {};
-  const adminTitle = row => {
-    const node = adminNodes[row.adminNodeId || row.adminPath?.at(-1)];
-    if (!node) return '';
-    const parent = adminNodes[node.parentId];
-    return (parent && visible(parent) && /(?:city|municipality)/.test(parent.kind || '') ? parent.name || parent.label || '' : '') + (visible(node) ? node.name || node.label || '' : '');
-  };
-  const options = plan.expansion || normalizePlaceExpansion(), output = [], blocks = new Map(), displayedAdmins = new Set(), listedPlaces = new Set();
-  function block(row, heading = false, introduction = undefined) {
-    let entry = blocks.get(row.id);
-    if (!entry) {
-      entry = { row, body: takeContent(row), heading: false, introduction: '', lists: [] };
-      blocks.set(row.id, entry); output.push(entry);
-    }
-    entry.heading ||= heading;
-    if (introduction !== undefined) entry.introduction = introduction;
-    return entry;
-  }
-  function appendList(entry, rows, introIds) {
-    const upper = [], lower = new Map();
-    for (const row of rows) {
-      if (listedPlaces.has(row.id) || !visiblePlaceText(row)) continue;
-      listedPlaces.add(row.id);
-      const name = row.name || row.label, summary = introIds.has(row.id) && placeIntroduction(row, data).trim();
-      if (summary) upper.push(name + '：' + summary);
-      else {
-        const type = placeReferenceType(row);
-        if (!lower.has(type)) lower.set(type, []);
-        lower.get(type).push(name);
+  for (const {entity, climateOnly} of plan.materialContexts) if (!climateOnly) block(entity);
+  const directAncestorIds = new Set(plan.entries.flatMap(entry => (entry.ancestors || []).filter(row => plan.directIds.has(row.id)).map(row => row.id)));
+  for (const item of packages) {
+    if (!String(item.body || '').trim() || emittedIds.has(item.id)) continue;
+    const hits = selections.get(item.id) || [];
+    let owner, type = false;
+    if (item.materialFragmentId) {
+      if (!(plan.preferRegional && hits.some(hit => hit.regional))) {
+        const bound = hits.filter(hit => hit.attached && blocks.has(hit.entityId));
+        if (new Set(bound.map(hit => hit.entityId)).size > 1) duplicateIds.add(item.id);
+        const hit = bound.find(hit => plan.directIds.has(hit.entityId) && !directAncestorIds.has(hit.entityId)) || bound[0];
+        if (hit) { owner = blocks.get(hit.entityId); type = hit.typeReference; }
       }
+    } else if (item.placeId) {
+      owner = blocks.get(canonicalPlaceContext(item.placeId, data)?.id || item.placeId);
+      if (owner && !item.placeExclusive && !plan.directIds.has(owner.row.id)) owner = null;
     }
-    const text = [...upper, ...[...lower].map(([type, names]) => type + '：' + names.join('、'))].join('\n');
-    if (text) entry.lists.push(text);
+    if (!owner) {
+      if (hits.some(hit => hit.regional || hit.keyword || hit.calendar) || (!item.placeId && !item.materialFragmentId)) emittedIds.add(item.id);
+      continue;
+    }
+    emittedIds.add(item.id); placedIds.add(item.id);
+    if (item.materialFragmentId) placedMaterials.push({packageId:item.id, entityId:owner.row.id});
+    if (type) {
+      const category = library?.categories?.[item.categoryId]?.name || item.promptHeading?.title || item.displayName;
+      if (!owner.types.has(category)) owner.types.set(category, []);
+      owner.types.get(category).push(item);
+    } else if (item.materialFragmentId || item.placeExclusive) owner.attachments.push(item);
+    else if (!item.materialAnchor) owner.own.push(item);
   }
+  const adminNodes = data.canonicalPlaceContexts?.adminNodes || {};
+  const adminName = row => {
+    const node = adminNodes[row.adminNodeId || row.adminPath?.at(-1)];
+    if (!node || !visible(node)) return '';
+    const parent = adminNodes[node.parentId];
+    return (parent && visible(parent) && /(?:city|municipality)/.test(parent.kind || '') ? parent.name || parent.label || '' : '') + (node.name || node.label || '');
+  };
+  const pathFor = (row, ancestors) => [...new Set([adminName(row), ...ancestors.filter(visible).slice().reverse().map(parent => parent.name || parent.label)])]
+    .filter(name => name && name !== row.name).join(' › ');
+  const direct = new Set(), nearby = new Set(), listed = new Set();
+  const memberLabel = '下属地点';
+  function addList(target, label, rows, introIds) {
+    if (!target.lists.has(label)) target.lists.set(label, []);
+    for (const row of rows) {
+      if (listed.has(row.id) || !textVisible(row)) continue;
+      listed.add(row.id);
+      const intro = introIds.has(row.id) && placeIntroduction(row, data).trim();
+      target.lists.get(label).push({row, intro});
+    }
+  }
+  const hasText = target => target.own.length || target.attachments.length || target.types.size;
   for (const entry of plan.entries) {
-    const { entity, materialParents } = entry;
-    if (!entry.showPlaceText) {
-      for (const row of [...materialParents.slice().reverse(), entity]) if (content.get(row.id)?.length) block(row);
+    const {entity} = entry, target = block(entity);
+    if (directAncestorIds.has(entity.id)) nearby.add(target);
+    else direct.add(target);
+    if (!entry.showPlaceText || entry.administrativePlace) {
+      target.show ||= Boolean(hasText(target));
+      for (const parent of entry.materialParents) {
+        const entryBlock = block(parent);
+        if (hasText(entryBlock) && !plan.directIds.has(parent.id)) nearby.add(entryBlock);
+      }
       continue;
     }
-    const title = adminTitle(entity);
-    if (title && !displayedAdmins.has(title)) { displayedAdmins.add(title); output.push('### ' + title); }
-    if (entry.administrativePlace) {
-      if (content.get(entity.id)?.length) block(entity, true);
-      continue;
-    }
-    for (const row of entry.displayParents.slice().reverse()) {
-      if (!plan.directIds.has(row.id) && visiblePlaceText(row)) block(row, true, entry.parentIntroIds.has(row.id) ? placeIntroduction(row, data).trim() : undefined);
-    }
-    for (const row of materialParents.slice().reverse()) {
-      if (!plan.directIds.has(row.id) && content.get(row.id)?.length) block(row);
+    target.show = true;
+    if (!directAncestorIds.has(entity.id)) target.context = pathFor(entity, entry.ancestors || []);
+    const summary = plan.expansion.currentSummary;
+    target.intro = (summary === 'always' || summary === 'withoutBody' && !target.own.length) && textVisible(entity) ? placeIntroduction(entity, data).trim() : '';
+    for (const parent of [...entry.displayParents, ...entry.materialParents]) {
+      const other = block(parent);
+      if (plan.directIds.has(parent.id) && !directAncestorIds.has(parent.id)) continue;
+      if (entry.displayParents.includes(parent) && textVisible(parent)) {
+        other.show = true;
+        if (entry.parentIntroIds.has(parent.id)) other.intro = placeIntroduction(parent, data).trim();
+      }
+      if (!other.show && !hasText(other)) continue;
+      other.context ||= entry.parentRoles.get(parent.id) || '';
+      nearby.add(other);
     }
     for (const {parent, peers} of entry.peerLists) {
-      const headingRow = visiblePlaceText(parent) && (entry.displayParents.some(row => row.id === parent.id) || plan.directIds.has(parent.id))
-        ? parent : { id: 'nearby:' + parent.id, name: '附近地点' };
-      appendList(block(headingRow, true), peers, entry.peerIntroIds);
+      let group = block(parent);
+      if (!group.show || !textVisible(parent)) group = block({id:'nearby:' + parent.id, name:'附近地点'});
+      group.show = true;
+      if (!direct.has(group)) nearby.add(group);
+      const role = entry.parentRoles.get(parent.id);
+      const label = role === '周边大圈' ? '邻近大圈' : role === '上级区域' ? '相邻片区与场所' : '邻近场所';
+      addList(group, label, peers, entry.peerIntroIds);
     }
-    const showSummary = options.currentSummary === 'always' || options.currentSummary === 'withoutBody' && !detailedIds.has(entity.id);
-    const own = block(entity, true, showSummary && visiblePlaceText(entity) ? placeIntroduction(entity, data).trim() : '');
-    const memberIntros = new Set(entry.members.filter(row => placeIntroduction(row, data).trim()).slice(0, options.memberSummaries).map(row => row.id));
-    appendList(own, entry.members, memberIntros);
-    if (entry.omitted) own.lists.push('还有未列出的地点。');
+    const intros = new Set(entry.members.filter(row => placeIntroduction(row, data).trim()).slice(0, plan.expansion.memberSummaries).map(row => row.id));
+    addList(target, memberLabel, entry.members, intros);
+    target.omitted ||= entry.omitted;
   }
-  const emittedPlaces = [];
-  const sections = output.map(entry => {
-    if (typeof entry === 'string') return entry;
-    const {row, heading, body, introduction, lists} = entry;
-    const name = row.name || row.label, showTitle = (heading || body) && name && visible(row);
-    const title = showTitle ? '【' + name + '】' + (introduction ? '：' + introduction : '') : '';
-    const repeatedTitle = '【' + name + '】\n';
-    const bodyText = title && body.startsWith(repeatedTitle) ? body.slice(repeatedTitle.length).trimStart() : body;
-    const contents = [bodyText, ...lists].filter(Boolean).join('\n\n');
-    if (showTitle && plan.directIds.has(row.id) && visiblePlaceText(row)) {
-      const hasBody=Boolean(bodyText && emittedOwnBodies.has(row.id)), hasIntroduction=Boolean(introduction), hasReferences=lists.length>0;
-      if (hasBody || hasIntroduction || hasReferences) emittedPlaces.push({placeId:row.id,displayName:name,hasBody,hasIntroduction,hasReferences});
+  // LJ-R23-P4: retain the introduction quota, then group the remaining names by their recorded use.
+  function renderList(label, rows) {
+    if (!rows.length) return '';
+    const lines = [], byType = new Map();
+    for (const {row, intro} of rows) {
+      const name = row.name || row.label;
+      if (intro) lines.push('  - ' + name + '：' + flattenPromptProse(intro).replace(/[。．]+$/u,''));
+      else {
+        let type = row.livingAreaRole === 'small' ? '其余片区' : row.livingAreaRole === 'large' ? '其余大圈' : placeReferenceType(row);
+        if (!type || /^(?:地点|其他|其它)$/.test(type)) type = '周边点位';
+        if (!byType.has(type)) byType.set(type, []);
+        byType.get(type).push(name);
+      }
     }
-    return title && contents ? title + (bodyText ? '\n\n' : '\n') + contents : title || contents;
-  }).filter(Boolean);
-  return { text: sections.join('\n\n'), placedPackageIds: [...placedIds], duplicatePackageIds: [...duplicateIds], emittedPackageIds: [...emittedIds], placedMaterials, emittedPlaces };
+    const concrete = [];
+    for (const [type,names] of byType) {
+      const group = type + '：' + names.join('、');
+      if (type === '其余片区' || type === '其余大圈') continue;
+      concrete.push(group);
+    }
+    if (concrete.length) lines.push('  - ' + concrete.join('；'));
+    for (const role of ['其余片区','其余大圈']) if (byType.has(role)) lines.push('  - ' + role + '：' + byType.get(role).join('、'));
+    return '- ' + label + '：\n' + lines.join('\n');
+  }
+  function render(target) {
+    if (!target.show && !hasText(target)) return '';
+    const {row} = target, name = row.name || row.label, parts = [];
+    if (target.intro) parts.push(flattenPromptProse(target.intro));
+    for (const item of target.own) {
+      const body = flattenPromptProse(item.body), heading = '【' + name + '】\n';
+      parts.push(body.startsWith(heading) ? body.slice(heading.length) : body);
+    }
+    parts.push(...target.attachments.map(item => promptItemLine(item, library)));
+    if (target.own.length) {
+      for (const items of target.types.values()) for (const item of items) {
+        placedIds.delete(item.id);
+        emittedIds.delete(item.id);
+      }
+    } else for (const [type, items] of target.types) {
+      const bodies = items.map(item => flattenPromptProse(item.body)).join('\n');
+      parts.push('- [同类参考 · ' + type + ']：' + bodies);
+    }
+    const lists = [...target.lists].map(([label, rows]) => renderList(label, rows)).filter(Boolean);
+    parts.push(...lists);
+    if (target.omitted) parts.push('还有未列出的地点。');
+    if (plan.directIds.has(row.id) && textVisible(row) && (target.own.length || target.intro || lists.length)) {
+      emittedPlaces.push({placeId:row.id,displayName:name,hasBody:Boolean(target.own.length),hasIntroduction:Boolean(target.intro),hasReferences:Boolean(lists.length)});
+    }
+    return promptObject(visible(row) ? name : '', target.context, parts);
+  }
+  const directText = [...direct].map(render).filter(Boolean).join('\n\n');
+  const nearbyText = [...nearby].filter(row => !direct.has(row)).map(render).filter(Boolean).join('\n\n');
+  return {text:[directText,nearbyText].filter(Boolean).join('\n\n'), directText, nearbyText, placedPackageIds:[...placedIds], emittedPackageIds:[...emittedIds],
+    duplicatePackageIds:[...duplicateIds], placedMaterials:placedMaterials.filter(row => placedIds.has(row.packageId)), emittedPlaces};
 }
