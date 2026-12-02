@@ -48,6 +48,16 @@ test('A4 活动条件随正式作品导入，关键词在季节内全天适用�
   assert.equal(events.fragments.find(f=>f.title===examples[0][0]).calendar.start.month,7);
   for(const title of ['热海海上花火大会','函馆朝市','夜间水族馆特设开放'])
     assert.ok(events.fragments.find(f=>f.title===title).conditions.startTime,title);
+  const sanja=bySource.get('FJPZ47KFM');
+  const alias=data.materialLibrary.categories[sanja.categoryId].activationKeywords.find(w=>'银座说起三社祭'.includes(w));
+  assert.equal(alias,'三社祭');
+  for (const onsite of [false,true]) {
+    const result=selectMaterialFragments({data,settings:data.defaultSettings,
+      storyState:{date:{year:2013,month:5,day:18},clockEndpoint:{hour:14},weather:{type:'clear'}},
+      keywordMatches:[{categoryId:sanja.categoryId,trigger:alias}],
+      replacedEventIds:onsite ? [sanja.officialEventSourceId] : [],blockReason:()=>null,resolveBody:item=>({body:bodyBySource.get(data.materialLibrary.fragments[item.materialFragmentId]?.officialEventSourceId)||''})});
+    assert.equal(result.packages.some(row=>row.materialFragmentId===sanja.id),!onsite);
+  }
   const source=Object.values(registered.fragments).find(f=>f.eventPreview?.planning);
   const modified=structuredClone(source);
   modified.eventPreview={...modified.eventPreview,placeNames:['私人会场'],planning:{...modified.eventPreview.planning,leadDays:5}};
