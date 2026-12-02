@@ -13,6 +13,7 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
     fillText(s,x,y){records.push({op:'text',s,x,y})}}, {get:(o,k)=>k in o?o[k]:()=>{}});
   const pointer=new Map(), oldMedia=globalThis.matchMedia;let backdrop;
   const element=tag=>({dataset:{},style:{},ownerDocument:{createElement:element},events:new Map(),setAttribute(){},appendChild(node){if(node.className==='lj-map-pick-backdrop')backdrop=node},replaceChildren(){},remove(){this.removed=true},
+    insertAdjacentHTML(){},querySelector(){return null},querySelectorAll(){return []},
     addEventListener(name,fn){this.events.set(name,fn);if(tag==='canvas')pointer.set(name,fn)},removeEventListener(){},getContext:()=>ctx,getBoundingClientRect:()=>({width,height:240,left:0,top:0})});
   const place=(id,name,x,y,priority,extra={})=>({id,name,kind:'facility',type:'建筑',regionCode:'13',coordinates:{x,y},...priority&&{anchorRole:priority,mapPriority:priority,mapRole:'featured'},...extra});
   const park=place('03ZTW','日比谷公园',300,210,'landmark',{capitalFavoriteContainer:true,capitalContentContainer:true});
@@ -20,8 +21,10 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
   const peer=place('peer','另一成员',306,222);
   const tower=place('0406J','东京中城日比谷',334,205,'facility',{childCount:75,type:'商场与百货'});
   const forum=place('03X22','东京国际论坛',350,199,'facility',{childCount:30,type:'会展设施'});
+  const hall=place('same-point','同坐标展厅',350,199,'facility',{type:'会展设施'});
+  let includeOverlap=false;
   const catalog={loadRegion:async()=>({map:{bounds:[0,0,900,600],capitalRailVersion:1,land:[],labels:[],railways:[]}}),projection:()=>({}),landOverview:async()=>[],
-    viewport:async(_,box)=>{const rows=[park,museum,tower,forum].filter(e=>e.coordinates.y>=box[1]&&e.coordinates.y<=box[3]);return {entities:rows,anchors:rows,mapMemberCounts:{'0406J':76,'03X22':28},editedPriorities:{[museum.id]:museum,[park.id]:park},favoriteContainerIds:[park.id],contentContainerIds:[park.id]}},
+    viewport:async(_,box)=>{const rows=[park,museum,tower,forum,...(includeOverlap?[hall]:[])].filter(e=>e.coordinates.y>=box[1]&&e.coordinates.y<=box[3]);return {entities:rows,anchors:rows,mapMemberCounts:{'0406J':76,'03X22':28},editedPriorities:{[museum.id]:museum,[park.id]:park},favoriteContainerIds:[park.id],contentContainerIds:[park.id]}},
     requestFacilityGroup:async id=>id===park.id?{parent:park,members:[{...museum,anchorRole:undefined,mapPriority:undefined,mapRole:undefined},peer]}:{parent:id===museum.id?museum:forum,members:[]}};
   let selectedId;
   let viewportHeight=240;
@@ -45,7 +48,13 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
     const event={pointerId:1,pointerType:'touch',button:0,clientX:660,clientY:40};
     pointer.get('pointerdown')(event);pointer.get('pointerup')({...event,type:'pointerup'});
     assert.equal(selectedId,forum.id,'无字微圆点仍能直接选中东京国际论坛');
-    assert.ok(backdrop);
+    assert.equal(backdrop,undefined,'远景点选单座场馆不打开遮罩');
+    includeOverlap=true;
+    renderer.syncSelection(null);
+    renderer.setPlaceMarks({favoriteIds:[museum.id],bodyIds:[museum.id,hall.id,forum.id],proseIds:[hall.id,forum.id]});
+    await paint(207.1);
+    pointer.get('pointerdown')(event);pointer.get('pointerup')({...event,type:'pointerup'});
+    assert.ok(backdrop,'同坐标场馆无法按圆心区分时显示选择遮罩');
     backdrop.events.get('click')?.();assert.ok(!backdrop.removed,'本次打开地图圆圈的触摸不能随即关闭清单');
     backdrop.events.get('pointerdown')();backdrop.events.get('click')();assert.ok(backdrop.removed,'在遮罩上另按一次关闭');
     const {scale,center}=renderer.getView();
