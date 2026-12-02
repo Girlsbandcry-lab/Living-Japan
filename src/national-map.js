@@ -8,7 +8,7 @@ import { mapPointIconId, drawMapPointIcon } from './map-point-icons.js';
 import { mapPalette, capitalMapPalette, schematicLineColor, capitalCategoryColor, legibleLineText, plateTextColor } from './map-palette.js';
 import { createJapanLandSeamPainter } from './japan-land-seams.js';
 import { deduplicateMapPoints, sameMapPoint } from './map-point-dedup.js';
-import { mapLevelPolicy, mapPointRole, mapRolePriority, capitalRailLevel, capitalRailVisible, capitalRailWidth, capitalPointPriority, capitalAnchorVisible, capitalEmphasizedVisible, capitalStationLineCount, capitalStationLabelVisible, capitalClusterThreshold, capitalZoomBand, CAPITAL_ZOOM_BANDS, CAPITAL_MAX_SCALE, CAPITAL_AREA_SUFFIX } from './map-levels.js';
+import { mapLevelPolicy, mapPointRole, mapRolePriority, capitalRailLevel, capitalRailVisible, capitalRailWidth, capitalPointPriority, capitalAnchorVisible, capitalEmphasizedVisible, capitalStationLineCount, capitalStationAnchorVisible, capitalStationLabelVisible, capitalClusterThreshold, capitalZoomBand, CAPITAL_ZOOM_BANDS, CAPITAL_MAX_SCALE, CAPITAL_AREA_SUFFIX } from './map-levels.js';
 import { isLivingArea, livingAreaMapVisible, navigationCoordinates } from './living-area-map.js';
 import { isHiddenPlace } from './place-hidden.js';
 import { placeMarkLayers, placeMarkGeometry, placeMarkIcon } from './favorite-star.js';
@@ -412,11 +412,13 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (!(radius > 0)) return false;
     return (2 * radius * scale) ** 2 / positioned.length >= 55 ** 2;
   }
-  // The band and mode rule that puts a place on the capital map. Saved, written and favorite-holding places enter two bands early.
+  // LJ-STATION-RING-BANDS: station prose decorates its ring; only a favorite advances the ring's normal interchange threshold.
   function capitalLevelShown(entity, policy = mapLevelPolicy(mode, scale), otherRoles = true) {
+    const role = roleOf(entity);
+    if (role === 'station') return emphasizedStation(entity) ? capitalEmphasizedVisible(entity, mode, scale)
+      : capitalStationAnchorVisible(entity, mode, scale);
     if (emphasizedOf(entity) || holdsMarkedMember(entity)) return capitalEmphasizedVisible(entity, mode, scale);
     if (entity.mapPriority) return capitalAnchorVisible(entity, mode, scale);
-    const role = roleOf(entity);
     if (role === 'ordinary') return policy.ordinary;
     if (role === 'featured') return mode !== 'schem' && policy.featured;
     return otherRoles;
