@@ -1911,7 +1911,24 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       for (const marker of capitalMarkers) if (marker.entity && hitsMarker(marker, touch)) found.set(marker.entity.id, marker.entity);
       for (const [id, entity] of deferredEntities) found.set(id, entity);
       if (found.size === 1) return found.values().next().value;
-      if (found.size > 1) return { capitalPickList: [...found.values()], capitalPickPoint: point };
+      if (found.size > 1) {
+        const members = [...found.values()];
+        if (members.some(entity => entity.kind === 'facility')) {
+          // A nearby circle can share the tap radius without sharing the tapped building's position.
+          const centers = members.map(entity => {
+            const anchor = screenPoint(entity);
+            return {entity, distance:anchor ? Math.hypot(anchor[0]-point[0],anchor[1]-point[1]) : Infinity};
+          }).sort((a,b) => a.distance-b.distance);
+          const [first, second] = centers;
+          if (first.distance <= touch && first.entity.kind === 'facility' && first.distance < second.distance)
+            return first.entity;
+          if (first.distance > touch) {
+            const label = labelHits.findLast(row => point[0]>=row.left && point[0]<=row.right && point[1]>=row.top && point[1]<=row.bottom);
+            if (label?.entity.kind === 'facility') return label.entity;
+          }
+        }
+        return { capitalPickList: members, capitalPickPoint: point };
+      }
       return null;
     }
     const displayed = displayPoints().filter(entry => entry.active || roleOf(entry.entity) !== 'region' || renderedRegionIds.has(entry.entity.id)).reverse();

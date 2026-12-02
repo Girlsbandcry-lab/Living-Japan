@@ -11,7 +11,7 @@ function area(id, name, x) {
 
 // Capture the public renderer's actual draw and pointer calls with a deterministic canvas.
 function scene(t, areas = [], catalogOptions = {}) {
-  const width = 800, height = 240, drawn = [], selected = [], listeners = new Map();
+  const width = 800, height = 240, drawn = [], selected = [], pickLists = [], listeners = new Map();
   const oldMedia = globalThis.matchMedia;
   globalThis.matchMedia = query => ({ matches: query.includes('reduced-motion') });
   t.after(() => { if (oldMedia) globalThis.matchMedia = oldMedia; else delete globalThis.matchMedia; });
@@ -27,6 +27,7 @@ function scene(t, areas = [], catalogOptions = {}) {
   const element = tag => ({
     dataset: {}, style: {}, ownerDocument: { createElement: element },
     setAttribute() {}, appendChild() {}, replaceChildren() {}, remove() {}, removeEventListener() {},
+    insertAdjacentHTML() {}, querySelector() { return null; }, querySelectorAll() { return []; },
     getContext: () => context,
     getBoundingClientRect: () => ({ left: 0, top: 0, width, height }),
     addEventListener(name, handler) { if (tag === 'canvas') listeners.set(name, handler); },
@@ -39,13 +40,14 @@ function scene(t, areas = [], catalogOptions = {}) {
       ...catalogOptions,
     },
     onSelect: place => selected.push(place.id),
+    onPickListChange: open => pickLists.push(open),
   });
   t.after(() => renderer.destroy());
   function gesture(name, x, y) {
     listeners.get(name)({ type: name, pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: y, preventDefault() {} });
   }
   return {
-    renderer, drawn, selected, gesture,
+    renderer, drawn, selected, pickLists, gesture,
     async paint(mode, scale = 9.5, center = [100, 100]) {
       await renderer.setView({ regionCode: 'metro', mode, scale, center });
       drawn.length = 0;
@@ -130,4 +132,24 @@ test('选中的设施只在选材和排摸 155 倍以上绘制楼内扇叶，缩
   }
   renderer.syncSelection(null);
   drawn.length=0; renderer.paintLayout({measure:true}); assert.ok(!hasFan());
+});
+
+test('远景点击相距 6.4 像素的设施圆心直接选中，重合的地点仍打开选择列表', async t => {
+  const facility = (id,x) => ({id,name:id,kind:'facility',type:'大型体育馆',coordinates:{x,y:100},regionCode:'13'});
+  const left=facility('中央体育场',100), right=facility('市立美术馆',104);
+  const near=scene(t,[left,right]);
+  near.renderer.setPlaceMarks({bodyIds:[left.id,right.id],proseIds:[left.id,right.id]});
+  await near.paint('detail',1.6);
+  near.click(400,120);
+  assert.equal(near.renderer.getView().selectedId,left.id);
+  near.click(406.4,120);
+  assert.equal(near.renderer.getView().selectedId,right.id);
+  assert.ok(!near.pickLists.includes(true));
+
+  const overlap=scene(t,[left,facility(right.id,100)]);
+  overlap.renderer.setPlaceMarks({bodyIds:[left.id,right.id],proseIds:[left.id,right.id]});
+  await overlap.paint('detail',1.6);
+  overlap.click(400,120);
+  assert.ok(overlap.pickLists.includes(true));
+  assert.equal(overlap.renderer.getView().selectedId,null);
 });
