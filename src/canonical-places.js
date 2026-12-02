@@ -1060,7 +1060,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       const representative = redirected ? await resolve(row.writingRepresentativeId) : row;
       if (!representative || seen.has(representative.id) || mode !== 'ultra' && !rail(row) || !visible(representative)) continue;
       seen.add(representative.id);
-      const xy = project(representative.coordinates); if (xy) consider(...xy, () => redirected ? representative : hydrate(row, Boolean(spatial)));
+      const xy = project(representative.coordinates); if (xy) consider(...xy, () => redirected ? representative : hydrate(row, Boolean(spatial)), representative);
     }
   }
   // A redirected representative can originate in another shard. Preserve the stream's shard order on a nested view.

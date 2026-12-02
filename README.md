@@ -16,6 +16,8 @@ https://github.com/Girlsbandcry-lab/Living-Japan
 
 ## 这一版有什么
 
+- 扩展 v20261202.5 更新首都圈地图。先看动线，再切舞台、选材和排摸，主要车站、地标和特色店能随档保留。街区以用途分色，近看银座、浅草等地可沿真实街巷找店。滚轮缩放保持在有地图参照的范围内，已有首都圈资料可以继续使用。
+
 - 扩展 v20261202.4 修正空词条误报和活动日期标题。首都圈地图现在可以缩到一都三县全境，放大到楼内可点店名；地点详情优先列出真实车站、场馆和商店。首都圈资料沿用 SDQ20261130.1。
 - 扩展 v20261202.3 更新地点识别与四栏提示词、词条编辑与关闭项定位。首都圈地图提供四种创作视图、十二级缩放和楼内店铺点选，继续使用 SDQ20261130.1。
 - 扩展 v20261202.2 调整了故事小日历、周边地点四层展开、默认类型词条和地图有稿筛选；首都圈继续使用 SDQ20261130.1。
@@ -29,3 +31,5 @@ https://github.com/Girlsbandcry-lab/Living-Japan
 常规安装使用上面的仓库地址。需要单独保存时，可以下载[扩展本体 ZIP](https://github.com/Girlsbandcry-lab/Living-Japan/archive/refs/heads/main.zip)、[日本地区资料 ZIP](https://github.com/Girlsbandcry-lab/Living-Japan/archive/refs/heads/region-data.zip)或[正式作品与导入工具 ZIP](https://github.com/Girlsbandcry-lab/Living-Japan/raw/refs/heads/source/downloads/Living-Japan-works-v13.1.zip)。ZIP 解压后再查看内容。作品已随正常安装提供，可选包供单独保存或导入。
 
 工程源码、开发测试、路线图及施工验收表在 [source 分支](https://github.com/Girlsbandcry-lab/Living-Japan/tree/source)。[数据来源与许可](https://github.com/Girlsbandcry-lab/Living-Japan/tree/region-data/licenses)和[板块地图署名](data/boards/来源与读图.md)随对应资料保存。
+
+首都圈近景支路使用 Overture Maps Foundation 2026-10-21.0 交通数据。© OpenStreetMap contributors、Overture Maps Foundation，含 TomTom 数据，按 ODbL 1.0 提供。[支路数据署名与许可](data/capital-local-streets/index.json)

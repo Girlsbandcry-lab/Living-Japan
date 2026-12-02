@@ -291,28 +291,30 @@ export function markMunicipalStations(stations, areas) {
 }
 export function capitalRailVisible(record, level, scale, mode) {
   if (scale < 0.28) return ['core','major'].includes(record.railTier);
-  if (mode === 'schem' || record.peripheral && scale >= 0.85) return true;
-  const rank = railRank[record.railTier] ?? 2;
-  return level >= 1 && rank <= Math.min(3, level - 1);
+  return true; // Keep the transit network in all four views once the bay is in view.
 }
 export function capitalRailWidth(mode, tier) {
   const widths = mode === 'schem' ? [2.8, 2.2, 1.5, 1] : [1.35, 1.05, 0.75, 0.55];
   return widths[railRank[tier]] ?? 0.55;
 }
+const broadInterchanges = new Set('东京 新宿 涩谷 池袋 品川 上野 北千住 横滨 大宫'.split(' '));
+const broadSecondaryStations = new Set('大手町 神田 新桥 饭田桥 日暮里 西日暮里'.split(' '));
+export function capitalBroadHub(station) {
+  const name = String(station.name || station.n || '').replace(/[站駅]$/u,'');
+  return !broadSecondaryStations.has(name) && (broadInterchanges.has(name) || capitalStationLineCount(station) >= 8 || capitalOverviewGateway(station) || excursionGateway(station));
+}
 export function capitalStationLabelVisible(station, mode, scale) {
+  if (mode !== 'schem' && scale < 2.9) return capitalBroadHub(station);
   if (scale < 0.28) return capitalOverviewGateway(station) || capitalStationLineCount(station) >= 8;
   if (capitalOverviewGateway(station) || excursionGateway(station) || station.municipalGateway && scale >= 1.6) return true;
   const band = capitalZoomBand(scale), count = capitalStationLineCount(station);
-  if (mode === 'schem') return count >= ({ 1: 8, 2: 5, 3: 3, 4: 2, 5: 1 }[band] || 1);
-  return band >= 2 && count >= ({ 2: 8, 3: 5, 4: 3, 5: 2, 6: 1 }[band] || 1);
+  return count >= ({ 1: 8, 2: 5, 3: 3, 4: 2, 5: 1 }[band] || 1);
 }
 export function capitalStationAnchorVisible(station, mode, scale, railways) {
   if (scale < 0.28) return capitalOverviewGateway(station) || capitalStationLineCount(station) >= 8;
   if (capitalOverviewGateway(station) || excursionGateway(station) || station.municipalGateway && scale >= 1.6) return true;
   const band = capitalZoomBand(scale), count = capitalStationLineCount(station, railways);
-  const minimum = mode === 'schem'
-    ? ({ 1: 5, 2: 3, 3: 2, 4: 1 }[band] || 1)
-    : band < 2 ? Infinity : ({ 2: 5, 3: 3, 4: 2, 5: 1 }[band] || 1);
+  const minimum = ({ 1: 5, 2: 3, 3: 2, 4: 1 }[band] || 1);
   return count >= minimum;
 }
 export function capitalStationAnchors(stations, bounds, mode, scale, railways) {
@@ -326,17 +328,68 @@ export function capitalStationAnchors(stations, bounds, mode, scale, railways) {
 
 // LJ-R23-M2: a building is admitted by its own significance or its strongest tenant.
 export const isCapitalCompassLandmark = row => ['047Y7','051X1','069RF','06ZHF','0C7E2'].includes(row?.id);
+const broadPrincipalStages = new Set('047Y7 0484Y 051X1 05WC1 069RF 064DS 086K5 058PG'.split(' '));
+export const capitalPrincipalStage = row => broadPrincipalStages.has(row.id);
 function buildingClass(row) {
   return [row.typeId, row.materialTypeId, row.type, row.displayType].filter(Boolean).join(' ');
 }
+function shoppingDestination(row) {
+  if (row.kind!=='facility') return 0;
+  const type=row.type || row.displayType || '', material=row.materialTypeId || row.classificationId || '';
+  const name=row.name || row.n || '';
+  if (/^(?:百货|百货店|百货商场|大型购物中心)$/u.test(type) ||
+      /(?:三越|伊势丹|松屋|高岛屋|松坂屋).*?(?:本馆|主馆)$/u.test(name) && row.childCount>=50) return 2;
+  if (isGenericCommercialOrOfficeBuilding(row)) return 0;
+  if (/mall-department|ex\.center\.complex/u.test(material) || /商场与百货|商业综合体/u.test(type)) {
+    return row.childCount>=50 ? 2 : row.childCount>=5 ? 3 : 0;
+  }
+  return /in\.(?:specialty\.books|food\.food-hall|culture\.|entertainment\.(?:theater|cinema|music))/u.test(material) ||
+    /书店|旧书|餐饮集合|美术馆|剧场|文化会馆/u.test(type) ? 3 : 0;
+}
+function streetShopScore(row) {
+  const type=[row.materialTypeId,row.classificationId,row.displayType,row.type,row.subtype,row.categoryCode].filter(Boolean).join(' ');
+  if (/in\.(?:specialty|subculture)\b|独立商店|专业商店|书店|書店|文具|乐器|珠宝/u.test(type)) return 35;
+  if (/in\.(?:food|nightlife)\b|dining|drinking|restaurant|cafe|bar\b|餐|咖啡|酒吧|居酒屋|面包|甜点|小吃|喫茶|^食$|^酒$|^咖$/iu.test(type)) return 32;
+  if (/in\.(?:specialty|subculture|retail)\b|retail|shop|store|零售|商店|服饰|服装|精品|文具|乐器|珠宝|食品|花店|纪念品|玩具/iu.test(type)) return 30;
+  if (/in\.(?:culture|entertainment)\b|文娱|娱乐|画廊|剧场|劇場|影院/iu.test(type)) return 25;
+  return 0;
+}
+// LJ-R25-FACILITY-TENANTS: keep destination buildings and ordinary office blocks distinct.
+export function capitalBuildingKind(row) {
+  if (row?.kind!=='facility') return '';
+  if (/^(?:GINZA\s*SIX|东京交通会馆|东京中城|六本木之丘)$/iu.test(row.name || '')) return 'venue';
+  if (isGenericCommercialOrOfficeBuilding(row)) return 'ordinary';
+  return shoppingDestination(row) || /博物馆|美术馆|剧场|剧院|文化会馆|音乐厅|映画館/u.test(buildingClass(row)) ? 'venue' : '';
+}
+export function capitalTenantTier(row, written=false, favorite=false) {
+  return written ? 0 : favorite ? 1 : capitalShopTier(row)>=2 ? 2 : 3;
+}
+export function capitalStreetSelection(row) {
+  if (isGenericCommercialOrOfficeBuilding(row) || routineCare(row)) return false;
+  const type=buildingClass(row), name=row.name || row.n || '';
+  if (/连锁|连锁店|大型卖场|便利店/u.test(type)) return false;
+  return /specialty\.books|画廊|书店|古书|小剧场|演艺场所/u.test(type) ||
+    streetShopScore(row)>0 && (/(?:旗舰店|本舗|老铺|老舗)/u.test(name) ||
+      /(?:本店|总店)\s*$/u.test(name) && (
+        /自家烘焙|复古|调酒师|独立/u.test(type) ||
+        /dining|drinking|in\.food/u.test(type) && /专门/u.test(type) ||
+        /stationery|musical-instruments|文具|乐器/u.test(type)
+      ));
+}
 export function isGenericCommercialOrOfficeBuilding(row) {
-  return /office-bldg|commercial-bldg|zakkyo|办公楼|写字楼|办公杂居|商业杂居|婚礼教堂|婚礼会场|贷会议室|出租会议室/iu.test(buildingClass(row))
+  return /office-bldg|commercial-bldg|zakkyo|living-work\.(?:offices|coworking)|办公设施|办公楼|写字楼|共享办公|办公杂居|商业杂居|婚礼教堂|婚礼会场|贷会议室|出租会议室/iu.test(buildingClass(row))
     || /ビル|Building|BLDG|メゾン|コーポ|ハイツ|マンション|号[館馆]|[別别][館馆]|アネックス|GEMS\s/iu.test(row.name || row.n || '');
+}
+function routineCare(row) {
+  return /诊所|诊疗所|診療所|门诊部|检验室|检验所|理疗室|整体院|鍼灸院|整骨院|接骨院|治療院|クリニック|clinic/iu.test(buildingClass(row)+' '+(row.name || row.n || ''));
+}
+function campusOrHospital(row) {
+  return /大学|校区|校园|医院|病院/u.test(buildingClass(row)+' '+(row.name || row.n || ''));
 }
 function majorPublicStage(row) {
   const text = buildingClass(row), name = row.name || row.n || '';
   if (/GINZA\s*SIX|六本木之丘|六本木ヒルズ|东京中城|东京交通会馆|东京国际论坛|Ginza Six/iu.test(name)) return true;
-  if (/百货.*(?:本[店馆]|总店)|(?:三越|伊势丹|高岛屋|松屋|松坂屋).*本[店馆]|大型购物中心|超大型综合体|国际机场|国际客运港|大型体育场|综合竞技场|国家体育场|巨蛋|会展中心/u.test(text+' '+name)) return true;
+  if (/百货.*(?:本[店馆]|总店)|(?:三越|伊势丹|高岛屋|松屋|松坂屋).*本[店馆]|大型购物中心|超大型综合体|国际机场|国际客运港|大型体育场|大型体育馆|综合竞技场|国家体育场|巨蛋|会展中心/u.test(text+' '+name)) return true;
   if (/大学校区|大学校园|大学主楼|三级医院|大学附属医院|综合医院|国立医院|都市公园|大型公园|历史庭园|国立公园|国家公园|国立博物馆|公立博物馆|国家博物馆|公立美术馆|都立美术馆|大型博物馆|大型美术馆/u.test(text+' '+name) || row.type === '大学') return true;
   if (row.anchorRole==='landmark' || row.mapPriority==='landmark') {
     return /公园|庭园|神社|神宫|寺院|大学|医院|博物馆|美术馆|体育场|竞技场|机场|客运港|百货/u.test(text) && !/街心|儿童游乐场|社区小公园|诊所|小型展厅/u.test(text);
@@ -347,23 +400,60 @@ export function capitalShopTier(row, written = false, star = false) {
   const intro = Boolean(row.shortIntro || row.summary || row.hasSummary || row.placeMetadata?.shortIntro);
   return written ? 4 : star && intro ? 3 : star || intro ? 2 : 1;
 }
+// Authored writing areas which are destinations for a metropolitan or cross-prefectural trip.
+const regionalDestinations = new Set('00SBH 01Z0B 02C9U 02Y5X 03QFR 03VFL 0484Y 058PG 07S7R 0CEY1 0DJ6A 0DNIS 0DTDB 0DZQB 0EF4D 0EETI'.split(' '));
+const cityDestinations = new Set('0391D 04FVS 05FW5 05J2Z 07DF2 08G2H 09QTH 0A95W 0BHMH 0DDF2 0DHNR 0E7W9 0EEB4 0EFNT'.split(' '));
+export function capitalAuthoredAreaVisible(row, scale) {
+  return scale >= 2.9 || regionalDestinations.has(row.id) || scale >= 0.85 && cityDestinations.has(row.id);
+}
+export function capitalRegionalStage(row) {
+  const text = buildingClass(row), name = row.name || row.n || '';
+  if (/诊所|门诊|研究室|研究所|学部|学科|科室|实验室|附属中学|食堂/u.test(text+' '+name)) return false;
+  return /大学校区|大学校园|大学主楼|大学附属医院|综合医院|国立医院|三级医院|地方百货|商场与百货|百货商店/u.test(text) ||
+    row.type === '大学' || /(?:大学(?:病院|附属医院)?|综合医院|総合病院|百货店)$/u.test(name);
+}
+export function capitalBroadAreaMode(row,mode,scale) {
+  if (scale >= 2.9 || mode === 'ultra' && scale >= 0.45) return true;
+  return regionalDestinations.has(row.id) || scale >= 0.85 && cityDestinations.has(row.id);
+}
+function individualShop(row) {
+  const type = [buildingClass(row),row.classificationId,row.subtype].join(' ');
+  return /(?:dining|drinking|retail|restaurant|趣味零售|饮食|餐饮|饭店|餐厅|料理|食堂|居酒屋|酒场|酒吧|咖啡|茶馆|面包|甜点|洋果子|文具|书店|纪念品|服装店|零售|独立商店)/iu.test(type) && !/百货|商业综合体|购物中心/u.test(type);
+}
 export function capitalOrdinaryVisible(row, scale) {
-  return scale >= (capitalPeripheral(row) ? 35 : 72);
+  if (isGenericCommercialOrOfficeBuilding(row)) return scale >= (capitalPeripheral(row) ? 18 : 35);
+  return scale >= 5.2;
 }
 export function capitalModeAllows(row, mode, scale, written, favorite) {
   if (mode === 'schem') return isCapitalCompassLandmark(row) && scale >= 0.28;
   const role = row.livingAreaRole || ({largeArea:'large',smallArea:'small'})[row.anchorRole || row.mapPriority];
-  if (role) return Boolean(written) || (role === 'large' ? scale >= 0.85 : scale >= 5.2);
+  if (role) return written ? (scale < 5.2 ? capitalBroadAreaMode(row,mode,scale) : capitalAuthoredAreaVisible(row,scale)) : (role === 'large' ? scale >= 0.85 : scale >= 5.2);
   if (scale < 0.28) return false;
   const near = capitalOrdinaryVisible(row,scale);
   const generic = isGenericCommercialOrOfficeBuilding(row);
   const significant = row.capitalNotableMemberCount || 0;
   const major = majorPublicStage(row);
-  if (written || (major && !generic) || significant >= 5 || generic && /GINZA\s*SIX|六本木之丘|东京中城/iu.test(row.name || '')) return true;
+  if (isCapitalCompassLandmark(row) || capitalPrincipalStage(row) || /^(?:GINZA\s*SIX|六本木之丘|东京中城)$/iu.test(row.name || '')) return true;
+  if (scale < 5.2) {
+    const regional = capitalRegionalStage(row);
+    if ((scale >= 2.9 || !regional && !campusOrHospital(row)) && !individualShop(row) && !generic && !routineCare(row) && major) return true;
+    if (mode === 'map') return false;
+    const tier = capitalShopTier(row,written,favorite);
+    if (scale >= 0.45 && (written || favorite || tier >= 3 || significant >= 4) || scale >= 1 && tier >= 2) return true;
+    return mode === 'ultra' && scale >= 0.45 && regional;
+  }
+  if (written) return true;
+  const stage = (major && !generic && !routineCare(row) && (scale >= 2.9 || !campusOrHospital(row))) || significant >= 5 ||
+    generic && /GINZA\s*SIX|六本木之丘|东京中城/iu.test(row.name || '');
+  if (stage) return true;
+  if (scale>=5.2) {
+    const destination=shoppingDestination(row);
+    if (destination===2 || destination===3 && scale>=9.5 && mode!=='map') return true;
+  }
   if (mode === 'map') return false;
   if (generic) return mode === 'ultra' && near;
-  if (favorite || significant >= 3) return scale >= (capitalPeripheral(row) ? 2.9 : 5.2);
-  if (capitalShopTier(row) >= 2 && row.kind !== 'facility') return scale >= 35;
+  if (scale>=35 && capitalStreetSelection(row)) return true;
+  if (favorite || significant >= 3 || row.kind !== 'facility' && capitalShopTier(row) >= 2) return scale >= 2.9;
   return mode === 'ultra' && near;
 }
 export function capitalAnchorVisible(row, mode, scale) {
@@ -399,12 +489,18 @@ export function capitalEmphasizedVisible(row, mode, scale, { label = false } = {
 
 export function capitalPointPriority(row, mode, scale) {
   const band = capitalZoomBand(scale);
-  if (mapPointRole(row) === 'station') return (mode === 'schem' ? 75 : 30) + capitalStationLineCount(row);
+  if (routineCare(row)) return 0;
+  if (mapPointRole(row) === 'station') return 90 + capitalStationLineCount(row);
   if (row.mapPriority === 'largeArea') return mode === 'map' && band <= 3 ? 85 : 25;
   if (row.mapPriority === 'smallArea') return mode === 'map' || band === 4 ? 75 : 45;
+  if (scale>=5.2 && isGenericCommercialOrOfficeBuilding(row) && !majorPublicStage(row)) return 12;
   if (row.mapPriority === 'landmark') return 80;
-  if (row.mapPriority === 'facility') return 70 + Math.min(9, Math.log10(Math.max(1, row.childCount || 1)) * 4);
-  return mode === 'ultra' && band >= 5 ? 85 : 15;
+  if (row.mapPriority === 'facility' && scale<5.2) return 70 + Math.min(9,Math.log10(Math.max(1,row.childCount || 1))*4);
+  if (majorPublicStage(row)) return 65;
+  if (capitalShopTier(row) >= 2) return 45;
+  const destination=shoppingDestination(row);
+  if (destination) return destination===2 ? 64 : 41;
+  return streetShopScore(row) || (row.mapPriority==='facility' ? 12 : 15);
 }
 export function capitalClusterThreshold(scale) {
   const band = capitalZoomBand(scale);
