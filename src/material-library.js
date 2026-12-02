@@ -390,9 +390,11 @@ function selectionIndex(data, library) {
   const packages = new Map(), placePackages = new Map();
   for (const item of data.packages) {
     if (item.materialFragmentId) packages.set(item.materialFragmentId, item);
-    else if (!item.materialAnchor) {
-      if (!placePackages.has(item.placeId)) placePackages.set(item.placeId, []);
-      placePackages.get(item.placeId).push(item);
+    else if (!item.materialAnchor && item.placeId) {
+      for (const owner of new Set([item.placeId, item.canonicalPlaceId || item.placeId])) {
+        if (!placePackages.has(owner)) placePackages.set(owner, []);
+        placePackages.get(owner).push(item);
+      }
     }
   }
   const result = {
@@ -439,6 +441,13 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
   const diagnostics = { contexts: [], keywordMatches, evaluated: [], selected: [], skipped: [], legacyClimateSkipped: [] };
   if (!library || !settings.masterEnabled) return { packages: [], diagnostics, legacyAllowed: () => true };
   const index = selectionIndex(data, library), contextMap = new Map();
+  // LJ-R21-COLD-PLACE-PROSE: an unloaded authored body still takes precedence over its category.
+  function hasPlaceBody(item) {
+    if (!item.id || blockReason?.(item)) return false;
+    const effective = resolveBody?.(item);
+    return Boolean(effective?.body?.trim() || (!effective?.custom &&
+      (item.authorBodyRef?.hasText || (item.body == null && item.hasBody))));
+  }
   const contexts = [...placeContexts, ...recognizedPackages.filter(p => ['EX', 'IN'].includes(p.layer) && p.placeId).map(p => ({ package: p }))];
   for (const source of contexts) {
     const p = source.package || {};
@@ -451,7 +460,8 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     const personal = canonical ? personalPlaceRecord(canonical, data, 'climateRegionId') : null;
     const climateRegionId = personal ? personal.climateRegionId : Object.hasOwn(entity, 'climateRegionId') ? entity.climateRegionId : inferClimateRegion(entity, library, data);
     const hasActiveExclusive = Boolean(activeExclusivePlaceIds && (activeExclusivePlaceIds.has(entityId) || sourceIds.some(sid => activeExclusivePlaceIds.has(sid))));
-    const hasAuthoredBody = Boolean(hasActiveExclusive || source.hasAuthoredBody || (p.id && resolveBody && (!blockReason || !blockReason(p)) && resolveBody(p)?.body?.trim()) || index.placePackages.get(entityId)?.some(pkg => (!blockReason || !blockReason(pkg)) && resolveBody?.(pkg)?.body?.trim()));
+    const hasAuthoredBody = Boolean(hasActiveExclusive || source.hasAuthoredBody ||
+      hasPlaceBody(p) || index.placePackages.get(entityId)?.some(hasPlaceBody));
     const materialTypeId = entity.materialTypeId || entity.classificationId || entity.typeId || (Array.isArray(entity.typePathIds) ? entity.typePathIds.at(-1) : null) || null;
     const typePathIds = Array.isArray(entity.typePathIds) ? entity.typePathIds : [];
     if (!contextMap.has(entityId)) contextMap.set(entityId, { entityId, name: entity.name || entity.label || p.displayName, climateRegionId, sourceIds, canonical: Boolean(canonical), attachedOnly: Boolean(source.attachedOnly), climateOnly: Boolean(source.climateOnly), hasAuthoredBody, materialTypeId, typePathIds });
