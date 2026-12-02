@@ -4,7 +4,7 @@ import { parseMaterialLeaves } from '../src/material-leaf-import.js';
 import { createTextSearchSession } from '../src/text-search-session.js';
 import { selectMaterialFragments } from '../src/material-library.js';
 import { createTransitService } from '../src/transit-service.js';
-import { administrativePlaceGroupId, placeTextBlockReason } from '../src/living-area-expansion.js';
+import { administrativePlaceGroupId, placeChannelLayer, placeTextGroupBlockReason, placeTextBlockReason } from '../src/living-area-expansion.js';
 
 const tests = [];
 const test = (name, testCase) => tests.push([name,testCase]);
@@ -87,6 +87,11 @@ test('LJ-031 关闭多级时诊断报告从总开关往下第一个', () => {
   const flags = {masterEnabled:false,namedPlaceBodiesEnabled:false,layers:{EX:false,IN:false},groups:{[pref]:false,[ward]:false},placeSwitches:{'05Z7B':false}};
   assert.equal(placeTextBlockReason(flags,place),'master_off');
   flags.masterEnabled = true;
+  assert.equal(placeTextBlockReason(flags,place),'layer_off');
+  flags.layers.EX = flags.layers.IN = true;
+  flags.groups.LJ_MATERIAL_LAYER_EX = false;
+  assert.equal(placeTextBlockReason(flags,place),'control_group_off:LJ_MATERIAL_LAYER_EX');
+  flags.groups.LJ_MATERIAL_LAYER_EX = true;
   assert.equal(placeTextBlockReason(flags,place),'named_places_off');
   flags.namedPlaceBodiesEnabled = true;
   assert.equal(placeTextBlockReason(flags,place),'control_group_off:'+pref);
@@ -94,6 +99,10 @@ test('LJ-031 关闭多级时诊断报告从总开关往下第一个', () => {
   assert.equal(placeTextBlockReason(flags,place),'control_group_off:'+ward);
   flags.groups[ward]=true;
   assert.equal(placeTextBlockReason(flags,place),'package_off');
+  assert.equal(placeTextGroupBlockReason(flags,place),null);
+  for (const key of ['materialTypeId','classificationId','typeId']) assert.equal(placeChannelLayer({[key]:'in.sport'}),'IN');
+  assert.equal(placeChannelLayer({typePathIds:['layer:IN']}),'IN');
+  assert.equal(placeChannelLayer({classificationId:'in.sport'},'EX'),'EX');
   flags.placeSwitches['05Z7B']=true;
   assert.equal(placeTextBlockReason(flags,place),null);
 });

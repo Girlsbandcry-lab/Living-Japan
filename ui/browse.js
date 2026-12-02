@@ -12,7 +12,7 @@ import { isHiddenPlace } from '../src/place-hidden.js';
 import { canonicalPlaceContext, placeIdentityIds, personalPlaceRecord } from '../src/place-identities.js';
 import { isPlaceNumber } from '../src/place-numbers.js';
 import { placeIdentityInfo } from '../src/place-metadata.js';
-import { defaultMaterialRegion, inferClimateRegion, materialCategoryNodeId } from '../src/material-library.js';
+import { autoTypeReplaced, categoryPath, resolveAutoPlaceTypeCategory, defaultMaterialRegion, inferClimateRegion, materialCategoryNodeId } from '../src/material-library.js';
 import { renderPlaceExclusiveSection, handlePlaceExclusiveAction, listPlaceExclusiveEntries, exclusiveBodyChars } from '../src/place-exclusive-entries.js';
 import {placeProsePill} from './place-prose-pill.js';
 import { categoryBranchState } from './materials.js';
@@ -405,37 +405,36 @@ export function mountBrowser(ui) {
     } catch (error) { showError(error, ticket); }
   }
 
-  function bindingsCardMarkup(e, simple) {
+  function bindingsCardMarkup(e, simple, hasIndependent = false) {
     const library = ui.engine.data.materialLibrary;
     if (!library) return '';
     const info = ui.materialEditor.placeInfo(e);
     const savedRec = personalPlaceRecord(e, ui.engine.data, 'climateRegionId');
     const climateId = (savedRec ? savedRec.climateRegionId : inferClimateRegion(canonicalPlaceContext(e, ui.engine.data) || e, library)) || '';
     const settings = ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings);
-
+    const autoId = !hasIndependent && typeof resolveAutoPlaceTypeCategory === 'function' && resolveAutoPlaceTypeCategory(e, ui.engine.data);
+    const manual = info.bindings.filter(binding => !autoId || binding.categoryId !== autoId);
     const manageBtn = !simple
-      ? `<button type="button" class="lj-button is-accent lj-mini-act" data-action="browse-properties" data-id="${esc(e.id)}">${info.bindings.length ? `管理挂接 (${info.bindings.length})` : '＋挂接词条'}</button>`
-      : '';
-
-    const itemsHTML = info.bindings.length
-      ? `<ul class="lj-detail-bind-list">${info.bindings.map(binding => {
-        const cat = library.categories?.[binding.categoryId];
-        const ch = cat?.layer || 'IN';
-        const regionId=cat?.layer==='TN' ? climateId || defaultMaterialRegion(library) : '';
-        const nodeId = cat && materialCategoryNodeId(cat.id, regionId);
-        const gate = cat ? categoryBranchState(library,cat,regionId,settings) : { effective: true, reasons: [] };
-        const stateBadge = binding.enabled === false
-          ? '<span class="lj-bind-state is-local-off">本处暂停</span>'
-          : !gate.effective
-            ? `<span class="lj-bind-state is-branch-off" title="${esc(gate.reasons.join('；'))}">词条页已暂停</span>`
-            : '<span class="lj-bind-state is-on">启用中</span>';
-        const jumpBtn = nodeId
-          ? `<button type="button" class="lj-button lj-cross-jump-btn lj-mini-act" data-action="browse-jump-material" data-node-id="${esc(nodeId)}" data-place-name="${esc(e.name || e.label || '')}" title="跳转到「词条」页查看该分类">去词条 <span aria-hidden="true">↗</span></button>`
-          : '';
-        return `<li class="lj-detail-bind-item${binding.enabled === false || !gate.effective ? ' is-muted' : ''}" data-binding-category="${esc(binding.categoryId)}" tabindex="-1"><span class="lj-ch-tag" data-ch="${esc(ch)}">${esc(CHANNEL_SHORT[ch] || '词')}</span><span class="lj-detail-bind-name">${esc(binding.name || binding.categoryId)}</span>${stateBadge}${jumpBtn}</li>`;
-      }).join('')}</ul>`
-      : `<p class="lj-detail-card-empty">${simple ? '本地点未显式挂接附加词条。' : '本地点暂未挂接公共词条；可点右上「＋挂接词条」勾选场所通稿、街区氛围或活动词条。'}</p>`;
-
+      ? `<button type="button" class="lj-button is-accent lj-mini-act" data-action="browse-properties" data-id="${esc(e.id)}">${manual.length ? `管理挂接 (${manual.length})` : '＋挂接词条'}</button>` : '';
+    const rows = [];
+    function bindingRow(binding, automatic) {
+      const id = binding.categoryId, cat = library.categories?.[id], ch = cat?.layer || 'IN';
+      const regionId = ch === 'TN' ? climateId || defaultMaterialRegion(library) : '';
+      const nodeId = cat && materialCategoryNodeId(id, regionId);
+      const gate = cat ? categoryBranchState(library, cat, regionId, settings) : {effective:true};
+      const replaced = automatic && autoTypeReplaced(id, manual, library);
+      const off = binding.enabled === false;
+      const state = off ? (automatic ? '默认 · 本处已停用' : '本处暂停') : replaced ? '已由手动类型替代' : !gate.effective ? '词条页已暂停' : automatic ? '按类型自动生效' : '启用中';
+      const name = automatic && typeof categoryPath === 'function' ? categoryPath(library,id).slice(-2).map(part=>part.name).join(' › ') : binding.name || id;
+      const toggle = simple || replaced ? '' : `<button type="button" class="lj-button lj-mini-act" data-action="browse-toggle-${automatic ? 'auto' : 'manual'}-bind" data-category-id="${esc(id)}">${automatic ? (off ? '恢复启用' : '本处停用') : (off ? '启用' : '暂停')}</button>`;
+      const jump = nodeId ? `<button type="button" class="lj-button lj-cross-jump-btn lj-mini-act" data-action="browse-jump-material" data-node-id="${esc(nodeId)}" data-place-name="${esc(e.name || e.label || '')}">去词条 <span aria-hidden="true">↗</span></button>` : '';
+      return `<li class="lj-detail-bind-item${automatic ? ' is-auto-bind' : ''}${off || replaced || !gate.effective ? ' is-muted' : ''}" data-binding-category="${esc(id)}" tabindex="-1"><span class="lj-ch-tag" data-ch="${esc(ch)}">${esc(CHANNEL_SHORT[ch] || '词')}</span><span class="lj-detail-bind-name">${esc(name)}</span><span class="lj-detail-bind-tail"><span class="lj-bind-state ${off ? 'is-local-off' : gate.effective && !replaced ? 'is-on' : 'is-branch-off'}">${state}</span>${toggle}${jump}</span></li>`;
+    }
+    if (autoId) rows.push(bindingRow(info.bindings.find(binding=>binding.categoryId === autoId) || {categoryId:autoId}, true));
+    for (const binding of manual) rows.push(bindingRow(binding,false));
+    const type = library.categories?.[e.materialTypeId || e.typeId];
+    const empty = hasIndependent ? '已有本地点独立描写，默认不使用同类场所通稿。' : type ? `归属中性通类（${esc(type.name)}），默认不自动注入场所通稿。` : simple ? '本地点未显式挂接附加词条。' : '本地点暂未挂接公共词条，可点右上「＋挂接词条」添加。';
+    const itemsHTML = rows.length ? `<ul class="lj-detail-bind-list">${rows.join('')}</ul>` : `<p class="lj-detail-card-empty">${empty}</p>`;
     return `<section class="lj-detail-card lj-detail-bindings-card"><header class="lj-detail-card-head"><div class="lj-detail-card-title"><strong>关联公共词条</strong><small class="lj-meta">适用地域：${esc(info.climateName)}</small></div>${manageBtn}</header>${itemsHTML}</section>`;
   }
 
@@ -462,6 +461,10 @@ export function mountBrowser(ui) {
       ? `<select class="lj-inline-variant-select" data-browse-variant aria-label="切换正文槽位">${variants.map(v => `<option value="${esc(v.slotKey)}" ${v.slotKey === activeVar?.slotKey ? 'selected' : ''}>${esc(v.title + (v.calendarSegmentId ? ' · ' + v.label : ''))}</option>`).join('')}</select>`
       : '';
 
+    const proseEnabled = ui.bridge.store.read().livingJapanSettings?.placeSwitches?.[e.id] !== false;
+    const toggle = !isAdminNode && (prose.savedChars || !proseEnabled)
+      ? `<button type="button" class="lj-button lj-mini-act" data-action="browse-own-body-switch" data-id="${esc(e.id)}" aria-pressed="${proseEnabled}">常驻正文 · ${proseEnabled ? '启用中' : '已暂停'}</button>` : '';
+
     const compareBtn = hasDiffOrig
       ? `<button type="button" class="lj-button lj-mini-act" data-action="browse-compare-orig" aria-pressed="${detailCompareOriginal}">${detailCompareOriginal ? '返回当前稿' : '对照原文'}</button>`
       : '';
@@ -480,7 +483,7 @@ export function mountBrowser(ui) {
       ? `<div class="lj-inline-prose-body" tabindex="0">${esc(shownBody)}</div>`
       : `<div class="lj-inline-prose-empty">${esc(isAdminNode ? '暂无行政区备注（仅供自己查阅，不会注入 AI）。' : simple ? '本地点尚无常驻独立正文。' : '本地点尚无常驻独立正文；点位名称、空间归属及所挂公共词条仍正常生效，需补充描写可点右上「＋撰写正文」。')}</div>`;
 
-    return `<section class="lj-detail-card lj-inline-prose-card"><header class="lj-detail-card-head"><div class="lj-detail-card-title"><strong>${isAdminNode ? '行政区查阅备注' : '常驻正文'}</strong>${statusPill}${variantSelect}</div><div class="lj-detail-card-tools">${compareBtn}${editProseBtn}${newSlotBtn}</div></header>${bodyHTML}</section>`;
+    return `<section class="lj-detail-card lj-inline-prose-card"><header class="lj-detail-card-head"><div class="lj-detail-card-title"><strong>${isAdminNode ? '行政区查阅备注' : '常驻正文'}</strong>${statusPill}${variantSelect}</div><div class="lj-detail-card-tools">${toggle}${compareBtn}${editProseBtn}${newSlotBtn}</div></header>${bodyHTML}</section>`;
   }
 
   function detailIdentity(e) {
@@ -521,13 +524,18 @@ export function mountBrowser(ui) {
 
     const prose = currentProse(e);
     const entries = listPlaceExclusiveEntries(ui, e);
-    const boundCount = !isAdminNode && ui.reader.proseStats(e)?.boundCount;
+    const hasIndependent = Boolean(prose.savedChars || entries.length || ui.bridge.placeReadingIndex?.hasIndependentContent?.(e));
+    const autoId = !isAdminNode && !hasIndependent && resolveAutoPlaceTypeCategory(e, ui.engine.data);
+    const materialLinks = !isAdminNode && ui.materialEditor.placeInfo(e).bindings || [];
+    const boundCount = materialLinks.filter(link => link.categoryId !== autoId).length;
+    const autoPaused = autoId && (materialLinks.some(link => link.categoryId === autoId && link.enabled === false) ||
+      !categoryBranchState(ui.engine.data.materialLibrary, ui.engine.data.materialLibrary.categories[autoId], '', ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings)).effective);
     const coordinate = !board && e.type === '行政区' ? '支持行政边界定位' : areaPart ? '支持片区轮廓定位' : e.coordinates ? '已收录坐标' : navigationCoordinates(e) ? '可定位至片区附近' : '坐标待收录';
     const ledger = [
       `<span>${coordinate}</span>`,
       prose.savedChars ? `<button type="button" data-ledger-target="lj-inline-prose-card" class="${prose.overrideRec ? 'is-draft' : 'is-prose'}">${prose.overrideRec ? '已改 · ' : ''}常驻 ${prose.savedChars}字</button>` : '',
       entries.length ? `<button type="button" data-ledger-target="lj-exclusive-card" class="is-exclusive">专属 ${entries.length}条 · 共${entries.reduce((sum, item) => sum + exclusiveBodyChars(item), 0)}字</button>` : '',
-      boundCount ? `<button type="button" data-ledger-target="lj-detail-bindings-card" class="is-bound">公共词条 ×${boundCount}</button>` : '',
+      boundCount ? `<button type="button" data-ledger-target="lj-detail-bindings-card" class="is-bound">公共词条 ×${boundCount}</button>` : autoId ? `<button type="button" data-ledger-target="lj-detail-bindings-card" class="is-bound">默认类型词条 · ${autoPaused ? '暂停' : '启用'}</button>` : '',
     ].join('');
     setDesktopLedger(ledger);
 
@@ -537,7 +545,7 @@ export function mountBrowser(ui) {
       : '';
 
     const actionsBar = `<div class="lj-inline lj-detail-actions">${button('＋追加名称', 'browse-append', `data-id="${esc(e.id)}" class="lj-button primary"`)}${mapJumpBtn}${drillBtn}${editBtn}${favoriteButton(e)}${hiddenButton(e)}</div>`;
-    const bindingsCard = !isAdminNode ? bindingsCardMarkup(e, simple) : '';
+    const bindingsCard = !isAdminNode ? bindingsCardMarkup(e, simple, hasIndependent) : '';
     const adminKey = (e.isAdministrative || e.type === '行政区') && !board ? administrativePlaceGroupId(e.adminNodeId || e.id) : '';
     const adminEnabled = adminKey && ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings).groups[adminKey] !== false;
     const adminSwitch = adminKey ? `<button type="button" class="lj-button" data-action="browse-admin-switch" data-id="${esc(e.id)}" aria-pressed="${adminEnabled}">本行政区地点正文与专属词条 · ${adminEnabled ? '已开启' : '已暂停'}</button>` : '';
@@ -670,7 +678,7 @@ export function mountBrowser(ui) {
     }
   }
 
-  function locationFound(location) { if (location.status === 'found') return true; ui.notify(location.status === 'filtered' ? '此点位不在当前筛选结果中。' : '此点位的目录归属尚未确认。'); return false; }
+  function locationFound(location, silentNotFound = false) { if (location.status === 'found') return true; if (!silentNotFound) ui.notify(location.status === 'filtered' ? '此点位不在当前筛选结果中。' : '此点位的目录归属尚未确认。'); return false; }
 
   const root = $(desktop ? '#ljLocationsPage' : '[data-page-root="region"]');
   root?.addEventListener('change', async event => {
@@ -741,6 +749,13 @@ export function mountBrowser(ui) {
       else if (n.id === 'closeRegionDrawer') $('#regionDrawer').hidden = true;
       else if (n.dataset.action?.startsWith('browse-')) {
         const action = n.dataset.action, e = n.dataset.id ? await resolveNode(n.dataset.id) : null;
+        if (action === 'browse-own-body-switch' && e) {
+          const settings = ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings);
+          settings.placeSwitches[e.id] = settings.placeSwitches[e.id] === false;
+          await ui.bridge.session.runtime.saveSettings(settings);
+          if (selectedId === e.id) await showSelectedDetail(request, pathIds);
+          return;
+        }
         if (action === 'browse-admin-switch' && e) {
           const key = administrativePlaceGroupId(e.adminNodeId || e.id);
           const settings = ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings);
@@ -756,6 +771,11 @@ export function mountBrowser(ui) {
         if (action === 'browse-edit') await ui.placeEditor.open(e, { tab: (e?.isAdministrative || e?.type === '行政区') ? 'text' : 'data' });
         if (action === 'browse-edit-prose') await ui.placeEditor.open(e, { tab: 'text', ...(n.dataset.slotKey ? { bodyKey: n.dataset.slotKey } : {}) });
         if (action === 'browse-compare-orig') { detailCompareOriginal = !detailCompareOriginal; await showSelectedDetail(request, pathIds); return; }
+        if (action === 'browse-toggle-auto-bind' || action === 'browse-toggle-manual-bind') {
+          const entity = selectedId && (await resolveNode(selectedId) || known(selectedId));
+          if (entity && await ui.materialEditor.togglePlaceBinding(entity, n.dataset.categoryId, action === 'browse-toggle-auto-bind')) await showSelectedDetail(request,pathIds);
+          return;
+        }
         if (action === 'browse-jump-material') {
           const nodeId = n.dataset.nodeId, placeName = n.dataset.placeName || '';
           if (nodeId) {
@@ -879,13 +899,13 @@ export function mountBrowser(ui) {
   search?.setAttribute('aria-label', '搜索点位、地区或分类');
   modified?.addEventListener('change', () => { offset = 0; restoreScroll = 0; treeOffsets.clear(); render(); });
 
-  async function locate(entity, { openPage = false, children = false, pathIds: context = pathIds } = {}) {
+  async function locate(entity, { openPage = false, children = false, silentNotFound = false, pathIds: context = pathIds } = {}) {
     await initialize(); const ticket = ++locateRequest;
     if (!entity || ticket !== locateRequest) return false;
     const container = children ? await resolveNode(catalog.browseEntryId(entity)) : null;
     if (children && !container?.hasChildren) return false;
     const location = children ? null : await catalog.browseLocation(entity, { pageSize: 48, pathIds: context, favoriteIds: favoriteIds() });
-    if (ticket !== locateRequest || location && !locationFound(location)) return false;
+    if (ticket !== locateRequest || location && !locationFound(location, silentNotFound)) return false;
     if (!(openPage ? await ui.showPage('region') : await ui.reader.close()) || ticket !== locateRequest) return false;
     if (!openPage && !(await leaveEditorIfOpen(children ? null : location?.entryId))) return false;
     stopPending();

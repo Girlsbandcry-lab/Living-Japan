@@ -114,7 +114,15 @@ for (const f of Object.values(data.materialLibrary.fragments)) {
  each('planning',f.title,()=>{
   assert.ok(hit, '该条在适用年份没有参考日期');
   if(fixture) assert.equal(venue,fixture.venue);
-  const result=evaluate(f,hit,venue,false,fixture?.area);
+  const spans=p.months?.length ? p.months.map(month=>({start:{month,day:1},end:{month,day:-1}})) :
+    p.dates || (f.calendar?.start ? [f.calendar,...(f.calendar.additionalDates||[])] : []);
+  const floating=p.floatingSession && spans.some(span=>[-1,0,1].some(off=>{
+    const a=point(year+off,span.start);let b=point(year+off,span.end || span.start);
+    if(b<a)b=point(year+off+1,span.end || span.start);
+    return hit>=a && hit<=b && b-a>=14*day;
+  }));
+  if(floating)assert.ok(!evaluate(f,hit,venue,false,fixture?.area),'未提及活动却带出宽窗会期');
+  const result=evaluate(f,hit,venue,Boolean(floating),fixture?.area);
   assert.ok(result?.body.startsWith('【会期参考 · '+f.title+'】'),'缺少会期参考标题');
   assert.ok(result.body.endsWith(ref.body),'会期参考缺少完整原文');
  });

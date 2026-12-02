@@ -127,6 +127,7 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
   async showPage(page,{ keepPlaceDraft = false, fromTopNav = false, settingsTab, calendarTrial, chatPreview = false } = {}){
     page=({locations:'region',packages:'package',check:'diagnostic'})[page]||page;
     if(!pageIds[page])return false;
+    const syncRegionSelection = fromTopNav && page === 'region' && ui.state.page !== 'region' && !keepPlaceDraft && !ui.state.placeEditor && ui.state.selected?.id && !ui.state.selected.browseOnly && ui.state.browser?.selectedId !== ui.state.selected.id;
     // A top-nav return from a borrowed material page uses the same draft-preserving path as its back bar.
     if(fromTopNav && page==='region' && ui.state.page==='package' && ui.canReturnToPlace?.()) return ui.returnToPlace();
     if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor()))return false;
@@ -142,9 +143,9 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
     ui.reader.suspend();
     if(ui.state.page==='map'&&page!=='map')modules.map?.focusIntent();
     ui.placeEditor?.suspend();ui.state.page=page;
-    return ui.displayPage(page, settingsTab, calendarTrial, chatPreview);
+    return ui.displayPage(page, settingsTab, calendarTrial, chatPreview, syncRegionSelection);
   },
-  async displayPage(page, settingsTab, calendarTrial, chatPreview){
+  async displayPage(page, settingsTab, calendarTrial, chatPreview, syncRegionSelection = false){
     if(layout==='desktop')for(const [key,id]of Object.entries(pageIds))$('#'+id).hidden=key!==page;
     else{$$('[data-page-root]').forEach(n=>{const active=n.dataset.pageRoot===page;n.hidden=!active;n.classList.toggle('active',active);});$$('[data-go]').forEach(n=>n.classList.toggle('active',n.dataset.go===page));}
     renderPageNavigation(page);
@@ -152,7 +153,9 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
     if(page==='settings'&&settingsTab)modules.settings.openTab(settingsTab);
     else if(page==='diagnostic'&&calendarTrial)modules.diagnostic.openCalendarTrial(calendarTrial);
     else if(page==='diagnostic'&&chatPreview)modules.diagnostic.openChatPreview();
-    else await modules[page]?.render?.();
+    else if (syncRegionSelection) {
+      if (!(await modules.region?.locate?.(ui.state.selected, {silentNotFound:true}))) await modules.region?.render?.();
+    } else await modules[page]?.render?.();
     if(page==='diagnostic')modules.diagnostic?.onShow?.();
     modules.map?.renderBrandControl();ui.placeEditor?.render();
     ui.renderContextReturn?.();
@@ -390,6 +393,7 @@ function updatePeekElement(live,next) {
     current=nextContent(current.nextSibling);
   }
   while(current){const unused=current;current=nextContent(current.nextSibling);unused.remove();}
+  if(live.matches('input[data-cal-clock]') && live.value!==next.value)live.value=next.value;
   if(live.localName==='select') {
     const selected=live.querySelector('option[selected]')?.value || '';
     if(live.value!==selected)live.value=selected;
@@ -410,7 +414,7 @@ function closeStoryPeek(keepTrial = false) {
   storyPeekNode.replaceChildren();peekParts=[];peekAnchorRect=null;peekAnchorSize?.disconnect();
   calendarOpening++;
   calendarContext=null;
-  if(!keepTrial)storyCalendar.reset();
+  if(!keepTrial)storyCalendar.reset({keepParams:true});
   syncStoryPeekButtons();
 }
 function renderStoryPeek() {
@@ -521,12 +525,13 @@ function renderTools(){
 }
 async function savePreference(key,value){await bridge.store.update(data=>{data.extensionUi={...data.extensionUi,[key]:value};return data;});renderTools();}
 document.addEventListener('pointerdown',event=>{
-  if(isStoryPeekOpen() && !event.target.closest('[data-story-peek-popover],[data-story-peek-toggle]')) closeStoryPeek();
+  if(isStoryPeekOpen() && !event.target.closest('[data-story-peek-popover],[data-story-peek-toggle]')) closeStoryPeek(Boolean(event.target.closest(layoutButton)));
 });
 document.addEventListener('keydown',event=>{
   if(event.key==='Escape' && isStoryPeekOpen()) { event.preventDefault(); closeStoryPeek(); }
 });
 document.addEventListener('change',event=>{
+  if(event.target.matches('[data-cal-clock]') && event.target.value)storyCalendar.changeClock(event.target.value).catch(error=>ui.notify(error.message,'error'));
   if(event.target.matches('[data-cal-weather]'))storyCalendar.changeWeather(event.target.value).catch(error=>ui.notify(error.message,'error'));
 });
 document.addEventListener('click',async event=>{
@@ -576,7 +581,7 @@ document.addEventListener('click',async event=>{
   }catch(error){ui.notify(error.message,'error');}
 });
 document.addEventListener('living-japan-settings-tab',event=>{ui.openSettings(event.detail?.tab||event.detail||'reading',event.detail?.channel).catch(error=>ui.notify(error.message,'error'));});
-let unsubscribe, disposed=false, activation=0, retainedMap;
+let unsubscribe, disposed=false, activation=0, retainedMap, revisionTimer, seenRevision;
 function mapSignature(){
   const s=ui.state;
   if(s.page!=='map'||s.placeEditor||$('#ljLoading'))return null;
@@ -588,7 +593,8 @@ function suspendLayout(){
   ++activation; ++selectionRequest; ++readerRequest;
   unsubscribe(); unsubscribe=null;
   ui.updateIndicator?.destroy(); ui.updateIndicator=null;
-  closeStoryPeek(); ui.guide.close();
+  clearTimeout(revisionTimer);
+  closeStoryPeek(true); storyCalendar.suspendLayout(); modules.diagnostic?.suspendLayout?.(); ui.guide.close();
   modules.settings?.suspendLayout?.();
   modules.map?.suspendLayout();
   retainedMap=mapSignature();
@@ -596,7 +602,31 @@ function suspendLayout(){
 async function activateLayout(resume){
   if(disposed || unsubscribe)return;
   const ticket=++activation;
-  unsubscribe=bridge.subscribe(()=>{renderTools();if(['diagnostic','map'].includes(ui.state.page))modules[ui.state.page]?.render?.();});
+  storyCalendar.activateLayout(); modules.diagnostic?.activateLayout?.();
+  seenRevision=bridge.store.read().revision;
+  unsubscribe=bridge.subscribe(()=>{
+    renderTools();
+    if(['diagnostic','map'].includes(ui.state.page))modules[ui.state.page]?.render?.();
+    const revision=bridge.store.read().revision;
+    if(revision===seenRevision)return;
+    seenRevision=revision;
+    clearTimeout(revisionTimer);
+    revisionTimer=setTimeout(async()=>{
+      if(ticket!==activation)return;
+      modules.diagnostic.settingsChanged(ui.state.page==='diagnostic');
+      if(isStoryPeekOpen()){
+        try{
+          const opening=calendarOpening;
+          const context=await bridge.session.preview(undefined,{calendarContext:true});
+          if(opening!==calendarOpening)return;
+          calendarContext=context;
+          if(storyCalendar.trial)await storyCalendar.refreshTrial();
+          else if(storyCalendar.result)await refreshStoryPeek(true);
+          else renderStoryPeek();
+        }catch(error){ui.notify(error.message,'error');}
+      }
+    },100);
+  });
   ui.updateIndicator=mountUpdateIndicator(ui);
   try{
     modules.settings?.activateLayout?.();

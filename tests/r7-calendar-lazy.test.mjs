@@ -31,24 +31,25 @@ test('真实EV条件只准入有效全国日历和同城活动，标签使用实
  assert.equal(rows('京都府','京都市')[0].location,'京都市');assert.equal(rows('兵库县','神户市')[0].location,'神户市');
  assert.equal(rows('兵库县','姬路市').length,0);assert.ok(!tokyo.some(row=>row.title==='地藏盆'));
  const date={year:2026,month:8,day:8},events=enabledCalendarEvents(engine,settings,admin('兵库县','神户市'));
- const calendar=calendarForecast({anchor:date,month:date,events,entries:[{id:'stage',title:'本地点周期活动',body:'场内',conditions:{weekdays:[1]}}]});
+ const confirmed={id:'confirmed-local',title:'本地短期祭典',dateWindow:{start:{month:8,day:10},event:true},dayConditions:{},priority:1};
+ const calendar=calendarForecast({anchor:date,month:date,events:[...events,confirmed],entries:[{id:'stage',title:'本地点周期活动',body:'场内',conditions:{weekdays:[1]}}]});
  const ranks=calendar.list.map(row=>row.priority);
  assert.deepEqual([...new Set(ranks)],[0,1,2]);assert.deepEqual(ranks,[...ranks].sort((a,b)=>a-b));
 });
 
-test('真实例大祭的三月至五月窗口内只列符合举办条件的周日',()=>{
+test('真实例大祭的三月至五月浮动会期只列在会期参考',()=>{
  const engine=createBaselineEngine(data),settings=engine.normalizeSettings({});
  const place={id:'exhibition',name:'东京国际展示场',adminPath:['东京都','江东区']};
  const events=enabledCalendarEvents(engine,settings,place).filter(e=>e.id==='@FV1KYABPD');
  assert.equal(events.length,1);
  const anchor={year:2026,month:3,day:11};
  const forecast=calendarForecast({month:anchor,anchor,events,story:{weather:{type:'clear'}}});
- assert.equal(forecast.list.length,1);
- assert.deepEqual(forecast.list[0].dates,[{year:2026,month:3,day:15}]);
- assert.deepEqual([...forecast.dots],['2026-3-15','2026-3-22','2026-3-29']);
+ assert.equal(forecast.list.length,0);
+ assert.deepEqual(forecast.ongoing.map(row=>row.id),[events[0].id]);
+ assert.deepEqual([...forecast.dots],[]);
 });
 
-test('冷态日历：开窗和翻月仅看元数据，折叠元旦有三条，展开才取文并复用同一计划',async()=>{
+test('冷态日历：开窗和翻月仅看元数据，元旦只选元日，展开才取文并复用同一计划',async()=>{
  const base=structuredClone(data),initial=createBaselineEngine(base),calls=[],prepares=[];
  const settings=initial.normalizeSettings({});
  const trialChat=[{is_user:false,mes:'2026年1月1日 12:00 晴朗'}];
@@ -63,7 +64,7 @@ test('冷态日历：开窗和翻月仅看元数据，折叠元旦有三条，�
  assert.deepEqual(calls,[]);assert.deepEqual(prepares,[{matchOnly:true,place:undefined}]);
  const trial={text:trialChat[0].mes,includeBodies:false};
  const plan=await session.preview(undefined,{calendarTrial:trial});
- assert.deepEqual([...plan.titles].sort(),['元日','正月三贺日','成人式'].sort());
+ assert.deepEqual(plan.titles,['元日']);
  assert.equal(plan.prompt,undefined);assert.deepEqual(calls,[]);
  const prepared=prepares.length;
  trial.includeBodies=true;
@@ -155,4 +156,20 @@ test('已安装的本地 /user/files 词条分片只在展开时读取，按命�
  const original=fragments.find(f=>f.title==='元日').body, hash=createHash('sha256').update(original).digest('hex');
  assert.deepEqual(reads,['/user/files/living-japan-material-body-'+hash+'.json']);
  assert.deepEqual(plan.packageIds,full.packageIds);assert.ok(full.prompt.includes(original.trim()));
+});
+
+test('同一份日期试算在存档开关变更后重新选段，关闭与恢复均使用新设置', async () => {
+ const engine=createBaselineEngine(structuredClone(data));
+ const saved={revision:0,livingJapanSettings:{masterEnabled:true}};
+ const session=createSession({engine,store:{read:()=>saved}});
+ const request={text:'2013年1月1日 17:00',scope:{},includeBodies:false};
+ const run=()=>session.preview(undefined,{calendarTrial:request});
+ const first=await run();
+ assert.ok(first.packageIds.length);
+ saved.revision++; saved.livingJapanSettings.masterEnabled=false;
+ assert.deepEqual((await run()).packageIds,[]);
+ request.includeBodies=true;
+ assert.equal((await run()).prompt,'');
+ saved.revision++; saved.livingJapanSettings.masterEnabled=true; request.includeBodies=false;
+ assert.deepEqual((await run()).packageIds,first.packageIds);
 });

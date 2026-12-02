@@ -27,6 +27,10 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     for (const [id, prediction] of Object.entries(previewPeers)) (cache[id] ||= {}).prediction = prediction;
     return cache;
   };
+  function rememberPeerPrediction(cache, selectedSettings) {
+    if(selectedSettings.peerSelectionMode==='redraw')return;
+    for(const [id,group] of Object.entries(cache)) if(group.key) previewPeers[id]={key:group.key,chosen:group.chosen};
+  }
   let currentRequest = null;
   let requestSerial = 0;
   let lastDiagnostics = null;
@@ -318,23 +322,30 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
   async function prepareCalendarLocation(scope,id,current) {
     if (!scope || !id || !settings.masterEnabled) return;
     const spatial=calendarLocationScope(scope,store.read().revision);
-    const prepared=await calendarPlaceRequest(spatial,id,settings,[],{});
-    if (calendarLocations.get(scope)===spatial && current()) spatial.engine.prepareCalendarVocabulary?.(prepared.placeMatchDiagnostics);
+    const predictions=peerCache(settings,true);
+    const prepared=await calendarPlaceRequest(spatial,id,settings,[],predictions);
+    if (calendarLocations.get(scope)===spatial && current()) {
+      rememberPeerPrediction(predictions,settings);
+      spatial.engine.prepareCalendarVocabulary?.(prepared.placeMatchDiagnostics);
+    }
   }
   async function previewCurrent(settingsOverride, { calendarTrial, calendarContext } = {}) {
+    refreshCaches();
     if (calendarTrial) {
+      const saved = store.read();
       let job = calendarPlans.get(calendarTrial);
-      if (!job) {
+      if (!job || job.revision !== saved.revision || job.override !== settingsOverride) {
         const selectedSettings = settingsOverride ? engine.normalizeSettings(settingsOverride) : settings;
         const chat = [{is_user:false, mes:calendarTrial.text}];
-        const saved=store.read(),scope=calendarTrial.scope;
+        const scope=calendarTrial.scope;
         const spatial=calendarLocationScope(scope,saved.revision,settingsOverride);
-        const peerPlaceSelectionCache = {};
+        const peerPlaceSelectionCache = peerCache(selectedSettings,true);
         const places = await calendarPlaceRequest(spatial,calendarTrial.placeId,selectedSettings,chat,peerPlaceSelectionCache);
+        if(!settingsOverride)rememberPeerPrediction(peerPlaceSelectionCache,selectedSettings);
         const options = {...places,requestType:'preview',calendarSandbox:true,calendarScope:spatial,calendarFocusId:calendarTrial.placeId,textOverrides,placeExclusiveEntries:saved?.[PLACE_EXCLUSIVE_STORAGE_KEY],
           parentStationSelectionCache:{},interestSelectionCache:{},peerPlaceSelectionCache};
         const plan = engine.runEngine(chat,selectedSettings,{...options,planBodies:true,calendarPlan:true});
-        job = {chat,selectedSettings,options,plan};
+        job = {chat,selectedSettings,options,plan,revision:saved.revision,override:settingsOverride};
         calendarPlans.set(calendarTrial,job);
       }
       if (!calendarTrial.includeBodies) return job.plan;
@@ -356,7 +367,6 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     // LJ-PREVIEW-SNAPSHOT-20261103: one chat input, and an obsolete trial cannot publish a record.
     const serial = ++previewSerial;
     const startedAt = now();
-    refreshCaches();
     const selectedSettings = engine.normalizeSettings(settingsOverride || settings);
     const selectedTextOverrides = textOverrides;
     const peerPlaceSelectionCache = peerCache(selectedSettings, true);
@@ -378,10 +388,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     if (serial !== previewSerial) return null;
     const result = engine.runEngine(chat, selectedSettings, { ...placeOptions, ...selection, placeExclusiveEntries: store.read()?.[PLACE_EXCLUSIVE_STORAGE_KEY], requestType, textOverrides: selectedTextOverrides });
     result.diagnostics.previewInput = draft ? 'draft' : 'chat';
-    if (!settingsOverride && selectedSettings.peerSelectionMode !== 'redraw') {
-      previewPeers = Object.fromEntries(Object.entries(peerPlaceSelectionCache).filter(([, group]) => group.key)
-        .map(([id, { key, chosen }]) => [id, { key, chosen }]));
-    }
+    if (!settingsOverride)rememberPeerPrediction(peerPlaceSelectionCache,selectedSettings);
     lastPreview = { kind: 'preview', status: 'preview', startedAt, completedAt: now(), prompt: result.prompt, packageIds: [...result.packageIds], diagnostics: { ...result.diagnostics, route: 'panel_preview', macro: '{{' + engine.data.macroName + '}}', packageIds: [...result.packageIds], previewPrompt: result.prompt }, error: null };
     notify('preview');
     return result;

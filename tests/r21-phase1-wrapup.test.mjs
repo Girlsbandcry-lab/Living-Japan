@@ -15,11 +15,11 @@ import { renderDrillButton } from '../ui/drill-button.js';
 const readJson = async rel => JSON.parse(await readFile(new URL(rel, import.meta.url), 'utf8'));
 
 test('Phase 1 四大成品包计数、收藏星、命名与分类树不变量全量核验', async () => {
-  const [placesV4, favV3, venuesV2, outdoorV1, bootSrc] = await Promise.all([
+  const [placesV4, favV3, venuesV2, outdoorV2, bootSrc] = await Promise.all([
     readJson('../data/materials/japan-metro-places-SDQ20261130-v4.json'),
     readJson('../data/materials/japan-metro-place-favorites-v3.json'),
     readJson('../data/materials/japan-venues-gemini-v2.json'),
-    readJson('../data/materials/japan-outdoor-gemini-v1.json'),
+    readJson('../data/materials/japan-outdoor-gemini-v2.json'),
     readFile(new URL('../src/bootstrap.js', import.meta.url), 'utf8'),
   ]);
 
@@ -86,24 +86,24 @@ test('Phase 1 四大成品包计数、收藏星、命名与分类树不变量全
   assert.equal(venuesV2.fragments.filter(f => f.pendingCondition).length, 0);
   assert.equal(venuesV2.fragments.filter(f => f.defaultEnabled === false && f.scopeNote).length, 43);
 
-  assert.equal(outdoorV1.version, 1);
-  assert.equal(outdoorV1.fragments.length, 234);
-  assert.equal(outdoorV1.fragments.filter(f => f.pendingCondition).length, 0);
-  assert.equal(outdoorV1.fragments.filter(f => f.defaultEnabled === false && f.scopeNote).length, 9);
+  assert.equal(outdoorV2.version, 2);
+  assert.equal(outdoorV2.fragments.length, 237);
+  assert.equal(outdoorV2.fragments.filter(f => f.pendingCondition).length, 0);
+  assert.equal(outdoorV2.fragments.filter(f => f.defaultEnabled === false && f.scopeNote).length, 9);
 
   assert.equal(EX_PLACE_TAXONOMY_V3.length + IN_PLACE_TAXONOMY_V3.length, 680);
   const puzzleTags = BUILTIN_MATERIAL_CATEGORIES.filter(c => c.id.startsWith('ex.streetscape-puzzle'));
-  assert.equal(puzzleTags.length, 19);
+  assert.equal(puzzleTags.length, 23);
   assert.ok(puzzleTags.every(c => c.nodeRole === 'material_tag'));
   assert.match(bootSrc, /cf095dfeafefb01a08f8a825131d54997931cd9019ee3782156aa8b18fcccb00/);
 });
 
 test('Phase 1 引擎联调：IN/EX 自动兜底、08:30–18:30 白天收窄、特殊切片与街景拼图隔离、有稿地点避让', async () => {
-  const [evRel, evCond, venuesV2, outdoorV1, baseRaw, placesV4] = await Promise.all([
+  const [evRel, evCond, venuesV2, outdoorV2, baseRaw, placesV4] = await Promise.all([
     readJson('../data/materials/japan-ev-SDQ20261126.4.json'),
     readJson('../data/materials/japan-ev-conditions-SDQ20261126.4.json'),
     readJson('../data/materials/japan-venues-gemini-v2.json'),
-    readJson('../data/materials/japan-outdoor-gemini-v1.json'),
+    readJson('../data/materials/japan-outdoor-gemini-v2.json'),
     readJson('../data/empty-runtime.json'),
     readJson('../data/materials/japan-metro-places-SDQ20261130-v4.json'),
   ]);
@@ -112,7 +112,7 @@ test('Phase 1 引擎联调：IN/EX 自动兜底、08:30–18:30 白天收窄、�
     mapId: 'japan',
     bundledRelease: evRel,
     bundledConditions: evCond,
-    otherBundledReleases: [venuesV2, outdoorV1],
+    otherBundledReleases: [venuesV2, outdoorV2],
     transportFor: () => ({ read: async () => null, write: async () => {} }),
   });
   await terms.load();
@@ -168,27 +168,31 @@ test('Phase 1 引擎联调：IN/EX 自动兜底、08:30–18:30 白天收窄、�
   const terminal = placesV4.places.find(place => place.id === '06ZNF');
   const parentCategory = 'in.transport.bus-air-port.airport-terminal';
   const parent = {id:terminal.id, name:terminal.name, materialTypeId:parentCategory, regionCode:'13'};
-  function parentFallback({body = '', custom = false, hasText = true, disabled = false, legacyOwner = false, manual = false} = {}) {
+  function parentFallback({body = '', custom = false, hasText = true, disabled = false, legacyOwner = false, manual = false, attachedOnly = false} = {}) {
     const item = {id:'AUTHOR_PLACE_06ZNF', placeId:legacyOwner ? 'legacy-terminal' : parent.id,
       canonicalPlaceId:parent.id, layer:'IN', authorBodyRef:{hasText}};
     const bindings = {...data.materialLibrary.bindings};
     if (manual) bindings.manual = {id:'manual', entityId:parent.id, categoryId:parentCategory, enabled:true};
     const result = selectMaterialFragments({
       data:{...data, packages:[...data.packages,item], materialLibrary:{...data.materialLibrary,bindings}},
-      settings:data.defaultSettings, placeContexts:[{entity:parent, attachedOnly:true}],
+      settings:data.defaultSettings, placeContexts:[{entity:parent, attachedOnly}],
       storyState:{date:{year:2026,month:7,day:18},clockEndpoint:{hour:14,minute:0}},
       resolveBody:p => p.id === item.id ? {body,custom} : resolveBody(p),
       blockReason:p => p.id === item.id && disabled ? 'package_off' : blockReason(p),
     });
     return result.packages.some(p => p.categoryId === parentCategory);
   }
+  assert.equal(parentFallback({hasText:false, attachedOnly:true}),false,'indirect empty parent cannot use automatic fallback');
+  assert.equal(parentFallback({manual:true, attachedOnly:true}),true,'explicit attachment still works for an indirect parent');
   assert.equal(parentFallback(),false,'unloaded authored parent must suppress automatic fallback');
   assert.equal(parentFallback({body:terminal.body}),false,'hot and cold parent agree');
   assert.equal(parentFallback({legacyOwner:true}),false,'indexed by canonical owner as well as stored place ID');
   assert.equal(parentFallback({hasText:false}),true,'a genuinely empty place can use its category');
   assert.equal(parentFallback({custom:true}),true,'an explicit empty override wins over bundled body metadata');
   assert.equal(parentFallback({custom:true,body:'个人正文',hasText:false}),false,'personal prose also prevents automatic fallback');
-  assert.equal(parentFallback({disabled:true}),true,'a disabled body still follows the existing switch rule');
+  assert.equal(parentFallback({disabled:true}),false,'pausing an existing independent body does not request a replacement venue type');
+  assert.equal(parentFallback({disabled:true,manual:true}),true,'pausing the independent body preserves an explicit manual attachment');
+  assert.equal(parentFallback({disabled:true,custom:true}),true,'an intentionally empty personal body can use the default type');
   assert.equal(parentFallback({manual:true}),true,'an explicit binding still applies to an authored place');
 
   // Verify narrowed 08:30-18:30 daytime IN slice (tcg-battle) does NOT fire at 06:30, and DOES fire at 10:00

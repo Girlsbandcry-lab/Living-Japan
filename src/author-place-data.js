@@ -1,3 +1,4 @@
+import { placeChannelLayer } from './living-area-expansion.js';
 import { addUserSlotsToData } from './baseline.js';
 import { isPlaceNumber } from './place-numbers.js';
 import { normalizeSurfacePlaceEntity, surfaceNameOf } from './place-surface-names.js';
@@ -91,7 +92,7 @@ export function applyAuthorPlaces(source, { places = [], defaultSettings, withdr
         entityId: row.id,
         name: surface,
         title: surface,
-        layer: row.layer === 'IN' ? 'IN' : 'EX',
+        layer: placeChannelLayer({...data.canonicalPlaceContexts?.rows?.[row.id], ...row}, row.layer),
         bodyId,
       };
     }

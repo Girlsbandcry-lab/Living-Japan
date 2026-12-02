@@ -326,6 +326,7 @@ export function mountMap(ui, initialState = ui.state) {
     $$('[data-lj-map="read"]').filter(node => !node.dataset.mapEntity).forEach(node => {
       setReadButton(node, info);
       node.classList.toggle('is-empty-prose', Boolean(info.empty));
+      node.classList.toggle('is-generic-prose', Boolean(info.genericOnly));
       node.classList.toggle('is-write-prose', Boolean(info.write));
     });
   }
@@ -895,7 +896,7 @@ export function mountMap(ui, initialState = ui.state) {
   }
   function renderControls() {
     for (const controls of $$(desktop?'.density7':'.zoom')) {
-      if(!controls.querySelector('[data-lj-map="reading-filter"]')) controls.insertAdjacentHTML(desktop?'beforeend':'afterbegin','<button type="button" data-lj-map="reading-filter" aria-pressed="false" aria-label="只看有稿" title="只看有稿：淡化无独立文稿且未收藏的普通点位">有稿</button>');
+      if(!controls.querySelector('[data-lj-map="reading-filter"]')) controls.insertAdjacentHTML(desktop?'beforeend':'afterbegin','<button type="button" data-lj-map="reading-filter" aria-pressed="false" aria-label="只看有稿" title="只看有稿：淡化无独立常驻正文与专属词条的点位（通用类型词条与单纯收藏不计入有稿）">有稿</button>');
     }
     $$(`[data-lj-map="reading-filter"]`).forEach(button=>button.setAttribute('aria-pressed',String(local.readingFilter===true)));
     const modeHelp = !board && ['metro','11','12','13','14'].includes(String(local.regionCode)) ? CAPITAL_MODE_HELP : MODE_HELP;

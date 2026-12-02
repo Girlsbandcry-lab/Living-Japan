@@ -80,7 +80,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
       node.type='button'; node.className='lj-board-marker'; node.title=node.ariaLabel=entity.name;
       Object.assign(node.style,{position:'absolute',transform:'translate(-50%,-50%)',height:active?'15px':'11px',width:active?'15px':'11px',padding:'0',minWidth:'0',border:'2px solid white',borderRadius:'50%',background:active?'#bb442b':'#23695b',boxShadow:'0 0 0 1px #304b4a',pointerEvents:picking?'none':'auto'});
       const favorite=favoriteMarks.has(entity.id), content=contentMarks.has(entity.id)||(entity.exclusiveEntries?.length && hasContent?.(entity));
-      node.style.opacity=readingFilter && !active && !favorite && !content ? '.24':'1';
+      node.style.opacity=readingFilter && !active && !content ? '.24':'1';
       node.innerHTML=placeMarkIcon(favorite,content);
       if(favorite||content)node.setAttribute('aria-label',entity.name+'，'+[favorite?'收藏':'',content?'有稿':''].filter(Boolean).join('，'));
       node.onclick = () => onSelect?.(entity); node.ondblclick = () => onAppend?.(entity);

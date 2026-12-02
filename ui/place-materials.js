@@ -1,3 +1,6 @@
+import {categoryBranchState} from './materials.js';
+import {ZERO_PROSE_PLACE_TYPE_IDS} from '../src/material-catalog.js';
+import {categoryPath,materialFragmentHasContent,resolveAutoPlaceTypeCategory,autoTypeReplaced} from '../src/material-library.js';
 import { esc } from './dom.js';
 import { drillButtonInnerHTML, renderDrillButton } from './drill-button.js';
 import { BUILTIN_MATERIAL_CATEGORIES, MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
@@ -74,7 +77,7 @@ export function summarizeCategoryContent(engine) {
   for (const frag of Object.values(library.fragments || {})) {
     const entry = stats.get(frag.categoryId) || { ownHasProse: false, subCount: 0, subWithProse: 0 };
     const pkg = byFrag.get(frag.id);
-    const hasText = Boolean(pkg && (pkg.hasBody || pkg.sharedBodyRef?.hasText || (typeof pkg.body === 'string' && pkg.body.trim().length > 0)));
+    const hasText = materialFragmentHasContent(frag, pkg, data);
     if (frag.ownBody) {
       if (hasText) entry.ownHasProse = true;
     } else {
@@ -82,17 +85,22 @@ export function summarizeCategoryContent(engine) {
       if (hasText) entry.subWithProse += 1;
     }
     stats.set(frag.categoryId, entry);
+    if (hasText) for (const category of categoryPath(library, frag.categoryId)) {
+      const ancestor = stats.get(category.id) || { ownHasProse: false, subCount: 0, subWithProse: 0 };
+      ancestor.hasSubtreeProse = true; stats.set(category.id, ancestor);
+    }
   }
   return stats;
 }
 
-export function materialPickerPage(model, state, bindings, pageSize = 48) {
+export function materialPickerPage(model, state, bindings, pageSize = 48, contentStats) {
   const tokens = normalizeSearchText(state.query).split(' ').filter(Boolean);
   const pending = new Set(state.pending || []);
   let rows;
   if (state.list === 'pending') rows = model.rows.filter(row => pending.has(row.id));
   else if (tokens.length) rows = model.rows.filter(row => tokens.every(token => row.search.includes(token)));
   else rows = model.rows.filter(row => row.group === state.group && (!state.layer || row.category.layer === state.layer) && row.parentId === state.parentId);
+  if (contentStats) rows = rows.filter(row => !ZERO_PROSE_PLACE_TYPE_IDS.has(row.id) || contentStats.get(row.id)?.hasSubtreeProse || bindings.some(binding => binding.categoryId === row.id));
   rows = [...rows.filter(row => row.group === 'ordinary'), ...rows.filter(row => row.group === 'types')];
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const page = Math.min(Math.max(0, state.page || 0), pageCount - 1);
@@ -213,11 +221,26 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
   // Flat single-row inline actions: [预览] [去词条 ↗] [暂停/启用] [×移除]
   function linkedMarkup(draft, locked, restoreControl) {
     const model = index(), contentStats = summarizeCategoryContent(ui.engine);
-    const pausedCount = draft.bindings.filter(row => row.enabled === false).length;
-    return `${climateRegionBar(draft, locked)}` +
-      `<div class="lj-material-toolbar"><div><strong>已添加的词条</strong><span class="lj-material-count">${draft.bindings.length} 条${pausedCount ? ` · ${pausedCount} 暂停` : ''}</span></div>${locked ? '' : button('add', '＋添加词条', 'class="primary" data-pm-focus="add"')}</div>` +
+    const entity = draftEntity(draft), typeId = draft.values?.typeId;
+    const candidate = typeId ? { ...entity, materialTypeId:typeId, classificationId:typeId, typeId, typePathIds:[typeId] } : entity;
+    const authored = ui.bridge.placeReadingIndex?.hasIndependentContent?.(entity) || Object.values(draft.bodies || {}).some(value => String(value || '').trim());
+    const autoId = !authored && resolveAutoPlaceTypeCategory(candidate, ui.engine.data);
+    const autoRow = model.byId.get(autoId);
+    const manual = draft.bindings.filter(binding => binding.categoryId !== autoId);
+    let autoSection = '';
+    if (autoRow) {
+      const paused = draft.bindings.some(binding => binding.categoryId === autoId && binding.enabled === false);
+      const replaced = autoTypeReplaced(autoId, manual, ui.engine.data.materialLibrary);
+      const gate = categoryBranchState(ui.engine.data.materialLibrary, autoRow.category, '', ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings));
+      const status = paused ? '默认 · 本处已停用' : replaced ? '已由手动类型替代' : gate.effective ? '按类型自动生效' : '词条页已暂停';
+      const attr = 'data-id="' + esc(autoId) + '"';
+      autoSection = `<section class="lj-material-auto-section"><strong>默认场所类型词条</strong><div class="lj-material-current"><div class="lj-material-title-row"><strong>${esc(autoRow.category.name)}</strong><span class="lj-material-status">${status}</span></div><div class="lj-material-actions">${button('preview','预览',attr)}${button('jump-material','去词条 ↗',attr)}${locked || replaced ? '' : button('toggle-auto',paused ? '恢复启用' : '本处停用',attr)}</div></div></section>`;
+    }
+    const pausedCount = manual.filter(row => row.enabled === false).length;
+    return `${climateRegionBar(draft, locked)}${autoSection}` +
+      `<div class="lj-material-toolbar"><div><strong>已添加的词条</strong><span class="lj-material-count">${manual.length} 条${pausedCount ? ` · ${pausedCount} 暂停` : ''}</span></div>${locked ? '' : button('add', '＋添加词条', 'class="primary" data-pm-focus="add"')}</div>` +
       `<div class="lj-material-explanation"><p class="lj-place-note">暂停后，这个地点会暂时停用该词条。</p>${restoreControl}</div>` +
-      `${draft.bindings.length ? `<div class="lj-material-list">${draft.bindings.map(binding => {
+      `${manual.length ? `<div class="lj-material-list">${manual.map(binding => {
         const row = model.byId.get(binding.categoryId), id = esc(binding.categoryId), paused = binding.enabled === false;
         const cBadges = materialContentLabels(contentStats.get(binding.categoryId));
         return `<div class="lj-material-linked${paused ? ' is-paused' : ''}"><div class="lj-material-linked-main"><div class="lj-material-identity"><div class="lj-material-title-row"><i class="lj-material-dot${paused ? ' is-paused' : ''}"></i><strong>${esc(row?.category.name || '已移除的词条')}</strong>${cBadges}<span class="lj-material-status${paused ? ' is-paused' : ''}">${paused ? '本地点暂停' : '启用中'}</span></div>${path(row)}</div><div class="lj-material-actions">${row ? button('preview', '预览', `data-id="${id}" data-pm-focus="view:${id}" title="在当前面板内预览正文"`) + button('jump-material', '去词条 <span aria-hidden="true">↗</span>', `data-id="${id}" class="lj-cross-jump-btn" title="跳转到「词条」页定位此分类（当前地点草稿自动保留）"`) : ''}${locked ? '' : button('toggle', paused ? '启用' : '暂停', `data-id="${id}" title="${paused ? '恢复在本地点使用' : '仅在本地点暂停'}"`) + button('remove', '×移除', `data-id="${id}" class="is-danger" title="从这个地点移除词条"`)}</div></div></div>`;
@@ -235,7 +258,7 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
     const s = state(), model = index(), contentStats = summarizeCategoryContent(ui.engine);
     const search = Boolean(s.query.trim()), root = s.list === 'browse' && !search && !s.layer && s.group === 'ordinary' && !s.parentId;
     if (root) return materialPickerHome(button, typeHint, true);
-    const result = materialPickerPage(model, s, draft.bindings); s.page = result.page;
+    const result = materialPickerPage(model, s, draft.bindings, 48, contentStats); s.page = result.page;
     const parent = model.byId.get(s.parentId), location = parent?.pathText || (s.group === 'types' ? materialTypeLabel : MATERIAL_LAYER_LABELS[s.layer]);
     let lastGroup = null;
     const rows = result.rows.map(row => {
@@ -303,10 +326,17 @@ export function createPlaceMaterialsPanel(ui, { render, getHost, changed }) {
   async function action(n) {
     const d = current(), s = state(), cmd = n.dataset.pmAction, id = n.dataset.id, locked = !d.snapshot.permissions.structure;
     capture(getHost());
-    if (['add', 'complete', 'toggle', 'remove'].includes(cmd) && locked) return;
+    if (['add', 'complete', 'toggle', 'toggle-auto', 'remove'].includes(cmd) && locked) return;
     if (cmd === 'add') Object.assign(s, { view: 'choose', pending: [], query: '', list: 'browse', group: 'ordinary', layer: '', parentId: null, page: 0, preview: null });
     if (cmd === 'cancel-choice') { s.pending = []; s.view = 'linked'; s.preview = null; }
     if (cmd === 'complete') { commitPendingMaterials(d); changed(); }
+    if (cmd === 'toggle-auto') {
+      const previous = d.bindings.find(row => row.categoryId === id);
+      if (previous?.enabled === false) d.bindings = d.bindings.filter(row => row !== previous);
+      else if (previous) previous.enabled = false;
+      else d.bindings.push({categoryId:id, enabled:false, autoTypeOverride:true});
+      changed();
+    }
     if (cmd === 'toggle') { const binding = d.bindings.find(row => row.categoryId === id); if (binding) binding.enabled = binding.enabled === false; changed(); }
     if (cmd === 'remove') { d.bindings = d.bindings.filter(row => row.categoryId !== id); changed(); }
     if (cmd === 'layer') Object.assign(s, { group: 'ordinary', layer: n.dataset.layer, parentId: null, page: 0, list: 'browse', query: '' });

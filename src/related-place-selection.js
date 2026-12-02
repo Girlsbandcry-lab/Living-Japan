@@ -2,7 +2,7 @@
 const distance = row => Number.isFinite(row.distanceMeters) ? row.distanceMeters : Infinity;
 const explicit = row => row.relationKind !== 'nearby';
 const described = row => Boolean(row.hasSummary || String(row.summary || '').trim());
-const detailed = row => Boolean(row.packageIds?.length || row.bodyStatus === 'builtin');
+const detailed = row => row.bodyStatus === 'builtin' || row.bodyStatus === 'custom';
 const publicTypes = /公园|庭园|博物馆|美术馆|图书馆|剧场|剧院|电影院|神社|寺院|景点|文化|体育|商场|百货|市场|大学|车站/;
 const publicSubtypes = new Set(['park', 'garden', 'museum', 'gallery', 'library', 'theatre', 'cinema', 'shrine', 'temple', 'attraction', 'viewpoint', 'arts_centre', 'community_centre', 'stadium', 'sports_centre', 'mall', 'department_store', 'marketplace', 'university', 'train_station', 'light_rail_and_subway_station']);
 const routineSubtypes = new Set(['convenience', 'parking', 'atm', 'vending_machine', 'fast_food']);

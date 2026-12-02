@@ -1,4 +1,4 @@
-import {materialPackageId} from './material-library.js';
+import {materialPackageId,resolveAutoPlaceTypeCategory,autoTypeReplaced} from './material-library.js';
 import {mergePlaceExclusiveEntriesForPlace} from './place-exclusive-entries.js';
 import {canonicalPlaceContext,placeIdentityIds} from './place-identities.js';
 
@@ -68,8 +68,9 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
     const canonical=linked.length && (e?.canonicalPlace || canonicalPlaceContext(e,data));
     if(canonical)for(const link of linked)if(link.enabled===false)categories.delete(link.categoryId);
     if(!hasIndependentContent(e)){
-      const auto=[e?.materialTypeId,e?.typeId,...[...(e?.typePathIds || [])].reverse()].find(id=>id && !String(id).startsWith('layer:') && byCategory.has(id) && library.categories?.[id]?.nodeRole !== 'material_tag');
-      if(auto && !linked.some(b=>b.categoryId===auto && b.enabled===false))categories.add(auto);
+      const auto=resolveAutoPlaceTypeCategory(e,data,id=>byCategory.has(id));
+      if(auto && linked.some(b=>b.categoryId===auto && b.enabled===false))categories.delete(auto);
+      else if(auto && !autoTypeReplaced(auto,linked,library))categories.add(auto);
     }
     const fragments=[...new Map([...categories].flatMap(id=>byCategory.get(id)||[]).map(f=>[f.id,f])).values()];
     const count=Math.max(0,...ids.map(id=>chars.get(id)||0));
@@ -95,6 +96,6 @@ export function readingAction(stats,author){
   const {hasProse,chars,indepCount:i,genCount:g}=stats;
   if(hasProse)return {text:'查看正文'+(chars?' '+chars+'字':'')+(i||g?' · 词条 '+i+'/'+g:''),disabled:false};
   if(i)return {text:'查看独立词条 ('+i+')'+(g?' · 通用 '+g:''),disabled:false};
-  if(g)return {text:'查看通用词条 ('+g+')',disabled:false};
+  if(g)return {text:'查看通用词条 ('+g+')',disabled:false,genericOnly:true};
   return {text:author?'＋撰写正文':'无可读正文',disabled:!author,empty:true,write:author};
 }

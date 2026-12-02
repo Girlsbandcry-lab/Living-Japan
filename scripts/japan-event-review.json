@@ -32,7 +32,7 @@
       "明治神宫",
       "明治神宫会馆"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -62,7 +62,7 @@
       "伏见稻荷大社",
       "伏见稻荷"
     ],
-    "lead": 4,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -104,7 +104,7 @@
       "今宫戎站",
       "大阪大国町站"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -201,7 +201,7 @@
       "京都神乐冈",
       "京都吉田神社大元宫"
     ],
-    "lead": 4,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -321,7 +321,7 @@
       "鹤冈八幡宫",
       "镰仓鹤冈八幡宫"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -358,7 +358,7 @@
       "钻茅轮"
     ],
     "places": [],
-    "lead": 5
+    "lead": 3
   },
   {
     "name": "夏祭",
@@ -586,7 +586,7 @@
       "成田山新胜寺",
       "成田山表参道"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -616,7 +616,7 @@
     "places": [
       "成田山新胜寺"
     ],
-    "lead": 5,
+    "lead": 3,
     "timingNote": "成田山节分会在节分前后举行，具体日期以故事当年的会期为准。",
     "venueScopes": [
       {
@@ -782,7 +782,7 @@
     "places": [
       "高野山奥之院"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -813,7 +813,7 @@
       "恐山",
       "恐山赛之河原"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1459,7 +1459,7 @@
       "秩父市",
       "秩父"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1643,7 +1643,7 @@
       "札幌中岛公园",
       "札幌市中岛公园"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1677,7 +1677,7 @@
       "横手城",
       "横手蛇之崎桥"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1754,7 +1754,7 @@
       "八户市",
       "八户"
     ],
-    "lead": 10,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1793,7 +1793,7 @@
       "盛冈市",
       "盛冈"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1828,7 +1828,7 @@
       "弘前市",
       "弘前"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1860,7 +1860,7 @@
       "青森港",
       "青森市"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1890,7 +1890,7 @@
       "秋田千秋公园",
       "秋田市竿灯大通"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1924,7 +1924,7 @@
       "山形市七日町",
       "山形市"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -1960,7 +1960,7 @@
       "仙台市",
       "仙台"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2051,7 +2051,7 @@
       "飞驒高山日枝神社",
       "高山神明町通"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2082,7 +2082,7 @@
       "樱山八幡宫",
       "飞驒高山樱山八幡宫"
     ],
-    "lead": 21,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2111,7 +2111,7 @@
       "郡上市八幡町",
       "郡上八幡"
     ],
-    "lead": 7,
+    "lead": 3,
     "calendarFix": {
       "start": {
         "month": 8,
@@ -2152,7 +2152,7 @@
       "富山市八尾町",
       "越中八尾旧町"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2182,7 +2182,7 @@
     "places": [
       "伊杂宫"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2254,7 +2254,7 @@
       "东大寺二月堂",
       "东大寺"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2285,7 +2285,7 @@
       "春日大社若宫",
       "奈良大宿所"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2319,7 +2319,7 @@
       "上贺茂神社",
       "糺之森"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2382,7 +2382,7 @@
       "四条乌丸",
       "京都四条乌丸"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2429,7 +2429,7 @@
       "京都出町桥",
       "银阁寺"
     ],
-    "lead": 4,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2490,7 +2490,7 @@
       "京都御所",
       "堺町御门"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2537,7 +2537,7 @@
       "鞍马寺",
       "鞍马山"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2573,7 +2573,7 @@
       "住吉大社",
       "住吉大社御田"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2606,7 +2606,7 @@
       "天神桥筋商店街",
       "天神桥北诘码头"
     ],
-    "lead": 10,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2745,7 +2745,7 @@
       "姬路市白滨町",
       "姬路御旅山"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2780,7 +2780,7 @@
       "飞泷神社",
       "那智大门坂"
     ],
-    "lead": 13,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2816,7 +2816,7 @@
       "冈山西大寺",
       "冈山西大寺五福通"
     ],
-    "lead": 11,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2944,7 +2944,7 @@
       "播磨屋桥",
       "高知市"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -2980,7 +2980,7 @@
       "南内町演舞场",
       "德岛市"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -3014,7 +3014,7 @@
       "新居滨市",
       "新居滨"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -3055,7 +3055,7 @@
       "博多川",
       "博多区"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -3102,7 +3102,7 @@
       "福冈栉田神社",
       "筥崎宫"
     ],
-    "lead": 14,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -3146,7 +3146,7 @@
       "长崎市中心街区",
       "长崎市"
     ],
-    "lead": 10,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -3179,7 +3179,7 @@
       "长崎中央公园",
       "长崎市"
     ],
-    "lead": 21,
+    "lead": 3,
     "regionFix": "kyushu-n",
     "venueScopes": [
       {
@@ -3216,7 +3216,7 @@
       "唐津市旧城下町",
       "唐津市"
     ],
-    "lead": 21,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -3292,7 +3292,7 @@
       "正月三が日"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "书初",
@@ -3316,7 +3316,7 @@
       "人日七草"
     ],
     "places": [],
-    "lead": 2
+    "lead": 0
   },
   {
     "name": "镜开",
@@ -3394,7 +3394,7 @@
       "ひな祭り"
     ],
     "places": [],
-    "lead": 14
+    "lead": 5
   },
   {
     "name": "春彼岸",
@@ -3487,7 +3487,7 @@
       "端午鲤鱼旗"
     ],
     "places": [],
-    "lead": 14
+    "lead": 5
   },
   {
     "name": "钱汤菖蒲汤",
@@ -3507,7 +3507,7 @@
       "短册许愿"
     ],
     "places": [],
-    "lead": 5
+    "lead": 3
   },
   {
     "name": "中元",
@@ -3598,7 +3598,7 @@
       "菊之节句"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "秋彼岸",
@@ -3651,7 +3651,10 @@
     ],
     "places": [],
     "lead": 0,
-    "timingNote": "冬至随当年节气确定，通常是12月21日或22日。"
+    "timingNote": "1949年至2050年依据国立天文台日本标准时历表。未给年份或超出收录年份时，按原资料的12月21至22日范围参考。",
+    "calendarFix": {
+      "japanSolarTerm": true
+    }
   },
   {
     "name": "钱汤柚子汤",
@@ -3672,7 +3675,7 @@
       "元旦"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "成人式",
@@ -3683,7 +3686,7 @@
       "成人之日"
     ],
     "places": [],
-    "lead": 21
+    "lead": 3
   },
   {
     "name": "北九州华装成人式",
@@ -3736,7 +3739,7 @@
       "建国纪念日"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "天皇诞生日（平成版）",
@@ -3758,7 +3761,7 @@
       "天皇诞生日（令和版）"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "春分之日",
@@ -3769,7 +3772,10 @@
     ],
     "places": [],
     "lead": 0,
-    "timingNote": "春分之日的公历日期随年份确定。"
+    "timingNote": "1949年至2050年依据国立天文台日本标准时历表。未给年份或超出收录年份时，按原资料的3月20至21日范围参考。",
+    "calendarFix": {
+      "japanSolarTerm": true
+    }
   },
   {
     "name": "昭和之日",
@@ -3778,7 +3784,7 @@
       "昭和之日"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "黄金周",
@@ -3798,7 +3804,7 @@
       "宪法纪念日"
     ],
     "places": [],
-    "lead": 1
+    "lead": 0
   },
   {
     "name": "绿之日",
@@ -3808,7 +3814,7 @@
       "みどりの日"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "儿童之日",
@@ -3818,7 +3824,7 @@
       "こどもの日"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "海之日",
@@ -3827,7 +3833,7 @@
       "海之日"
     ],
     "places": [],
-    "lead": 4
+    "lead": 0
   },
   {
     "name": "山之日",
@@ -3836,7 +3842,7 @@
       "山之日"
     ],
     "places": [],
-    "lead": 4
+    "lead": 0
   },
   {
     "name": "敬老日",
@@ -3846,7 +3852,7 @@
       "敬老之日"
     ],
     "places": [],
-    "lead": 5
+    "lead": 0
   },
   {
     "name": "秋分之日",
@@ -3857,7 +3863,10 @@
     ],
     "places": [],
     "lead": 0,
-    "timingNote": "秋分之日的公历日期随年份确定。"
+    "timingNote": "1949年至2050年依据国立天文台日本标准时历表。未给年份或超出收录年份时，按原资料的9月22至23日范围参考。",
+    "calendarFix": {
+      "japanSolarTerm": true
+    }
   },
   {
     "name": "体育之日",
@@ -3868,7 +3877,7 @@
       "スポーツの日"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "文化之日",
@@ -3877,7 +3886,7 @@
       "文化之日"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "勤劳感谢日",
@@ -3886,7 +3895,7 @@
       "勤劳感谢日"
     ],
     "places": [],
-    "lead": 3
+    "lead": 0
   },
   {
     "name": "初卖",
@@ -3955,7 +3964,7 @@
       "SHIBUYA109",
       "涩谷109"
     ],
-    "lead": 4,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -3993,7 +4002,7 @@
       "义理巧克力"
     ],
     "places": [],
-    "lead": 7
+    "lead": 5
   },
   {
     "name": "百货情人节巧克力博览会",
@@ -4054,7 +4063,7 @@
       "ホワイトデー"
     ],
     "places": [],
-    "lead": 7
+    "lead": 3
   },
   {
     "name": "学童书包选购商战",
@@ -4076,7 +4085,7 @@
       "エイプリルフール"
     ],
     "places": [],
-    "lead": 1
+    "lead": 0
   },
   {
     "name": "母亲节",
@@ -4086,7 +4095,7 @@
       "母の日"
     ],
     "places": [],
-    "lead": 5
+    "lead": 3
   },
   {
     "name": "父亲节",
@@ -4096,7 +4105,7 @@
       "父の日"
     ],
     "places": [],
-    "lead": 5
+    "lead": 3
   },
   {
     "name": "夏季大减价",
@@ -4117,7 +4126,7 @@
       "ハロウィン"
     ],
     "places": [],
-    "lead": 7
+    "lead": 5
   },
   {
     "name": "涩谷万圣节街区聚集潮",
@@ -4233,7 +4242,7 @@
       "クリスマスイブ"
     ],
     "places": [],
-    "lead": 7
+    "lead": 0
   },
   {
     "name": "平安夜情侣景观餐厅约会",
@@ -4244,7 +4253,7 @@
       "平安夜情侣景观餐厅约会"
     ],
     "places": [],
-    "lead": 14
+    "lead": 3
   },
   {
     "name": "圣诞节",
@@ -4254,7 +4263,7 @@
       "クリスマス"
     ],
     "places": [],
-    "lead": 7
+    "lead": 5
   },
   {
     "name": "草莓奶油蛋糕之日",
@@ -4318,7 +4327,7 @@
       "にゃんにゃんの日"
     ],
     "places": [],
-    "lead": 5
+    "lead": 3
   },
   {
     "name": "富士山之日",
@@ -4578,7 +4587,7 @@
       "好夫妻之日青年入籍潮"
     ],
     "places": [],
-    "lead": 7
+    "lead": 3
   },
   {
     "name": "好风吕之日",
@@ -5808,7 +5817,7 @@
       "隅田川",
       "墨田区向岛"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -5851,7 +5860,7 @@
       "长冈长生桥",
       "长冈市"
     ],
-    "lead": 14,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -5884,7 +5893,7 @@
       "诹访湖",
       "诹访湖畔公园"
     ],
-    "lead": 14,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -5916,7 +5925,7 @@
       "大曲雄物川河滩",
       "秋田大仙市"
     ],
-    "lead": 14,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -6526,7 +6535,7 @@
       "先斗町",
       "禊川"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -6581,7 +6590,7 @@
       "贵船神社",
       "贵船口站"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -6639,7 +6648,7 @@
       "长良川",
       "岐阜金华山"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -6672,7 +6681,7 @@
       "片濑西滨",
       "片濑海岸"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -7034,7 +7043,8 @@
             "浅贝川"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -7093,7 +7103,8 @@
             "幕张海滨公园"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -7136,7 +7147,8 @@
             "万博纪念公园"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -7195,7 +7207,8 @@
             "常陆海滨公园"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -7240,7 +7253,8 @@
             "幕张展览馆"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -7308,7 +7322,8 @@
             "仙台西公园"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -7335,7 +7350,7 @@
       "东京国际论坛",
       "東京国際フォーラム"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -7621,7 +7636,8 @@
             "涩谷道玄坂"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -7692,7 +7708,8 @@
             "幕張メッセ"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FZUEUAI8S": {
@@ -7758,7 +7775,8 @@
             "さいたま新都心"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -7797,7 +7815,8 @@
             "涩谷区代代木竞技场周边"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -7835,7 +7854,7 @@
       "祇园甲部歌舞练场",
       "祇園甲部歌舞練場"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -8822,7 +8841,8 @@
             "江東区有明"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -9005,7 +9025,7 @@
       "佐贺县有田町",
       "有田町皿山通"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -9077,7 +9097,7 @@
       "京都五条坂",
       "京都东山区五条坂"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -9209,7 +9229,8 @@
             "大田区平和島"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FSC7E6RWW": {
@@ -9351,7 +9372,8 @@
             "幕張メッセ"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -9455,7 +9477,8 @@
             "横滨港未来"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -10711,7 +10734,8 @@
             "調布京王閣"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -10726,7 +10750,7 @@
       "世田谷代官屋敷",
       "ボロ市通り"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -11137,7 +11161,7 @@
       "下鴨神社糺の森",
       "下鸭神社"
     ],
-    "lead": 5,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -11258,7 +11282,8 @@
             "大田区平和岛"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -11298,7 +11323,8 @@
             "南港ATCホール"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -11350,7 +11376,8 @@
             "新宿第一生命大厦会场"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -11452,7 +11479,7 @@
     "places": [
       "入谷鬼子母神"
     ],
-    "lead": 4,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -11491,7 +11518,7 @@
       "浅草寺",
       "浅草寺本堂"
     ],
-    "lead": 4,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -11540,7 +11567,7 @@
       "浅草寺",
       "浅草寺宝藏门"
     ],
-    "lead": 4,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -11582,7 +11609,7 @@
       "药研堀不动院",
       "薬研堀不動院"
     ],
-    "lead": 4,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -11622,7 +11649,7 @@
       "读卖新闻社大楼",
       "箱根芦之湖"
     ],
-    "lead": 7,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -11701,7 +11728,8 @@
             "新宿区西新宿都厅前"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -11745,7 +11773,8 @@
             "大阪府厅"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -11824,7 +11853,8 @@
             "しまなみ海道"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FIHFJXEQ5": {
@@ -11984,7 +12014,8 @@
             "東京競馬場"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FZYE1OZJF": {
@@ -12032,7 +12063,8 @@
             "中山競馬場"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "F9OQEXWAP": {
@@ -12114,7 +12146,8 @@
             "鈴鹿サーキット"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FG3DH7I5G": {
@@ -12177,7 +12210,7 @@
       "日本武道馆",
       "日本武道館"
     ],
-    "lead": 4,
+    "lead": 3,
     "venueScopes": [
       {
         "area": [
@@ -12248,7 +12281,8 @@
             "京都三十三間堂"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FXQ2K8U44": {
@@ -12314,7 +12348,8 @@
             "近江神宮"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FDLARU5QW": {
@@ -12667,7 +12702,8 @@
             "伊東市民体育センター"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -13712,7 +13748,8 @@
             "横滨太平洋会展中心国立大会堂"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -13787,7 +13824,8 @@
             "NHKホール"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -13843,7 +13881,8 @@
             "名古屋国际会议场世纪厅"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -13896,7 +13935,8 @@
             "四国中央市伊予三岛"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FKRO8SZRO": {
@@ -14036,7 +14076,8 @@
             "阪神甲子園球場"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -14076,7 +14117,8 @@
             "阪神甲子園球場"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -14098,7 +14140,7 @@
         "武藏野之森综合体育广场"
       ],
       "leadDays": 0,
-      "note": "回货涵盖一月上旬的新年赛制与旧有三月下旬的春假赛制。按故事年份选档，东京具体馆也以该届安排为准。",
+      "note": "按现代一月上旬的新年赛制参考。旧制在三月下旬，具体会场以该届安排为准。",
       "venueScopes": [
         {
           "area": [
@@ -14127,7 +14169,8 @@
             "武藏野之森综合体育广场"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -14227,7 +14270,8 @@
             "浦和驹场体育场"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -14267,7 +14311,8 @@
             "东花园站"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -14357,7 +14402,8 @@
             "京都市立室町小学"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FR2U58SFQ": {
@@ -14401,7 +14447,8 @@
             "千駄ヶ谷駅"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -16609,7 +16656,7 @@
       "广岛和平纪念公园",
       "广岛和平大通"
     ],
-    "lead": 4,
+    "lead": 3,
     "calendarFix": {
       "additionalDates": []
     },
@@ -16816,7 +16863,8 @@
             "彦根城下町"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -17484,7 +17532,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -17529,7 +17578,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -17586,7 +17636,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FJU1OONTG": {
@@ -17660,7 +17711,8 @@
             "インテックス大阪"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -17718,7 +17770,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "F1NMZZP7P": {
@@ -17772,7 +17825,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FFJ1ELW24": {
@@ -17836,7 +17890,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -17883,7 +17938,8 @@
             "幕張メッセ"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -17928,7 +17984,8 @@
             "幕張メッセ"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -17986,7 +18043,8 @@
             "幕張メッセ"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FG1H7XTQ3": {
@@ -18058,7 +18116,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "F33Q0QLDP": {
@@ -18148,7 +18207,8 @@
             "幕張メッセ"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FGUDSXYUH": {
@@ -18201,7 +18261,8 @@
             "幕張メッセ"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FEBGE9H61": {
@@ -18254,7 +18315,8 @@
             "田宫公司总部"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -18305,7 +18367,8 @@
             "幕張メッセ"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -18361,7 +18424,8 @@
             "みやこめっせ"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FY1F9QOS7": {
@@ -18426,7 +18490,8 @@
             "青海临时停车场"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FO7VT4OAA": {
@@ -18596,7 +18661,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FE8VKRCD0": {
@@ -18650,7 +18716,8 @@
             "インテックス大阪"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FOFEB306H": {
@@ -18813,7 +18880,8 @@
             "名古屋荣街区"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FIARQD4V8": {
@@ -18885,7 +18953,8 @@
             "サンシャイン60通り"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     },
     "onsite": {
       "FNK3C3T2F": {
@@ -19373,7 +19442,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   },
   {
@@ -19507,7 +19577,8 @@
             "東京ビッグサイト"
           ]
         }
-      ]
+      ],
+      "floatingSession": true
     }
   }
 ]

@@ -6,7 +6,7 @@ import { placeReferenceType } from '../src/place-metadata.js';
 
 test('the adjacent area guide opens the real settings card without toggling the preference', async () => {
   const ui = { layout: 'desktop', state: {}, bridge: {} };
-  const step = guideStepsFor(ui, 'places').find(step => step.title === '顺带介绍相邻大片区');
+  const step = guideStepsFor(ui, 'places').find(step => step.target === '[data-place-expansion="grandparentPeersEnabled"]');
   assert.equal(step.tab, 'favorites');
   const html = placeExpansionCard({ placeExpansion: {} }, (_, fields) => fields, false);
   assert.ok(html.includes(step.target.slice(1, -1)));

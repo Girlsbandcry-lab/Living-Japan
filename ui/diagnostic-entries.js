@@ -9,12 +9,14 @@ const listById = (rows = []) => new Map(rows.map(row => {
 function firstClosedSwitch(row, snapshot) {
   const {kind, layer, rawBlocker, path, placeId, id} = row;
   const place = kind === 'place' || kind === 'exclusive';
+  if (snapshot.layers?.[layer] === false || rawBlocker === 'layer_off') return 'layer_off';
+  const channelGroup = 'LJ_MATERIAL_LAYER_' + layer;
+  if (place && snapshot.groups?.[channelGroup] === false) return 'control_group_off:' + channelGroup;
   if (place && (snapshot.namedPlaceBodiesEnabled === false || rawBlocker === 'named_places_off')) return 'named_places_off';
-  if (!place && (snapshot.layers?.[layer] === false || rawBlocker === 'layer_off')) return 'layer_off';
   const group = path.find(key => snapshot.groups?.[key] === false);
   if (group) return 'control_group_off:' + group;
   if (rawBlocker?.startsWith('control_group_off:')) return rawBlocker;
-  if ((place && snapshot.placeSwitches?.[placeId] === false) || snapshot.packages?.[id] === false) return 'package_off';
+  if ((kind === 'place' && snapshot.placeSwitches?.[placeId] === false) || snapshot.packages?.[id] === false) return 'package_off';
   return rawBlocker;
 }
 
@@ -166,7 +168,7 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
   for (const [status, places] of [['closed',d.blockedPlaces || []],['injected',d.emittedPlaces || []]]) {
     for (const point of places) {
       const placeId = point.placeId, match = direct.get(placeId) || {};
-      emit({id:'place:'+placeId,name:point.displayName || placeName(placeId) || placeId,kind:'place',status,placeId,
+      emit({id:'place:'+placeId,name:point.displayName || placeName(placeId) || placeId,kind:'place',status,placeId,layer:point.layer,
         path:point.controlGroupIds || [],rawBlocker:point.blocker || ''}, {...point,...match},match);
     }
   }

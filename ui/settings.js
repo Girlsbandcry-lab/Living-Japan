@@ -303,7 +303,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     return `<div class="lj-map-point-tabs" aria-label="地点大类">${scopes.map(item => `<button type="button" data-cat-card="${prefix}" data-map-point-select-scope="${item.id}" aria-pressed="${item.id === scope.id}">${esc(item.label)}</button>`).join('')}</div>` +
       `<div class="lj-map-point-browser${query ? ' searching' : ''}"><nav class="lj-map-point-groups" aria-label="分类组" data-cat-scroll="${prefix}:groups"><span>选择分类</span>${scope.groups.map(item => `<button type="button" data-cat-card="${prefix}" data-map-point-select-group="${item.id}" aria-pressed="${item.id === current.id}"><span>${esc(item.label)}</span><small>${groupCount(item)}</small></button>`).join('')}</nav>` +
       `<div class="lj-map-point-content"><div class="lj-map-point-select"><label>分类组</label><select data-cat-card="${prefix}" data-map-point-group-select>${scope.groups.map(item => `<option value="${item.id}"${item.id === current.id ? ' selected' : ''}>${esc(item.label)}　${groupCount(item)}</option>`).join('')}</select></div>` +
-      `<div class="lj-map-point-heading"><div><strong>${esc(query ? `“${state.query.trim()}”的匹配结果` : current.label)}</strong><small>${query ? `共 ${items.length} 类` : isQuota ? `${current.categoryIds.length} 类 · 0＝不附带同级介绍` : `已显示 ${count(current)} / ${current.categoryIds.length} 类`}</small></div>${isQuota ? (query ? '' : quotaGroupControls(current,quotas,esc)) : query ? '' : `<div class="lj-map-point-actions">${mapPointButton('本组显示', `data-map-point-toggle-group="${current.id}" data-map-point-value="show"`)}${mapPointButton('本组隐藏', `data-map-point-toggle-group="${current.id}" data-map-point-value="hide"`)}</div>`}</div>` +
+      `<div class="lj-map-point-heading"><div><strong>${esc(query ? `“${state.query.trim()}”的匹配结果` : current.label)}</strong><small>${query ? `共 ${items.length} 类` : isQuota ? `${current.categoryIds.length} 类 · 0＝不附带该类对象` : `已显示 ${count(current)} / ${current.categoryIds.length} 类`}</small></div>${isQuota ? (query ? '' : quotaGroupControls(current,quotas,esc)) : query ? '' : `<div class="lj-map-point-actions">${mapPointButton('本组显示', `data-map-point-toggle-group="${current.id}" data-map-point-value="show"`)}${mapPointButton('本组隐藏', `data-map-point-toggle-group="${current.id}" data-map-point-value="hide"`)}</div>`}</div>` +
       `<div class="lj-map-point-results" data-cat-scroll="${prefix}:categories" tabindex="0"><div class="lj-map-point-grid">${items.length ? items.map(item => `<div class="lj-map-point-row"><span>${esc(item.label)}${isQuota && metroParentIds.has(item.id) ? '<small>仅管未归入子类的地点</small>' : ''}${query ? `<small>${esc(item.path)}</small>` : ''}</span>${isQuota ? quotaControl(item) : `<button type="button" class="${switchClass(visibility[item.id])}" data-map-point-category="${item.id}" aria-label="在地图显示${esc(item.label)}" aria-pressed="${visibility[item.id]}"></button>`}</div>`).join('') : '<p class="lj-map-point-empty">没有找到相应分类，换个关键词试试。</p>'}</div></div></div></div>`;
   }
 
@@ -323,7 +323,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const peerMode = config.peerSelectionMode;
     const scene = peerScenes.find(([id])=>id===config.peerQuotaScene)?.[1] || config.peerQuotaProfiles.find(p=>p.id===config.peerQuotaScene)?.name;
     return `<details class="lj-settings-fold-card lj-quota-group" data-settings-card="quotas" ${cardOpen.quotas ? 'open' : ''}>` +
-      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>附近店铺分类名额</strong><small>选择写作场景，调整各类附近店铺出现的数量</small></span><span class="lj-fold-badge">${esc(scene)} · ${peerMode === 'redraw' ? '每轮重抽' : '固定名单'}</span></summary>` +
+      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>附近与同级分类名额</strong><small>选择写作场景，调整各类附近地点出现的数量</small></span><span class="lj-fold-badge">${esc(scene)} · ${peerMode === 'redraw' ? '每轮重抽' : '固定名单'}</span></summary>` +
       `<div class="lj-map-point-settings lj-peer-quota-mode" data-cat-panel="quotas">` + quotaSceneControls(config,esc) +
       `<div class="lj-map-point-search"><label class="lj-quota-mode-inline">抽取方式<select data-settings-common="peerSelectionMode"><option value="fixed" ${peerMode !== 'redraw' ? 'selected' : ''}>固定名单</option><option value="redraw" ${peerMode === 'redraw' ? 'selected' : ''}>每轮重新抽</option></select></label><input type="search" data-cat-card="quotas" data-quota-card-search value="${esc(quotaCard.query)}" placeholder="搜索要调整名额的地点分类" autocomplete="off">${mapPointButton('清空', `data-cat-card="quotas" data-map-point-clear-search${quotaCard.query ? '' : ' hidden'}`)}</div>` +
       `<div data-cat-browser="quotas">${renderCategoryBrowser('quotas', visibility)}</div>` +
@@ -644,7 +644,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     return saving(async () => {
       const written = [], failed = [];
       if (needReading || needQuota) {
-        const labels = [needReading && '读取设置', needQuota && '同级介绍数量'].filter(Boolean);
+        const labels = [needReading && '读取设置', needQuota && '附近与同级分类名额'].filter(Boolean);
         let nextSettings = { ...store.read().livingJapanSettings };
         if (needReading) nextSettings = { ...nextSettings, ...clone(reading) };
         if (needQuota) nextSettings.peerPlaceQuotas = quotaDifferences(settings(),quotaPatch);
@@ -692,7 +692,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       const current = settings();
       await session.runtime.saveSettings({ ...current, peerPlaceQuotas: quotaDifferences(current,{[id]:value}) });
       if (quotaDrafts.get(id) === raw) quotaDrafts.delete(id);
-    }, '同级介绍数量已保存');
+    }, '附近与同级分类名额已保存');
   }
 
   async function requestLeave() {
@@ -813,8 +813,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       const value = input.type === 'checkbox' ? input.checked : counts ? counts[key] : input.value;
       await saving(async ()=>{
         const current=settings();
-        if(key==='expandPeerLivingAreas') current.expandPeerLivingAreas=value;
-        else if(key==='includeAdultPlaces') current.adultPlacesMode=value ? (current.adultPlacesMode==='hidden'?'preset':current.adultPlacesMode) : 'hidden';
+        if(key==='includeAdultPlaces') current.adultPlacesMode=value ? (current.adultPlacesMode==='hidden'?'preset':current.adultPlacesMode) : 'hidden';
         else current.placeExpansion=counts || {...current.placeExpansion,[key]:value};
         await session.runtime.saveSettings(current);
       },'地点设置已即时生效');

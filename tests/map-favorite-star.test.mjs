@@ -224,6 +224,18 @@ try {
   assert.ok(commands.some(c=>c.action==='fill'&&c.color===capitalMapPalette('night').searchPinActive&&c.path[0].radius===12));
   renderer.setHoveredSearchEntity(crowded[9].id);assert.equal(frames.size,0,'同一行悬停不触发重复绘图');
   renderer.setSearchResults([], 'new-page');assert.equal(renderer.getVisibleSearchCount(),0);
+  const eatery = {id:'0541O', name:'新桥亭', kind:'venue', mapRole:'ordinary', coordinates:{x:600,y:450}, regionCode:'13'};
+  catalog.viewport = async () => ({entities:[eatery], anchors:[]});
+  renderer.setRoute(null,null);renderer.syncSelection(null);
+  renderer.setPlaceMarks({favoriteIds:[eatery.id],bodyIds:[]});renderer.setReadingFilter(true);
+  const dimmedStar = commands => commands.some(mark => mark.action==='fill' && mark.color===capitalMapPalette('night').favoriteFill && Math.abs(mark.alpha-.24)<1e-6);
+  await renderer.setView({...view,mode:'ultra',scale:7});
+  assert.equal(dimmedStar(paint()),false,'普通餐饮收藏不会越级进入 Band 4');
+  await renderer.setView({...view,mode:'ultra',scale:20});
+  assert.ok(dimmedStar(paint()),'Band 5 微点实绘24%淡星，收藏身份始终可见');
+  await renderer.setView({...view,mode:'ultra',scale:85});
+  assert.ok(dimmedStar(paint()),'近景有稿筛选继续以24%实绘无稿收藏星');
+  renderer.setReadingFilter(false);
   const commuter = { ...station, id:'0BL0Y', name:'元住吉站', mapRole:'station', railLineCount:2 };
   const stationView = { ...view, center:[commuter.coordinates.x,commuter.coordinates.y], scale:1.6 };
   catalog.viewport = async () => ({entities:[commuter], anchors:[]});

@@ -70,7 +70,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
       const search = Boolean(state.query.trim());
       const root = state.list === 'browse' && !search && !state.layer && state.group === 'ordinary' && !state.parentId;
       if (root) return materialPickerHome(btn, typeHint);
-      const page = materialPickerPage(model, state, [], 40);
+      const page = materialPickerPage(model, state, [], 40, contentStats);
       state.page = page.page;
       const parent = model.byId.get(state.parentId);
       const location = parent?.pathText || (state.group === 'types' ? materialTypeLabel : MATERIAL_LAYER_LABELS[state.layer]);

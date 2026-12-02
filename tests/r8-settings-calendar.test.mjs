@@ -10,8 +10,8 @@ import {createLivingAreaExpansion,renderLivingAreaExpansion} from '../src/living
 import {calendarForecast,enabledCalendarEvents} from '../ui/story-calendar.js';
 
 test('旧设置、个人方案和分组名额读取时截断，并使摘要不超过总数',()=>{
-  const normalized=normalizePlaceExpansion({parentSummaries:120,memberPerCategory:-3,memberLimit:3.9,memberSummaries:30,peerLimit:Infinity,peerSummaries:NaN});
-  assert.deepEqual([normalized.parentSummaries,normalized.memberPerCategory,normalized.memberLimit,normalized.memberSummaries,normalized.peerLimit,normalized.peerSummaries],[10,0,3,3,60,6]);
+  const normalized=normalizePlaceExpansion({parentPeerSummaries:120,parentPeerLimit:40,memberPerCategory:-3,memberLimit:3.9,memberSummaries:30,peerLimit:Infinity,peerSummaries:NaN});
+  assert.deepEqual([normalized.parentPeerSummaries,normalized.memberPerCategory,normalized.memberLimit,normalized.memberSummaries,normalized.peerLimit,normalized.peerSummaries],[20,0,3,3,60,6]);
   assert.deepEqual(normalizePeerPlaceQuotas({a:-3,b:2.9,c:1e30,d:NaN}),{a:0,b:2,c:20,d:0});
   const scene=normalizePeerScenes({peerUniformQuota:200,peerQuotaProfiles:[{id:'mine',name:'我的方案',quotas:{coffee:70}}],peerQuotaScene:'mine',peerSceneOverrides:{mine:{coffee:99}}});
   assert.equal(scene.peerUniformQuota,20);assert.equal(sceneQuota(scene,'coffee'),20);assert.equal(scene.peerSceneOverrides.mine.coffee,20);

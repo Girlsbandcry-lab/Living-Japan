@@ -232,3 +232,7 @@ body:not([data-layout=desktop]) .lj-place-editor footer{padding-bottom:max(6px,e
 .lj-material-preview-list details>summary{cursor:pointer;padding:6px 0;color:var(--accent)}
 .lj-material-preview-list details .lj-preview-fragment+.lj-preview-fragment{margin-top:8px}
 .lj-place-editor .lj-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.lj-material-auto-section { border-bottom:1px solid var(--control-line); padding-block:6px 9px; }
+.lj-material-auto-section .lj-material-current { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:5px; }
+.lj-material-auto-section .lj-material-actions { margin-left:auto; }

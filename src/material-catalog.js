@@ -65,6 +65,14 @@ export const LEGACY_TN_CATEGORY_REDIRECTS = {
   'tn.wildlife.insects.common.mosquito': 'tn.wildlife.insects',
 };
 
+export const RETIRED_LEGACY_SCAFFOLD_PREFIXES = [
+  'ex.architecture', 'ex.greenery', 'ex.street-objects', 'ex.daily-use', 'ex.users', 'ex.communities',
+  'ex.living-conditions', 'ex.sounds-smells', 'ex.operating-state', 'in.content-parts', 'in.community',
+];
+export const ZERO_PROSE_PLACE_TYPE_IDS = new Set([
+  ...EX_PLACE_TAXONOMY_V3.filter(row => row.id === 'ex.living-belt' || row.id.startsWith('ex.living-belt.')).map(row => row.id),
+  'in.retail.home-kiosk.general-specialty-shop', 'in.culture-leisure.sports-onsen.ball-court-ground',
+]);
 export const BUILTIN_MATERIAL_CATEGORIES = [
   ...family('tn.light', '天光与昼夜', 'TN', [
     ['slot-00-03', '午夜至三点'], ['slot-03-06', '三点至六点'], ['slot-06-09', '六点至九点'], ['slot-09-12', '九点至正午'],
@@ -131,6 +139,10 @@ export const BUILTIN_MATERIAL_CATEGORIES = [
   { id: 'ex.streetscape-puzzle.planting-construction.alley-potted-plants', name: '窄巷民居门前密集花盆与塑料箱盆栽列', parentId: 'ex.streetscape-puzzle.planting-construction', layer: 'EX', nodeRole: 'material_tag' },
   { id: 'ex.streetscape-puzzle.planting-construction.vacant-shutter-lot', name: '空铺招租卷帘街面与待拆围栏空地', parentId: 'ex.streetscape-puzzle.planting-construction', layer: 'EX', nodeRole: 'material_tag' },
   { id: 'ex.streetscape-puzzle.planting-construction.roadwork-night-marshal', name: '市政道路管线开挖与夜间交通诱导施工围挡', parentId: 'ex.streetscape-puzzle.planting-construction', layer: 'EX', nodeRole: 'material_tag' },
+  { id: 'ex.streetscape-puzzle.ambient-community', name: '跨街区环境声味与社群日常切面', parentId: 'ex.streetscape-puzzle', layer: 'EX', nodeRole: 'material_tag' },
+  { id: 'ex.streetscape-puzzle.ambient-community.rail-elevated-rumble', name: '铁道沿线电车轰鸣、架线颤音与过路风震', parentId: 'ex.streetscape-puzzle.ambient-community', layer: 'EX', nodeRole: 'material_tag' },
+  { id: 'ex.streetscape-puzzle.ambient-community.exhaust-laundry-scent', name: '后巷换气扇油烟、烘焙豆香与阳台柔顺剂气味', parentId: 'ex.streetscape-puzzle.ambient-community', layer: 'EX', nodeRole: 'material_tag' },
+  { id: 'ex.streetscape-puzzle.ambient-community.multilang-bulletin-chat', name: '多语种生活告示、町会回览板与街角邻里寒暄', parentId: 'ex.streetscape-puzzle.ambient-community', layer: 'EX', nodeRole: 'material_tag' },
   ...family('ex.architecture', '建筑外观', 'EX', [
     ['height', '楼层与建筑高度'], ['wood', '木造外观'], ['brick', '砖砌外观'], ['concrete', '混凝土外观'],
     ['glass', '玻璃外墙'], ['nagaya', '长屋'], ['machiya', '町家'], ['mixed-use', '商住楼'],

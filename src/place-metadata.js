@@ -101,7 +101,7 @@ function presentCatalogEntityMetadata(entity, data) {
     ...(entry ? { summary: entry.summary } : {}),
     ...(entries.some(row => row.hasSummary || typeof row.summary === 'string' && row.summary.trim()) ? { hasSummary: true } : {}),
     ...(linkedPackages.length ? { packageIds: unique([...(entity.packageIds || []), ...linkedPackages]),
-      ...(data.packages.some(item => linkedPackages.includes(item.id) && (item.hasBody || String(item.body || '').trim())) ? { bodyStatus: 'builtin' } : {}),
+      ...(data.packages.some(item => linkedPackages.includes(item.id) && !item.materialFragmentId && !item.materialAnchor && (item.hasBody || String(item.body || '').trim())) ? { bodyStatus: 'builtin' } : {}),
     } : {}),
   };
 }

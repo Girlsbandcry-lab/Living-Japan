@@ -103,12 +103,17 @@ r11EngineTest('真实引擎从实际段落与行政树取证，具名闸、上�
   r11EngineAssert.ok(open.prompt.includes('木窗里摆着一张旧桌子。'));
   r11EngineAssert.deepEqual(open.diagnostics.emittedPlaces.map(r=>[r.placeId,r.displayName,r.hasIntroduction]),[[owner,'木窗咖啡店',true]]);
   for(const [settings,reason] of [[{namedPlaceBodiesEnabled:false},'named_places_off'],[{groups:{[upper]:false,[lower]:false}},'control_group_off:'+upper],
-    [{groups:{[lower]:false}},'control_group_off:'+lower],[{placeSwitches:{[owner]:false}},'package_off']]){
+    [{groups:{[lower]:false}},'control_group_off:'+lower]]){
     const out=run(settings),rows=out.diagnostics.blockedPlaces;r11EngineAssert.equal(rows.length,1);r11EngineAssert.equal(rows[0].blocker,reason);
     r11EngineAssert.deepEqual(rows[0].controlGroupIds,[upper,lower]);r11EngineAssert.deepEqual(rows[0].adminNames,['东京都','千代田区']);
     r11EngineAssert.deepEqual(out.diagnostics.emittedPlaces,[]);r11EngineAssert.ok(!out.prompt.includes('木窗里摆着一张旧桌子。'));
     for(const [key,value] of Object.entries(settings))r11EngineAssert.deepEqual(out.diagnostics.switchSnapshot[key],value);
   }
+  const ownPaused=run({placeSwitches:{[owner]:false}},{placeExclusiveEntries:{[owner]:[{id:'roof',title:'屋檐',body:'独立开启的专属屋檐。',enabled:true}]}});
+  r11EngineAssert.ok(ownPaused.prompt.includes('木窗里摆着一张旧桌子。'));
+  r11EngineAssert.ok(ownPaused.prompt.includes('独立开启的专属屋檐。'));
+  r11EngineAssert.deepEqual(ownPaused.diagnostics.blockedPlaces,[]);
+  r11EngineAssert.deepEqual(ownPaused.diagnostics.switchSnapshot.placeSwitches,{[owner]:false});
   const off=run({masterEnabled:false});r11EngineAssert.equal(off.prompt,'');r11EngineAssert.equal(off.diagnostics.switchSnapshot.masterEnabled,false);
   const exclusive=run({},{placeExclusiveEntries:{[owner]:[{id:'rain',placeId:owner,title:'雨檐',body:'雨水从屋檐滴下。',enabled:false}]}});
   const row=exclusive.diagnostics.placeExclusiveEntries.evaluated.find(r=>r.id==='rain');

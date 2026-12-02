@@ -10,7 +10,7 @@ import { hasPersonalPlaceWork } from './personal-place-data.js';
 import { isSpatialPlace } from './place-admin-context.js';
 import { storyDatesIn } from './story-time-nodes.js';
 import { createLivingAreaExpansion } from './living-area-expansion.js';
-import { expandInternalPlaces, isBuilding, isFloorSection, isPlaceContainer, normalizePlaceExpansion } from './place-expansion-options.js';
+import { expandInternalPlaces, logicalRelatives, isFloorSection, isPlaceContainer, normalizePlaceExpansion } from './place-expansion-options.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from './place-favorites.js';
 import { mergePlaceExclusiveMaps } from './place-exclusive-entries.js';
 import { compactBrandKey, completePersonalMatchParents, guardPersonalActivationNames } from './place-surface-names.js';
@@ -247,38 +247,41 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       for (const row of accepted) if (!requestRows[row.id]) requestRows[row.id] = { ...row };
       return accepted;
     }
-    const ordinary = row => !row.livingAreaRole;
     const anyMember = () => true;
-    const large = row => row.livingAreaRole === 'large';
+    const up = row => logicalRelatives(row, parents);
+    async function retainChildren(owner) {
+      const queue = [owner], seen = new Set();
+      for (let i = 0; i < queue.length; i++) {
+        const subject = queue[i];
+        if (!subject || seen.has(subject.id)) continue;
+        seen.add(subject.id);
+        for (const row of await retainMembers(subject, anyMember)) {
+          if (isFloorSection(row) && !seen.has(row.id)) queue.push(await retainFull(row.id));
+        }
+      }
+    }
+    async function retainSiblings(row) {
+      const owners = up(row);
+      for (const owner of owners) await retainChildren(owner);
+      if (!owners.length && row.livingAreaRole === 'large' && row.adminNodeId) {
+        const areas = catalog.requestPeerAreaRows ? await catalog.requestPeerAreaRows(row)
+          : await catalog.browseChildren(row.adminNodeId, {limit: Number.MAX_SAFE_INTEGER});
+        for (const area of areas) if (area.livingAreaRole === 'large' && !requestRows[area.id]) requestRows[area.id] = {...area};
+      }
+    }
     for (const id of directIds) {
       const subject = requestRows[id];
       if (!subject) continue;
-      const directParents = parents(subject), ancestors = [...directParents], seen = new Set([subject.id]);
-      let largeArea = large(subject) ? subject : null;
-      for (let cursor = 0; !largeArea && cursor < ancestors.length; cursor++) {
-        const row = ancestors[cursor];
-        if (seen.has(row.id)) continue;
-        seen.add(row.id);
-        if (large(row)) largeArea = row;
-        else ancestors.push(...parents(row));
+      const level1 = up(subject);
+      if (expandInternalPlaces(subject, expansion) && expansion.memberLimit) await retainChildren(subject);
+      if (expansion.peers && expansion.peerLimit && (!isPlaceContainer(subject) || expansion.containerPeers)) {
+        for (const parent of level1) await retainChildren(parent);
       }
-      if (expandInternalPlaces(subject, expansion) && expansion.memberLimit) {
-        const children = await retainMembers(subject, anyMember);
-        if (children.length && children.every(isFloorSection)) {
-          for (const floor of children) await retainMembers(await retainFull(floor.id), anyMember);
-        }
+      if (expansion.parentEnabled && expansion.parentPeersEnabled && expansion.parentPeerLimit) {
+        for (const parent of level1) await retainSiblings(parent);
       }
-      if (expansion.peers && expansion.peerLimit && (!isPlaceContainer(subject) || expansion.containerPeers && isBuilding(subject))) {
-        for (const parent of directParents) await retainMembers(parent, ordinary);
-      }
-      if (largeArea && selectionSettings.expandPeerLivingAreas && expansion.parentScope !== 'off') {
-        const enclosing = parents(largeArea);
-        if (enclosing.length) for (const parent of enclosing) await retainMembers(parent, large);
-        else if (largeArea.adminNodeId) {
-          const areas = catalog.requestPeerAreaRows ? await catalog.requestPeerAreaRows(largeArea)
-            : await catalog.browseChildren(largeArea.adminNodeId, { limit: Number.MAX_SAFE_INTEGER });
-          for (const row of areas) if (large(row) && !requestRows[row.id]) requestRows[row.id] = { ...row };
-        }
+      if (expansion.grandparentEnabled && expansion.grandparentPeersEnabled && expansion.grandparentPeerLimit) {
+        for (const grandparent of new Set(level1.flatMap(up))) await retainSiblings(grandparent);
       }
     }
     const intros = new Map();

@@ -57,7 +57,11 @@ def compile_conditions(release, articles):
             if lead_days and not calendar.get('start'):
                 raise ValueError(f'{name}: advance notice needs a calendar start.')
             if calendar.get('start'):
-                change['calendar'] = {**dates, 'leadDays': lead_days}
+                change['calendar'] = {**dates, 'leadDays': lead_days, 'tailDays': 0}
+                if fragment['id'] in ('FE3066SG2','FBGEI9UBB','F2M2OLQAM','F8V9XQ0GW'):
+                    change['calendar']['additionalDates'] = []
+                if fragment['id'] == 'FOSHD90XE':
+                    change['calendar'].update(start=calendar['start'], end=calendar['end'])
                 if lead_days:
                     change['eventPreview'] = {'placeNames': places}
                 if item.get('timingNote'):

@@ -1,4 +1,12 @@
 // LJ-TRAFFIC-COMMENT-20261119
+// LJ-R22-TRAFFIC-DESTINATION: the time channel ignores travel metadata and place channels read the arrival.
+export function trafficChannelText(text,layer) {
+  return text.replace(/<!--\s*traffic\s+info\s*[：:]([\s\S]*?)-->/giu, (_, route) => {
+    if (layer === 'TN') return ' ';
+    const destination = /[，,]\s*至\s*([\s\S]*?)\s*[（(]目的地[）)]/u.exec(route)?.[1]?.trim();
+    return destination ? destination+'。' : ' ';
+  });
+}
 function compactRailLineLabel(value) {
   // LJ-V3-TRAFFIC-LINE-20261024：交通注释只使用最终路线中的具体线路名。
   var label = String(value || '').trim();

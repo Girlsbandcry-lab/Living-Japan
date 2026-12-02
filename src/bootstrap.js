@@ -43,6 +43,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
       'c145c70f94d0fd5fd9061694ca267e01c0ed4eb8cf06f82a7373f0a09372949d', // Previous bundled JSON file.
       'a9bd16d27d6c1520cd4c000242599d87bb9b41b0d059673dd12766c8c90a10cb', // Same release as stored in a user's catalog.
       'cf095dfeafefb01a08f8a825131d54997931cd9019ee3782156aa8b18fcccb00', // SDQ20261128-v3 official release.
+      '909efb57e8172d858e3a92f96a44ad6b5f57c652be9dede9f4a9ef1e36f272bd', // Published .1 v4, before calendar condition corrections.
     ] };
   }
   let authorIndex = await library.list();

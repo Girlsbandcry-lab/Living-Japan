@@ -1,11 +1,34 @@
 const weekdayNames = ['周日','周一','周二','周三','周四','周五','周六'];
 const weekdayNumber = {'日':0,'天':0,'一':1,'二':2,'三':3,'四':4,'五':5,'六':6};
-const marks = /(?:(\d{4})年\s*)?(\d{1,2})月\s*(\d{1,2})[日号]|(?:下一?)?(?:周|星期|礼拜)([一二三四五六日天])/gu;
+const digits = '零一二三四五六七八九';
+export const yearToken = '[0-9０-９]{1,6}|[〇零一二三四五六七八九]{4}|[一二三四五六七八九]千[〇零一二三四五六七八九百十]{0,8}';
+const dateToken = '初?(?:[0-9０-９]{1,2}|[一二三四五六七八九十]{1,3}|元|正)';
+const gap = '[ \\t　]*';
+export const writtenMonth = `(?<![0-9０-９〇零一二三四五六七八九十])(?:(${yearToken})${gap}年${gap})?(${dateToken})${gap}月`;
+export const writtenDate = writtenMonth + `${gap}(${dateToken})${gap}[日号號]`;
+export function parseCalendarNumberToken(raw) {
+  const word = String(raw || '').normalize('NFKC').replace(/^初/u,'');
+  if (!word) return null;
+  if (/^\d+$/.test(word)) return Number(word);
+  if (word === '元' || word === '正') return 1;
+  const value = c => c==='〇'?0:digits.indexOf(c);
+  if (/[千百十]/u.test(word)) {
+    let sum=0, digit=0;
+    for(const c of word){
+      const unit={千:1000,百:100,十:10}[c];
+      if(unit){sum+=(digit || 1)*unit;digit=0;}else digit=value(c);
+    }
+    return sum+digit;
+  }
+  return Number([...word].map(value).join(''));
+}
+const marks = new RegExp(writtenDate+'|(?:下一?)?(?:周|星期|礼拜)([一二三四五六日天])','gu');
 export function storyDatesIn(text, limit = Infinity) {
   const records = [];
   for (const match of String(text || '').matchAll(marks)) {
     const previous=records.at(-1);
     if (match[4] && previous?.[3] && /^[\s（(]*$/u.test(text.slice(previous.index+previous[0].length,match.index))) continue;
+    if (match[3]) for (const i of [1,2,3]) if (match[i]) match[i] = String(parseCalendarNumberToken(match[i]));
     records.push(match);
     if (records.length >= limit) break;
   }

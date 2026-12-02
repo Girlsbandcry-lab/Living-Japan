@@ -637,6 +637,24 @@ export function createMaterialEditor(ui) {
     }
   }
 
+  async function togglePlaceBinding(entity, categoryId, automatic = false) {
+    if (!isAuthor() || !library()?.categories[categoryId] || !(await allowed())) return false;
+    const value = raw(), owner = entityKey(entity);
+    const existing = placeBindingGroups(entity, ui.engine.data).find(binding => binding.categoryId === categoryId);
+    if (existing) {
+      for (const key of existing.bindingIds) {
+        if (automatic && existing.enabled === false && value.bindings[key]?.autoTypeOverride) delete value.bindings[key];
+        else value.bindings[key] = { ...value.bindings[key], enabled: existing.enabled === false };
+      }
+    } else if (automatic) {
+      const key = crypto.randomUUID();
+      value.bindings[key] = { id: key, entityId: owner, categoryId, enabled: false, autoTypeOverride:true };
+    } else return false;
+    value.places[owner] ||= pointSnapshot(entity, pointRegion(entity));
+    await persist(value);
+    return true;
+  }
+
   function placeInfo(entity) {
     if (!library()) return { climateName: '', bindings: [] };
     const climateRegionId = pointRegion(entity);
@@ -651,6 +669,7 @@ export function createMaterialEditor(ui) {
     chooseCategory,
     showPlace,
     placeInfo,
+    togglePlaceBinding,
     isUserCategory,
     isUserRegion,
     isUserFragment,

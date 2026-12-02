@@ -31,7 +31,7 @@ test('Gregorian dates retain the wording but supply the actual weekday',()=>{
   assert.equal(time('2026年5月4日').scannedWeekday,null);
   assert.equal(time('周一，2026年5月4日').weekdayCorrected,false);
 });
-test('public and attached records agree on 90 and 180 minutes and the beginning of a weekend night',()=>{
+test('a place can anticipate a weekend night, while the time channel waits for its actual start',()=>{
   for(const [text,cue,mode] of [
     ['2026年5月2日20:59',false,null],['2026年5月2日21:00',false,'lead_buffer'],
     ['2026年5月2日19:29',true,null],['2026年5月2日19:30',true,'lead_buffer'],
@@ -45,11 +45,15 @@ test('public and attached records agree on 90 and 180 minutes and the beginning 
     const material=shared(state);
     assert.equal(window.matched,Boolean(mode),text);
     assert.equal(place.matched,Boolean(mode),text);
-    assert.equal(material.packages.length,mode?1:0,text);
+    const active=Boolean(mode && mode!=='lead_buffer');
+    assert.equal(material.packages.length,active?1:0,text);
     if(mode){
       assert.equal(window.matchMode,mode);
+      assert.equal(place.matchMode,mode);
+    }
+    if(active){
       assert.equal(material.diagnostics.selected[0].matchMode,mode);
-      assert.equal(material.packages[0].body.startsWith('[时段参考：22:30–05:00]'),mode==='lead_buffer');
+      assert.equal(material.packages[0].body.startsWith('[时段参考：22:30–05:00]'),false);
     }
     if(mode==='overnight_prev_day'){assert.deepEqual(window.attributedDate,{year:2026,month:5,day:2});assert.equal(window.attributedWeekday,6);}
   }

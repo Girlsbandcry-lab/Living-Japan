@@ -350,7 +350,10 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-diagnostic-reading.
 .lj-raw-json-gate>div{display:flex;flex-wrap:wrap;gap:7px}
 .lj-raw-json-gate [data-lj-diag-action="copy-page"]{background:var(--accent)!important;color:var(--on-accent)!important;border-color:var(--accent)!important}
 .lj-diagnostic-reading.is-raw .lj-diagnostic-readinghead{height:auto;row-gap:5px}
-#check11Window .check11-actions:has(#diagCopyStatus:not(:empty)){flex-wrap:wrap}
+body[data-layout="desktop"] #check11Window .check11-head{overflow:hidden;min-width:0}
+body[data-layout="desktop"] #check11Window .check11-title{flex:0 1 auto!important;min-width:44px!important}
+body[data-layout="desktop"] #check11Window .check11-actions{margin-left:auto;flex:0 0 auto!important;flex-wrap:nowrap!important}
+body[data-layout="desktop"] #check11Window #diagCopyStatus{display:none!important}
 body[data-theme="night"]{--paper:#111c22;--panel:#1a2b34;--ink:#e9f1f2;--muted:#9db3bb;--accent:#68c3c8;--accent-dark:#55b0b5;--line:#2a404c;--control-line:#44616f;--soft:#203d47;--hover:#1e3540;--on-accent:#0d2024;--warn:#f0bc6e;--warn-soft:#362e22;--ok:#6ac8a6;--origin:#f08d80;--copper:#ea9d67;--glass:rgba(20,35,44,.72);--glass-card:rgba(22,38,48,.82);--glass-side:rgba(22,38,48,.88);--glass-stroke:rgba(104,195,200,.22);--switch-off:#243943;--switch-knob:#8da4ad;--surface-alt:#15232b;--editor-bg:#121f26;--disabled:#8299a3;--disabled-bg:#1c2e37;color-scheme:dark}
 body[data-theme="night"] .device{--sea:#68c3c8;--accent:#68c3c8;--control-line:#44616f;--on-accent:#0d2024}
 body[data-theme="night"] .device .btn.primary{background:var(--sea);color:var(--on-accent);border-color:var(--sea)}
@@ -939,9 +942,10 @@ body[data-layout="desktop"] :is(.loc10-pagehead,.check11-head,.set12-head){heigh
 body[data-layout="desktop"] .loc10-columns{height:calc(100% - 42px)!important}
 body[data-layout="desktop"] :is(.loc10-pagetitle strong,.check11-title strong,.set12-title strong){font-size:17px!important}
 body[data-layout="desktop"] :is(.pkg10-roots,.check11-tabs,.set12-tabs){height:34px!important}
-body[data-layout="desktop"] .check11-summary{height:34px!important;padding:0 12px!important}
+body[data-layout="desktop"] .check11-summary{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:10px!important;min-height:34px!important;height:auto!important;padding:4px 12px!important;overflow:hidden}
 body[data-layout="desktop"] .check11-content{height:calc(100% - 110px)!important}
-body[data-layout="desktop"] .check11-records{height:30px!important}
+body[data-layout="desktop"] #check11Records{display:grid!important;grid-template-columns:none!important;grid-auto-flow:column!important;grid-auto-columns:minmax(max-content,1fr)!important;flex:0 1 auto!important;min-width:0;height:30px!important;overflow:hidden}
+body[data-layout="desktop"] #check11Records>button{padding:0 10px!important;font-size:12.5px!important;white-space:nowrap!important}
 body[data-layout="desktop"] .check11-filterbar{height:36px!important;padding:0 12px!important}
 body[data-layout="desktop"] .check11-search{height:28px!important;font-size:12.5px!important}
 
@@ -976,7 +980,8 @@ body[data-window-layout="portrait"] .top [data-horizontal-link]{display:inline-f
 /* 6. Batch 4 Diagnostics Closed-Loop: Inline Fix Buttons, Persistent Filter Banner & Split Copy Actions */
 .lj-diag-summary-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
 .lj-diag-summary-head h3{margin:0!important}
-.lj-diag-matched-place{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.lj-diag-matched-place{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 6px}
+.lj-diag-matched-place>.lj-diag-fix-btn{margin-left:auto}
 .lj-diag-matched-place>span{min-width:0;flex:1}
 .lj-diag-fix-btn{
   appearance:none;flex:none;display:inline-flex;align-items:center;justify-content:center;
@@ -1082,7 +1087,9 @@ body[data-theme="night"] .lj-layer-chip[data-layer="EV"]{background:rgba(232,156
 }
 
 /* 7B. Diagnostics KPI Chips, 4-Tile Snapshot Card & Row Left Status Stripes */
-body[data-layout="desktop"] .check11-outcome{display:flex;align-items:center;gap:8px;min-width:0}
+body[data-layout="desktop"] .check11-outcome{display:flex;align-items:center;gap:8px;flex:1 1 0!important;min-width:0!important;overflow:hidden}
+body[data-layout="desktop"] .check11-outcome>strong{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body[data-layout="desktop"] .check11-metrics.lj-kpi-chips{flex:0 0 auto!important;margin-left:auto;gap:6px!important}
 body[data-layout="desktop"] .check11-outcome::before{
   content:"";width:8px;height:8px;border-radius:50%;flex:none;background:var(--muted);
 }
@@ -1175,7 +1182,8 @@ body[data-layout="desktop"] #check11Content .check11-row-v4.is-status-unmet,
 .lj-diagnostic-narrow .lj-diag-row-v4.is-status-unmet{
   border-left-color:#426f8c;
 }
-body[data-layout="desktop"] #check11Content .check11-name{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0}
+body[data-layout="desktop"] #check11Content .check11-name{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0;white-space:normal}
+body[data-layout="desktop"] #check11Content .check11-name>strong{max-width:100%;min-width:0}
 .lj-diagnostic-narrow .lj-diag-title-line{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0}
 
 /* Channel Cards in Diagnostics > 读取通道 */
@@ -4736,10 +4744,14 @@ body[data-layout] :is(#mapFeed,#placeDock,#mapCompact7,#mapFullSearch7,#work7 .s
   background-color:transparent!important;background-image:none!important;
 }
 body[data-layout] :is(#mapFeed,#mapFullSearch7,#work7 .side7) .is-active-search-row{box-shadow:inset 3px 0 var(--accent)}
-body[data-layout][data-theme] [data-lj-map="read"]:not(:disabled):not(.is-empty-prose):not(.is-just-acted){
+body[data-layout][data-theme] [data-lj-map="read"]:not(:disabled):not(.is-empty-prose):not(.is-generic-prose):not(.is-just-acted){
   background:var(--lj-read-face)!important;border:1px solid var(--lj-read-edge)!important;color:var(--lj-read-ink)!important;box-shadow:var(--lj-read-shadow)!important;
 }
-body[data-layout][data-theme] [data-lj-map="read"]:not(:disabled):not(.is-empty-prose):not(.is-just-acted):hover{background:var(--lj-read-hover)!important}
+body[data-layout][data-theme] [data-lj-map="read"]:not(:disabled):not(.is-empty-prose):not(.is-generic-prose):not(.is-just-acted):hover{background:var(--lj-read-hover)!important}
+body[data-layout][data-theme] [data-lj-map="read"].is-generic-prose:not(:disabled):not(.is-just-acted){
+  background:var(--surface-alt)!important;border:1px solid color-mix(in srgb,var(--accent) 42%,var(--control-line))!important;color:var(--accent)!important;box-shadow:none!important;font-weight:600;
+}
+body[data-layout][data-theme] [data-lj-map="read"].is-generic-prose:not(:disabled):not(.is-just-acted):hover{background:var(--hover)!important}
 body[data-layout][data-theme] :is(#ljMapPage,[data-page-root="map"],[data-page-root="fullmap"]) [data-lj-map="locate-region"]:not(:disabled){
   background:var(--lj-cross-face)!important;border:1px solid var(--lj-cross-edge)!important;color:var(--ink)!important;box-shadow:none!important;
 }
@@ -4945,13 +4957,29 @@ mark[data-workflow-passage] { background:#ffdf83; color:#312513; border-radius:2
 .lj-cal-controls>div{flex-wrap:wrap;gap:3px}
 .lj-cal-controls .lj-button,.lj-cal-controls select{min-height:23px;padding:1px 4px!important;font-size:11px!important}
 .lj-cal-controls label{display:flex;align-items:center;gap:3px;font-size:11px;color:var(--muted)}
+.lj-cal-clock{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;min-height:23px;width:88px}
 .lj-cal-controls select{max-width:84px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px}
 .lj-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}
 .lj-cal-week{display:contents}
 .lj-cal-week span{font-size:11px;color:var(--muted)}
-.lj-cal-grid button{box-sizing:border-box;position:relative;min-width:0;height:23px;padding:0 0 2px;border:0;border-radius:4px;background:var(--surface-alt);color:var(--ink);font:inherit;font-size:12px;line-height:19px;cursor:pointer}
+.lj-cal-grid button{box-sizing:border-box;display:grid;grid-template-rows:24px 5px;row-gap:1px;align-content:center;justify-items:center;min-width:0;height:32px;padding:0;border:0;border-radius:4px;background:var(--surface-alt);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.lj-cal-grid button>span{box-sizing:border-box;display:grid;place-items:center;width:24px;height:24px;line-height:1;font-variant-numeric:tabular-nums}
 .lj-cal-grid button:hover,.lj-cal-grid button[aria-pressed=true],.lj-cal-controls button[aria-pressed=true]{color:var(--accent);background:var(--soft);box-shadow:inset 0 0 0 1px var(--accent)}
-.lj-cal-grid .has-event:after{content:'';position:absolute;bottom:2px;left:calc(50% - 2px);width:4px;height:4px;border-radius:50%;background:var(--accent)}
+.lj-calendar{--cal-annual:#9b5807;--cal-festival:#be3653;--cal-local:#087c5d}
+body[data-theme="night"] .lj-calendar{--cal-annual:#f4b64b;--cal-festival:#ff8299;--cal-local:#56cfa5}
+.lj-calendar [data-tone="annual"],.lj-calendar [data-tone="notice"]{color:var(--cal-annual)}
+.lj-calendar [data-tone="festival"]{color:var(--cal-festival)}
+.lj-calendar [data-tone="local"]{color:var(--cal-local)}
+.lj-cal-grid button>b{display:flex;align-items:center;justify-content:center;gap:2px}
+.lj-cal-mark{display:inline-block;box-sizing:border-box;width:5px;height:5px;border-radius:50%;background:currentColor}
+.lj-cal-grid .has-notice>span{border:1px dashed color-mix(in srgb,var(--cal-annual) 85%,transparent);border-radius:50%}
+.lj-cal-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:2px 9px;font-size:11px;color:var(--muted)}
+.lj-cal-legend span{display:inline-flex;align-items:center;gap:3px}
+.lj-cal-mark[data-tone="notice"]{width:8px;height:8px;border:1px dashed currentColor;background:transparent}
+.lj-cal-season{font-size:11px;line-height:1.5;color:var(--muted)}
+.lj-cal-season summary{cursor:pointer}
+.lj-cal-season[open]{max-height:76px;overflow:auto}
+.lj-story-peek-pop:has(.lj-cal-output[open]) :is(.lj-cal-legend,.lj-cal-season){display:none}
 .lj-cal-forecast{justify-content:space-between;margin-top:2px;font-size:12px}
 .lj-cal-forecast small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .lj-cal-list{max-height:82px;min-height:24px;overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--line)}
@@ -4964,7 +4992,7 @@ mark[data-workflow-passage] { background:#ffdf83; color:#312513; border-radius:2
 .lj-cal-list>div{grid-template-columns:auto minmax(0,1fr) minmax(0,max-content)}.lj-cal-list time{max-width:9em;text-align:end;overflow-wrap:anywhere}
 .lj-cal-output summary{color:var(--accent);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lj-diagnostic-narrow>#diagRecords{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
-.lj-diagnostic-narrow>#diagRecords>button{min-width:0}
+.lj-diagnostic-narrow>#diagRecords>button{min-width:0;padding:4px!important;font-size:12px!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
 .lj-story-peek-pop:has(.lj-cal-output[open]){
   display:flex;flex-direction:column;height:min(680px,calc(100vh - 20px));overflow:hidden;
 }
@@ -5137,3 +5165,9 @@ body[data-layout] .lj-map-page-drawer>button{
 body[data-layout] .lj-map-page-drawer>button:hover{background:var(--surface-alt)!important;border-color:var(--control-line)!important}
 body[data-layout] .lj-map-page-drawer>button[aria-current="page"]{background:var(--soft)!important;border-color:var(--accent)!important;font-weight:700!important}
 body[data-layout] .lj-map-page-drawer>button:focus-visible{outline:1px solid var(--accent)!important;outline-offset:-3px!important}
+
+/* LJ-R22-REGION-BINDINGS */
+.lj-detail-bind-item { flex-wrap:wrap; row-gap:5px; }
+.lj-detail-bind-item .lj-detail-bind-name { min-width:min(132px,100%); }
+.lj-detail-bind-tail { display:inline-flex; align-items:center; gap:5px; margin-left:auto; flex:none; }
+body[data-interface-mode="simple"] :is([data-action="browse-toggle-auto-bind"],[data-action="browse-toggle-manual-bind"]) { display:none; }
