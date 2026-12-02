@@ -529,6 +529,7 @@ export function mountMap(ui, initialState = ui.state) {
           state.mapView = view;
           local.regionCode = view.regionCode;
           local.mode = view.mode;
+          if (prior?.mode!==view.mode || prior?.regionCode!==view.regionCode) syncModeButtons();
           syncSearchRecenter();
         },
       });
@@ -895,6 +896,18 @@ export function mountMap(ui, initialState = ui.state) {
     for (const card of $$('[data-map-search-focus]')) syncSearchFocus(card, entity);
     renderRelated(); renderRoute(); splitter?.refresh();
   }
+  function syncModeButtons() {
+    const capital=!board && ['metro','11','12','13','14'].includes(String(local.regionCode));
+    for (const button of $$('[data-map-mode]')) {
+      const id=button.dataset.mapMode;
+      const active=id===local.mode;
+      button.classList.toggle('on',active);
+      button.setAttribute('aria-pressed',String(active));
+      button.title=(capital ? CAPITAL_MODE_HELP : MODE_HELP)[id];
+      const label=capital ? CAPITAL_MODE_LABELS[id] : MODES.find(([mode])=>mode===id)?.[1];
+      if (label && button.textContent!==label) button.textContent=label;
+    }
+  }
   function renderControls() {
     for (const controls of $$(desktop ? '.zoom7' : '.zoom')) {
       if (!controls.querySelector('[data-lj-map="previous-view"]')) controls.insertAdjacentHTML('beforeend','<button type="button" hidden class="lj-nav-back-accent lj-map-view-back" data-lj-map="previous-view">↶ 回上一视野</button>');
@@ -903,9 +916,8 @@ export function mountMap(ui, initialState = ui.state) {
       if(!controls.querySelector('[data-lj-map="reading-filter"]')) controls.insertAdjacentHTML(desktop?'beforeend':'afterbegin','<button type="button" data-lj-map="reading-filter" aria-pressed="false" aria-label="只看有稿" title="只看有稿：淡化无独立常驻正文与专属词条的点位（通用类型词条与单纯收藏不计入有稿）">有稿</button>');
     }
     $$(`[data-lj-map="reading-filter"]`).forEach(button=>button.setAttribute('aria-pressed',String(local.readingFilter===true)));
-    const modeHelp = !board && ['metro','11','12','13','14'].includes(String(local.regionCode)) ? CAPITAL_MODE_HELP : MODE_HELP;
     const sel = current(), canQuickSave = Boolean(sel && !board && !isAdministrativeEndpoint(sel));
-    $$('[data-map-mode]').forEach(node => { const active = node.dataset.mapMode === local.mode; node.classList.toggle('on', active); node.setAttribute('aria-pressed', String(active)); node.title = modeHelp[node.dataset.mapMode]; const label = modeHelp === CAPITAL_MODE_HELP ? CAPITAL_MODE_LABELS[node.dataset.mapMode] : MODES.find(([id])=>id===node.dataset.mapMode)?.[1]; if (label && node.textContent !== label) node.textContent = label; });
+    syncModeButtons();
     $$('[data-map-region]').forEach(node => { if(board){ node.value=state.mapView?.mapId || (board.maps?.[0] && sheetId(board.maps[0])) || '';return; } if (node.options.length !== catalog.regions().length) node.innerHTML = regionOptions(); node.value = local.regionCode; });
     $$('[data-map-favorites]').forEach(host => host.innerHTML = favorites().map((item, index) => {
       const filled = Boolean(item.entityId && item.name);
@@ -1805,15 +1817,16 @@ export function mountMap(ui, initialState = ui.state) {
         return;
       }
       desktopPointFocus = null;
-      local.mode = node.dataset.mapMode;
+      const requestedMode=node.dataset.mapMode;
       await ensureMap();
-      await map.setMode(local.mode);
+      await map.setMode(requestedMode);
       if (control && !local.full) {
         control.dataset.expanded = 'false';
         splitter?.refresh();
       }
-      renderControls();
       state.mapView = map.getView();
+      local.mode=state.mapView.mode;
+      renderControls();
     }
     else if (cmd === 'travel') { state.travelMode = node.dataset.mapTravel; renderRoute(); }
     else if (cmd === 'depart') await depart();
