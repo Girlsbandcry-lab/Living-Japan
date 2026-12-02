@@ -40,4 +40,3 @@ test('bare, chain-only and shared proper names leave the ward ambiguous; a scene
   assert.equal(state.context.id,'c2');
   assert.equal(state.pairs[0].matched,false);
 });
-

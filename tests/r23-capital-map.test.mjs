@@ -76,4 +76,3 @@ test('四档准入与容器资格按真实租户计算，双路径、收藏兼�
   assert.equal(can(office,'schem',620),false);
   assert.deepEqual([capitalShopTier({},true),capitalShopTier({summary:'简介'},false,true),capitalShopTier({summary:'简介'}),capitalShopTier({})],[4,3,2,1]);
 });
-
