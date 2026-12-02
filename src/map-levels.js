@@ -291,9 +291,7 @@ export function markMunicipalStations(stations, areas) {
 }
 export function capitalRailVisible(record, level, scale, mode) {
   if (scale < 0.28) return ['core','major'].includes(record.railTier);
-  if (mode === 'schem' || record.peripheral && scale >= 0.85) return true;
-  const rank = railRank[record.railTier] ?? 2;
-  return level >= 1 && rank <= Math.min(3, level - 1);
+  return true; // Keep the transit network in all four views once the bay is in view.
 }
 export function capitalRailWidth(mode, tier) {
   const widths = mode === 'schem' ? [2.8, 2.2, 1.5, 1] : [1.35, 1.05, 0.75, 0.55];
@@ -303,16 +301,13 @@ export function capitalStationLabelVisible(station, mode, scale) {
   if (scale < 0.28) return capitalOverviewGateway(station) || capitalStationLineCount(station) >= 8;
   if (capitalOverviewGateway(station) || excursionGateway(station) || station.municipalGateway && scale >= 1.6) return true;
   const band = capitalZoomBand(scale), count = capitalStationLineCount(station);
-  if (mode === 'schem') return count >= ({ 1: 8, 2: 5, 3: 3, 4: 2, 5: 1 }[band] || 1);
-  return band >= 2 && count >= ({ 2: 8, 3: 5, 4: 3, 5: 2, 6: 1 }[band] || 1);
+  return count >= ({ 1: 8, 2: 5, 3: 3, 4: 2, 5: 1 }[band] || 1);
 }
 export function capitalStationAnchorVisible(station, mode, scale, railways) {
   if (scale < 0.28) return capitalOverviewGateway(station) || capitalStationLineCount(station) >= 8;
   if (capitalOverviewGateway(station) || excursionGateway(station) || station.municipalGateway && scale >= 1.6) return true;
   const band = capitalZoomBand(scale), count = capitalStationLineCount(station, railways);
-  const minimum = mode === 'schem'
-    ? ({ 1: 5, 2: 3, 3: 2, 4: 1 }[band] || 1)
-    : band < 2 ? Infinity : ({ 2: 5, 3: 3, 4: 2, 5: 1 }[band] || 1);
+  const minimum = ({ 1: 5, 2: 3, 3: 2, 4: 1 }[band] || 1);
   return count >= minimum;
 }
 export function capitalStationAnchors(stations, bounds, mode, scale, railways) {
@@ -333,6 +328,12 @@ export function isGenericCommercialOrOfficeBuilding(row) {
   return /office-bldg|commercial-bldg|zakkyo|办公楼|写字楼|办公杂居|商业杂居|婚礼教堂|婚礼会场|贷会议室|出租会议室/iu.test(buildingClass(row))
     || /ビル|Building|BLDG|メゾン|コーポ|ハイツ|マンション|号[館馆]|[別别][館馆]|アネックス|GEMS\s/iu.test(row.name || row.n || '');
 }
+function routineCare(row) {
+  return /诊所|诊疗所|診療所|门诊部|检验室|检验所|理疗室|整体院|鍼灸院|整骨院|接骨院|治療院|クリニック|clinic/iu.test(buildingClass(row)+' '+(row.name || row.n || ''));
+}
+function campusOrHospital(row) {
+  return /大学|校区|校园|医院|病院/u.test(buildingClass(row)+' '+(row.name || row.n || ''));
+}
 function majorPublicStage(row) {
   const text = buildingClass(row), name = row.name || row.n || '';
   if (/GINZA\s*SIX|六本木之丘|六本木ヒルズ|东京中城|东京交通会馆|东京国际论坛|Ginza Six/iu.test(name)) return true;
@@ -347,23 +348,32 @@ export function capitalShopTier(row, written = false, star = false) {
   const intro = Boolean(row.shortIntro || row.summary || row.hasSummary || row.placeMetadata?.shortIntro);
   return written ? 4 : star && intro ? 3 : star || intro ? 2 : 1;
 }
+// Authored writing areas which are destinations for a metropolitan or cross-prefectural trip.
+const regionalDestinations = new Set('00SBH 01Z0B 02C9U 02Y5X 03QFR 03VFL 0484Y 058PG 07S7R 0CEY1 0DJ6A 0DNIS 0DTDB 0DZQB 0EF4D 0EETI'.split(' '));
+const cityDestinations = new Set('0391D 04FVS 05FW5 05J2Z 07DF2 08G2H 09QTH 0A95W 0BHMH 0DDF2 0DHNR 0E7W9 0EEB4 0EFNT'.split(' '));
+export function capitalAuthoredAreaVisible(row, scale) {
+  return scale >= 2.9 || regionalDestinations.has(row.id) || scale >= 0.85 && cityDestinations.has(row.id);
+}
 export function capitalOrdinaryVisible(row, scale) {
-  return scale >= (capitalPeripheral(row) ? 35 : 72);
+  if (isGenericCommercialOrOfficeBuilding(row)) return scale >= (capitalPeripheral(row) ? 18 : 35);
+  return scale >= 5.2;
 }
 export function capitalModeAllows(row, mode, scale, written, favorite) {
   if (mode === 'schem') return isCapitalCompassLandmark(row) && scale >= 0.28;
   const role = row.livingAreaRole || ({largeArea:'large',smallArea:'small'})[row.anchorRole || row.mapPriority];
-  if (role) return Boolean(written) || (role === 'large' ? scale >= 0.85 : scale >= 5.2);
+  if (role) return written ? capitalAuthoredAreaVisible(row,scale) : (role === 'large' ? scale >= 0.85 : scale >= 5.2);
   if (scale < 0.28) return false;
   const near = capitalOrdinaryVisible(row,scale);
   const generic = isGenericCommercialOrOfficeBuilding(row);
   const significant = row.capitalNotableMemberCount || 0;
   const major = majorPublicStage(row);
-  if (written || (major && !generic) || significant >= 5 || generic && /GINZA\s*SIX|六本木之丘|东京中城/iu.test(row.name || '')) return true;
+  if (isCapitalCompassLandmark(row) || written) return true;
+  const stage = (major && !generic && !routineCare(row) && (scale >= 2.9 || !campusOrHospital(row))) || significant >= 5 ||
+    generic && /GINZA\s*SIX|六本木之丘|东京中城/iu.test(row.name || '');
+  if (stage) return true;
   if (mode === 'map') return false;
   if (generic) return mode === 'ultra' && near;
-  if (favorite || significant >= 3) return scale >= (capitalPeripheral(row) ? 2.9 : 5.2);
-  if (capitalShopTier(row) >= 2 && row.kind !== 'facility') return scale >= 35;
+  if (favorite || significant >= 3 || row.kind !== 'facility' && capitalShopTier(row) >= 2) return scale >= 2.9;
   return mode === 'ultra' && near;
 }
 export function capitalAnchorVisible(row, mode, scale) {
@@ -399,12 +409,16 @@ export function capitalEmphasizedVisible(row, mode, scale, { label = false } = {
 
 export function capitalPointPriority(row, mode, scale) {
   const band = capitalZoomBand(scale);
-  if (mapPointRole(row) === 'station') return (mode === 'schem' ? 75 : 30) + capitalStationLineCount(row);
+  if (routineCare(row)) return 0;
+  if (mapPointRole(row) === 'station') return 90 + capitalStationLineCount(row);
   if (row.mapPriority === 'largeArea') return mode === 'map' && band <= 3 ? 85 : 25;
   if (row.mapPriority === 'smallArea') return mode === 'map' || band === 4 ? 75 : 45;
   if (row.mapPriority === 'landmark') return 80;
   if (row.mapPriority === 'facility') return 70 + Math.min(9, Math.log10(Math.max(1, row.childCount || 1)) * 4);
-  return mode === 'ultra' && band >= 5 ? 85 : 15;
+  if (majorPublicStage(row)) return 65;
+  if (capitalShopTier(row) >= 2) return 45;
+  const category = [buildingClass(row),row.classificationId,row.categoryCode].filter(Boolean).join(' ');
+  return /dining|drinking|retail|entertainment|restaurant|食|餐|咖啡|零售|商店|书店|書店|文娱|娱乐|剧场|劇場/iu.test(category) ? 20 : 15;
 }
 export function capitalClusterThreshold(scale) {
   const band = capitalZoomBand(scale);

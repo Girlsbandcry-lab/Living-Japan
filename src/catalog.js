@@ -18,7 +18,7 @@ import { createCanonicalPlaces, placeDistanceMeters } from './canonical-places.j
 import { searchPresentationKey } from './search-candidate-index.js';
 import { buildStationNameRules, createStationPresenter } from './station-presentation.js';
 import { chooseRelatedPlaces, chooseRelatedIntroductions } from './related-place-selection.js';
-import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations } from './map-levels.js';
+import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalShopTier, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations } from './map-levels.js';
 import { isRetiredLivingArea } from './living-area-retirement.js';
 import { regionSelectionRelations, applyRegionSelection } from './region-selections.js';
 import { createMapSearchSession } from './map-search-session.js';
@@ -428,6 +428,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       const region = { code, raw, stores, stations, map, metrics: { fetchDecodeMs: +(fetchedAt - start).toFixed(1), prepareMs: +(at() - fetchedAt).toFixed(1), rawBytes: spec.jsonBytes || 0 } };
       if (capitalRail) {
         markMunicipalStations(railStations,raw.geo?.land);
+        map.cameraStations=railStations.map(({x,y,name,railLineCount,municipalGateway})=>({x,y,name,railLineCount,municipalGateway}));
         region.railStations=railStations;
         region.mapAnchors=mapAnchors;
         region.prioritizedRows=new Map([...railStations,...(mapAnchors || [])].map(row=>[row.id,row]));
@@ -611,7 +612,14 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     const grid = [Math.floor(minX / cell), Math.floor(minY / cell), Math.floor(maxX / cell), Math.floor(maxY / cell)];
     const scan = [grid[0] * cell, grid[1] * cell, (grid[2] + 1) * cell, (grid[3] + 1) * cell];
     const intersectsScan = part => !part.bounds || !(part.bounds[2] < scan[0] || part.bounds[0] > scan[2] || part.bounds[3] < scan[1] || part.bounds[1] > scan[3]);
-    const readLocal = region.railStations ? (mode === 'ultra' || mode === 'detail') && policy.capitalBand >= 5 : policy.stations || policy.ordinary;
+    const selectionView = region.railStations && (mode === 'detail' || mode === 'ultra') && scale >= 2.9;
+    const readLocal = region.railStations ? selectionView : policy.stations || policy.ordinary;
+    const curatedOnly = selectionView && (mode === 'detail' || scale < 5.2);
+    function curatedLocal(row) {
+      const metadata = placeMetadata?.entities?.[row.id] || placeMetadata?.detailLinks?.[row.id];
+      return capitalShopTier(row) >= 2 || Boolean(metadata?.summary || metadata?.hasSummary);
+    }
+    const visibleLocal = row => visiblePoint(row) && (!curatedOnly || curatedLocal(row));
     const localMode = region.railStations || policy.ordinary ? 'ultra' : 'detail';
     const spec = specs.get(region.code);
     let sources;
@@ -619,36 +627,45 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       if (canonical) sources = readLocal ? canonical.viewportSources(region.code, scan, localMode) : '';
       else sources = JSON.stringify([spec.poiParts || [], spec.pbfParts || []].map(parts => parts.filter(intersectsScan).map(part => part.path)));
     }
+    const sourceLayers = region.railStations ? {} : null;
+    const stationIds = new Set(stations.map(row => row.id));
+    if (sourceLayers) for (const row of anchors) {
+      const layer = stationIds.has(row.id) ? 1 : capitalAnchorVisible(row,'map',scale) ? 2 : capitalAnchorVisible(row,'detail',scale) ? 3 : 4;
+      sourceLayers[row.id] = layer;
+    }
     const samples = memo ? [] : null;
     let truncated = false;
-    const keep = (x, y, make) => {
+    const keep = (x, y, make, layer) => {
       const row = make();
       result.push(row);
-      if (samples) samples.push({ x, y, row });
+      if (sourceLayers) sourceLayers[row.id] = Math.min(sourceLayers[row.id] || 4,layer);
+      if (samples) samples.push({ x, y, row, layer });
     };
-    const consider = (x, y, make) => {
-      if (completeNearView) {
-        if (x >= minX && x <= maxX && y >= minY && y <= maxY) keep(x, y, make);
+    const consider = (x, y, make, raw) => {
+      const layer = selectionView && raw && curatedLocal(raw) ? 3 : 4;
+      if (completeNearView || curatedOnly || layer === 3) {
+        if (x >= minX && x <= maxX && y >= minY && y <= maxY) keep(x, y, make, layer);
         return;
       }
       const gx = Math.floor(x / cell), gy = Math.floor(y / cell);
       if (gx < grid[0] || gx > grid[2] || gy < grid[1] || gy > grid[3]) return;
       const key = `${gx},${gy}`;
       if (bins.has(key)) return; bins.add(key);
-      if (x >= minX && x <= maxX && y >= minY && y <= maxY) keep(x, y, make);
+      if (x >= minX && x <= maxX && y >= minY && y <= maxY) keep(x, y, make, layer);
     };
     // For a sampled view each cell keeps the first candidate even when it lies outside the rectangle.
     // A changed cell size, changed shard sequence, truncated scan, or legacy regional subquery must run its own selection.
-    const reusePoints = previous?.samples && previous.sources === sources && (completeNearView || previous.cell === cell)
+    const reusePoints = previous?.samples && previous.sources === sources && previous.curatedOnly === curatedOnly && (completeNearView || curatedOnly || previous.cell === cell)
       && (canonical || region.code !== 'metro' || mode !== 'ultra');
     if (reusePoints) {
       pointReuses++;
       for (const sample of previous.samples) {
         if (sample.x < minX || sample.x > maxX || sample.y < minY || sample.y > maxY) continue;
         result.push(sample.row); samples.push(sample);
+        if (sourceLayers) sourceLayers[sample.row.id] = Math.min(sourceLayers[sample.row.id] || 4,sample.layer);
       }
     } else if (canonical) {
-      if (readLocal) await canonical.viewport(region.code, scan, { mode: localMode, visible: visiblePoint, consider, signal });
+      if (readLocal) await canonical.viewport(region.code, scan, { mode: localMode, visible: visibleLocal, consider, signal });
     } else {
       if (policy.stations) for (const station of region.stations) consider(station.coordinates.x, station.coordinates.y, () => station);
       if (policy.ordinary) {
@@ -663,7 +680,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       }
       }
     }
-    if (memo) Object.assign(memo, { cell, sources, samples: truncated ? null : samples });
+    if (memo) Object.assign(memo, { cell, sources, curatedOnly, samples: truncated ? null : samples });
     let roads = mode === 'ultra' && (maxX - minX) < 250 ? (region.raw.roads || []).filter(r => !r.b || !(r.b[2] < minX || r.b[0] > maxX || r.b[3] < minY || r.b[1] > maxY)).slice(0, 160).map(r => ({ d: r.d, k: r.k })) : [];
     if (index.metroRoadsPath && ['metro', '11', '12', '13', '14'].includes(region.code) && (policy.ordinary || region.railStations && mode !== 'schem') && maxX - minX < 250) {
       roads = await localRoads(bounds, signal);
@@ -677,15 +694,21 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     checkViewport(signal);
     const overlays = includeOverlays ? await overlaysFor(region.code, bounds, mode, scale, signal, !region.railStations) : null;
     checkViewport(signal);
-    const entities = deduplicateMapPoints([...anchors, ...result]);
+    const combined = [...anchors, ...result];
+    if (sourceLayers) combined.sort((a,b) => sourceLayers[a.id] - sourceLayers[b.id]);
+    const entities = deduplicateMapPoints(combined);
     const editedPriorities = region.prioritizedRows && editedIds?.length
       ? Object.fromEntries(editedIds.filter(id=>region.prioritizedRows.has(id)).map(id=>[id,region.prioritizedRows.get(id)])) : undefined;
-    if (canonical && (mode === 'detail' || mode === 'ultra')) {
-      await countFacilityAnchors(anchors, signal);
+    const countedRows = [...anchors];
+    if (editedPriorities) for (const row of Object.values(editedPriorities)) {
+      if (row.x >= minX && row.x <= maxX && row.y >= minY && row.y <= maxY) countedRows.push(row);
+    }
+    if (canonical && (mode === 'detail' || mode === 'ultra' || region.railStations && mode === 'map')) {
+      await countFacilityAnchors(countedRows, signal);
       checkViewport(signal);
     }
-    const mapMemberCounts = Object.fromEntries(anchors.filter(row => facilityCounts.has(row.id)).map(row => [row.id,facilityCounts.get(row.id)]));
-    return { entities, anchors, mapMemberCounts, contextAreas, roads, count: entities.length, overlays, ...(editedPriorities ? {editedPriorities} : {}) };
+    const mapMemberCounts = Object.fromEntries(countedRows.filter(row => facilityCounts.has(row.id)).map(row => [row.id,facilityCounts.get(row.id)]));
+    return { entities, anchors, ...(sourceLayers ? {sourceLayers} : {}), mapMemberCounts, contextAreas, roads, count: entities.length, overlays, ...(editedPriorities ? {editedPriorities} : {}) };
   }
   async function viewport(code, bounds, options = {}) {
     const { requestScope, requestVersion, ...view } = options;
@@ -2125,7 +2148,9 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       })).values()];
       const markContainer = row => favoriteContainerIds.has(row.id)||contentContainerIds.has(row.id) ? { ...row,...flagsFor(row.id),
         ...(ringSections.has(row.id) ? {favoriteStationSections: ringSections.get(row.id)} : {}) } : row;
-      return { ...result,
+      const sourceLayers = result.sourceLayers && {...result.sourceLayers};
+      if (sourceLayers) for (const id of editedIds) sourceLayers[id] = Math.min(sourceLayers[id] || 2,2);
+      return { ...result, ...(sourceLayers ? {sourceLayers} : {}),
         favoriteContainerIds:[...favoriteContainerIds],contentContainerIds:[...contentContainerIds],
         entities: [...currentPoints.values()].map(markContainer),
         anchors: mergeCurrent(anchors).map(markContainer),

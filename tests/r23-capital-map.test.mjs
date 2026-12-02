@@ -4,7 +4,7 @@ import {capitalAreaPresentation} from '../src/living-area-map.js';
 import {notableTenantCounts} from '../src/catalog.js';
 import {CAPITAL_ZOOM_STEPS, minCapitalScale, capitalFitScale, capitalStepScale, capitalAnchorVisible, capitalModeAllows,
   markMunicipalStations, capitalRailVisible, capitalStationAnchorVisible, capitalStationLabelVisible,
-  capitalShopTier, isCapitalCompassLandmark, pointInSegments, pathSegments} from '../src/map-levels.js';
+  capitalShopTier, capitalPointPriority, isCapitalCompassLandmark, pointInSegments, pathSegments} from '../src/map-levels.js';
 
 test('全境到微距十五档可逆，窄屏可进一步缩至真实适屏下限', () => {
   assert.deepEqual(CAPITAL_ZOOM_STEPS,[0.08,0.14,0.25,0.45,0.85,1.6,2.9,5.2,9.5,18,35,72,155,320,620]);
@@ -31,7 +31,9 @@ test('轻量生活带仅有真实角色时也能准入，工程壳、通称与�
   assert.equal(capitalAnchorVisible(small,'detail',5.2),true);
   assert.equal(capitalModeAllows(large,'map',0.56,false,false),false);
   assert.equal(capitalModeAllows(large,'map',0.95,false,false),true);
-  assert.equal(capitalModeAllows(small,'map',0.95,true,false),true);
+  assert.equal(capitalModeAllows(small,'map',0.95,true,false),false);
+  assert.equal(capitalModeAllows(small,'map',2.9,true,false),true);
+  assert.equal(capitalModeAllows({...small,id:'0EF4D',name:'箱根汤本'},'map',0.95,true,false),true);
   assert.equal(capitalAreaPresentation(small,false),'directory');
   assert.equal(capitalAreaPresentation(large,false),'watermark');
   assert.equal(capitalAreaPresentation(small,true),'stage');
@@ -56,7 +58,7 @@ test('市町代表站遵守真实边界、内洞与离散岛，地理范围外�
   assert.equal(capitalStationLabelVisible(within,'detail',0.95),false);
   const branch={railTier:'branch',peripheral:true};
   assert.equal(capitalRailVisible(branch,2,0.95,'map'),true);
-  assert.equal(capitalRailVisible({...branch,peripheral:false},2,0.95,'map'),false);
+  for (const mode of ['schem','map','detail','ultra']) assert.equal(capitalRailVisible({...branch,peripheral:false},2,0.95,mode),true);
   assert.equal(capitalRailVisible({...branch,peripheral:false},1,0.56,'schem'),true);
 });
 
@@ -95,7 +97,21 @@ test('杂居楼在排摸近景才显示，重要公共地标与精选商铺分�
   for(const name of ['第二大盛丸平河町ビル','SR広尾ビル','GEMS 银座','白金NEEDS婚礼会场']) {
     const row={name,type:name.includes('婚礼')?'婚礼会场':'商业杂居大楼',kind:'facility',anchorRole:'landmark',coordinates:{longitude:139.76,latitude:35.67}};
     for(const mode of ['map','detail'])for(const scale of [.09,2.9,35,620])assert.equal(capitalModeAllows(row,mode,scale,false,false),false);
-    assert.equal(capitalModeAllows(row,'ultra',35,false,false),false);assert.equal(capitalModeAllows(row,'ultra',72,false,false),true);
+    assert.equal(capitalModeAllows(row,'ultra',9.5,false,false),false);
+    for(const scale of [35,45,72]) assert.equal(capitalModeAllows(row,'ultra',scale,false,false),true);
   }
   assert.equal(capitalModeAllows({name:'GINZA SIX',kind:'facility',type:'商业杂居大楼'},'map',2.9,false,false),true);
+});
+
+test('四档每一比例先排地标和特色店，日常餐饮零售文娱均优先于诊所', () => {
+  for (const zoom of [2.9,6.5,9.5,35,45,72,155,620]) {
+    const priority = row => capitalPointPriority(row,'ultra',zoom);
+    const featured = priority({type:'餐厅',shortIntro:'一行实地特色'});
+    const landmark = priority({name:'江户东京博物馆',mapPriority:'landmark'});
+    const care = priority({name:'车站东口理疗室',type:'医疗'});
+    for (const type of ['餐厅','零售商店','剧场','日常设施']) {
+      const ordinary = priority({type});
+      assert.ok(landmark > featured && featured > ordinary && ordinary > care);
+    }
+  }
 });

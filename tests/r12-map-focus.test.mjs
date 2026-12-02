@@ -41,7 +41,7 @@ test('取消未保存检查时选中卡及镜头不抢走当前阅读位置；�
 test('搜索飞图逐帧移向目标，并在用户接管视野时停止',async()=>{
   const sample=(interrupt)=>{
     const frames=[];
-    const scope={center:[100,50],scale:2,viewEpoch:1,layoutActive:true,touches:new Set(),performance:{now:()=>time},schedule:()=>frames.push([...scope.center,scope.scale])};
+    const scope={center:[100,50],scale:2,viewEpoch:1,layoutActive:true,touches:new Set(),performance:{now:()=>time},constrainCamera:()=>{},schedule:()=>frames.push([...scope.center,scope.scale])};
     let time=0;
     scope.frameRequest=(resolve)=>{time+=45;if(interrupt&&time===90)scope.viewEpoch++;resolve()};
     const fly=runInNewContext('('+method(renderer,'flyFrom')+')',scope);

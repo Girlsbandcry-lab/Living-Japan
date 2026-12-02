@@ -1709,8 +1709,30 @@ const RAW_V3_ICONS = {
       "M11.5 9.2h5.8a2.5 2.5 0 0 1 2.5 2.5v3.8"
     ]
   },
+  "clinic_stethoscope": {
+    "label": "街区诊所与专科门诊",
+    "prefix": "医",
+    "tone": "#375B87",
+    "paint": "stroke",
+    "cx": 12, "cy": 12, "norm": 0.88, "strokeWidth": 2,
+    "paths": [
+      "M5 3H3v4a5 5 0 0 0 10 0V3h-2",
+      "M8 12v2a6 6 0 0 0 12 0v-2",
+      "M20 8a2 2 0 1 0 0 4a2 2 0 0 0 0-4Z"
+    ]
+  },
+  "dental_tooth": {
+    "label": "牙科诊所",
+    "prefix": "医",
+    "tone": "#375B87",
+    "paint": "stroke",
+    "cx": 12, "cy": 12, "norm": 0.9, "strokeWidth": 2,
+    "paths": [
+      "M12 4c2.5-1.5 6-2 7.7.4 2 2.8.1 6.2-1.1 8.2-1 2.1-1.2 8.4-3.5 8.4-2.1 0-1.3-6-3.1-6s-1 6-3.1 6c-2.3 0-2.5-6.3-3.5-8.4C4.2 10.6 2.3 7.2 4.3 4.4 6 2 9.5 2.5 12 4Z"
+    ]
+  },
   "hospital_cross": {
-    "label": "10 综合医院·妇产·急病诊疗",
+    "label": "综合医院、住院病栋与妇产医院",
     "prefix": "医",
     "tone": "#DC2626",
     "paint": "stroke",
@@ -3325,9 +3347,24 @@ export const MAP_POINT_ICONS = Object.freeze(
 
 const LEGACY_ICON_ALIASES = Object.freeze({"unknown": "info_center", "unmapped": "landmark_bldg", "train": "rail_station", "shrine": "shrine_torii", "temple": "temple_manji", "church": "church_cross", "cemetery": "cemetery_saijo", "cafe": "cafe_cup", "bakery": "bakery_croissant", "cake": "cake_slice", "ramen": "ramen_bowl", "noodles": "soba_udon_lift", "tempura": "tempura_shrimp", "unagi": "unagi_kanji", "yakiniku": "yakiniku_grill", "bbq": "karaage_drumstick", "burger": "burger_fast", "pizza": "pizza_slice", "sushi": "sushi_rolls", "dumpling": "chinese_dumpling", "curry": "curry_soup", "plate": "famiresu_plate", "bowl": "teishoku_bowl", "lantern": "izakaya_lantern", "beer": "beer_mug", "wine": "wine_bistro", "music-bar": "jazz_lounge", "disco": "nightclub_dj", "convenience": "convenience_store", "cart": "supermarket_cart", "cart-boxes": "warehouse_bulk", "pill": "drugstore_pill", "bag": "mall_dept", "store": "convenience_store", "hammer": "home_diy", "hanger": "fashion_hanger", "vintage-hanger": "vintage_hanger", "book": "bookstore_open", "record": "vinyl_record", "guitar": "music_guitar", "instrument-guitar": "music_guitar", "character": "anime_sparkles", "blocks": "gacha_figure", "camera": "photo_camera", "craft": "workshop_gei", "museum": "museum_pillar", "picture": "art_gallery", "science": "science_atom", "telescope": "planet_scope", "library": "library_book", "convention": "expo_mice", "masks": "theater_drama", "film": "cinema_clapper", "music": "concert_piano", "microphone": "karaoke_mic", "gamepad": "arcade_joystick", "pachinko": "pachinko_7", "bowling": "bowling_tabler", "school": "school_wen", "graduation": "university_cap", "hospital": "hospital_cross", "scissors": "hair_scissors", "washer": "coin_washer", "wrench": "auto_wrench", "paw": "pet_paw", "zoo": "zoo_elephant", "fish": "aquarium_fish", "greenhouse": "botanical_gh", "ferris": "theme_ferris", "bath": "onsen_sento", "sauna": "sauna_zheng", "government": "city_gov", "badge": "police_koban", "mail": "post_office", "bank": "bank_yen", "community": "civic_community", "bus": "bus_stop", "boat": "ferry_pier", "plane": "airport_plane", "taxi": "taxi_stand", "bicycle": "bicycle_shop", "parking": "parking_p", "fuel": "fuel_station", "bed": "hotel_bed", "capsule": "capsule_pod", "bunk": "hostel_bunk", "guesthouse": "ryokan_guesthouse", "building": "landmark_bldg", "factory": "landmark_plant", "warehouse": "warehouse_kura", "house": "ex_roji_house", "apartments": "ex_danchi_apt", "tree": "ex_city_park", "garden": "ex_jp_garden", "playground": "ex_playground", "viewpoint": "ex_view_bino", "bridge": "ex_bridge", "stairs": "ex_slope_stair", "tunnel": "ex_sky_tunnel", "tower": "ex_tower_mark", "river": "ex_river_bank", "waterfall": "ex_waterfall", "lake": "ex_lake_dam", "beach": "ex_beach_surf", "lighthouse": "ex_cape_light", "island": "ex_island", "harbor": "ex_port_ind", "mountain": "ex_mountain", "farmland": "ex_satoyama", "castle": "ex_castle_keep", "ruins": "ex_kofun_ruin"});
 
+// LJ-R25-MEDICAL-ICON: outpatient clinics and hospital wards have distinct map symbols.
+const clinicLeaves = new Set(['internal-pediatric', 'ent-eye-derm', 'psychosomatic', 'urgent-night-clinic', 'international-clinic', 'gender-inclusive-clinic']);
+function medicalMapIcon(typeId, target) {
+  if (!typeId?.startsWith('in.medical-life.hospital-clinic.')) return null;
+  const leaf = typeId.split('.').at(-1);
+  if (leaf === 'dental-clinic') return 'dental_tooth';
+  if (clinicLeaves.has(leaf)) return 'clinic_stethoscope';
+  if (leaf === 'general-hospital' && !target?.typeId) {
+    const name = target?.name || '';
+    if (/牙科|歯科|齿科|齒科|\bdental\b/iu.test(name) && !/大学.*(?:医院|病院)/u.test(name)) return 'dental_tooth';
+    if (/诊所|診所|诊疗所|診療所|クリニック|\bclinic\b/iu.test(name)) return 'clinic_stethoscope';
+  }
+  return null;
+}
 export function mapPointIconId(target) {
   const node = resolvePlaceTaxonomyNode(target);
-  if (node?.iconId && MAP_POINT_ICONS[node.iconId]) return node.iconId;
+  const icon = medicalMapIcon(node?.id, target) || node?.iconId;
+  if (icon && MAP_POINT_ICONS[icon]) return icon;
   return 'landmark_bldg';
 }
 
@@ -3337,7 +3374,7 @@ export const MAP_POINT_ICON_TYPES = Object.freeze(
     label: row.label,
     parentId: row.parentId || null,
     prefix: row.prefix,
-    iconId: row.iconId,
+    iconId: medicalMapIcon(row.id) || row.iconId,
   }))
 );
 

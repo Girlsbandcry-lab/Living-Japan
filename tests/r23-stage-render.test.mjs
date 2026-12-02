@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createNationalMap } from '../src/national-map.js';
+import { capitalAreaColor } from '../src/capital-area-colors.js';
+import { mapPointIconId } from '../src/map-point-icons.js';
 
 function area(id, name, x) {
   return {
@@ -57,21 +59,21 @@ function scene(t, areas = [], catalogOptions = {}) {
   };
 }
 
-test('真实绘图入口在舞台、选材两档画出可点绿点，干净地名只作底纹，工程名仅留目录', async t => {
-  const stage = area('written', '盆栽村周边', 78), directory = area('hidden', '品川临海与八潮', 100);
+test('真实绘图入口在舞台、选材两档画出可点的片区分类色，干净地名只作底纹，工程名仅留目录', async t => {
+  const stage = area('002B2', '盆栽村周边', 78), directory = area('hidden', '品川临海与八潮', 100);
   const watermark = area('watermark', '惠比寿', 122);
   const { renderer, paint, drawn, selected, click } = scene(t, [stage, directory, watermark]);
   renderer.setPlaceMarks({ bodyIds: [stage.id, directory.id], proseIds: [stage.id] });
-  for (const [mode, theme, greenText] of [['map', 'day', '#276f50'], ['detail', 'night', '#8ed9b2']]) {
+  for (const [mode, theme, ink] of [['map', 'day', '#535a82'], ['detail', 'night', '#b5beed']]) {
     renderer.setTheme(theme);
     await paint(mode);
     const words = drawn.filter(row => row.text).map(row => row.text).join('');
-    const greenWords = drawn.filter(row => row.color === greenText).map(row => row.text || '').join('');
-    assert.ok(greenWords.includes(stage.name), greenWords);
+    const areaWords = drawn.filter(row => row.color === ink).map(row => row.text || '').join('');
+    assert.ok(areaWords.includes(stage.name), areaWords);
     assert.ok(words.includes(watermark.name), words);
     assert.ok(!words.includes(directory.name), words);
-    const green = drawn.filter(row => row.radius && row.color === '#438e70');
-    assert.deepEqual(green.map(({ x, y, radius }) => [x, y, radius]), [[191, 120, 5]]);
+    const markers = drawn.filter(row => row.radius && row.color === ink);
+    assert.deepEqual(markers.map(({ x, y, radius }) => [x, y, radius]), [[191, 120, 5]]);
     assert.ok(!drawn.some(row => row.radius && row.y === 120 && [400, 609].includes(row.x)));
   }
   click(400, 120);
@@ -81,15 +83,50 @@ test('真实绘图入口在舞台、选材两档画出可点绿点，干净地�
   assert.deepEqual(selected, [stage.id]);
 });
 
-test('鸟瞰仍把小范围有稿街区的绿点画在真实锚点，可从原位置点选', async t => {
-  const stage = area('written', '番町', 100);
-  const { renderer, paint, drawn, selected, click } = scene(t, [stage]);
-  renderer.setPlaceMarks({ bodyIds: [stage.id], proseIds: [stage.id] });
+test('广域目的地在鸟瞰可点，番町等普通有稿街区到中景才加入', async t => {
+  const stage = area('0484Y', '银座四丁目交叉口周边', 100), local = area('046ML', '番町', 165);
+  const { renderer, paint, drawn, selected, click } = scene(t, [stage,local]);
+  renderer.setPlaceMarks({ bodyIds: [stage.id,local.id], proseIds: [stage.id,local.id] });
   await paint('map', 0.56);
-  const green = drawn.filter(row => row.radius && row.color === '#438e70');
-  assert.deepEqual(green.map(({ x, y }) => [x, y]), [[400, 120]]);
+  const markers = drawn.filter(row => row.radius && row.color === '#805900');
+  assert.ok(!drawn.some(row=>row.radius && row.color==='#535a82'));
+  assert.deepEqual(markers.map(({ x, y }) => [x, y]), [[400, 120]]);
   click(400, 120);
   assert.deepEqual(selected, [stage.id]);
+  await paint('map', 2.9);
+  assert.ok(drawn.some(row=>row.radius && Math.abs(row.x-(400+65*2.9))<0.01 && row.y===120));
+});
+
+test('明确EX叶、个人改类和混合片区在日夜使用对应色组', async t => {
+  const waterfront = { ...area('0484Y', '水岸', 92), typePathIds: ['layer:EX', 'ex.waterfront-coast.river-canal-greenway.canal-boardwalk'] };
+  const unknown = area('new', '混合片区', 108);
+  const { renderer, paint, drawn } = scene(t, [waterfront, unknown]);
+  renderer.setPlaceMarks({ bodyIds: [waterfront.id, unknown.id], proseIds: [waterfront.id, unknown.id] });
+  for (const [theme, green, neutral, amber, bronze, purple] of [
+    ['day', '#276f50', '#576971', '#805900', '#874831', '#933b62'],
+    ['night', '#8ed9b2', '#a3b6c1', '#f8cc65', '#e2a68b', '#f3a6cc'],
+  ]) {
+    renderer.setTheme(theme);
+    await paint('ultra', 9.5);
+    const painted = (name, ink) => drawn.filter(row => row.color === ink && row.text).map(row => row.text).join('').includes(name);
+    assert.ok(painted(waterfront.name, green));
+    assert.ok(painted(unknown.name, neutral));
+    assert.equal(capitalAreaColor({ id: '0484Y' }, theme), amber);
+    assert.equal(capitalAreaColor({ ...waterfront, typeId: 'ex.center-work.port-industrial-zone.fishing-port-town' }, theme), bronze);
+    assert.equal(capitalAreaColor({ ...waterfront, typeId: 'ex.nightlife-alley.yokocho-guard.micro-yokocho' }, theme), purple);
+  }
+});
+
+test('专科门诊、牙科与综合医院各用自己的标志，医院内商家与兽医仍按本类显示', () => {
+  const type = 'in.medical-life.hospital-clinic.';
+  const icon = (materialTypeId, name) => mapPointIconId({ materialTypeId, name });
+  assert.equal(icon(type + 'general-hospital', '圣路加国际病院'), 'hospital_cross');
+  assert.equal(icon(type + 'general-hospital', '圣路加国际医院附属诊所·预防医疗中心'), 'clinic_stethoscope');
+  assert.equal(icon(type + 'inpatient-ward', '住院病栋'), 'hospital_cross');
+  assert.equal(icon(type + 'internal-pediatric', '街角小儿科'), 'clinic_stethoscope');
+  assert.equal(icon(type + 'dental-clinic', '牙科'), 'dental_tooth');
+  assert.equal(icon('in.medical-life.pharmacy-vet.vet-grooming', '银座宠物诊所'), 'vet_hospital');
+  assert.equal(icon('in.dining.cafe-sweets.chain-cafe', '圣路加国际病院店'), icon('in.dining.cafe-sweets.chain-cafe', '咖啡店'));
 });
 
 test('双击连续下潜保留最近五步，切换模式并载入保存视野后逐步回到同一比例和中心', async t => {
@@ -157,4 +194,34 @@ test('远景点击相距 6.4 像素的设施圆心直接选中，重合的地点
   overlap.click(400,120);
   assert.ok(overlap.pickLists.includes(true));
   assert.equal(overlap.renderer.getView().selectedId,null);
+});
+
+test('同一视野任意换档，已出地名保留相同坐标，四档额外资料不能重排三档', async t => {
+  const poi = (id, name, x, extra={}) => ({id,name,type:'餐厅',kind:'poi',regionCode:'13',coordinates:{x,y:100},...extra});
+  const station = poi('transit','东京站',62,{type:'车站',kind:'station',mapRole:'station',railLineCount:12});
+  const museum = poi('stage','近代美术馆',81,{kind:'facility',type:'美术馆',mapPriority:'landmark',anchorRole:'landmark'});
+  const restaurant = poi('featured','有特色的小店',101,{shortIntro:'街角的老店'});
+  const shop = poi('everyday','街角面包店',123);
+  const extra = poi('new-museum','街头展厅',101.1,{type:'美术馆'});
+  const rows = {schem:[station],map:[station,museum],detail:[station,museum,restaurant],ultra:[extra,shop,restaurant,station,museum]};
+  const sourceLayers = {transit:1,stage:2,featured:3,everyday:4,'new-museum':4};
+  const fixture = scene(t,[],{viewport:async(_code,_bounds,{mode})=>({entities:rows[mode],anchors:rows[mode].filter(row=>row===museum),sourceLayers})});
+  const names = new Set(Object.values(rows).flat().map(row=>row.name));
+  const snapshots = new Map();
+  for (const mode of ['ultra','schem','detail','map','ultra','detail']) {
+    await fixture.paint(mode,6.5);
+    const glyphs = fixture.drawn.filter(row=>row.text);
+    const labels = new Map();
+    for (const name of names) {
+      const start = glyphs.findIndex((row,index) => row.text === name[0] && glyphs.slice(index,index+name.length).map(glyph=>glyph.text).join('') === name);
+      if (start >= 0) labels.set(name,[glyphs[start].x,glyphs[start].y]);
+    }
+    if (snapshots.has(mode)) assert.deepEqual(labels,snapshots.get(mode));
+    snapshots.set(mode,labels);
+  }
+  for (const [index,mode] of ['schem','map','detail','ultra'].entries()) {
+    assert.ok(snapshots.get(mode).has([station,museum,restaurant,shop][index].name),mode+' '+[...snapshots.get(mode).keys()]);
+    if (!index) continue;
+    for (const [name,position] of snapshots.get(['schem','map','detail'][index-1])) assert.deepEqual(snapshots.get(mode).get(name),position);
+  }
 });
