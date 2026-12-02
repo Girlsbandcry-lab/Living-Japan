@@ -578,6 +578,13 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     return paths.get(id);
   }
   const picked = new Map(), eligibleEvents = new Map();
+  // LJ-R24-EMPTY-SLOT: operational category placeholders are not authored articles.
+  const categoryText = new Map(), reportedBlank = new Set();
+  function hasCategoryText(id) {
+    if (!categoryText.has(id)) categoryText.set(id, (index.byCategory.get(id) || []).some(f =>
+      materialFragmentHasContent(f, packagesByFragment.get(f.id), data)));
+    return categoryText.get(id);
+  }
   for (const context of [...diagnostics.contexts, ...keywordContexts, ...dateContexts]) {
     if (context.climateOnly && !context.keywordOnly && !context.dateOnly && !hasStorySignal) continue;
     const regionIds = regionIdsFor(context.climateRegionId);
@@ -621,13 +628,16 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       if (context.dateOnly && fragment.eventPreview?.requiresYear && !storyState?.date?.year) continue;
       const item = packagesByFragment.get(fragment.id);
       if (fragment.ownBody && !ownBodies.has(fragment.id)) ownBodies.set(fragment.id, resolveBody(item));
-      const emptyOwn = fragment.ownBody && !ownBodies.get(fragment.id)?.body?.trim();
+      const own = ownBodies.get(fragment.id);
+      const emptyOwn = own && !own.body?.trim() && !(bodyPlan && item.sharedBodyRef?.hasText && !own.custom);
       if (emptyOwn && ((!attached && !keyword) || !regionMatches)) continue;
+      if (emptyOwn && hasCategoryText(category.id)) continue;
       const state = fragment.officialJapanEvent ? eventStoryState || storyState : storyState;
       const plan = fragment.eventPreview?.planning;
       const planning = plan && eventVenueIds?.has(fragment.id) && eventPlanningWindow(plan, fragment, state || {},true);
       if (localEvent && plan?.floatingSession && planning && planning.endOffset-planning.startOffset+1>14 && !keywordsByCategory.has(category.id)) continue;
-      const phase = planning ? {stage:'planning',label:'会期参考'} : fragment.calendar ? materialCalendarPhase(fragment.calendar, state, data.calendarSegments, fragment.title, Boolean(fragment.eventPreview)) : null;
+      const scheduled = fragment.calendar ? materialCalendarPhase(fragment.calendar, state, data.calendarSegments, fragment.title, Boolean(fragment.eventPreview)) : null;
+      const phase = planning ? {stage:'planning',label:'会期参考',matchedSpan:scheduled?.matchedSpan} : scheduled;
       const blocker = blockReason(item) || ((attached && (context.canonical || fragment.categoryId === matchedCatId ? links.some(b => b.enabled === false) : !links.some(b => b.enabled !== false))) ? 'binding_off' : null);
       if (localEvent && !fragment.dateTrigger && phase?.stage === 'after') continue;
       const advanceNotice = phase?.daysUntil > 0 || planning;
@@ -645,11 +655,16 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
         attached, regional, keyword, calendar, matchMode: window.matchMode, overnightFromPreviousDay: window.overnightFromPreviousDay, ...(keyword ? { trigger: keywordMatch.trigger, source: keywordMatch.source } : {}),
         ...(regionMatchNote ? { regionMatchNote } : {}), universal: isUniversalMaterial(fragment),
         allowed: !blocker, blocker, conditionsMatched: !reason, reason: reason || blocker };
-      diagnostics.evaluated.push(evidence);
       if (emptyOwn) {
         evidence.reason ||= 'empty_body';
+        if (evidence.reason === 'empty_body') {
+          if (reportedBlank.has(category.id)) continue;
+          reportedBlank.add(category.id);
+        }
+        diagnostics.evaluated.push(evidence);
         continue;
       }
+      diagnostics.evaluated.push(evidence);
       if (reason) { diagnostics.skipped.push({ id: fragment.id, entityId: context.entityId, reason }); continue; }
       candidates.push({ fragment, item, links, evidence, phase, specificity: regionIds.indexOf(fragment.regionId) });
     }
@@ -669,9 +684,19 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const effective = ownBodies.get(fragment.id) || resolveBody(item);
       if (library.categories[fragment.categoryId]?.layer==='EV' && (effective.body?.trim() || !effective.custom && item.sharedBodyRef?.hasText)) eligibleEvents.set(fragment.officialEventSourceId || fragment.id,fragment.id);
       if (bodyPlan && item.sharedBodyRef?.hasText && !effective.custom) { bodyPlan.add(item.id); continue; }
-      if (!effective.body?.trim()) { evidence.reason = 'empty_body'; diagnostics.skipped.push({ id: fragment.id, entityId: context.entityId, reason: evidence.reason }); continue; }
+      if (!effective.body?.trim()) {
+        const blank = !hasCategoryText(fragment.categoryId);
+        if (blank && reportedBlank.has(fragment.categoryId)) {
+          diagnostics.evaluated.splice(diagnostics.evaluated.indexOf(evidence), 1);
+          continue;
+        }
+        if (blank) reportedBlank.add(fragment.categoryId);
+        evidence.reason = 'empty_body';
+        diagnostics.skipped.push({ id: fragment.id, entityId: context.entityId, reason: evidence.reason });
+        continue;
+      }
       let body = effective.body;
-      if (!effective.custom && phase && !phase.daysUntil && (phase.stage === 'before' || phase.stage === 'after')) {
+      if (!effective.custom && (phase?.stage === 'before' || phase?.stage === 'after')) {
         const selected = phase.paragraphs ?? (effective.metadataOnly ? [0] : phaseParagraphs(body)[phase.stage]);
         const paragraphs = body.split(/\r?\n\s*\r?\n/).map(p=>p.trim()).filter(Boolean);
         body = effective.metadataOnly && selected.length ? body : selected.map(n=>paragraphs[n]).filter(Boolean).join('\n\n');
@@ -682,6 +707,8 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
         }
       }
       if (!picked.has(item.id)) picked.set(item.id, { ...item, body, materialFragmentId: fragment.id,
+        ...(phase?.matchedSpan ? {matchedCalendarSpan:phase.matchedSpan} : {}),
+        ...(phase?.stage === 'before' && phase.startLabel ? {eventPreviewDate:phase.startLabel} : {}),
         ...(effective.custom ? { textOverride: { custom: true, slotKey: effective.slotKey, calendarSegmentId: effective.calendarSegmentId, baseChanged: effective.baseChanged } } : {}) });
       diagnostics.selected.push({ id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,
         attached: evidence.attached, regional: evidence.regional, keyword: evidence.keyword, calendar:evidence.calendar, matchMode:evidence.matchMode, overnightFromPreviousDay:evidence.overnightFromPreviousDay, ...(evidence.regionMatchNote ? { regionMatchNote: evidence.regionMatchNote } : {}),
@@ -697,7 +724,8 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     picked.delete(item.id);
     bodyPlan?.delete(item.id);
     diagnostics.selected = diagnostics.selected.filter(row=>row.id!==id);
-    for (const row of diagnostics.evaluated) if (row.id===id && !row.reason) row.reason='alternate_version';
+    for (const row of diagnostics.evaluated) if (row.id===id && (!row.reason || row.reason==='empty_body')) row.reason='alternate_version';
+    diagnostics.skipped = diagnostics.skipped.filter(row => row.id!==id || row.reason!=='empty_body');
     diagnostics.skipped.push({id,reason:'alternate_version'});
   }
   function legacyAllowed(item) {

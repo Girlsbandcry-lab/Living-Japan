@@ -501,6 +501,16 @@ export function mountMap(ui, initialState = ui.state) {
         onEndpoint:(kind,entity)=>run(()=>endpoint(kind,entity)),
         getRouteEndpoints:()=>({origin:state.routeOrigin,destination:state.routeDestination,board:Boolean(board),isAdmin:isAdministrativeEndpoint}),
         onOpenDetail:(entity,expand)=>run(()=>openEntityFocusCard(entity,expand)),
+        revealFacilityChildren(parent) {
+          if (local.full || current()?.id !== parent.id) return false;
+          const panel = $(desktop ? '.related-list7' : '#mapRelated');
+          if (!panel) return false;
+          relatedSelection.showOwnChildren();
+          panel.scrollIntoView({block:'nearest',behavior:'smooth'});
+          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+            panel.animate?.([{outline:'2px solid var(--accent)'},{outline:'2px solid transparent'}], {duration:700});
+          return true;
+        },
         onPickListChange(open) {
           if (desktop || !layoutActive || !local.full || state.placeEditor?.picker) return;
           if (open) setFullMapOverlay('pick');

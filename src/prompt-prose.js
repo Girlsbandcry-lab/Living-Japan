@@ -10,17 +10,30 @@ const formatDate = value => {
     const match = value.match(/^(?:\d{4}-)?(\d{1,2})-(\d{1,2})$/);
     if (match) return Number(match[1]) + '月' + Number(match[2]) + '日';
   }
+  if (value?.month && value.day === -1) return value.month + '月底';
+  if (value?.month && value.ordinal && Number.isInteger(value.weekday)) {
+    const week = value.ordinal === -1 ? '最后一个' : '第' + value.ordinal + '个';
+    return value.month + '月' + week + formatWeekdaysLabel([value.weekday]);
+  }
   if (value?.month && value.day > 0) return value.month + '月' + value.day + '日';
   return '';
 };
 
+function formatDateSpan({start, end}) {
+  if (start?.day === 1 && end?.day === -1 && start.month === end.month) return start.month + '月';
+  const first = formatDate(start), last = formatDate(end);
+  return first && last && first !== last ? first + '—' + last : first || last;
+}
+
 export function promptTimeWindow(item, fragment) {
   const c = item.conditions || fragment?.conditions || {};
   const calendar = fragment?.calendar;
-  const start = formatDate(c.startDate || calendar?.start);
-  const end = formatDate(c.endDate || calendar?.end);
+  // LJ-R24-PROMPT-DATES: use the occurrence that was matched, or list all configured windows.
+  const spans = item.matchedCalendarSpan ? [item.matchedCalendarSpan] : calendar?.start
+    ? [calendar,...(calendar.additionalDates || [])] : [{start:c.startDate,end:c.endDate}];
+  const dates = [...new Set(spans.map(formatDateSpan).filter(Boolean))];
   const parts = [];
-  if (start || end) parts.push(start && end && start !== end ? start + '—' + end : start || end);
+  if (dates.length) parts.push(dates.join('、'));
   else if (c.months?.length || c.monthParts?.length) {
     parts.push((c.months?.length ? c.months.join('、') + '月' : '') +
       (c.monthParts || []).map(value => ['上旬','中旬','下旬'][value]).filter(Boolean).join('、'));
@@ -35,6 +48,7 @@ export function promptItemTitle(item, library, { time = true } = {}) {
   const fragment = library?.fragments?.[item.materialFragmentId];
   if (item.promptHeading?.mode === 'none') return '';
   const title = item.promptHeading?.title || fragment?.displayTitle || item.displayName || fragment?.title || '';
+  if (time && item.eventPreviewDate) return title + ' · 节前街景参考（正日 ' + item.eventPreviewDate + '）';
   const window = time && promptTimeWindow(item, fragment);
   return [title, window && !title.includes(window) ? window : ''].filter(Boolean).join(' · ');
 }

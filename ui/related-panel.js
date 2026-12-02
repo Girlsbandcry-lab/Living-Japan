@@ -11,7 +11,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
   async function load(current = view, nextStack = stack) {
     const ticket = ++sequence;
     if (!subject) return;
-    const options = { offset: current.offset, limit: size, favoriteIds: favoriteIds() };
+    const options = { offset: current.offset, limit: size, favoriteIds: favoriteIds(), mapChildren: mapUnifiedRows && !current.peers };
     pending = true;
     pendingView = current; pendingStack = nextStack;
     try {

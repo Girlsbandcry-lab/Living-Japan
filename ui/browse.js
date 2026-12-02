@@ -6,6 +6,7 @@ import { $, $$, esc, button, flashActionFeedback } from './dom.js';
 import { createBrowseHistory } from '../src/browse-history.js';
 import { ancestorLinks } from './ancestor-links.js';
 import { createPlaceSummary } from './place-summary.js';
+import { createRelatedPanel } from './related-panel.js';
 import { isLivingArea, navigationCoordinates } from '../src/living-area-map.js';
 import { effectiveFavoritePlaceIds, isFavoritePlace, toggleFavoriteInSettings } from '../src/place-favorites.js';
 import { isHiddenPlace } from '../src/place-hidden.js';
@@ -92,6 +93,30 @@ export function mountBrowser(ui) {
   const draftEntityIds = () => modified?.checked ? [...new Set([...ui.engine.data.packages.filter(p => modifiedPackages.has(p.id)).map(p => p.placeId).filter(Boolean), ...(catalog.personalIds?.() || [])])] : undefined;
   const admin = e => Boolean(e?.isAdministrative || e?.type === '行政区' || e?.browseOnly);
   const favoriteIds = () => effectiveFavoritePlaceIds(ui.bridge.store.read().livingJapanSettings, ui.engine.data);
+
+  // LJ-R24-BROWSE-RELATED: keep the region list on the same directory and peer rules as the map.
+  let relatedOpen = false;
+  const related = createRelatedPanel({
+    catalog, preferOwnChildren: true, favoriteIds, escape: esc,
+    summary: entity => summarize(entity).text,
+    mapListType: entity => entity.displayType || entity.type || '',
+    summaries: rows => ui.bridge.session.ensureSummaries?.(rows),
+    redraw: () => related.render(root.querySelector('[data-browse-related][open] .lj-related-panel')),
+    onError: error => ui.notify(error.message, 'error'),
+  });
+
+  function mountRelated(entity) {
+    const card = root.querySelector('[data-browse-related]');
+    if (!card) return;
+    const show = () => {
+      relatedOpen = card.open;
+      if (!card.open) return;
+      related.select(entity, catalog.relatedDisplayRevision());
+      related.render(card.querySelector('.lj-related-panel'));
+    };
+    card.addEventListener('toggle', show);
+    if (card.open) show();
+  }
 
   async function leaveEditorIfOpen(targetId = null) {
     if (!ui.state.placeEditor) return true;
@@ -510,9 +535,11 @@ export function mountBrowser(ui) {
     const links = detailPathMarkup(trails), location = links ? `<nav class="lj-detail-path" aria-label="上级路径">${links}</nav>` : '';
     const heading = (ledger = '') => desktop ? '' : `<div class="lj-mobile-detail-head"><h3>${esc(e.name || e.label)}</h3><span class="lj-cat-tag">${esc(e.displayType || e.type || '地区')}</span>${ledger ? '<div class="lj-detail-ledger-strip">' + ledger + '</div>' : ''}</div>`;
 
+    const relatedCard = `<details class="lj-detail-card lj-browse-related" data-browse-related ${relatedOpen ? 'open' : ''}><summary>相关地点</summary><div class="lj-related-panel"></div></details>`;
+
     if (e.browseOnly) {
       setDesktopLedger('');
-      return `<article class="lj-detail" data-browse-detail>${heading()}${location}<p class="lj-meta">${e.kind === 'browse-unassigned' ? '来源尚不能确认行政归属，点位和正文按原身份保留。' : '按地理分区与行政归属逐层浏览。'}</p><div class="lj-inline lj-detail-actions">${drillBtn}${favoriteButton(e)}</div></article>`;
+      return `<article class="lj-detail" data-browse-detail>${heading()}${location}<p class="lj-meta">${e.kind === 'browse-unassigned' ? '来源尚不能确认行政归属，点位和正文按原身份保留。' : '按地理分区与行政归属逐层浏览。'}</p><div class="lj-inline lj-detail-actions">${drillBtn}${favoriteButton(e)}</div>${relatedCard}</article>`;
     }
 
     const areaPart = isLivingArea(e) && catalog.hasLivingAreaBoundaryPart?.(e);
@@ -552,7 +579,7 @@ export function mountBrowser(ui) {
     const proseCard = inlineProseCardMarkup(e, isAdminNode, simple, prose);
     const exclusiveCard = renderPlaceExclusiveSection(ui, e, { context: 'detail', simple, entries });
 
-    return `<article class="lj-detail lj-solid-washi-detail" data-browse-detail>${heading(ledger)}${location}${detailIdentity(e)}${actionsBar}${adminSwitch}${summaryHtml}${bindingsCard}${proseCard}${exclusiveCard}</article>`;
+    return `<article class="lj-detail lj-solid-washi-detail" data-browse-detail>${heading(ledger)}${location}${detailIdentity(e)}${actionsBar}${adminSwitch}${summaryHtml}${relatedCard}${bindingsCard}${proseCard}${exclusiveCard}</article>`;
   }
 
   async function showSelectedDetail(ticket = request, context = pathIds) {
@@ -603,6 +630,7 @@ export function mountBrowser(ui) {
       }
       if (scroll) scroll.scrollTop = scrollTop;
     }
+    mountRelated(e);
     list.querySelectorAll('[data-entity-row]').forEach(n => n.classList.toggle('selected', n.dataset.entityRow === id));
     const syncBar = list.querySelector('[data-map-sync-bar]');
     if (syncBar && ui.state.selected?.id === id) syncBar.remove();
@@ -702,6 +730,10 @@ export function mountBrowser(ui) {
     const n = event.target.closest('button'); if (!n) return;
     try {
       if (n.disabled) return;
+      if (n.dataset.relatedAction) {
+        await related.act(n, row => followLocation(row.id), row => ui.append(row, n));
+        return;
+      }
       if (n.dataset.ledgerTarget) { root.querySelector('[data-browse-detail] .' + n.dataset.ledgerTarget)?.scrollIntoView({behavior:'smooth', block:'nearest'}); return; }
       if (n.dataset.bulkAction) { await bulk.act(n.dataset.bulkAction, n.dataset.id); return; }
       if (n.dataset.browseCategory !== undefined) {
