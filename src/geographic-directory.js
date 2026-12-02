@@ -201,13 +201,13 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
   }
   // Browse and map relatives each retain one order, shared by paging and locating a row.
   const lastOrder = new Map();
-  async function orderedMembers(parentId, {entityIds, favoriteIds = [], rankContext, siblingsOf, administrativeOnly = false} = {}) {
+  async function orderedMembers(parentId, {entityIds, favoriteIds = [], rankContext, siblingsOf, administrativeOnly = false, mapChildren = false} = {}) {
     const parentIds = siblingsOf ? (await parents(siblingsOf)).map(row => row.id) : [parentId];
     const owners = (await Promise.all(parentIds.map(id => ensure(id, undefined, true)))).filter(Boolean);
     const included = await allowed(entityIds);
-    const key = JSON.stringify([owners.map(row => row.id), siblingsOf, administrativeOnly, favoriteIds]);
+    const key = JSON.stringify([owners.map(row => row.id), siblingsOf, administrativeOnly, mapChildren, favoriteIds]);
     const version = rankContext?.version ?? rankContext;
-    const slot = siblingsOf ? 'siblings' : 'children', previous = lastOrder.get(slot);
+    const slot = siblingsOf ? 'siblings' : mapChildren ? 'mapChildren' : 'children', previous = lastOrder.get(slot);
     if (previous?.key === key && previous.revision === revision && previous.version === version && previous.included === included)
       return previous.order;
     const buildRevision = revision;
@@ -215,7 +215,28 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
     const members = new Set(owners.flatMap(owner => [...(children.get(owner.id) || [])]));
     if (siblingsOf) members.delete(canonicalId(siblingsOf));
     const build = async () => {
-      const byId = new Map(), ordered = createPagedPlaceOrder((a,b) => ranker.compare(a.rank,b.rank) || ranker.natural(a.rank,b.rank));
+      // LJ-R24-RELATED-PLACES: promote real places through empty map subdivisions, preserving directory edges.
+      const promoted = new Set();
+      if (mapChildren && members.size && [...members].every(id => {
+        const row = nodes.get(id);
+        return row?.livingAreaRole === 'small' && ranker.prepare(row).word !== 0;
+      })) {
+        for (const shellId of [...members]) {
+          await ensure(shellId,undefined,true);
+          for (const id of children.get(shellId) || []) {
+            const row = nodes.get(id);
+            if (!row || row.livingAreaRole) continue;
+            const rank = ranker.prepare(row);
+            if (rank.star === 0 || rank.word === 0 || row.kind === 'station' ||
+                /(?:univ-lecture-hall|univ-campus|museum|large-park|stadium|major-shrine)/u.test(row.materialTypeId || row.classificationId || '')) {
+              promoted.add(id);
+              members.add(id);
+            }
+          }
+        }
+      }
+      const byId = new Map(), ordered = createPagedPlaceOrder((a,b) =>
+        Number(promoted.has(b.id))-Number(promoted.has(a.id)) || ranker.compare(a.rank,b.rank) || ranker.natural(a.rank,b.rank));
       let started = performance.now(), count = 0;
       for (const id of members) {
         const row = nodes.get(id);
@@ -229,7 +250,7 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
           started = performance.now();
         }
       }
-      if (revision !== buildRevision) return orderedMembers(parentId,{entityIds,favoriteIds,rankContext,siblingsOf,administrativeOnly});
+      if (revision !== buildRevision) return orderedMembers(parentId,{entityIds,favoriteIds,rankContext,siblingsOf,administrativeOnly,mapChildren});
       return {ordered,byId};
     };
     const order = build();

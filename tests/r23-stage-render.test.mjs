@@ -10,7 +10,7 @@ function area(id, name, x) {
 }
 
 // Capture the public renderer's actual draw and pointer calls with a deterministic canvas.
-function scene(t, areas = []) {
+function scene(t, areas = [], catalogOptions = {}) {
   const width = 800, height = 240, drawn = [], selected = [], listeners = new Map();
   const oldMedia = globalThis.matchMedia;
   globalThis.matchMedia = query => ({ matches: query.includes('reduced-motion') });
@@ -36,6 +36,7 @@ function scene(t, areas = []) {
       projection: () => ({}), landOverview: async () => [],
       loadRegion: async () => ({ map: { bounds: [0, 0, 900, 600], capitalRailVersion: 1, land: [], labels: [], railways: [] } }),
       viewport: async () => ({ entities: areas, anchors: areas }),
+      ...catalogOptions,
     },
     onSelect: place => selected.push(place.id),
   });
@@ -110,4 +111,23 @@ test('双击连续下潜保留最近五步，切换模式并载入保存视野�
   assert.equal(last.canReturnView, false);
   renderer.previousView();
   assert.deepEqual(renderer.getView(), last);
+});
+
+test('选中的设施只在选材和排摸 155 倍以上绘制楼内扇叶，缩回与取消选择均收起', async t => {
+  const parent = {id:'hall',name:'东京交通会馆',kind:'facility',type:'大型商场',coordinates:{x:100,y:100},regionCode:'13'};
+  const members = ['红茶屋','面包屋'].map((name,i)=>({...parent,id:'s'+i,name,kind:'poi'}));
+  const {renderer,paint,drawn,click}=scene(t,[parent],{requestFacilityGroup:async()=>({parent,members})});
+  renderer.setPlaceMarks({bodyIds:[parent.id],proseIds:[parent.id]});
+  const hasFan=()=>drawn.some(row=>row.text?.includes('楼内共'));
+  await paint('detail',1.6); click(400,120);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  renderer.paintLayout({measure:true}); assert.ok(!hasFan());
+  await paint('detail',155); click(400,120);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  renderer.paintLayout({measure:true}); assert.ok(hasFan());
+  for (const [mode,scale,expected] of [['detail',154,false],['map',620,false],['ultra',620,true]]) {
+    await paint(mode,scale); assert.equal(hasFan(),expected);
+  }
+  renderer.syncSelection(null);
+  drawn.length=0; renderer.paintLayout({measure:true}); assert.ok(!hasFan());
 });

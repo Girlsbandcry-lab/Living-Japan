@@ -174,7 +174,7 @@ export function paintEntityCircleIcon(canvas,entity,theme='day') {
 }
 
 // LJ-NATIONAL-MAP-01: canvas viewport; selection and name append are separate actions.
-export function createNationalMap(container, { catalog, interactionViewport, viewportScope = 'map-viewport', preparationSize, getLivingAreaFrame = () => null, onSelect = () => {}, onAppend = () => {}, onEmptyClick = () => {}, onError = () => {}, onViewChange = () => {}, onPickPosition = () => {}, onPickListChange, onEndpoint, getRouteEndpoints, onOpenDetail, onDeselect = null, getPickObstacles = () => [] } = {}) {
+export function createNationalMap(container, { catalog, interactionViewport, viewportScope = 'map-viewport', preparationSize, getLivingAreaFrame = () => null, onSelect = () => {}, onAppend = () => {}, onEmptyClick = () => {}, onError = () => {}, onViewChange = () => {}, onPickPosition = () => {}, onPickListChange, revealFacilityChildren, onEndpoint, getRouteEndpoints, onOpenDetail, onDeselect = null, getPickObstacles = () => [] } = {}) {
   if (!container || !catalog) throw new Error('地图缺少容器或资料目录');
   const canvas = container.ownerDocument.createElement('canvas');
   canvas.setAttribute('aria-label', 'Living Japan 地图，可拖动、缩放和选择地点');
@@ -1018,22 +1018,24 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     labelHits = [...baseLabels, ...ordinaryLabels, ...activeLabels].filter(label => label.entity && !label.watermark && showLabel(label)).map(label => ({ ...label.rect, entity: label.entity }));
   }
   function visibleShopFan(ordinaryClusters) {
-    if ((mode === 'ultra' && scale >= 320) || fanFocus) {
+    // LJ-R24-MICRO-FAN: only the selected building or a co-located cluster can fan out.
+    if (scale >= 155 && (mode === 'detail' || mode === 'ultra')) {
       const groups = [];
       const add = (parent,members,x,y) => {
         if (members?.length > 1 && x>=0 && x<=width && y>=0 && y<=viewportHeight) groups.push({parent,members,x,y});
       };
-      for (const id of facilityGroupsShown) {
-        const rec = facilityGroups.get(id);
-        if (!rec) continue;
-        const p = screenPoint(rec.parent);
-        if (p) add(rec.parent,rec.members,...p);
+      const building = fanFocus?.parent?.id === selected?.id ? fanFocus : facilityGroups.get(selected?.id);
+      if (building) {
+        const p = screenPoint(building.parent);
+        if (p) add(building.parent,building.members,...p);
       }
-      if (fanFocus) {
-        const p = screenPoint(fanFocus.parent);
-        if (p) add(fanFocus.parent,fanFocus.members,...p);
+      for (const cluster of ordinaryClusters) {
+        const first = xy(cluster.members?.[0]);
+        if (first && cluster.members.every(row => {
+          const point = xy(row);
+          return point && Math.hypot(point[0]-first[0], point[1]-first[1])*scale < 3;
+        })) add(null,cluster.members,cluster.x,cluster.y);
       }
-      for (const cluster of ordinaryClusters) add(null,cluster.members,cluster.x,cluster.y);
       const distance = g => g.parent?.id && g.parent.id === (fanFocus?.parent?.id || selected?.id) ? -1 : Math.hypot(g.x-width/2,g.y-viewportHeight/2);
       groups.sort((a,b)=>distance(a)-distance(b));
       if (groups.length) return layoutShopFan(groups[0]);
@@ -1067,12 +1069,13 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   function paintShopFan({group,leaves,start},pal) {
     const {parent,members,x,y}=group;
     ctx.save(); ctx.font='11px "LJ Sans", sans-serif'; ctx.textAlign='left';ctx.textBaseline='alphabetic';
+    const lineColor = theme === 'night' ? 'rgba(148, 163, 184, 0.60)' : 'rgba(71, 85, 105, 0.55)';
     for (const {xx,yy} of leaves) {
-      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.strokeStyle=pal.accent;ctx.lineWidth=1;ctx.stroke();
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.strokeStyle=lineColor;ctx.lineWidth=1.1;ctx.stroke();
     }
     for (const {entity,xx,yy,left,name,w} of leaves) {
-      ctx.fillStyle=pal.land;ctx.fillRect(left-3,yy-8,w+6,16);
-      ctx.beginPath();ctx.arc(xx,yy,4,0,Math.PI*2);ctx.fillStyle=pal.accent;ctx.fill();
+      ctx.beginPath();ctx.arc(xx,yy,4,0,Math.PI*2);ctx.fillStyle=capitalCategoryColor(capitalGroup(entity),pal);ctx.fill();
+      ctx.lineJoin='round';ctx.lineWidth=3;ctx.strokeStyle=pal.land;ctx.strokeText(name,left,yy+4);
       ctx.fillStyle=pal.ink;ctx.fillText(name,left,yy+4);
       fanTargets.push({entity,left:Math.min(left-3,xx-6),right:Math.max(left+w+3,xx+6),top:yy-9,bottom:yy+9});
     }
@@ -1085,16 +1088,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     ctx.restore();
   }
-  async function openBuilding(parent,point) {
-    if (mode === 'schem') return;
-    if (mode !== 'ultra' && !facilityGroups.get(parent.id)?.members?.length) {
-      showCapitalFacilityList(parent,point);
-    }
+  async function openBuilding(parent) {
+    if (scale < 155 || (mode !== 'detail' && mode !== 'ultra')) return;
     const ticket=++fanTicket;
     const group=await facilityGroup(parent.id,true);
-    if (ticket!==fanTicket || dead) return;
-    if (!group || group.members.length < 2) { if (!pickState) showCapitalFacilityList(parent,point); return; }
-    hideCapitalPickList();
+    if (ticket!==fanTicket || dead || selected?.id!==parent.id || !group || group.members.length < 2) return;
     fanFocus=group; schedule();
   }
   async function openPickEntity(entity,expand,searchResult=false) {
@@ -1872,7 +1870,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (!target) return false;
     viewHistory.push({ center:[...center], scale, mode });
     if (viewHistory.length > 5) viewHistory.shift();
-    travelToView({center:target,scale:capitalStepScale(scale,scale < 5.2 ? 3 : 2),mode});
+    const building = entity?.kind === 'facility';
+    const nextScale = capitalStepScale(scale,scale < 5.2 ? 3 : 2);
+    if (building) selectLocal(entity);
+    travelToView({center:target,scale:building ? Math.max(155,nextScale) : nextScale,mode:building && mode !== 'ultra' ? 'detail' : mode});
+    if (building) void openBuilding(entity).catch(onError);
     return true;
   }
   function previousView() {
@@ -2001,16 +2003,17 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (entity?.fanLeaf) { selectLocal(entity.fanLeaf); }
       else if (entity?.fanDrawer) {
         const group=entity.fanDrawer;
-        if (group.parent) showCapitalFacilityList(group.parent,point); else showCapitalPickList(group.members,point);
+        if (!group.parent) showCapitalPickList(group.members,point);
+        else if (!revealFacilityChildren?.(group.parent)) showCapitalFacilityList(group.parent,point);
       } else if (pin?.kind === 'cluster') showSearchGroup(pin,point);
       else if (entity?.capitalPickList) {
         showCapitalPickList(entity.capitalPickList, entity.capitalPickPoint);
       } else if (!pin && map?.capitalRailVersion === 1 && entity?.kind === 'facility') {
-        if (!selected) selectLocal(entity,false,true);
+        if (selected?.id!==entity.id) selectLocal(entity);
         const now=Date.now(), second=event.pointerType==='touch' && lastTouch?.id===entity.id && now-lastTouch.time<350;
         lastBuildingTap={entity,point,time:now};
         if (second) { dive(entity,point); lastTouch=null; suppressDoubleClickUntil=now+500; }
-        else { if (event.pointerType==='touch') lastTouch={id:entity.id,time:now}; openBuilding(entity,point); }
+        else { if (event.pointerType==='touch') lastTouch={id:entity.id,time:now}; void openBuilding(entity).catch(onError); }
       } else if (entity) {
         hideCapitalPickList();
         const now = Date.now(), second = event.pointerType === 'touch' && lastTouch?.id === entity.id && now - lastTouch.time < 350;
