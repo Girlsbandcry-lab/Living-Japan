@@ -876,7 +876,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         if (count >= threshold) {
           const w = 20 + String(count).length * 6.5, h = 18, rect = { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2, id: 'cluster-' + members[0].id, kind: 'cluster' };
           if (!solid.hits(rect) && !placed.hits(rect)) {
-            solid.add(rect); ordinaryChips.push({ members, x, y, w, h }); ordinaryClusters.push({ members, x, y, rect }); return;
+            const chip = { members, x, y, w, h, rect };
+            solid.add(rect); ordinaryChips.push(chip); ordinaryClusters.push(chip); return;
           }
         }
         ordinaryDots.push({ entity: members[0], members, x, y, radius: count > 1 ? 3 : 2, stacked: count > 1 });
@@ -964,7 +965,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = label.weight + ' ' + label.fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
       ctx.fillStyle = label.color; paintSpacedText(ctx, label.text, label.x, label.y, label.spacing); ctx.restore();
     }
-    capitalClusters = ordinaryClusters;
+    capitalClusters = shopFan ? ordinaryClusters.filter(cluster => !cluster.w || showLabel(cluster)) : ordinaryClusters;
     const visibleNames = new Set([...baseLabels,...ordinaryLabels].filter(showLabel).map(l=>l.entity?.id));
     const drawnDots = new Map();
     const microDot = dot => {
@@ -989,6 +990,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     };
     for (const ring of baseRings) { if (visibleNames.has(ring.entity.id)) paintRing(ring); else microDot(ring); }
     for (const chip of ordinaryChips) {
+      if (!showLabel(chip)) continue;
       roundedBox(ctx, chip.x - chip.w / 2, chip.y - chip.h / 2, chip.x + chip.w / 2, chip.y + chip.h / 2, 6);
       ctx.fillStyle = pal.clusterBg || pal.land; ctx.fill(); ctx.strokeStyle = pal.clusterBorder || pal.ink; ctx.lineWidth = 1; ctx.stroke();
       ctx.font = '700 10px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = pal.clusterBorder || pal.ink; ctx.fillText(chip.members.length + '处', chip.x, chip.y + 0.5);
