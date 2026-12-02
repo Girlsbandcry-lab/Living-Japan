@@ -360,6 +360,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
 
   // LJ-DIAG-TOPNAV-RESULTS: the ordinary entry shows included rows and keeps the full counts.
   function prepareTopNavResults() {
+    if (recordKind === 'calendar') recordKind = 'actual';
     if (recordKind === 'actual' && !readRecord('actual')) recordKind = 'preview';
     resetResultsView('injected');
   }

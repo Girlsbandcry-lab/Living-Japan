@@ -24,7 +24,7 @@ const condition = record({
   weatherTypes: list(label),
 });
 const category = record(
-  { id: key, name: label, parentId: key, layer: { enum: layers }, activationKeywords: list(label), autoRegional: boolean },
+  { id: key, name: label, parentId: key, layer: { enum: layers }, activationKeywords: list(label), autoRegional: boolean, canonicalId: key, nodeRole: { enum: ['place_type', 'material_tag', 'category'] } },
   ['id', 'name', 'layer'],
 );
 const region = record({ id: key, name: label, parentId: key, prefectureCodes: list(label) }, ['id', 'name']);
@@ -37,7 +37,7 @@ const eventCalendar = record({ start: calendarPoint, end: calendarPoint, event:b
   phaseParagraphs: record({before:paragraphNumbers,during:paragraphNumbers,after:paragraphNumbers}) });
 const fragment = record(
   { id: key, title: label, categoryId: key, regionId: key, body: text, conditions: condition, calendar:eventCalendar,
-    pendingCondition:boolean, sourcePath:text, dateTrigger:boolean },
+    pendingCondition:boolean, sourcePath:text, dateTrigger:boolean, defaultEnabled:boolean, scopeNote:text },
   ['id', 'title', 'categoryId', 'regionId', 'body'],
 );
 const binding = record({ entityId: shortId, categoryId: key, enabled: boolean }, ['entityId', 'categoryId']);

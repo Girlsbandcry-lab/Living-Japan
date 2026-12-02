@@ -62,7 +62,8 @@ function checkDiagnostics(mountDiagnostics, clippedMapIntroText) {
   openTopNav();
   equal(find('[data-lj-diag-tab].on')?.dataset.ljDiagTab, 'results', '顶栏打开词条结果');
   equal(find('[data-lj-diag-query]').value, '', '顶栏清空上次检索');
-  equal(find('[data-lj-diag-filter].on')?.textContent, '会带出 (1)', '默认显示带出项');
+  equal(find('[data-lj-diag-record].on')?.dataset.ljDiagRecord, 'actual', '从日历切回顶栏回到实际记录');
+  equal(find('[data-lj-diag-filter].on')?.textContent, '已带出 (1)', '默认显示带出项');
   equal(find('[data-lj-diag-filter="all"]').textContent, '全部 (3)', '总数包括其他状态');
   equal([resultRows().length,resultRows()[0].classList.contains('is-status-injected')], [1,true], '默认只列带出行');
   find('[data-lj-diag-filter="all"]').click();
@@ -155,7 +156,7 @@ test('第十九轮：三种真实窗口的诊断筛选、搜索栏和日夜滚�
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   t.after(() => {server.closeAllConnections(); server.close();});
-  const {stdout} = await exec(browser, ['--headless','--no-first-run','--disable-extensions',
+  const {stdout} = await exec(browser, ['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--disable-extensions',
     '--user-data-dir='+profile,'--dump-dom','http://127.0.0.1:'+server.address().port], {timeout:30000,maxBuffer:2**20});
   const output = stdout.match(/<body>(\[.*?\])<\/body>/s)?.[1];
   assert.ok(output,'Missing diagnostics browser result');

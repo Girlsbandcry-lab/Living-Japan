@@ -68,7 +68,7 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
     const canonical=linked.length && (e?.canonicalPlace || canonicalPlaceContext(e,data));
     if(canonical)for(const link of linked)if(link.enabled===false)categories.delete(link.categoryId);
     if(!hasIndependentContent(e)){
-      const auto=[e?.materialTypeId,...[...(e?.typePathIds || [])].reverse()].find(id=>byCategory.has(id));
+      const auto=[e?.materialTypeId,e?.typeId,...[...(e?.typePathIds || [])].reverse()].find(id=>id && !String(id).startsWith('layer:') && byCategory.has(id) && library.categories?.[id]?.nodeRole !== 'material_tag');
       if(auto && !linked.some(b=>b.categoryId===auto && b.enabled===false))categories.add(auto);
     }
     const fragments=[...new Map([...categories].flatMap(id=>byCategory.get(id)||[]).map(f=>[f.id,f])).values()];

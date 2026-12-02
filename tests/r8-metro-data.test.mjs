@@ -5,7 +5,7 @@ import {EX_PLACE_TAXONOMY_V3,IN_PLACE_TAXONOMY_V3,resolvePlaceTaxonomyNode} from
 import {VENUE_MATERIAL_SOURCE} from '../src/venue-material-catalog.js';
 import {applyMetroPointFixesToRows} from '../scripts/apply-metro-point-fixes.mjs';
 
-test('the metro taxonomy has 564 leaves and all 133 explicit author assignments refer to the matching leaf',async()=>{
+test('the metro taxonomy has 564 leaves and all 150 explicit author assignments refer to the matching leaf',async()=>{
   const rows=[...EX_PLACE_TAXONOMY_V3,...IN_PLACE_TAXONOMY_V3];
   const byId=new Map(rows.map(r=>[r.id,r])), parents=new Set(rows.map(r=>r.parentId));
   assert.equal(byId.size,680);
@@ -15,10 +15,10 @@ test('the metro taxonomy has 564 leaves and all 133 explicit author assignments 
     assert.ok(byId.has(id)&&!parents.has(id));
   }
   assert.equal(VENUE_MATERIAL_SOURCE.canonicalPurposeCount,540);
-  const data=JSON.parse(await readFile(new URL('../data/materials/japan-metro-places-SDQ20261128-v3.json',import.meta.url),'utf8'));
-  assert.equal(data.version,3);assert.equal(data.places.length,425);
+  const data=JSON.parse(await readFile(new URL('../data/materials/japan-metro-places-SDQ20261130-v4.json',import.meta.url),'utf8'));
+  assert.equal(data.version,4);assert.equal(data.places.length,605);
   const explicit=data.places.filter(r=>r.typeId);
-  assert.equal(explicit.length,133);
+  assert.equal(explicit.length,150);
   for(const r of explicit)assert.equal(byId.get(r.typeId)?.name,r.type,r.id);
   const deck=data.places.find(r=>r.id==='051XQ');
   assert.equal(deck.name,'东京铁塔展望台');

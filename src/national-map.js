@@ -300,8 +300,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const leadingOf = entity => starOf(entity) || contentMarkOf(entity);
   // LJ-STATION-MEMBER-STAR-20261124: a station can represent a saved member without becoming a saved place itself.
   const holdsMarkedMember=row=>row?.capitalFavoriteContainer || row?.capitalContentContainer;
-  const stationContainer = row => row?.mapRole === 'station' && Boolean(holdsMarkedMember(row));
-  const emphasizedStation = row => emphasizedOf(row) || stationContainer(row);
+  const stationContainer = row => row?.mapRole === 'station' && Boolean(row?.capitalFavoriteContainer);
+  const emphasizedStation = row => favoriteOf(row) || stationContainer(row);
   const maxScale = () => map?.capitalRailVersion === 1 ? CAPITAL_MAX_SCALE : 120;
   const coarseLayout = () => globalThis.matchMedia?.('(pointer: coarse)')?.matches || width < 560;
   let paintedView = null, dragPreview = null, framePreview = false;

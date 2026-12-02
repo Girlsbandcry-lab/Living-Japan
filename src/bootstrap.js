@@ -33,7 +33,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     return [...board.groups,...board.places].reduce((max,p)=>p.id>max?p.id:max,'00003');
   }});
   async function loadBundledPlaces() {
-    const [work, stars] = await Promise.all(['japan-metro-places-SDQ20261128-v3.json', 'japan-metro-place-favorites-v2.json'].map(async filename => {
+    const [work, stars] = await Promise.all(['japan-metro-places-SDQ20261130-v4.json', 'japan-metro-place-favorites-v3.json'].map(async filename => {
       const response = await fetch(new URL('data/materials/' + filename,root));
       if (!response.ok) throw new Error('日本板块内置地点资料读取失败：' + response.status);
       return response.json();
@@ -42,6 +42,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
       '405c4803c4174a1b3db624a3839e291b96d3d027bd22823b8081f5ffc09353af',
       'c145c70f94d0fd5fd9061694ca267e01c0ed4eb8cf06f82a7373f0a09372949d', // Previous bundled JSON file.
       'a9bd16d27d6c1520cd4c000242599d87bb9b41b0d059673dd12766c8c90a10cb', // Same release as stored in a user's catalog.
+      'cf095dfeafefb01a08f8a825131d54997931cd9019ee3782156aa8b18fcccb00', // SDQ20261128-v3 official release.
     ] };
   }
   let authorIndex = await library.list();
