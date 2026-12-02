@@ -18,12 +18,16 @@ function scene(t, areas = [], catalogOptions = {}) {
   globalThis.matchMedia = query => ({ matches: query.includes('reduced-motion') });
   t.after(() => { if (oldMedia) globalThis.matchMedia = oldMedia; else delete globalThis.matchMedia; });
   let arcs = [];
+  const savedAlpha = [];
   const context = new Proxy({
     globalAlpha: 1,
+    save() { savedAlpha.push(this.globalAlpha); },
+    restore() { this.globalAlpha = savedAlpha.pop() ?? 1; },
     measureText: value => ({ width: String(value).length * 10 }),
     beginPath() { arcs = []; },
     arc(x, y, radius) { arcs.push({ x, y, radius }); },
     fill() { for (const arc of arcs) drawn.push({ ...arc, color: this.fillStyle }); },
+    stroke(path) { if (path?.source) drawn.push({ path: path.source, color: this.strokeStyle, lineWidth: this.lineWidth, alpha: this.globalAlpha }); },
     fillText(text, x, y) { drawn.push({ text, x, y, color: this.fillStyle }); },
   }, { get: (target, key) => key in target ? target[key] : () => {} });
   const element = tag => ({
@@ -129,6 +133,38 @@ test('专科门诊、牙科与综合医院各用自己的标志，医院内商�
   assert.equal(icon('in.dining.cafe-sweets.chain-cafe', '圣路加国际病院店'), icon('in.dining.cafe-sweets.chain-cafe', '咖啡店'));
 });
 
+test('日夜道路在近景使用街沿和街芯，彩色线路名仅出现在动线，地铁在18倍后退淡', async t => {
+  const original = globalThis.Path2D;
+  globalThis.Path2D = class { constructor(source) { this.source = source; } };
+  t.after(() => { if (original) globalThis.Path2D = original; else delete globalThis.Path2D; });
+  const roads = ['mw', 'tr', 'pr', 'se', 'te'].map((k, i) => ({ k, d: `M80,${96+i}L120,${96+i}` }));
+  const rail = { id: 'test-line', n: '测试线', d: 'M70,100L130,100', c: '#ce4e40', railTier: 'core' };
+  const { renderer, paint, drawn } = scene(t, [], {
+    viewport: async () => ({ entities: [], anchors: [], roads }),
+    loadRegion: async () => ({ map: { bounds: [0,0,900,600], capitalRailVersion: 1, land: [], labels: [], railways: [rail] } }),
+  });
+  for (const [theme, mid, outer, inner] of [
+    ['day', '#d5cdc0', '#cbc2b2', '#fbfaf6'], ['night', '#253a52', '#2d4561', '#142336'],
+  ]) {
+    renderer.setTheme(theme);
+    const labels = () => drawn.map(row => row.text || '').join('');
+    for (const [mode, scale, expectedWidths] of [['map',5.2,[1.5]],['detail',18,[1.5]],['ultra',45,[5,3.4]],['detail',155,[9,6.8]]]) {
+      await paint(mode, scale);
+      for (const road of roads) {
+        const strokes = drawn.filter(row => row.path === road.d);
+        assert.deepEqual(strokes.map(row => row.color), scale < 24 ? [mid] : [outer,inner]);
+        const multiplier = road.k === 'te' ? 0.8 : road.k === 'se' ? 0.9 : 1;
+        expectedWidths.forEach((width, i) => assert.ok(Math.abs(strokes[i].lineWidth * scale - width * multiplier) < 1e-6));
+      }
+      assert.equal(drawn.find(row => row.path === rail.d)?.alpha, scale >= 18 ? 0.38 : 1);
+      assert.ok(!labels().includes(rail.n));
+    }
+    await paint('schem', 45);
+    assert.ok(labels().includes(rail.n));
+    assert.ok(!drawn.some(row => roads.some(road => road.d === row.path)));
+  }
+});
+
 test('双击连续下潜保留最近五步，切换模式并载入保存视野后逐步回到同一比例和中心', async t => {
   const { renderer, gesture, paint } = scene(t);
   await paint('detail', 0.56);
@@ -223,5 +259,18 @@ test('同一视野任意换档，已出地名保留相同坐标，四档额外�
     assert.ok(snapshots.get(mode).has([station,museum,restaurant,shop][index].name),mode+' '+[...snapshots.get(mode).keys()]);
     if (!index) continue;
     for (const [name,position] of snapshots.get(['schem','map','detail'][index-1])) assert.deepEqual(snapshots.get(mode).get(name),position);
+  }
+});
+
+test('地标与换乘站同坐标时，另找空位保留两者的完整名称', async t => {
+  const point = {regionCode:'13',coordinates:{x:100,y:100}};
+  const station = {...point,id:'station',name:'换乘总站',kind:'station',type:'车站',mapRole:'station',railLineCount:11};
+  const tower = {...point,id:'051X1',name:'东京铁塔',kind:'facility',type:'观景塔',mapPriority:'landmark',anchorRole:'landmark'};
+  const fixture = scene(t,[station,tower]);
+  for (const mode of ['map','detail','ultra','map']) {
+    await fixture.paint(mode,6.5);
+    const text = fixture.drawn.map(row=>row.text||'').join('');
+    assert.ok(text.includes(station.name),mode);
+    assert.ok(text.includes(tower.name),mode);
   }
 });

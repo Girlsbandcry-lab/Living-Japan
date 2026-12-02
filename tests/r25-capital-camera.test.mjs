@@ -140,9 +140,10 @@ test('微距只剩一条无名道路时退回鼠标原处附近可辨路口，�
   await zoomStreet(h);
   const limited=h.renderer.getView();
   assert.ok(limited.scale>45 && limited.scale<67, '保留最接近鼠标、仍看得见路口的放大视野');
-  assert.deepEqual(limited.center,[500,500]);
+  assert.deepEqual(limited.center,[503.85,500], '退回可辨倍率后，实际路口对准工作区中央');
   await zoomStreet(h);
   assert.deepEqual(h.renderer.getView(),limited);
+  await h.restore([500,500],limited.scale);h.render();
   await zoomStreet(h,400+3.85*limited.scale,250);
   assert.equal(h.renderer.getView().scale,620);
 });

@@ -36,7 +36,8 @@ export const palettes = {
 // Capital-map colors are scoped so older regional maps retain their original rendering.
 const capitalOverrides = {
   day: {
-    road: '#fffefb', boundary: '#88a0b5', minorBoundary: '#c3cfd9', rail: '#7996b2',
+    road: '#fffefb', street: '#d5cdc0', streetEdge: '#cbc2b2', streetCore: '#fbfaf6',
+    boundary: '#88a0b5', minorBoundary: '#c3cfd9', rail: '#7996b2',
     ...placeMarkColors.day,
     station: '#1f354d', text: '#213549', textStrong: '#192a3b', textSoft: '#596e82',
     ordinary: '#64798c', shop: '#3464b0', restaurant: '#b8681f', cafe: '#b8681f',
@@ -45,7 +46,8 @@ const capitalOverrides = {
     education: '#1e6fa8', 'parks-nature': '#459153', sports: '#459153', other: '#64798c',
   },
   night: {
-    road: '#243850', boundary: '#547596', minorBoundary: '#314963', rail: '#6ca6df',
+    road: '#243850', street: '#253a52', streetEdge: '#2d4561', streetCore: '#142336',
+    boundary: '#547596', minorBoundary: '#314963', rail: '#6ca6df',
     ...placeMarkColors.night,
     station: '#e4dfd4', text: '#d8e2ee', textStrong: '#ebe5d9', textSoft: '#91a8c2',
     ordinary: '#98aec6', shop: '#86b6f6', restaurant: '#ebb064', cafe: '#ebb064',

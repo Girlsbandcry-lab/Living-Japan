@@ -54,7 +54,9 @@ test('市町代表站遵守真实边界、内洞与离散岛，地理范围外�
   assert.deepEqual([hole,within,gap].map(s=>Boolean(s.municipalGateway)),[false,true,false]);
   assert.equal(pointInSegments(12.5,7,pathSegments(islands.d)),true);
   assert.equal(capitalStationAnchorVisible(within,'detail',1.65),true);
-  assert.equal(capitalStationLabelVisible(within,'detail',1.65),true);
+  assert.equal(capitalStationLabelVisible(within,'detail',1.65),false);
+  assert.equal(capitalStationLabelVisible(within,'schem',1.65),true);
+  assert.equal(capitalStationLabelVisible(within,'detail',2.9),true);
   assert.equal(capitalStationLabelVisible(within,'detail',0.95),false);
   const branch={railTier:'branch',peripheral:true};
   assert.equal(capitalRailVisible(branch,2,0.95,'map'),true);
@@ -114,4 +116,19 @@ test('四档每一比例先排地标和特色店，日常餐饮零售文娱均�
       assert.ok(landmark > featured && featured > ordinary && ordinary > care);
     }
   }
+});
+
+test('广域三档用真实首都圈一句话地点，四档再补大学和区域医院', async () => {
+  const {default:rows}=await import('../data/capital-map-curated.js');
+  assert.equal(rows.length,1224);
+  assert.equal(new Set(rows.map(row=>row[0])).size,rows.length);
+  assert.ok(rows.every(([,name,lon,lat])=>name && Number.isFinite(lon) && Number.isFinite(lat)));
+  const store={id:rows[0][0],name:rows[0][1],type:rows[0][4],hasSummary:true};
+  assert.equal(capitalModeAllows(store,'detail',0.85,false,false),false);
+  assert.equal(capitalModeAllows(store,'detail',1.2,false,false),true);
+  assert.equal(capitalModeAllows(store,'map',1.2,true,false),false);
+  assert.equal(capitalModeAllows(store,'detail',0.45,true,false),true);
+  const university={name:'地方大学',type:'大学'};
+  assert.equal(capitalModeAllows(university,'map',1.2,false,false),false);
+  assert.equal(capitalModeAllows(university,'ultra',1.2,false,false),true);
 });

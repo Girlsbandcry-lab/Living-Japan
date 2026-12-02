@@ -5,6 +5,7 @@ import { isPlaceNumber } from './place-numbers.js';
 import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf, completePlaceNames } from './place-surface-names.js';
 import { createLivingAreaBoundaryReader, livingAreaGeometryParts } from './living-area-map.js';
 import { currentMetroNames } from './metro-names.js';
+import capitalCuratedPlaces from '../data/capital-map-curated.js';
 import { getIdentityOverride, identityOverrides, sanitizeIdentity } from './place-identity-overrides.js';
 import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayRepresentative, isHiddenAggregateDisplayPoint } from './place-display-representatives.js';
 import { normalizeMapPointVisibility, isMapPointVisible } from './map-point-categories.js';
@@ -18,7 +19,7 @@ import { createCanonicalPlaces, placeDistanceMeters } from './canonical-places.j
 import { searchPresentationKey } from './search-candidate-index.js';
 import { buildStationNameRules, createStationPresenter } from './station-presentation.js';
 import { chooseRelatedPlaces, chooseRelatedIntroductions } from './related-place-selection.js';
-import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalShopTier, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations } from './map-levels.js';
+import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalShopTier, capitalStreetSelection, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations } from './map-levels.js';
 import { isRetiredLivingArea } from './living-area-retirement.js';
 import { regionSelectionRelations, applyRegionSelection } from './region-selections.js';
 import { createMapSearchSession } from './map-search-session.js';
@@ -229,7 +230,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     const viewPaths = new Set(parts.map(part => part.path));
     const rails = new Map(), borders = new Map(), seenRails = new Set(), seenBorders = new Set(), railwaysActive = useRailways && spec.overlayCoverage?.railwaysComplete === true;
     let railwayRecords = 0, boundaryRecords = 0;
-    const maxAdminLevel = mode === 'map' ? 4 : mode === 'ultra' && scale >= 1 ? 8 : scale >= 0.6 ? 7 : 4;
+    const maxAdminLevel = mode === 'map' ? 4 : mode === 'ultra' && scale >= (useRailways ? 1 : 0.45) ? 8 : scale >= 0.6 ? 7 : 4;
     const append = (groups, key, fields, d) => {
       if (!groups.has(key)) groups.set(key, { ...fields, segments: [] });
       if (level === 'overview') d = d.split(/(?=M)/).filter(Boolean).map(ring => {
@@ -617,7 +618,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     const curatedOnly = selectionView && (mode === 'detail' || scale < 5.2);
     function curatedLocal(row) {
       const metadata = placeMetadata?.entities?.[row.id] || placeMetadata?.detailLinks?.[row.id];
-      return capitalShopTier(row) >= 2 || Boolean(metadata?.summary || metadata?.hasSummary);
+      return capitalShopTier(row) >= 2 || Boolean(metadata?.summary || metadata?.hasSummary) || scale>=35 && capitalStreetSelection(row);
     }
     const visibleLocal = row => visiblePoint(row) && (!curatedOnly || curatedLocal(row));
     const localMode = region.railStations || policy.ordinary ? 'ultra' : 'detail';
@@ -681,8 +682,22 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       }
     }
     if (memo) Object.assign(memo, { cell, sources, curatedOnly, samples: truncated ? null : samples });
+    if (canonical && region.railStations && region.code === 'metro' && scale >= 1 && scale < 2.9 && (mode === 'detail' || mode === 'ultra')) {
+      const present = new Set(anchors.map(row => row.id));
+      for (const [id,name,longitude,latitude,type,classificationId,kind] of capitalCuratedPlaces) {
+        if (present.has(id)) continue;
+        const coordinates = {longitude,latitude};
+        const position = projectCoordinates(coordinates,projection);
+        if (!position || position[0] < minX || position[0] > maxX || position[1] < minY || position[1] > maxY) continue;
+        const basis = region.prioritizedRows?.get(id);
+        const row = {...basis,id,name,type,classificationId,materialTypeId:classificationId,kind,coordinates,hasSummary:true,canonicalPlace:true,canonicalIndexOnly:true};
+        if (!isMapPointVisible(row,visibility)) continue;
+        sourceLayers[id] = 3; result.push(row);
+      }
+    }
     let roads = mode === 'ultra' && (maxX - minX) < 250 ? (region.raw.roads || []).filter(r => !r.b || !(r.b[2] < minX || r.b[0] > maxX || r.b[3] < minY || r.b[1] > maxY)).slice(0, 160).map(r => ({ d: r.d, k: r.k })) : [];
-    if (index.metroRoadsPath && ['metro', '11', '12', '13', '14'].includes(region.code) && (policy.ordinary || region.railStations && mode !== 'schem') && maxX - minX < 250) {
+    const streetView = region.railStations && mode !== 'schem';
+    if (index.metroRoadsPath && ['metro', '11', '12', '13', '14'].includes(region.code) && (policy.ordinary || streetView) && (maxX - minX < 250 || streetView && scale >= 5.2)) {
       roads = await localRoads(bounds, signal);
       if (mode === 'map') roads = roads.filter(road => ['mw','tr','pr'].includes(road.k));
     }
@@ -2141,7 +2156,17 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         points.push(entity);
         if (basis || entity.mapPriority) anchors.push(entity);
       }
-      const currentPoints = new Map(points.map(row => [row.id, row]));
+      const mapRows = result.sourceLayers && new Map([...result.entities,...(result.anchors || [])].map(row => [row.id,row]));
+      function mapPresentation(row) {
+        if (!mapRows || authorRows.has(row.id) || personalState.placeEdits.overrides[row.id]) return row;
+        const basis = mapRows.get(row.id) || result.editedPriorities?.[row.id];
+        if (!basis) return row;
+        // Reading a drawer can enrich the detail cache with alternate names and slightly different coordinates.
+        // The viewport keeps one stable name and location for its labels and collision boxes.
+        return {...row,name:basis.name || row.name,coordinates:basis.coordinates || row.coordinates,
+          displayAnchorCoordinates:basis.displayAnchorCoordinates || basis.coordinates || row.displayAnchorCoordinates};
+      }
+      const currentPoints = new Map(points.map(row => [row.id, mapPresentation(row)]));
       const mergeCurrent = rows => [...new Map(rows.map(row => {
         const current = currentPoints.get(row.id), entity = current ? displayAnchor(row, current) : row;
         return [entity.id, entity];

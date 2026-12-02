@@ -261,7 +261,11 @@ try {
   assert.ok(hasStationRing(commands) && bookAt(commands,400,250),'两线站排上站名后绘制站环与有稿书签');
   renderer.setPlaceMarks({favoriteIds:[commuter.id],bodyIds:[commuter.id]});
   await renderer.setView(stationView);
-  assert.ok(hasStationRing(paint()),'此单站测试画布有空位，提前出现的站名与站环成对保留');
+  commands=paint();
+  assert.ok(!hasStationRing(commands) && bookAt(commands,400,250),'广域收藏次站退为轻环，并保留有稿书签');
+  await renderer.setView({...stationView,scale:2.9});
+  commands=paint();
+  assert.ok(hasStationRing(commands) && bookAt(commands,400,250),'2.9倍恢复收藏次站的站名、站环及书签');
   await renderer.setView({...stationView,scale:3});
   assert.ok(hasStationRing(paint()),'个人收藏使站名和对应站环提前两个档位');
   renderer.setPlaceMarks({bodyIds:[commuter.id]});
@@ -280,7 +284,11 @@ try {
   assert.equal(hasStationRing(paint()),false,'仅有下属正文也不会提早出现');
   commuter.capitalFavoriteContainer=true;
   await renderer.setView(stationView);
-  assert.ok(hasStationRing(paint()),'此单站测试画布有空位，提前出现的站名与站环成对保留');
+  commands=paint();
+  assert.ok(!hasStationRing(commands) && bookAt(commands,400,250),'广域收藏次站退为轻环，并保留有稿书签');
+  await renderer.setView({...stationView,scale:2.9});
+  commands=paint();
+  assert.ok(hasStationRing(commands) && bookAt(commands,400,250),'2.9倍恢复收藏次站的站名、站环及书签');
   await renderer.setView({...stationView,scale:3});
   assert.ok(hasStationRing(paint()),'有下属收藏的车站仍提前显示站名和站环');
   checkThemePalette();
