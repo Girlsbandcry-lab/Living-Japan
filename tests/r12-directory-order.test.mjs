@@ -19,9 +19,9 @@ test('目录翻页与定位复用当前顺序，收藏或目录补充变动后�
 
 test('地图可穿透无稿小片区显示车站、有稿与收藏，地区树及下辖关系仍准确',async()=>{
   const values=[{id:'large',name:'国立站·大学通',parentId:'navigation:root'},
-    {id:'east',name:'大学通东侧',livingAreaRole:'small',parentId:'large'},
+    {id:'east',name:'大学通东侧',peer:{livingAreaRole:'small'},parentId:'large'},
     {id:'west',name:'大学通西侧',livingAreaRole:'small',parentId:'large'},
-    {id:'station',name:'国立站',kind:'station',parentId:'east'},
+    {id:'station',name:'国立站',peer:{kind:'station'},parentId:'east'},
     {id:'written',name:'旧书店',kind:'poi',parentId:'west'},
     {id:'star',name:'咖啡店',kind:'poi',parentId:'east'},
     {id:'plain',name:'普通办公楼',kind:'facility',parentId:'west'}];

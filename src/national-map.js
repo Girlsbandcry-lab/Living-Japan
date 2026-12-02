@@ -1776,7 +1776,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   function getView() { return { regionCode: code, center: [...center], scale, detail, mode, canReturnView:viewHistory.length > 0, viewHistory:viewHistory.map(v=>({...v,center:[...v.center]})),  selectedId: selected?.id || null, outlineId: outline?.id || null, ...(outline?.livingArea ? {outlineKind: 'livingArea', ...(livingFocusId !== outline.id ? {outlineFocusId:livingFocusId} : {})} : {}) }; }
   function changed(draw = true, delay = 100, eventTime = performance.now(), userNavigated = false) {
     if (!layoutActive) { refreshOnReturn = true; return; }
-    hideCapitalPickList(); fanFocus=null; fanTargets=[]; ++fanTicket;
+    hideCapitalPickList(); fanTargets=[];
+    if (scale < 155 || (mode !== 'detail' && mode !== 'ultra') || selected?.id !== fanFocus?.parent.id) {
+      fanFocus=null; ++fanTicket;
+    }
+    if (!fanFocus && selected?.kind === 'facility') void openBuilding(selected).catch(onError);
     ++viewEpoch; if (map && hasSize) onViewChange(getView(), userNavigated); if (draw) schedule(Boolean(dragPreview));
     clearRefreshTimer();
     if (readingView !== null) { catalog.cancelViewport?.(viewportScope); readingView = null; }
@@ -1873,8 +1877,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const building = entity?.kind === 'facility';
     const nextScale = capitalStepScale(scale,scale < 5.2 ? 3 : 2);
     if (building) selectLocal(entity);
-    travelToView({center:target,scale:building ? Math.max(155,nextScale) : nextScale,mode:building && mode !== 'ultra' ? 'detail' : mode});
-    if (building) void openBuilding(entity).catch(onError);
+    const zoom = building ? Math.max(155,nextScale) : nextScale;
+    const frame = building && getLivingAreaFrame(3,2,width,viewportHeight);
+    const focus = frame ? [target[0]+(width/2-frame.x)/zoom,target[1]+(viewportHeight/2-frame.y)/zoom] : target;
+    travelToView({center:focus,scale:zoom,mode:building && mode !== 'ultra' ? 'detail' : mode});
     return true;
   }
   function previousView() {

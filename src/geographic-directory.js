@@ -219,16 +219,17 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
       const promoted = new Set();
       if (mapChildren && members.size && [...members].every(id => {
         const row = nodes.get(id);
-        return row?.livingAreaRole === 'small' && ranker.prepare(row).word !== 0;
+        return (row?.peer?.livingAreaRole || row?.livingAreaRole) === 'small' && ranker.prepare(row).word !== 0;
       })) {
         for (const shellId of [...members]) {
           await ensure(shellId,undefined,true);
           for (const id of children.get(shellId) || []) {
             const row = nodes.get(id);
-            if (!row || row.livingAreaRole) continue;
+            const place = row?.peer || row;
+            if (!place || place.livingAreaRole) continue;
             const rank = ranker.prepare(row);
-            if (rank.star === 0 || rank.word === 0 || row.kind === 'station' ||
-                /(?:univ-lecture-hall|univ-campus|museum|large-park|stadium|major-shrine)/u.test(row.materialTypeId || row.classificationId || '')) {
+            if (rank.star === 0 || rank.word === 0 || place.kind === 'station' ||
+                /(?:univ-lecture-hall|univ-campus|museum|large-park|stadium|major-shrine)/u.test(place.materialTypeId || place.classificationId || '')) {
               promoted.add(id);
               members.add(id);
             }
