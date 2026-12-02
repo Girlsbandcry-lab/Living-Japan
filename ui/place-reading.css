@@ -122,3 +122,16 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collaps
   display:block!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;
 }
 body[data-layout] .lj-row-head.lj-place-heading>.lj-row-badge { margin-inline-start: 4px }
+
+.lj-browse-related > summary {
+  cursor: pointer;
+  padding: 8px 12px;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.lj-browse-related .lj-related-page-list {
+  max-block-size: min(25vh, 13rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
