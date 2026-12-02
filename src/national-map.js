@@ -306,6 +306,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     return project(anchor?.displayAnchorCoordinates || entity?.displayAnchorCoordinates || entity?.coordinates || anchor?.coordinates);
   };
   const screen = point => [(point[0] - center[0]) * scale + width / 2, (point[1] - center[1]) * scale + viewportHeight / 2];
+  const screenPoint = entity => { const point = xy(entity); return point ? screen(point) : null; };
   const world = point => [(point[0] - width / 2) / scale + center[0], (point[1] - viewportHeight / 2) / scale + center[1]];
   const bounds = (bottom = height) => [center[0] - width / scale / 2, center[1] - viewportHeight / scale / 2, center[0] + width / scale / 2, center[1] + (bottom - viewportHeight / 2) / scale];
   const localPoint = event => { const r = dragPreview?.rect || canvas.getBoundingClientRect(); return [event.clientX - r.left, event.clientY - r.top]; };
@@ -586,7 +587,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     return { left: (width - w) / 2, top: 6, right: (width + w) / 2, bottom: 32, id: '__breadcrumb' };
   }
   function paintCapitalScene(mapData, points, view, visible) {
-    const screenPoint = entity => { const point = xy(entity); return point ? screen(point) : null; };
     points = points.map(entry => { const mapPoint = xy(entry.entity), point = mapPoint && screen(mapPoint); return point ? { ...entry, x: point[0], y: point[1], mapX: mapPoint[0], mapY: mapPoint[1], role: roleOf(entry.entity) } : null; }).filter(Boolean);
     const band = capitalZoomBand(scale), pal = palette, coarse = coarseLayout(), gap = coarse ? 10 : 8;
     const baseLabels = [], baseIcons = [], baseDots = [], baseRings = [], baseMarkers = [], activeLabels = [], activeIcons = [], activeRings = [];
