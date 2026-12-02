@@ -39,6 +39,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
       return response.json();
     }));
     return { work, favoriteIds:stars.targetIds, previousReleaseHashes:[
+      '02e2baff716525dcf1928726c721a1aed52dfbb8562e24d0333cd36755d176de', // .2 official copy, before editable public-event replacements.
       '405c4803c4174a1b3db624a3839e291b96d3d027bd22823b8081f5ffc09353af',
       'c145c70f94d0fd5fd9061694ca267e01c0ed4eb8cf06f82a7373f0a09372949d', // Previous bundled JSON file.
       'a9bd16d27d6c1520cd4c000242599d87bb9b41b0d059673dd12766c8c90a10cb', // Same release as stored in a user's catalog.

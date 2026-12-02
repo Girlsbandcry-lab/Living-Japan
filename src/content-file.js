@@ -43,6 +43,7 @@ const authorExclusiveEntry = record(
     enabled: boolean,
     conditions: authorExclusiveCondition,
     activationKeywords: list(label),
+    supersededEventIds: list(label),
     body: text,
   },
   ['id', 'title', 'body'],

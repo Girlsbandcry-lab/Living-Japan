@@ -5171,3 +5171,14 @@ body[data-layout] .lj-map-page-drawer>button:focus-visible{outline:1px solid var
 .lj-detail-bind-item .lj-detail-bind-name { min-width:min(132px,100%); }
 .lj-detail-bind-tail { display:inline-flex; align-items:center; gap:5px; margin-left:auto; flex:none; }
 body[data-interface-mode="simple"] :is([data-action="browse-toggle-auto-bind"],[data-action="browse-toggle-manual-bind"]) { display:none; }
+
+.lj-condition-advanced{grid-column:1/-1;min-width:0}.lj-condition-advanced>summary{cursor:pointer;padding:.45em 0;font-weight:600}.lj-condition-advanced[open]>.lj-condition-grid{margin-top:.4em}
+
+/* LJ-R23-BACK-ACCENT: enabled return controls share one day/night treatment. */
+body button.lj-nav-back-accent:not(:disabled){
+  background:var(--lj-return-fill,rgba(217,119,6,.13))!important;color:var(--lj-return-ink,#843710)!important;
+  border:1px solid var(--lj-return-line,rgba(180,83,9,.48))!important;font-weight:600
+}
+body button.lj-nav-back-accent:not(:disabled):is(:hover,:focus-visible){background:var(--lj-return-hover,rgba(217,119,6,.24))!important}
+body[data-theme="night"],.v7[data-theme="night"],.device.night{--lj-return-fill:#493421;--lj-return-hover:#594025;--lj-return-ink:#fde4a2;--lj-return-line:#9d7941}
+.lj-ex-replacements input{width:100%;box-sizing:border-box}.lj-ex-replacements :is([data-ex-selected-events],[data-ex-event-results]){display:flex;gap:4px;flex-wrap:wrap}.lj-ex-replacements button{white-space:normal;text-align:start}

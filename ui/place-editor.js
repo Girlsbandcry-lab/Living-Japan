@@ -10,7 +10,6 @@ import { placeProsePill } from './place-prose-pill.js';
 import { interfaceMode } from './interface-mode.js';
 
 // LJ-BINDING-TYPE-GROUP-20261102: display-only partition; selections and macro rules keep their existing identities.
-export { groupPlaceBindingCategories } from './place-materials.js';
 
 const copy = value => value == null ? value : JSON.parse(JSON.stringify(value));
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -473,7 +472,7 @@ export function createPlaceEditor(ui) {
       content = materialView.content;
     } else {
       const variant = variants.find(row => row.slotKey === d.bodyKey) || variants[0];
-      const comparison = variant ? `<button type="button" data-place-edit="compare-body" aria-pressed="${Boolean(d.compareBody)}">${d.compareBody ? '返回修改稿' : '查看内置原文'}</button>` : '';
+      const comparison = variant ? `<button type="button" class="${d.compareBody ? 'lj-nav-back-accent' : ''}" data-place-edit="compare-body" aria-pressed="${Boolean(d.compareBody)}">${d.compareBody ? '返回修改稿' : '查看内置原文'}</button>` : '';
       const bodyField = !variant ? '<p>此点位暂无正文空位</p>' : d.compareBody
         ? `<pre class="lj-place-original" tabindex="0" aria-label="内置原文">${esc(variant.builtinBody || '此空位没有内置原文。')}</pre>`
         : `<textarea id="lj-place-body" data-place-body="${esc(variant.slotKey)}" spellcheck="false" placeholder="在此输入本地点常驻独立正文…">${esc(d.bodies[variant.slotKey] || '')}</textarea>`;
@@ -489,7 +488,7 @@ export function createPlaceEditor(ui) {
     const titleName = d.isNew
       ? (v.name?.trim() ? `新增点位：${esc(v.name.trim())}` : `新增点位${parentName !== '无上级' ? `（上级：${esc(parentName)}）` : ''}`)
       : `${esc(v.name || d.snapshot.values?.name || d.id)}`;
-    const backBtn = `<button type="button" class="lj-place-back" data-place-edit="cancel" title="返回详情（未改动时直接退出，有改动时弹出保存确认）">‹ 返回详情</button>`;
+    const backBtn = `<button type="button" class="lj-place-back lj-nav-back-accent" data-place-edit="cancel" title="返回详情（未改动时直接退出，有改动时弹出保存确认）">‹ 返回详情</button>`;
     const defaultHeader = `${backBtn}<strong><span data-place-header-title>${titleName}</span>${number}</strong>${d.snapshot.hasBuiltin ? '<button type="button" data-place-edit="restore-all">恢复内置</button>' : ''}`;
     const bodyChars = bodyTotal(d);
     const tabs = `<nav aria-label="地点编辑分页"><button type="button" data-place-edit="tab" data-tab="data" aria-pressed="${d.tab === 'data'}">点位资料</button><button type="button" data-place-edit="tab" data-tab="bindings" aria-pressed="${d.tab === 'bindings'}">附加词条 <span>(${d.bindings.length})</span></button><button type="button" data-place-edit="tab" data-tab="text" aria-pressed="${d.tab === 'text'}">正文与介绍 <span data-place-tab-body-count ${bodyChars ? '' : 'hidden'}>(${bodyChars}字)</span></button></nav>`;

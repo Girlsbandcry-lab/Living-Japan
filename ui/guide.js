@@ -511,7 +511,7 @@ const groups = {
       {tab:'common'}),
     step('settings','[data-place-expansion="grandparentPeersEnabled"]',"列出上上级的同级对象",
       "写到商场里的一家店时，可以同时带出所在街圈附近的其他街圈。",
-      "在「周边与上下级地点展开」的「上上级及其同级」勾选「列出同级」。可以分别调整地点数和其中附介绍的数量。",
+      "在「周边与上下级地点展开」的「上级区域及其相邻片区」勾选「列出同级」。可以分别调整地点数和其中附介绍的数量。",
       {tab:'favorites',open:'expansion',fallbackTarget:'[data-settings-card="expansion"] > summary'}),
     step('settings',["[data-map-point-search]","[data-map-point-all]"],"地点设置 · 地图显示的折叠分类",
       "地图上标记太密时，展开地图显示，再用分类搜索定位要整理的点。",

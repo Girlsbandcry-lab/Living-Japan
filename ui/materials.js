@@ -1,5 +1,5 @@
 import { packageDisplayName } from '../src/place-metadata.js';
-import { MATERIAL_LAYER_LABELS, ZERO_PROSE_PLACE_TYPE_IDS } from '../src/material-catalog.js';
+import { MATERIAL_LAYER_LABELS, ZERO_PROSE_PLACE_TYPE_IDS, isLegacyVenueScaffold } from '../src/material-catalog.js';
 import { normalizeTnAutoRegional, regionalTnIds, tnLeafChoices, tnModes } from '../src/tn-auto-regional.js';
 import { materialPackageId, singleEntryCategoryTarget, materialFragmentHasContent, isPlaceBodyPackage, materialGroupId, materialLayerGroupId, materialRegionGroupId, materialCategoryNodeId, materialRegionPath, materialRegionRows, categoryPath, MATERIAL_ANY_REGION_ID } from '../src/material-library.js';
 import { readingData } from '../src/reading-data.js';
@@ -115,7 +115,7 @@ export function buildMaterialsModel(engine, { readingOnly = false } = {}) {
   const termNodes = new Set();
   for (const node of nodes.values()) {
     if (readingOnly && node.layer === 'TN' && node.kind !== 'layer' && !readableTimeNodes.has(node.id)) continue;
-    if (ZERO_PROSE_PLACE_TYPE_IDS.has(node.categoryId) && !populated.has(node.categoryId)) continue;
+    if ((ZERO_PROSE_PLACE_TYPE_IDS.has(node.categoryId) || isLegacyVenueScaffold(node.categoryId)) && !populated.has(node.categoryId)) continue;
     if (['layer', 'material-region', 'material-category'].includes(node.kind) || (node.package && !isPlaceBodyPackage(node.package))) {
       for (const parent of path(node.id)) termNodes.add(parent.id);
     }
@@ -250,7 +250,7 @@ export function mountMaterials(ui) {
   if (!list) return { render() {}, locate() {} };
   const root = list.closest(desktop ? '#ljPackagesPage' : '[data-page-root]') || list.parentElement.parentElement;
   const placeReturn = doc.createElement('div'); placeReturn.className = 'lj-place-material-return'; placeReturn.hidden = true;
-  placeReturn.innerHTML = '<button type="button" data-material-action="return-place">← 返回地点编辑</button><span>词条正文单独保存；点位草稿已保留。</span>';
+  placeReturn.innerHTML = '<button type="button" class="lj-nav-back-accent" data-material-action="return-place">← 返回地点编辑</button><span>词条正文单独保存；点位草稿已保留。</span>';
   const roots = select(desktop ? 'pkg10Roots' : 'packageRoots');
   const crumbs = select(desktop ? 'pkg10Crumbs' : 'packageCrumbs');
   const currentSwitch = select(desktop ? 'pkg10CurrentSwitch' : 'packageCurrentSwitch');
@@ -407,6 +407,7 @@ export function mountMaterials(ui) {
 
   function hasOwnNodeProse(node, saved, records) {
     if (!node?.canOwnBody || !node.package) return false;
+    if (node.package.materialFragmentId && !saved.has(node.packageId)) return Boolean(node.package.hasBody || node.package.sharedBodyRef?.hasText || String(node.package.body || '').trim());
     if (!saved.has(node.packageId) && (node.package.sharedBodyRef?.hasText || node.package.hasBody || String(node.package.body || '').trim())) return true;
     for (const v of ui.engine.editableVariantsForPackage(node.packageId)) {
       const ov = records[v.slotKey]?.body;
@@ -416,19 +417,31 @@ export function mountMaterials(ui) {
   }
 
   // LJ-R20-MATERIAL-ROWS: include personal additions and cleared text in the group count.
-  function groupProseCount(node, ownProse, saved, records) {
-    if (!node.children.length) return 0;
-    let count = ownProse ? 1 : 0;
-    if (!saved.size) return count + node.descendantProseCount;
-    const pending = [...node.children], seen = new Set([node.id]);
-    while (pending.length) {
-      const child = model.nodes.get(pending.pop());
-      if (!child || seen.has(child.id)) continue;
-      seen.add(child.id);
-      if (hasOwnNodeProse(child, saved, records)) count++;
-      pending.push(...child.children);
+  // LJ-R23-CLOSED-COUNTS: count only readable bodies inside the visible region and branch.
+  function branchCounts(node, settings, saved, records) {
+    let total=0, closed=0;
+    const pending=[node], seen=new Set();
+    while(pending.length) {
+      const current=pending.pop();
+      if(!current || seen.has(current.id)) continue;
+      seen.add(current.id);
+      if(hasOwnNodeProse(current,saved,records)) {
+        total++;
+        const pkg=current.package;
+        if(settings.layers?.[pkg.layer]===false || settings.packages?.[pkg.id]===false ||
+            settings.groups?.[materialLayerGroupId(pkg.layer)]===false ||
+            pkg.controlGroupIds?.some(id=>settings.groups?.[id]===false)) closed++;
+      }
+      for(const id of current.children) pending.push(model.nodes.get(id));
     }
-    return count;
+    return {total,closed};
+  }
+
+  function countHtml(node, counts) {
+    const showTotal = node.children.length || node.kind==='material-category';
+    const label=showTotal && counts.total ? '共含 '+counts.total+' 段正文' : '';
+    const off=counts.closed ? (showTotal ? ' · ['+counts.closed+' 关闭]' : '[已关闭]') : '';
+    return '<span class="lj-material-counts"><span class="lj-material-branch-count">'+label+'</span><span class="lj-material-closed-count">'+off+'</span></span>';
   }
 
   function nodeProseBadge(node, ownProse, saved, records) {
@@ -465,15 +478,14 @@ export function mountMaterials(ui) {
     const fragment = node.fragmentId && library?.fragments[node.fragmentId];
     const condition = fragment ? fragmentConditionText(library, fragment, { compact: true }) : '';
     const details = [node.type, ancestry].filter(Boolean).join(' · ');
-    const count = groupProseCount(node, ownProse, saved, records);
-    const branchCount = count ? '<span class="lj-material-branch-count">共含 ' + count + ' 段正文</span>' : '';
+    const branchCount = countHtml(node,branchCounts(node,settings,saved,records));
     const conditionHTML = condition ? `<span class="lj-material-list-condition">${esc(condition)}</span>` : '';
     const canReadRow = Boolean(node.packageId) && (desktop || ownProse || node.flattened || node.kind !== 'material-category');
     const action = pick ? 'data-material-pick' : canReadRow ? 'data-material-read' : 'data-material-focus';
     const pickHTML = pick ? `<input class="lj-material-pick" type="checkbox" data-material-pick="${esc(node.id)}" ${selected ? 'checked' : ''} aria-label="选择${esc(node.name)}本篇正文">` : '';
     const regionLabel = currentMode === 'search' ? nodeRegionBadge(node) : '';
     const regionPill = regionLabel ? `<span class="lj-material-region-pill">${esc(regionLabel)}</span>` : '';
-    const autoPill = node.kind === 'material-category' && autoIds.has(node.categoryId) ? '<span class="lj-material-prose-tag">自动</span>' : '';
+    const autoPill = node.kind === 'material-category' && autoIds.has(node.categoryId) ? '<span class="lj-material-prose-tag">地区全局</span>' : '';
     const prosePill = autoPill + nodeProseBadge(node, ownProse, saved, records);
     const pLabel = pauseLabel(node, control);
     const inlinePause = `<span class="lj-material-paused" data-material-reason="${esc(node.id)}" title="${esc(control.reasons.join('；'))}" ${control.effective ? 'hidden' : ''}>${esc(pLabel)}</span>`;
@@ -511,10 +523,13 @@ export function mountMaterials(ui) {
       curBodyBtn.classList.toggle('on', status.bodyOn);
       curBodyBtn.setAttribute('aria-pressed', String(status.bodyOn));
     }
+    const records=overrideMap(), saved=new Set(Object.values(records).map(row=>row.packageId));
     list.querySelectorAll('[data-material-node]').forEach(rowEl => {
       const node = model.nodes.get(rowEl.dataset.materialNode);
       if (!node) return;
       const control = textState(node, settings);
+      const counter=rowEl.querySelector('.lj-material-counts');
+      if(counter) counter.outerHTML=countHtml(node,branchCounts(node,settings,saved,records));
       const ownActive = node.canOwnBody ? control.bodyOn : control.branchOn;
       rowEl.classList.toggle('inherited', !control.effective);
       rowEl.classList.toggle('is-upstream-paused', !control.effective && ownActive);
@@ -610,12 +625,12 @@ export function mountMaterials(ui) {
       ? (state.multi
         ? `<span data-selected-count>已选 ${selected.length} 项</span>${button('全选', 'all')}${button('清空', 'none')}${button('开启所选', 'bulk-on', `class="lj-button is-accent" ${selected.length && !busy ? '' : 'disabled'}`)}${button('关闭所选', 'bulk-off', selected.length && !busy ? '' : 'disabled')}${button('完成', 'multi')}`
         : `<span>全库 · ${allRows.length} 项匹配</span>${button('批量开关', 'multi', 'class="lj-button is-accent"')}`)
-      : `<span>${currentMode === 'modified' ? '全部修改稿' : esc(current.name)} · ${allRows.length} 项</span>${bodyTools}${authorMode && current.categoryId && currentMode === 'normal' ? button('独立有效词', 'keywords') : ''}${userNodeBtns}${canAdd && currentMode === 'normal' ? `<button type="button" class="lj-button lj-material-add" data-material-action="add">＋新增</button>` : ''}`;
+      : `<span>${currentMode === 'modified' ? '全部修改稿' : esc(current.name)} · ${allRows.length} 项</span>${bodyTools}${userNodeBtns}${canAdd && currentMode === 'normal' ? `<button type="button" class="lj-button lj-material-add" data-material-action="add">＋新增</button>` : ''}`;
     if (authorMode && currentMode === 'normal' && ui.bridge.sharedMaterials) toolbar.insertAdjacentHTML('beforeend', button('词条收稿', 'receipts'));
     if (tnToolbar && !state.tnDraft) {
       const policy = normalizeTnAutoRegional(settings.tnAutoRegional);
       const options = Object.entries(tnModes).map(([id, name]) => `<option value="${id}" ${policy.mode === id ? 'selected' : ''}>${name}${id === 'custom' ? '（已选 ' + policy.customEnabledIds.length + ' 项）' : ''}</option>`).join('');
-      toolbar.insertAdjacentHTML('afterbegin', `<label class="lj-tn-mode">平时自动带出<select data-tn-mode>${options}</select></label>${button('挑选自动项', 'tn-pick')}`);
+      toolbar.insertAdjacentHTML('afterbegin', `<label class="lj-tn-mode">随地区全局带出<select data-tn-mode>${options}</select></label>${button('挑选自动项', 'tn-pick')}`);
     }
     toolbar.prepend(placeReturn);
     const emptyMarkup = currentMode === 'modified'
@@ -644,7 +659,7 @@ export function mountMaterials(ui) {
       if (!groups.has(draft.group)) draft.group = tnChoices[0].group;
       const rows = tnChoices.filter(row => row.group === draft.group);
       const groupOptions = [...groups].map(([id, name]) => `<option value="${esc(id)}" ${id === draft.group ? 'selected' : ''}>${esc(name)}</option>`).join('');
-      toolbar.innerHTML = '<span>勾选平时随地区自动带出的项目（未勾项仍可挂给具体地点）</span>' + button('保存自动项', 'tn-save', 'class="lj-button primary"') + button('取消', 'tn-cancel');
+      toolbar.innerHTML = '<span>勾选随地区全局带出的项目（未勾项可在地点编辑中挂给具体地点）</span>' + button('保存全局项', 'tn-save', 'class="lj-button primary"') + button('取消', 'tn-cancel');
       list.innerHTML = `<label class="lj-tn-group">分类<select data-tn-group>${groupOptions}</select></label><div class="lj-tn-choices">${rows.map(row => `<label><input type="checkbox" class="lj-material-pick" data-tn-id="${esc(row.id)}" ${draft.ids.includes(row.id) ? 'checked' : ''}>${esc(row.name)}</label>`).join('')}</div>`;
     }
     footer.hidden = picking;
@@ -780,7 +795,6 @@ export function mountMaterials(ui) {
         if (action === 'receipts') { await receipts(); render(); }
         if (action === 'return-place') await ui.returnToPlace();
         if (action === 'add') await ui.materialEditor.add(model.nodes.get(state.currentId));
-        if (action === 'keywords') await ui.materialEditor.editKeywords(model.nodes.get(state.currentId)?.categoryId);
         if (action === 'rename-node') await ui.materialEditor.renameCategory?.(model.nodes.get(state.currentId)?.categoryId);
         if (action === 'delete-node') { const cur = model.nodes.get(state.currentId); await ui.materialEditor.deleteCategory?.(cur?.categoryId, cur?.regionId); }
         if (action === 'rename-region') await ui.materialEditor.renameRegion?.(model.nodes.get(state.currentId)?.regionId);

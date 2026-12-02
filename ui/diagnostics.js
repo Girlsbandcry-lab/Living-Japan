@@ -260,12 +260,18 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     const rows=currentDisabledScopes(settings,data,point);
     const actions=row=>{
       const id=esc(row.id);
+      if(row.kind==='package')return `data-lj-diag-fix="material-switch" data-package-id="${id}"`;
+      if(row.kind==='place-exclusive')return `data-lj-diag-place="${id}" data-diag-destination="exclusive-switch" data-diag-entry="${esc(row.entryId)}"`;
+      if(row.kind==='place-binding')return `data-lj-diag-place="${id}" data-diag-destination="binding" data-diag-category="${esc(row.categoryId)}"`;
       if(row.kind==='common') return `data-lj-diag-settings="common" data-diag-control="${id}"`;
       if(row.kind==='admin' || row.kind==='point') return `data-lj-diag-place="${id}" data-diag-destination="${row.kind==='admin'?'admin':'switch'}"`;
       return `data-lj-diag-group="${id}"${row.kind==='scope'?' data-diag-scope-mode':''}`;
     };
-    return '<section class="lj-current-scopes" data-lj-current-scopes><h3>当前已关闭或精简的大类开关总览</h3>'+
-      (rows.length?rows.map(row=>`<div data-scope-kind="${row.kind}"><span>${esc(row.title)}</span><button type="button" class="lj-diag-fix-btn" ${actions(row)}>${row.action}</button></div>`).join(''):'<p>当前没有关闭或精简的大类开关。</p>')+'</section>';
+    const rowHtml=row=>`<div data-scope-kind="${row.kind}"><span>${esc(row.title)}</span><button type="button" class="lj-diag-fix-btn" ${actions(row)}>${row.action}</button></div>`;
+    const defaults=rows.filter(row=>row.builtinDefault), personal=rows.filter(row=>!row.builtinDefault);
+    return '<section class="lj-current-scopes" data-lj-current-scopes><h3>当前已关闭或精简的开关</h3>'+
+      (rows.length?personal.map(rowHtml).join(''):'<p>当前没有关闭或精简的开关。</p>')+
+      (defaults.length?`<details><summary>内置默认关闭（${defaults.length} 项）</summary>${defaults.map(rowHtml).join('')}</details>`:'')+'</section>';
   }
 
   function renderResults(record, place = placeReading(record), data = rowData(record), appendFrom = null) {
@@ -509,7 +515,9 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
         else if(mode==='binding' && !simple) {
           await ui.materialEditor.showPlace(entity);
           const cat=target.dataset.diagCategory;
-          focusControl(cat ? `[data-pm-action="toggle"][data-id="${CSS.escape(cat)}"]` : '.lj-material-linked.is-paused [data-pm-action="toggle"]');
+          focusControl(cat ? `:is([data-pm-action="toggle"],[data-pm-action="toggle-auto"])[data-id="${CSS.escape(cat)}"]` : '.lj-material-linked.is-paused [data-pm-action="toggle"]');
+        } else if(mode==='exclusive-switch') {
+          focusControl(`[data-exclusive-action="toggle"][data-entry-id="${CSS.escape(target.dataset.diagEntry)}"]`) || focusControl(`[data-exclusive-entry="${CSS.escape(target.dataset.diagEntry)}"]`);
         } else if(mode==='exclusive-edit' && !simple) {
           focusControl(`[data-exclusive-action="edit"][data-entry-id="${CSS.escape(target.dataset.diagEntry)}"]`)?.click();
         } else if(mode==='binding') {

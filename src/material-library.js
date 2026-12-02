@@ -321,7 +321,7 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
       const id = materialOwnFragmentId(category.id, regionId);
       const saved = library.fragments[id] || {};
       library.fragments[id] = { regionId: defaultMaterialRegion(library), conditions: materialConditionsFor(library, category.id), ...saved,
-        id, title: category.name, categoryId: category.id, ownBody: true, familyId: '@own',
+        id, title: saved.title || category.name, categoryId: category.id, ownBody: true, familyId: '@own',
         ...(category.layer === 'TN' ? { regionId } : {}) };
     }
   }
@@ -525,7 +525,7 @@ function bindingsForContexts(contexts, table) {
   return byContext;
 }
 
-export function selectMaterialFragments({ data, settings, eventVenueIds, eventStoryState, recognizedPackages = [], placeContexts = [], keywordMatches = [], storyState = {}, resolveBody, blockReason, bodyPlan, activeExclusiveEntryIds }) {
+export function selectMaterialFragments({ data, settings, eventVenueIds, eventStoryState, recognizedPackages = [], placeContexts = [], keywordMatches = [], storyState = {}, resolveBody, blockReason, bodyPlan, replacedEventIds }) {
   const library = data.materialLibrary;
   // LJ-MATERIAL-STATUS-20261103: permission and applicability are recorded independently of selection.
   const diagnostics = { contexts: [], keywordMatches, evaluated: [], selected: [], skipped: [], legacyClimateSkipped: [] };
@@ -667,7 +667,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const reason = evidence.blocker;
       if (reason) { diagnostics.skipped.push({ id: fragment.id, entityId: context.entityId, reason }); continue; }
       const effective = ownBodies.get(fragment.id) || resolveBody(item);
-      if (fragment.officialEventSourceId && (effective.body?.trim() || !effective.custom && item.sharedBodyRef?.hasText)) eligibleEvents.set(fragment.officialEventSourceId,fragment.id);
+      if (library.categories[fragment.categoryId]?.layer==='EV' && (effective.body?.trim() || !effective.custom && item.sharedBodyRef?.hasText)) eligibleEvents.set(fragment.officialEventSourceId || fragment.id,fragment.id);
       if (bodyPlan && item.sharedBodyRef?.hasText && !effective.custom) { bodyPlan.add(item.id); continue; }
       if (!effective.body?.trim()) { evidence.reason = 'empty_body'; diagnostics.skipped.push({ id: fragment.id, entityId: context.entityId, reason: evidence.reason }); continue; }
       let body = effective.body;
@@ -690,7 +690,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
         bindingIds: links.filter(b => b.enabled !== false).map(b => b.id) });
     }
   }
-  for (const sourceId of supersededCalendarEvents(eligibleEvents,(eventStoryState || storyState).date,activeExclusiveEntryIds)) {
+  for (const sourceId of supersededCalendarEvents(eligibleEvents,(eventStoryState || storyState).date,replacedEventIds)) {
     const id = eligibleEvents.get(sourceId);
     const item = packagesByFragment.get(id);
     if (!item) continue;

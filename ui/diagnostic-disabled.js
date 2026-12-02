@@ -5,9 +5,9 @@ import {normalizeTnAutoRegional} from '../src/tn-auto-regional.js';
 const adminPrefix='LJ_ADMIN_PLACE_';
 const tnNotes={
   urban_daily:'天气与四季当前设为「城市日常」，郊野花木（如紫藤、绣球）与鱼虫兽类默认仅在挂接地点时带出。',
-  nature_full:'天气与四季当前设为「郊野与公园」，日常天象、郊野花木和鸟兽虫鱼会随地域自动带出。',
-  bound_only:'天气与四季当前设为「仅按地点关联」，不随区域自动带出。',
-  custom:'天气与四季当前设为「自定义」，只有勾选的分类会随区域自动带出。',
+  nature_full:'天气与四季当前设为「郊野与公园」，日常天象、郊野花木和鸟兽虫鱼会随地区全局带出。',
+  bound_only:'天气与四季当前设为「仅按地点关联」，不随地区全局带出。',
+  custom:'天气与四季当前设为「自定义」，只有勾选的分类会随地区全局带出。',
 };
 
 // LJ-R12-DISABLED-OVERVIEW: current switches are independent of the recorded chat outcome.
@@ -68,6 +68,30 @@ export function currentDisabledScopes(settings={},data={},placeById=()=>null) {
         while (parent && !ancestors.includes(parent)) { ancestors.push(parent);parent=catalog.get(parent)?.parentControlGroupId; }
       }
       if (!ancestors.some(key=>closedSet.has(key))) rows.push({kind:'group',id,title:name+'全组已关闭',action:'去开启 ›'});
+    }
+
+    for(const pkg of data.packages || []) {
+      if(!pkg.materialFragmentId || (settings.packages?.[pkg.id] ?? pkg.defaultEnabled)!==false) continue;
+      if(settings.layers?.[pkg.layer]===false || closedSet.has(materialLayerGroupId(pkg.layer)) ||
+         pkg.controlGroupIds?.some(id=>closedSet.has(id))) continue;
+      rows.push({kind:'package',id:pkg.id,title:library?.fragments?.[pkg.materialFragmentId]?.title || pkg.displayName,
+        builtinDefault:pkg.defaultEnabled===false,action:'去开启 ›'});
+    }
+    const pointFor=id=>placeById(id) || library?.places?.[id] || data.canonicalPlaceContexts?.rows?.[id] || {};
+    const blockedPlace=id=> settings.placeSwitches?.[id]===false || insideClosedAdmin(pointFor(id).adminNodeId);
+    if(settings.namedPlaceBodiesEnabled!==false) for(const [pid,list] of Object.entries(data.placeExclusiveEntries || {})) {
+      if(blockedPlace(pid) || settings.layers?.EX===false) continue;
+      for(const entry of list) if(entry.enabled===false && !entry.withdrawn)
+        rows.push({kind:'place-exclusive',id:pid,entryId:entry.id,title:(pointFor(pid).name || pid)+' · 专属词条「'+entry.title+'」已暂停',action:'去开启 ›'});
+    }
+    const seenBindings=new Set();
+    for(const binding of Object.values(library?.bindings || {})) {
+      const pid=binding.entityId, cat=library.categories?.[binding.categoryId], key=pid+'/'+binding.categoryId;
+      if(binding.enabled!==false || seenBindings.has(key) || blockedPlace(pid) || !cat || settings.layers?.[cat.layer]===false ||
+         closedSet.has(materialLayerGroupId(cat.layer)) ||
+         categoryPath(library,cat.id).some(row=>closedSet.has(materialGroupId(row.id,cat.layer==='TN' ? pointFor(pid).climateRegionId || '' : '')))) continue;
+      seenBindings.add(key);
+      rows.push({kind:'place-binding',id:pid,categoryId:cat.id,title:(pointFor(pid).name || pid)+' · 关联词条「'+cat.name+'」已在本处停用',action:'去开启 ›'});
     }
   }
   const mode=normalizeTnAutoRegional(settings.tnAutoRegional).mode;

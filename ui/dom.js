@@ -89,7 +89,7 @@ export function ask({ title, message, choices, fields = [], sections = [], tabs 
     const wrapField = field => `<div class="lj-condition-field${field.half ? ' half' : ''}" data-condition-field="${esc(field.id)}"${field.tab ? ` data-field-tab="${esc(field.tab)}"` : ''}>${fieldHTML(field)}</div>`;
 
     const fieldsHTML = (layout === 'conditions' || tabs.length)
-      ? `<div class="${layout === 'conditions' ? 'lj-condition-grid' : 'lj-dialog-field-stack'}">${fields.map(wrapField).join('')}</div>`
+      ? `<div class="${layout === 'conditions' ? 'lj-condition-grid' : 'lj-dialog-field-stack'}">${fields.filter(field => !field.advanced).map(wrapField).join('') + (fields.some(field => field.advanced) ? '<details class="lj-condition-advanced"><summary>展开高级触发项</summary><div class="lj-condition-grid">' + fields.filter(field => field.advanced).map(wrapField).join('') + '</div></details>' : '')}</div>`
       : fields.map(fieldHTML).join('');
 
     const tabsHTML = tabs.length > 1

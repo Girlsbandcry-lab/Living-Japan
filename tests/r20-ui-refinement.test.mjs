@@ -303,7 +303,8 @@ test('地点添加和批量选择词条共用单折按钮，并把直接词条�
   const checkRoot = html => {
     for (const name of ['天气与四季','街区与户外','场馆与店铺','节庆与活动']) assert.ok(html.includes(name));
     assert.doesNotMatch(html,/下钻|进阶|通稿|下级\s*▾/);
-    assert.equal(html.split(drillButtonInnerHTML(null)).length - 1,5);
+    assert.equal(html.split(drillButtonInnerHTML(null)).length - 1,4);
+    assert.doesNotMatch(html,/场所类型与街区风貌/);
   };
   const checkParent = html => {
     assert.ok(html.includes(drillButtonInnerHTML(1)));

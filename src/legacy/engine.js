@@ -1359,6 +1359,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     var migration = DATA.settingsMigration && DATA.settingsMigration.legacyV2 ? DATA.settingsMigration.legacyV2 : null;
     defaults.masterEnabled = typeof value.masterEnabled === 'boolean' ? value.masterEnabled : defaults.masterEnabled;
     defaults.tnAutoRegional = normalizeTnAutoRegional(value.tnAutoRegional);
+    defaults.migratedCurrentSummaryDefaultV3 = true;
     defaults.placeExpansion = normalizePlaceExpansion(value.placeExpansion);
     defaults.peerSelectionMode = value.peerSelectionMode === "redraw" ? "redraw" : "fixed";
     Object.assign(defaults, normalizePeerScenes(value));
@@ -4097,7 +4098,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       placeContexts: livingExpansion ? livingExpansion.materialContexts : [], storyState: restoredTimeState,
       resolveBody: bodyForRun,
       blockReason: placeAwareBlockReason, bodyPlan:calendarPlan ? null : bodyPlan,
-      activeExclusiveEntryIds:new Set(exclusiveEval.diagnostics.selected.map(row=>row.id)) });
+      replacedEventIds:new Set(exclusiveEval.diagnostics.selected.flatMap(row=>row.supersededEventIds || [])) });
     const blockedMaterialRows = new Map(diagnostics.blockedPackages.filter(row=>getPackageById(row.id)?.materialFragmentId).map(row=>[row.id,row]));
     if (blockedMaterialRows.size) for (const evidence of materialResult.diagnostics.evaluated) {
       const row=blockedMaterialRows.get(evidence.packageId);
@@ -4597,6 +4598,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
           });
           selected.push({
             id: entry.id,
+            supersededEventIds:entry.supersededEventIds || [],
             packageId: pkgId,
             placeId: pid,
             channel: sceneChannel,

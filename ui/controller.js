@@ -455,7 +455,7 @@ function renderStoryPeek() {
   const switchPlace=alternative?`<button type="button" class="lj-cal-place-switch" data-cal-place-switch title="切到${usingMap?'聊天地点':'地图选点'}：${esc(alternative.name||alternative.label)}">切到${usingMap?'聊天地点':'地图选点'}</button>`:'';
 
   renderPeekParts([
-    `<header class="lj-peek-head"><strong>故事小日历</strong>${storyCalendar.trial?'<button type="button" class="lj-cal-return" data-cal-return>沙盘预览中 · 退回实况</button>':`<span class="lj-peek-badge ${badgeClass}">${esc(badgeText)}</span>`}<button type="button" class="lj-peek-close" data-story-peek-action="close" aria-label="关闭故事小日历">×</button></header>`,
+    `<header class="lj-peek-head"><strong>故事小日历</strong>${storyCalendar.trial?'<button type="button" class="lj-cal-return lj-nav-back-accent" data-cal-return>沙盘预览中 · 退回实况</button>':`<span class="lj-peek-badge ${badgeClass}">${esc(badgeText)}</span>`}<button type="button" class="lj-peek-close" data-story-peek-action="close" aria-label="关闭故事小日历">×</button></header>`,
     `<dl class="lj-peek-grid">${cell('故事日期', dateText)}${cell('当前时刻', timeText)}${cell('天气状态', weatherText)}<div class="lj-peek-cell is-place${place ? '' : ' is-empty'}"><dt>地点</dt><dd>${placeHtml}${switchPlace}</dd></div></dl>`,
     storyCalendar.markup(liveState,settings,diag),
     `<footer class="lj-peek-foot"><button type="button" class="lj-button" data-story-peek-action="refresh" ${storyPeekBusy ? 'disabled' : ''}>${storyPeekBusy ? '正在试算…' : '↻ 试算当前聊天'}</button><button type="button" class="lj-button is-accent" data-story-peek-action="diagnostic">去诊断详查 ›</button></footer>`]);

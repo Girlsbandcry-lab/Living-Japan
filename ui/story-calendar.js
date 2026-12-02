@@ -107,9 +107,9 @@ export function calendarForecast({month,anchor,story={},events=[],entries=[],cal
     for(const entry of locals){
       const {startTime,endTime,...c}=entry.conditions;
       if(evaluateConditionWindow(c,state,{leadMinutes:0}).matched)
-        rows.push({id:entry.id,title:entry.title,priority:0,kind:'本地点活动',color:'local',ongoing:ongoingPlaceWindow(c,day.year || COMMON_YEAR),hours:startTime && endTime?startTime+'–'+endTime:''});
+        rows.push({id:entry.id,title:entry.title,supersededEventIds:entry.supersededEventIds,priority:0,kind:'本地点活动',color:'local',ongoing:ongoingPlaceWindow(c,day.year || COMMON_YEAR),hours:startTime && endTime?startTime+'–'+endTime:''});
     }
-    const muted=supersededCalendarEvents(new Set(rows.map(r=>r.event?.sourceId)),day,new Set(rows.filter(r=>r.color==='local').map(r=>r.id)));
+    const muted=supersededCalendarEvents(new Set(rows.map(r=>r.event?.sourceId)),day,rows.flatMap(r=>r.supersededEventIds || []));
     byDay.set(id,rows.filter(r=>!muted.has(r.event?.sourceId)));
   }
   for(const [id,day] of dates){

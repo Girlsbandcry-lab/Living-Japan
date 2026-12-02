@@ -57,6 +57,7 @@ const settings = record({
   diagnostics: boolean,
   namedPlaceBodiesEnabled: boolean,
   tnAutoRegional: record({ mode: { enum: ['urban_daily','nature_full','all','bound_only','custom'] }, customEnabledIds: list(label) }),
+  migratedCurrentSummaryDefaultV3: boolean,
   placeExpansion: record({
     currentSummary: { enum: ['always','withoutBody','off'] },
     grandparentEnabled: boolean, grandparentSummary: boolean, grandparentPeersEnabled: boolean,
