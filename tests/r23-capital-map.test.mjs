@@ -2,17 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {capitalAreaPresentation} from '../src/living-area-map.js';
 import {notableTenantCounts} from '../src/catalog.js';
-import {CAPITAL_ZOOM_STEPS, capitalStepScale, capitalAnchorVisible, capitalModeAllows,
+import {CAPITAL_ZOOM_STEPS, minCapitalScale, capitalFitScale, capitalStepScale, capitalAnchorVisible, capitalModeAllows,
   markMunicipalStations, capitalRailVisible, capitalStationAnchorVisible, capitalStationLabelVisible,
   capitalShopTier, isCapitalCompassLandmark, pointInSegments, pathSegments} from '../src/map-levels.js';
 
-test('适屏拍下的远景继续缩小时保持原倍率，正常视野逐级抵达十二个档位', () => {
-  assert.deepEqual(CAPITAL_ZOOM_STEPS,[0.56,0.95,1.65,2.9,5.2,9.5,18,35,72,155,320,620]);
-  assert.equal(capitalStepScale(0.29,-1),0.29);
-  assert.equal(capitalStepScale(0.29,1),0.56);
-  assert.equal(capitalStepScale(0.56,-1),0.56);
+test('全境到微距十五档可逆，窄屏可进一步缩至真实适屏下限', () => {
+  assert.deepEqual(CAPITAL_ZOOM_STEPS,[0.08,0.14,0.25,0.45,0.85,1.6,2.9,5.2,9.5,18,35,72,155,320,620]);
+  assert.equal(capitalStepScale(0.29,-1),0.25);
+  assert.equal(capitalStepScale(0.29,1),0.45);
+  assert.equal(capitalStepScale(0.56,-1),0.45);
+  const narrow = minCapitalScale(300,260);
+  assert.ok(narrow<.055 && Math.abs(narrow - 300/5700*.88)<1e-8);
+  assert.equal(capitalStepScale(.08,-1,narrow),narrow);
+  assert.ok(capitalFitScale(580,680) < .095);
   assert.equal(capitalStepScale(620,1),620);
-  assert.equal(capitalStepScale(0.95,3),5.2);
+  assert.equal(capitalStepScale(0.85,3),5.2);
   assert.equal(capitalStepScale(360,-2),155);
   for (let i=1;i<CAPITAL_ZOOM_STEPS.length;i++) {
     assert.equal(capitalStepScale(CAPITAL_ZOOM_STEPS[i-1],1),CAPITAL_ZOOM_STEPS[i]);
@@ -66,13 +70,32 @@ test('四档准入与容器资格按真实租户计算，双路径、收藏兼�
   const office={kind:'facility',mapPriority:'facility',type:'普通写字楼',coordinates:{longitude:139.75,latitude:35.68},childCount:112};
   const can=(row,mode,scale)=>capitalModeAllows(row,mode,scale,false,false);
   assert.equal(can({...office,capitalFavoriteContainer:true,capitalNotableMemberCount:1},'detail',2.9),false);
-  assert.equal(can({...office,capitalNotableMemberCount:3},'detail',2.9),true);
+  assert.equal(can({...office,capitalNotableMemberCount:3},'detail',2.9),false);
+  assert.equal(can({...office,type:'购物中心',capitalNotableMemberCount:3},'detail',5.2),true);
   assert.equal(can(office,'detail',620),false);
   assert.equal(can(office,'ultra',620),true);
   assert.equal(can({...office,type:'大学'},'map',2.9),true);
   assert.equal(can(office,'map',620),false);
-  assert.equal(can({...office,summary:'一句介绍'},'detail',35),true);
+  assert.equal(can({...office,summary:'一句介绍'},'detail',35),false);
+  assert.equal(can({...office,type:'小吃店',kind:'poi',summary:'一句介绍'},'detail',35),true);
   for (const id of ['047Y7','051X1','069RF','06ZHF','0C7E2']) assert.equal(isCapitalCompassLandmark({id}),true);
   assert.equal(can(office,'schem',620),false);
   assert.deepEqual([capitalShopTier({},true),capitalShopTier({summary:'简介'},false,true),capitalShopTier({summary:'简介'}),capitalShopTier({})],[4,3,2,1]);
+});
+
+test('真实地名、作者独立街区与工程分类在地图分流，但原名仍在地区目录',()=> {
+  for (const name of ['西新井·竹之家·舍人','深大寺·佐须','新座市南西生活圈','川崎临海部','内陆鹤见区','彩湖·道满之荒川河滩','小和田至东部','平冢中部']) {
+    const area={name,livingAreaRole:'small'};
+    assert.equal(capitalAreaPresentation(area,false),'directory');
+    assert.equal(capitalAreaPresentation(area,true),'stage');
+  }
+  for(const name of ['神乐坂','高圆寺','田园调布','元麻布','番町','长谷','月岛'])assert.equal(capitalAreaPresentation({name,livingAreaRole:'large'},false),'watermark');
+});
+test('杂居楼在排摸近景才显示，重要公共地标与精选商铺分档',()=> {
+  for(const name of ['第二大盛丸平河町ビル','SR広尾ビル','GEMS 银座','白金NEEDS婚礼会场']) {
+    const row={name,type:name.includes('婚礼')?'婚礼会场':'商业杂居大楼',kind:'facility',anchorRole:'landmark',coordinates:{longitude:139.76,latitude:35.67}};
+    for(const mode of ['map','detail'])for(const scale of [.09,2.9,35,620])assert.equal(capitalModeAllows(row,mode,scale,false,false),false);
+    assert.equal(capitalModeAllows(row,'ultra',35,false,false),false);assert.equal(capitalModeAllows(row,'ultra',72,false,false),true);
+  }
+  assert.equal(capitalModeAllows({name:'GINZA SIX',kind:'facility',type:'商业杂居大楼'},'map',2.9,false,false),true);
 });

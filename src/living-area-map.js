@@ -56,7 +56,10 @@ function displayRing(points, bounds) {
 export function capitalAreaPresentation(area, written) {
   if (!area?.livingAreaRole && !['largeArea','smallArea'].includes(area?.mapPriority)) return null;
   if (written) return 'stage';
-  return /[^·・\s]{2,}[与及][^·・\s]{2,}|(?:东|西|南|北|中央|站前)(?:口|侧|部)$|临海与|周边$|一带$/u.test(area.name || '') ? 'directory' : 'watermark';
+  const name = String(area.name || '').trim();
+  if (!name || name.length > 5 || /[·・、/\s]/u.test(name)) return 'directory';
+  const engineered = /[与及至之]|^(?:内陆|临海|旧|新)|(?:生活圈|临海部?|内陆部?|周边|一带|地域|地区|方面|沿线|界隈|扩散|站前|东口|西口|南口|北口|中央口|东侧|西侧|南侧|北侧|东部|西部|南部|北部|中部|南西|南东|北西|北东|[东西南北中]区?)$/u;
+  return engineered.test(name) ? 'directory' : 'watermark';
 }
 
 export function createLivingAreaBoundaryReader({ parts, read, project }) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createNationalMap} from '../src/national-map.js';
 import {capitalMapPalette} from '../src/map-palette.js';
 
-test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公园；文字放不下仍有分类图标',async()=>{
+test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公园；文字放不下以实心微点显示',async()=>{
   const frames=new Map(), records=[], pal=capitalMapPalette('day');let seq=0, width=800, textWidth=10, path=[];
   const oldRaf=globalThis.requestAnimationFrame,oldCancel=globalThis.cancelAnimationFrame;
   globalThis.requestAnimationFrame=f=>{frames.set(++seq,f);return seq};globalThis.cancelAnimationFrame=id=>frames.delete(id);
@@ -39,12 +39,12 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
     assert.ok(names().includes('东京中城日比谷 ·76处'), names());
     textWidth=1000;await paint(207);
     assert.ok(!names().includes('东京国际论坛'));
-    assert.ok(records.some(r=>r.op==='stroke'&&r.path.length===1&&r.path[0][2]===9&&at(r.path[0],660,40,.01)));
+    assert.ok(records.some(r=>r.op==='fill'&&r.path.length===1&&r.path[0][2]===2.75&&at(r.path[0],660,40,.01)));
     assert.ok(!names().includes('75处'));
     globalThis.matchMedia=()=>({matches:true});
-    const event={pointerId:1,pointerType:'touch',button:0,clientX:666,clientY:40};
+    const event={pointerId:1,pointerType:'touch',button:0,clientX:660,clientY:40};
     pointer.get('pointerdown')(event);pointer.get('pointerup')({...event,type:'pointerup'});
-    assert.equal(selectedId,forum.id,'无字分类圈的外侧仍能选中东京国际论坛');
+    assert.equal(selectedId,forum.id,'无字微圆点仍能直接选中东京国际论坛');
     assert.ok(backdrop);
     backdrop.events.get('click')?.();assert.ok(!backdrop.removed,'本次打开地图圆圈的触摸不能随即关闭清单');
     backdrop.events.get('pointerdown')();backdrop.events.get('click')();assert.ok(backdrop.removed,'在遮罩上另按一次关闭');

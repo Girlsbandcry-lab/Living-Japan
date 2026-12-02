@@ -118,19 +118,22 @@ try {
   renderer.setPlaceMarks({ favoriteIds: favorited });
   await renderer.setView({...view,scale:.65});
   let commands = paint();
-  const dot = verifyFoot(commands, 'day', garden, 2, 'fill', '日间小点无圈');
-  verifyFoot(commands, 'day', station, 6.5, 'stroke', '日间车站外圈');
+  function verifyUnnamedDot(entity) {
+    const v = renderer.getView(), x=(entity.coordinates.x-v.center[0])*v.scale+400, y=(entity.coordinates.y-v.center[1])*v.scale+250;
+    const at = m=>m.path?.length===1 && Math.hypot(m.path[0].x-x,m.path[0].y-y)<.01;
+    assert.ok(commands.some(m=>m.action==='fill' && at(m) && m.path[0].radius===2.75),entity.name+'无字时只留微圆点');
+    assert.ok(!commands.some(m=>m.action==='stroke' && at(m) && m.path[0].radius>3),entity.name+'无字时不画大圈');
+  }
+  verifyUnnamedDot(garden); verifyUnnamedDot(station);
   renderer.setPlaceMarks({ favoriteIds: favorited, bodyIds: favorited });
   await renderer.setView({...view,scale:.65});
   commands = paint();
-  verifyFoot(commands, 'day', garden, 2, 'fill', '日间有稿小点单挂点');
-  assert.ok(commands.some(m=>m.action==='fill' && m.path.length===7 && m.color===capitalMapPalette('day').bookFill),'组合勋章同时绘制书签');
-  verifyFoot(commands, 'day', station, 6.5, 'stroke', '日间有稿车站原圈');
-
+  verifyUnnamedDot(garden); verifyUnnamedDot(station);
+  assert.ok(!commands.some(m=>m.action==='fill' && [capitalMapPalette('day').bookFill,capitalMapPalette('day').favoriteFill].includes(m.color)),'无名微圆点不再叠盖勋章');
   wideLabels = false;
   await renderer.setView(view);
   const large = verifyFoot(paint(), 'day', garden, 11, 'stroke', '日间有稿大标保留原圆');
-  assert.ok(large / dot >= 1.35, '大小标记仍应有明显尺寸分档');
+  assert.ok(large / 2.75 >= 1.35, '大小标记仍应有明显尺寸分档');
   renderer.syncSelection(garden);
   commands = paint();
   verifyFoot(commands, 'day', garden, 13, 'stroke', '日间选中大标保留选择圈');
@@ -229,10 +232,12 @@ try {
   renderer.setRoute(null,null);renderer.syncSelection(null);
   renderer.setPlaceMarks({favoriteIds:[eatery.id],bodyIds:[]});renderer.setReadingFilter(true);
   const dimmedStar = commands => commands.some(mark => mark.action==='fill' && mark.color===capitalMapPalette('night').favoriteFill && Math.abs(mark.alpha-.24)<1e-6);
+  await renderer.setView({...view,mode:'map',scale:7});
+  assert.equal(dimmedStar(paint()),false,'仅有收藏的餐饮店不越级进入舞台档');
   await renderer.setView({...view,mode:'ultra',scale:7});
-  assert.equal(dimmedStar(paint()),false,'普通餐饮收藏不会越级进入 Band 4');
+  assert.ok(dimmedStar(paint()),'达到选材中景后，排摸档继承入围精选店与有稿筛选透明度');
   await renderer.setView({...view,mode:'ultra',scale:20});
-  assert.ok(dimmedStar(paint()),'Band 5 微点实绘24%淡星，收藏身份始终可见');
+  assert.ok(dimmedStar(paint()),'中景排上店名时实绘24%淡星，保留筛选层次');
   await renderer.setView({...view,mode:'ultra',scale:85});
   assert.ok(dimmedStar(paint()),'近景有稿筛选继续以24%实绘无稿收藏星');
   renderer.setReadingFilter(false);
@@ -250,10 +255,15 @@ try {
   assert.equal(hasStationRing(paint()),false,'区档仍未到两线站的正常显示档');
   await renderer.setView({...stationView,scale:7});
   commands=paint();
-  assert.ok(hasStationRing(commands) && bookAt(commands,400,250),'街区群档正常出现站环与有稿书签');
+  verifyUnnamedDot(commuter);
+  await renderer.setView({...stationView,scale:35});
+  commands=paint();
+  assert.ok(hasStationRing(commands) && bookAt(commands,400,250),'两线站排上站名后绘制站环与有稿书签');
   renderer.setPlaceMarks({favoriteIds:[commuter.id],bodyIds:[commuter.id]});
   await renderer.setView(stationView);
-  assert.ok(hasStationRing(paint()),'个人收藏使站环提前');
+  commands=paint();verifyUnnamedDot(commuter);
+  await renderer.setView({...stationView,scale:3});
+  assert.ok(hasStationRing(paint()),'个人收藏使站名和对应站环提前两个档位');
   renderer.setPlaceMarks({bodyIds:[commuter.id]});
   await renderer.setView(stationView);
   assert.equal(hasStationRing(paint()),false,'取消个人收藏后恢复线路档位');
@@ -270,7 +280,9 @@ try {
   assert.equal(hasStationRing(paint()),false,'仅有下属正文也不会提早出现');
   commuter.capitalFavoriteContainer=true;
   await renderer.setView(stationView);
-  assert.ok(hasStationRing(paint()),'有下属收藏的车站仍能提前出现');
+  commands=paint();verifyUnnamedDot(commuter);
+  await renderer.setView({...stationView,scale:3});
+  assert.ok(hasStationRing(paint()),'有下属收藏的车站仍提前显示站名和站环');
   checkThemePalette();
   console.log(JSON.stringify({ renderer: 'national-map', cases, cancelFavorite: true, overlayThemeMatch: true }, null, 2));
 } finally {
