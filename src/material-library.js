@@ -31,7 +31,7 @@ export const MATERIAL_ANY_REGION_ID = '@any';
 const unrestrictedRegion = { id: MATERIAL_ANY_REGION_ID, name: '不限地域', parentId: null };
 export const materialRegionRows = library => [unrestrictedRegion, ...Object.values(library.regions)];
 export const materialRegionPath = (library, id) => id === MATERIAL_ANY_REGION_ID ? [unrestrictedRegion] : regionPath(library, id);
-export const isUniversalMaterial = fragment => fragment?.regionId === MATERIAL_ANY_REGION_ID && !fragment.calendar && !fragment.pendingCondition && !Object.values(fragment.conditions || {}).some(value => Array.isArray(value) ? value.length : Boolean(value));
+export const isUniversalMaterial = fragment => fragment?.regionId === MATERIAL_ANY_REGION_ID && !fragment.calendar && !fragment.pendingCondition && !fragment.scopeNote && fragment.defaultEnabled !== false && !Object.values(fragment.conditions || {}).some(value => Array.isArray(value) ? value.length : Boolean(value));
 
 export function normalizeMaterialLibrary(raw = {}) {
   if (!object(raw)) throw new Error('词条登记必须是有效对象');
@@ -184,40 +184,54 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
     }
     for (const bind of Object.values(user.bindings)) { bind.categoryId = remap(bind.categoryId); }
 
-    const builtinTnByParentAndName = new Map(
-      BUILTIN_MATERIAL_CATEGORIES.filter(c => c.layer === 'TN').map(c => [`${c.parentId || ''}||${c.name}`, c.id])
+    const allCanonicalCats = [...BUILTIN_MATERIAL_CATEGORIES.filter(c => c.layer !== 'IN'), ...VENUE_MATERIAL_CATEGORIES];
+    const canonicalCatIds = new Set(allCanonicalCats.map(c => c.id));
+    const builtinByLayerParentAndName = new Map(
+      allCanonicalCats.filter(c => ['TN', 'IN', 'EX'].includes(c.layer)).map(c => [`${c.layer}||${c.parentId || ''}||${c.name}`, c.id])
     );
-    builtinTnByParentAndName.set('tn.light||月光', 'tn.light.moonlight');
-    builtinTnByParentAndName.set('tn.weather||旬期气候与空气', 'tn.weather.climate-baseline');
+    builtinByLayerParentAndName.set('TN||tn.light||月光', 'tn.light.moonlight');
+    builtinByLayerParentAndName.set('TN||tn.weather||旬期气候与空气', 'tn.weather.climate-baseline');
     const tnCoalesce = new Map();
-    const resolveTnSharedCategory = (catId, seen = new Set()) => {
+    const resolveSharedBuiltinCategory = (catId, seen = new Set()) => {
       if (!catId || seen.has(catId)) return catId;
       if (tnCoalesce.has(catId)) return tnCoalesce.get(catId);
       const row = user.categories[catId];
-      if (!row || row.layer !== 'TN' || !isSharedMaterialId(catId)) return catId;
+      if (!row || !['TN', 'IN', 'EX'].includes(row.layer) || !isSharedMaterialId(catId)) return catId;
       seen.add(catId);
-      const effParent = row.parentId ? resolveTnSharedCategory(row.parentId, seen) : '';
-      const matched = builtinTnByParentAndName.get(`${effParent || ''}||${String(row.name || '').trim()}`);
+      if (row.canonicalId && canonicalCatIds.has(row.canonicalId)) {
+        tnCoalesce.set(catId, row.canonicalId);
+        return row.canonicalId;
+      }
+      const effParent = row.parentId ? resolveSharedBuiltinCategory(row.parentId, seen) : '';
+      if ((row.layer === 'IN' && !effParent && row.name === '场馆与店铺') || (row.layer === 'EX' && !effParent && row.name === '街区与户外')) {
+        tnCoalesce.set(catId, '');
+        return '';
+      }
+      const matched = builtinByLayerParentAndName.get(`${row.layer}||${effParent || ''}||${String(row.name || '').trim()}`);
       if (matched) tnCoalesce.set(catId, matched);
       return matched || catId;
     };
-    for (const catId of Object.keys(user.categories)) resolveTnSharedCategory(catId);
+    for (const catId of Object.keys(user.categories)) resolveSharedBuiltinCategory(catId);
     if (tnCoalesce.size) {
       for (const [oldId, targetId] of tnCoalesce) {
         const oldRow = user.categories[oldId];
-        if (oldRow?.activationKeywords?.length) {
+        if (targetId && oldRow?.activationKeywords?.length) {
           mergedBuiltinKeywords.set(targetId, [...new Set([...(mergedBuiltinKeywords.get(targetId) || []), ...oldRow.activationKeywords])]);
         }
         delete user.categories[oldId];
       }
       for (const cat of Object.values(user.categories)) {
-        if (cat.parentId && tnCoalesce.has(cat.parentId)) cat.parentId = tnCoalesce.get(cat.parentId);
+        if (cat.parentId && tnCoalesce.has(cat.parentId)) {
+          const nextParent = tnCoalesce.get(cat.parentId);
+          if (nextParent) cat.parentId = nextParent;
+          else delete cat.parentId;
+        }
       }
       for (const frag of Object.values(user.fragments)) {
-        if (tnCoalesce.has(frag.categoryId)) frag.categoryId = tnCoalesce.get(frag.categoryId);
+        if (tnCoalesce.has(frag.categoryId) && tnCoalesce.get(frag.categoryId)) frag.categoryId = tnCoalesce.get(frag.categoryId);
       }
       for (const bind of Object.values(user.bindings)) {
-        if (tnCoalesce.has(bind.categoryId)) bind.categoryId = tnCoalesce.get(bind.categoryId);
+        if (tnCoalesce.has(bind.categoryId) && tnCoalesce.get(bind.categoryId)) bind.categoryId = tnCoalesce.get(bind.categoryId);
       }
     }
   }
@@ -318,8 +332,8 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
       matchMode: 'link_only', activation: null, directTriggers: [], conditionalTriggers: [], links: [], triggerLinks: [], controlGroupIds: controls,
       body: resolvedBody, ...(hasBuiltinText && !bodyRef ? { hasBody: true } : {}), bodySha256: bodyHash, ...(bodyRef ? {sharedBodyRef:bodyRef} : {}),
       allowEmptyBody: true, materialFragmentId: fragment.id, categoryId: category.id, regionId: fragment.regionId,
-      placeId: null, sourceObjectId: null, bodyRecordId: 'body:' + id, defaultEnabled: true };
-    data.packages.push(item); data.defaultSettings.packages[id] = true;
+      placeId: null, sourceObjectId: null, bodyRecordId: 'body:' + id, defaultEnabled: fragment.defaultEnabled !== false };
+    data.packages.push(item); data.defaultSettings.packages[id] = item.defaultEnabled;
     data.editableTextSlots.slots[slotKey] = { slotKey, packageId: id, calendarSegmentId: null, bodySha256: bodyHash };
     data.editableTextSlots.staticCount += 1; data.editableTextSlots.slotCount += 1;
     data.bodyRecords.push({ bodyRecordId: item.bodyRecordId, packageId: id, ownerPlaceId: null, builtinStatus: (bodyRef?.hasText || hasBuiltinText) ? 'builtin' : 'empty', editableSlotKey: slotKey, fallbackRecordIds: [], bodySha256: bodyHash });
@@ -438,7 +452,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     const climateRegionId = personal ? personal.climateRegionId : Object.hasOwn(entity, 'climateRegionId') ? entity.climateRegionId : inferClimateRegion(entity, library, data);
     const hasActiveExclusive = Boolean(activeExclusivePlaceIds && (activeExclusivePlaceIds.has(entityId) || sourceIds.some(sid => activeExclusivePlaceIds.has(sid))));
     const hasAuthoredBody = Boolean(hasActiveExclusive || source.hasAuthoredBody || (p.id && resolveBody && (!blockReason || !blockReason(p)) && resolveBody(p)?.body?.trim()) || index.placePackages.get(entityId)?.some(pkg => (!blockReason || !blockReason(pkg)) && resolveBody?.(pkg)?.body?.trim()));
-    const materialTypeId = entity.materialTypeId || entity.classificationId || null;
+    const materialTypeId = entity.materialTypeId || entity.classificationId || entity.typeId || (Array.isArray(entity.typePathIds) ? entity.typePathIds.at(-1) : null) || null;
     const typePathIds = Array.isArray(entity.typePathIds) ? entity.typePathIds : [];
     if (!contextMap.has(entityId)) contextMap.set(entityId, { entityId, name: entity.name || entity.label || p.displayName, climateRegionId, sourceIds, canonical: Boolean(canonical), attachedOnly: Boolean(source.attachedOnly), climateOnly: Boolean(source.climateOnly), hasAuthoredBody, materialTypeId, typePathIds });
     else {
@@ -470,9 +484,10 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     const regionIds = regionIdsFor(context.climateRegionId);
     let bindings = attachedBindings.get(context);
     if (!context.keywordOnly && !context.dateOnly && !context.climateOnly && !bindings?.size && !context.hasAuthoredBody && context.materialTypeId) {
-      const probeIds = [context.materialTypeId, ...[...(context.typePathIds || [])].reverse()].filter(Boolean);
-      const matchedCatId = probeIds.find(cid => library.categories[cid] && (index.byCategory.get(cid) || []).length > 0)
-        || (library.categories[context.materialTypeId] ? context.materialTypeId : null);
+      const probeIds = [context.materialTypeId, ...[...(context.typePathIds || [])].reverse()].filter(cid => cid && !String(cid).startsWith('layer:'));
+      const allowAutoCat = cid => library.categories[cid] && library.categories[cid].nodeRole !== 'material_tag';
+      const matchedCatId = probeIds.find(cid => allowAutoCat(cid) && (index.byCategory.get(cid) || []).length > 0)
+        || (allowAutoCat(context.materialTypeId) ? context.materialTypeId : null);
       if (matchedCatId) {
         const binding = {id: `auto:${context.entityId}:${matchedCatId}`, entityId: context.entityId, categoryId: matchedCatId, enabled: true, autoVenueFallback: true};
         bindings = new Map([[matchedCatId, [binding]]]);

@@ -86,9 +86,13 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   }
   const otherBundledReleases = [];
   if (usesOfficialJapanVenues && officialJapan) {
-    const response = await bundledMaterialFetcher(new URL('data/materials/japan-venues-gemini-v1.json', baseUrl));
-    if (!response.ok) throw new Error('日本板块内置场馆资料读取失败：' + response.status);
-    otherBundledReleases.push(await response.json());
+    const [venuesRes, outdoorRes] = await Promise.all([
+      bundledMaterialFetcher(new URL('data/materials/japan-venues-gemini-v2.json', baseUrl)),
+      bundledMaterialFetcher(new URL('data/materials/japan-outdoor-gemini-v1.json', baseUrl)),
+    ]);
+    if (!venuesRes.ok) throw new Error('日本板块内置场馆资料读取失败：' + venuesRes.status);
+    if (!outdoorRes.ok) throw new Error('日本板块内置街区与户外资料读取失败：' + outdoorRes.status);
+    otherBundledReleases.push(await venuesRes.json(), await outdoorRes.json());
   }
   const terms = sharedMaterialTransportFor && createSharedMaterials({
     mapId: board?.mapId || board?.id || 'japan', transportFor: sharedMaterialTransportFor,

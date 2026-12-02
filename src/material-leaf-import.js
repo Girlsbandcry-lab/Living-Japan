@@ -418,11 +418,13 @@ const authorPeriodNames = {凌晨:'predawn',清晨:'dawn',上午:'morning',正�
 
 // Context- & Text-Aware Buffered `HH:MM` Resolution for Verbal `激活时段`
 export function resolveBufferedClockRange(rawTime, ctx = {}) {
-  const t = String(rawTime || '').trim();
+  const t = String(rawTime || '').replace(/(?:次日|翌日|翌朝)/gu, '').trim();
   if (!t) return null;
+  if (t === '放课后至傍晚') return { startTime: '15:00', endTime: '18:30' };
   const explicit = /^(\d{1,2}):([0-5]\d)\s*(?:[-—–~～至到])\s*(\d{1,2}):([0-5]\d)$/.exec(t);
-  if (explicit && +explicit[1] < 24 && +explicit[3] < 24) {
-    return { startTime: pad2(+explicit[1]) + ':' + explicit[2], endTime: pad2(+explicit[3]) + ':' + explicit[4] };
+  if (explicit && +explicit[1] < 24 && (+explicit[3] < 24 || (+explicit[3] === 24 && explicit[4] === '00'))) {
+    const endClock = +explicit[3] === 24 ? '23:59' : pad2(+explicit[3]) + ':' + explicit[4];
+    return { startTime: pad2(+explicit[1]) + ':' + explicit[2], endTime: endClock };
   }
   const slots = authoredClockRange(t);
   if (slots) {
@@ -457,6 +459,7 @@ export function resolveBufferedClockRange(rawTime, ctx = {}) {
     // 1. Exact single verbal period
     if (pair.length === 1) {
       if (fromKey === 'daylight') {
+        if (layer === 'IN' && pair[0] === '白天') return { startTime: '08:30', endTime: '18:30' };
         if (s.allYear) return { startTime: '05:30', endTime: '18:30' };
         return { startTime: fmtClock(clamp(round15(s.minSunrise - 30), 4*60+30, 6*60+15)), endTime: fmtClock(clamp(round15(s.maxSunset + 30), 17*60+45, 19*60+30)) };
       }
@@ -568,6 +571,7 @@ function authoredSolarWindows(text) {
 function parseWeekdayTokens(raw) {
   let cleaned = String(raw || '')
     .replace(/[（(][^）)]*[）)]/gu, '')
+    .replace(/^年末年初以外的\s*/u, '')
     .trim().replace(/^(?:每逢|每|逢|仅限|限)\s*/u, '')
     .trim();
   if (!cleaned || free(cleaned)) return null;
@@ -593,6 +597,8 @@ function parseWeekdayTokens(raw) {
       [1, 2, 3, 4, 5].forEach(n => set.add(n));
     } else if (/^(?:周末|週末|双休日|周六日|周六周日)$/u.test(part)) {
       [6, 0].forEach(n => set.add(n));
+    } else if (/^(?:法定节假日|法定假日|节假日|假日|祝休日|国民祝日)$/u.test(part)) {
+      set.add(0);
     } else {
       const m = /^(?:每逢|每|逢)?\s*(?:周|星期|礼拜)([一二三四五六日天])$/u.exec(part);
       if (!m) return null;
@@ -605,7 +611,7 @@ function parseWeekdayTokens(raw) {
 function parseWeatherTokens(raw) {
   const cleaned = String(raw || '')
     .replaceAll('／','/')
-    .replace(/[，,、\s]*(?:任选一种|任选其一|其中之一|满足其一即可|满足其一|均可|皆可)\s*$/u,'')
+    .replace(/(?:[，,、\s]*(?:任选一种|任选其一|其中之一|满足其一即可|满足其一|均可|皆可)|[（(]\s*(?:任选一种|任选其一|其中之一|满足其一即可|满足其一|均可|皆可)\s*[）)])\s*$/u,'')
     .replace(/[「」『』“”"']/gu,'')
     .trim();
   if (free(cleaned)) return [];
@@ -842,10 +848,16 @@ function conditionsFor(row,body,layer,pending=[],regionId='@any',hasKeywords=fal
   if (!free(regionRaw) && !regionConstraintMatches(regionRaw, regionId)) {
     pending.push('地域：' + regionRaw);
   }
+  let defaultEnabled, scopeNote;
   if (!free(row.scope) && !regionConstraintMatches(row.scope, regionId)) {
-    pending.push(row.scope);
+    if (layer === 'IN' || layer === 'EX') {
+      defaultEnabled = false;
+      scopeNote = row.scope.trim();
+    } else {
+      pending.push(row.scope);
+    }
   }
-  return {conditions,...(calendar?{calendar}:{}),...(dateTrigger?{dateTrigger:true}:{}),...(pending.length?{pendingCondition:true}:{})};
+  return {conditions,...(calendar?{calendar}:{}),...(dateTrigger?{dateTrigger:true}:{}),...(defaultEnabled===false?{defaultEnabled:false}:{}),...(scopeNote?{scopeNote}:{}),...(pending.length?{pendingCondition:true}:{})};
 }
 const fieldKeys={
   '资料类型':'docType','对象名':'objectName',
@@ -954,6 +966,8 @@ export function cleanMaterialFragment(fragment,layer) {
       out.conditions={...rules.conditions,...out.conditions};
       if(rules.calendar)out.calendar={...rules.calendar,...out.calendar};
       if(rules.dateTrigger)out.dateTrigger=true;
+      if(rules.defaultEnabled===false && out.defaultEnabled===undefined)out.defaultEnabled=false;
+      if(rules.scopeNote && !out.scopeNote)out.scopeNote=rules.scopeNote;
       pending ||= Boolean(rules.pendingCondition);
     }else out.body=clean.body.replace(/^\s*【正文开始】\s*\n?/,'').replace(/\n?\s*【正文结束】\s*$/,'').trim();
   }
@@ -1029,15 +1043,14 @@ function expandMultiClockRow(r, layer, fallbackTitle) {
   const parts = rawT.split(/[,，、与和]|(?:\s*或\s*)/u).map(s => s.trim()).filter(Boolean);
   if (parts.length < 2) return [r];
   const resolvedParts = parts.map(part => {
-    const isExplicit = /^\d{1,2}:[0-5]\d\s*(?:[-—–~～至到])\s*\d{1,2}:[0-5]\d$/.test(part);
     const win = resolveBufferedClockRange(part, ctx);
-    return win ? { part, isExplicit, win } : null;
+    return win ? { part, win } : null;
   });
   if (!resolvedParts.every(Boolean)) return [r];
-  return resolvedParts.map(({ part, isExplicit, win }) => ({
+  return resolvedParts.map(({ part, win }) => ({
     ...r,
     title: baseTitle + '·' + part,
-    time: isExplicit ? part : win.startTime + '至' + win.endTime,
+    time: win.startTime + '至' + win.endTime,
   }));
 }
 function oneLeaf(rows) {

@@ -43,7 +43,10 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, bun
     for (const [key, bundled] of bundledWorks) {
       const existing = works.get(key), version = bundled.versions[0];
       if (!existing) works.set(key, bundled);
-      else if (!workVersion(existing, version.version)) works.set(key, { ...existing, versions:[version, ...existing.versions] });
+      else if (!workVersion(existing, version.version)) {
+        const autoAdvance = existing.versions.length === 0 && existing.active !== null && existing.active < version.version;
+        works.set(key, { ...existing, ...(autoAdvance ? { active: version.version } : {}), versions:[version, ...existing.versions] });
+      }
     }
     return [...works.values()];
   }

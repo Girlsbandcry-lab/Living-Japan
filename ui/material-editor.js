@@ -64,6 +64,7 @@ export function fragmentConditionText(library, fragment, { compact = false } = {
   const hasWritingReference = !fragment.pendingCondition && preview && (plan || preview.timingNote || calendar?.leadDays);
   if (isUniversalMaterial(fragment) && !hasWritingReference) return compact ? '通用' : '通用 · 不限地区、日期、时段和天气';
   const c = fragment.conditions || {}, parts = [fragment.regionId === MATERIAL_ANY_REGION_ID ? '不限地域' : library.regions[fragment.regionId]?.name || '地域待指定'];
+  if (fragment.scopeNote) parts.push('特定挂载：' + fragment.scopeNote);
   if (fragment.pendingCondition) parts.push('条件待核，暂不取用');
   const ranges = calendar?.start ? [calendar, ...(calendar.additionalDates || [])] : [];
   if (calendar?.start) {

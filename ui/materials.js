@@ -431,7 +431,8 @@ export function mountMaterials(ui) {
     const count = groupProseCount(node, ownProse, saved, records);
     const branchCount = count ? '<span class="lj-material-branch-count">共含 ' + count + ' 段正文</span>' : '';
     const conditionHTML = condition ? `<span class="lj-material-list-condition">${esc(condition)}</span>` : '';
-    const action = pick ? 'data-material-pick' : node.packageId ? 'data-material-read' : 'data-material-focus';
+    const canReadRow = Boolean(node.packageId) && (desktop || ownProse || node.kind !== 'material-category');
+    const action = pick ? 'data-material-pick' : canReadRow ? 'data-material-read' : 'data-material-focus';
     const pickHTML = pick ? `<input class="lj-material-pick" type="checkbox" data-material-pick="${esc(node.id)}" ${selected ? 'checked' : ''} aria-label="选择${esc(node.name)}本篇正文">` : '';
     const regionLabel = currentMode === 'search' ? nodeRegionBadge(node) : '';
     const regionPill = regionLabel ? `<span class="lj-material-region-pill">${esc(regionLabel)}</span>` : '';
@@ -688,11 +689,11 @@ export function mountMaterials(ui) {
     });
     return saveQueue;
   }
-  async function read(id, editing = false) {
+  async function read(id, editing = false, focusOnly = false) {
     const node = model.nodes.get(id);
     if (!node) return;
     const request = ++focusRequest;
-    if (node.packageId) {
+    if (node.packageId && !focusOnly) {
       const entity = ui.getEntityForPackage(node.packageId) || { id: node.package.placeId || node.packageId, name: node.name, packageIds: [node.packageId] };
       if (await ui.openReader(entity, node.packageId, editing) === false) return;
     } else if (ui.reader && !(await ui.reader.close())) return;
@@ -723,7 +724,7 @@ export function mountMaterials(ui) {
         patchSelectionInPlace();
       }
       else if (target.dataset.materialToggle) { const node = model.nodes.get(target.dataset.materialToggle), settings = projectedSettings || ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings), scope = target.dataset.materialScope || 'branch'; await save([node], !materialState(node, settings, model, scope).own, scope); }
-      else if (target.dataset.materialRead || target.dataset.materialFocus) await read(target.dataset.materialRead || target.dataset.materialFocus);
+      else if (target.dataset.materialRead || target.dataset.materialFocus) await read(target.dataset.materialRead || target.dataset.materialFocus, false, Boolean(target.dataset.materialFocus));
       else if (target.dataset.materialEnter) await enter(target.dataset.materialEnter);
       else if (target.dataset.materialAction) {
         const action = target.dataset.materialAction;
