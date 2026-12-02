@@ -750,14 +750,22 @@ function workerClient(index, baseUrl, names, packSnapshot, onSearchUpdate, onChu
     data.error ? request.reject(new Error(data.error)) : request.resolve(data.result);
   };
   worker.onerror = event => { for (const p of pending.values()) p.reject(new Error(event.message || '全国资料工作线程发生错误')); pending.clear(); };
-  const call = (method, ...args) => new Promise((resolve, reject) => { const id = ++sequence; pending.set(id, { resolve, reject }); worker.postMessage({ id, method, args }); });
+  const cancellation = method => method === 'cancelViewport' || method === 'cancelSearch';
+  const call = (method, ...args) => new Promise((resolve, reject) => {
+    const id = ++sequence;
+    pending.set(id, { method, resolve, reject });
+    worker.postMessage({ id, method, args });
+  });
   if (packSnapshot) packSnapshot = { files: packSnapshot.files, chunks: packSnapshot.chunks };
   const ready = call('init', { index, baseUrl: String(baseUrl), ...names, packSnapshot }).then(() => { initialized = true; });
   return {
     ready,
     async call(method, ...args) {
       await ready;
-      if (closed) throw new Error('资料已关闭');
+      if (closed) {
+        if (cancellation(method)) return;
+        throw new Error('资料已关闭');
+      }
       return call(method, ...args);
     },
     destroy(next) {
@@ -767,7 +775,10 @@ function workerClient(index, baseUrl, names, packSnapshot, onSearchUpdate, onChu
       if (startupThread?.active === worker) startupThread.active = null;
       if (next && initialized && !pending.size) next.parked = worker;
       else worker.terminate();
-      for (const request of pending.values()) request.reject(new Error('资料已关闭'));
+      for (const request of pending.values()) {
+        if (cancellation(request.method)) request.resolve();
+        else request.reject(new Error('资料已关闭'));
+      }
       pending.clear();
     },
   };
