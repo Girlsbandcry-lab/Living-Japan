@@ -8,7 +8,14 @@ export function mapLevelPolicy(mode, scale) {
     regionCircles: mode !== 'ultra', capitalBand: capitalZoomBand(scale) };
 }
 
-export const CAPITAL_MAX_SCALE = 480;
+// LJ-R23-M3: gesture stops and marker-density bands serve separate purposes.
+export const CAPITAL_ZOOM_STEPS = [0.56, 0.95, 1.65, 2.9, 5.2, 9.5, 18, 35, 72, 155, 320, 620];
+export const CAPITAL_MAX_SCALE = CAPITAL_ZOOM_STEPS.at(-1);
+export function capitalStepScale(scale, delta) {
+  const stops = delta > 0 ? CAPITAL_ZOOM_STEPS : [...CAPITAL_ZOOM_STEPS].reverse();
+  const next = stops.filter(stop => delta > 0 ? stop > scale + 1e-6 : stop < scale - 1e-6);
+  return next[Math.min(next.length, Math.abs(delta)) - 1] ?? scale;
+}
 export const CAPITAL_ZOOM_BANDS = [
   { band: 1, min: 0, max: 0.8, name: '首都圈' },
   { band: 2, min: 0.8, max: 2, name: '都县' },
@@ -223,7 +230,55 @@ export function capitalStationLineCount(station, railways) {
   return new Set(station?.railLines || station?.lineIds || []).size;
 }
 export function capitalRailLevel(mode, scale) { return capitalZoomBand(scale); }
-export function capitalRailVisible(record, level) {
+// LJ-R23-M1: geographical coverage and local station identity complement interchange counts.
+export function capitalPeripheral(row) {
+  const c = row?.coordinates || row?.displayAnchorCoordinates || row;
+  const lon = Number(c?.longitude), lat = Number(c?.latitude);
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return Boolean(row?.peripheral);
+  const near = (x,y,km) => Math.hypot((lon-x)*90.7,(lat-y)*111) < km;
+  return !near(139.745,35.68,9) && !near(139.636,35.454,4.5);
+}
+export function pathSegments(d) {
+  const segments = []; let command = '', current = null, numbers = [], segment = null;
+  for (const token of String(d || '').match(/[MLZmlz]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi) || []) {
+    if (/^[MLZmlz]$/.test(token)) { command = token; numbers = []; if (/^Z$/i.test(token)) { current = null; segment = null; } continue; }
+    if (!/^[ML]$/i.test(command)) continue;
+    numbers.push(Number(token)); if (numbers.length < 2) continue;
+    const point = [numbers[0], numbers[1]]; numbers = [];
+    if (command === 'M' || command === 'm' || !current) { current = point; segment = [point]; segments.push(segment); command = 'L'; }
+    else { segment.push(point); current = point; }
+  }
+  return segments;
+}
+export function pointInSegments(x, y, rings) {
+  let inside = false;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i], b = ring[j];
+      if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export function markMunicipalStations(stations, areas) {
+  const gateways = new Set('镰仓 江之岛 片濑江之岛 箱根汤本 强罗 小田原 川越 本川越 秩父 西武秩父 成田 木更津 馆山 高尾山口 奥多摩 逗子 热海'.split(' '));
+  const nearby = stations.filter(station => capitalPeripheral(station));
+  for (const station of nearby) if (gateways.has(station.name.replace(/[站駅]$/u,''))) station.municipalGateway = true;
+  for (const area of areas || []) {
+    if (!/[市町村]$/u.test(area.n) || !area.b || !area.d) continue;
+    const [left,top,right,bottom] = area.b;
+    const center = [(left+right)/2,(top+bottom)/2], name = area.n.slice(0,-1);
+    const choices = nearby.filter(s => s.x>=left && s.x<=right && s.y>=top && s.y<=bottom);
+    if (!choices.length) continue;
+    const rings = pathSegments(area.d);
+    const ranked = choices.filter(station => pointInSegments(station.x, station.y, rings)).map(s => ({s, same:s.name.replace(/[站駅]$/u,'')===name, distance:Math.hypot(s.x-center[0],s.y-center[1])}));
+    ranked.sort((a,b)=>Number(b.same)-Number(a.same) || capitalStationLineCount(b.s)-capitalStationLineCount(a.s) || a.distance-b.distance);
+    if (ranked.length) ranked[0].s.municipalGateway = true;
+  }
+}
+export function capitalRailVisible(record, level, scale, mode) {
+  if (mode === 'schem' || record.peripheral && scale >= 0.95) return true;
   const rank = railRank[record.railTier] ?? 2;
   return level >= 1 && rank <= Math.min(3, level - 1);
 }
@@ -232,11 +287,13 @@ export function capitalRailWidth(mode, tier) {
   return widths[railRank[tier]] ?? 0.55;
 }
 export function capitalStationLabelVisible(station, mode, scale) {
+  if (station.municipalGateway && scale >= 1.65) return true;
   const band = capitalZoomBand(scale), count = capitalStationLineCount(station);
   if (mode === 'schem') return count >= ({ 1: 8, 2: 5, 3: 3, 4: 2, 5: 1 }[band] || 1);
   return band >= 2 && count >= ({ 2: 8, 3: 5, 4: 3, 5: 2, 6: 1 }[band] || 1);
 }
 export function capitalStationAnchorVisible(station, mode, scale, railways) {
+  if (station.municipalGateway && scale >= 1.65) return true;
   const band = capitalZoomBand(scale), count = capitalStationLineCount(station, railways);
   const minimum = mode === 'schem'
     ? ({ 1: 5, 2: 3, 3: 2, 4: 1 }[band] || 1)
@@ -252,15 +309,32 @@ export function capitalStationAnchors(stations, bounds, mode, scale, railways) {
   return points;
 }
 
+// LJ-R23-M2: a building is admitted by its own significance or its strongest tenant.
+export const isCapitalCompassLandmark = row => ['047Y7','051X1','069RF','06ZHF','0C7E2'].includes(row?.id);
+const naturalFeature = row => /山岳|山峰|海岸|海滨|瀑布|温泉|湖泊|自然公园|神社/.test(row.type || row.displayType || '');
+export function capitalShopTier(row, written = false, star = false) {
+  const intro = Boolean(row.shortIntro || row.summary || row.hasSummary || row.placeMetadata?.shortIntro);
+  return written ? 4 : star && intro ? 3 : star || intro ? 2 : 1;
+}
+export function capitalModeAllows(row, mode, scale, written, favorite) {
+  const band = capitalZoomBand(scale), outside = capitalPeripheral(row);
+  const kind = row.anchorRole || row.mapPriority, tier = capitalShopTier(row,written,favorite);
+  if (mode === 'schem') return isCapitalCompassLandmark(row);
+  const areaRole = row.livingAreaRole || (kind === 'smallArea' ? 'small' : kind === 'largeArea' ? 'large' : null);
+  if (areaRole) return written || (areaRole === 'large' ? mode !== 'map' || band >= 2 : band >= 4);
+  const landmark = kind === 'landmark' && !/普通|商业小楼|其他专业商店/.test(row.type || '') || isCapitalCompassLandmark(row);
+  const venue = /百货|综合购物中心|地标|大学|医院|神社|公园|博物馆|会展|会议中心|市民文化/.test(row.type || row.displayType || '');
+  if (mode !== 'map' && landmark && (band >= 2 || favorite || written || isCapitalCompassLandmark(row))) return true;
+  if (mode === 'map') return (landmark || venue || written) && band >= (outside ? 2 : 3);
+  if (landmark || naturalFeature(row) || venue || row.capitalNotableMemberCount >= 3) return band >= (outside ? 2 : 3);
+  if (written) return band >= (outside ? 2 : 3);
+  if (row.capitalContentContainer) return band >= (outside ? 2 : 3);
+  if (favorite || row.capitalFavoriteContainer) return band >= (outside ? 3 : 5);
+  if (tier >= 2) return band >= (outside ? 4 : 5);
+  return mode === 'ultra' && band >= 5;
+}
 export function capitalAnchorVisible(row, mode, scale) {
-  if (mode === 'schem') return false;
-  const band = capitalZoomBand(scale), kind = row.anchorRole || row.mapPriority;
-  if (kind === 'largeArea') return mode === 'map' ? band >= 2 : band >= 1;
-  if (kind === 'smallArea') return band >= 4;
-  if (kind === 'landmark') return (mode === 'detail' || mode === 'ultra') && band >= 2;
-  if (kind !== 'facility' || mode === 'map' || band < 3) return false;
-  const children = Math.max(1, row.childCount || 1);
-  return children >= 50 || band >= 4 && children >= 12 || band >= 5 && children >= 4 || band >= 6;
+  return capitalModeAllows(row,mode,scale,false,false);
 }
 function capitalNormalAtBand(row, mode, band) {
   const definition = CAPITAL_ZOOM_BANDS[band - 1];

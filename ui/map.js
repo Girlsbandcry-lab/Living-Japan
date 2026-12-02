@@ -26,7 +26,8 @@ import { flashActionFeedback, pulseCue } from './dom.js';
 // LJ-EXT-MAP: frozen layout controls share real selection, map layers and v3.6 trip estimates.
 const MODES = [['schem', '示意'], ['map', '地图'], ['detail', '精细'], ['ultra', '超精细']];
 const MODE_HELP = { schem: '重点铁路、大地区与少量标志', map: '大地区与地理轮廓', detail: '大地区；放大查看精选地点和车站', ultra: '地区文字；近景展开分类场所' };
-const CAPITAL_MODE_HELP = { schem: '铁路怎样连接、哪里能换乘', map: '行政范围、大片区与城市骨架', detail: '街区内生活带、场馆与重点地点', ultra: '具体选哪家店、哪个内部地点' };
+const CAPITAL_MODE_LABELS = {schem:'1 动线档',map:'2 舞台档',detail:'3 选材档',ultra:'4 排摸档'};
+const CAPITAL_MODE_HELP = {schem:'看铁路和换乘',map:'挑街区、公园和场馆作为舞台',detail:'找有稿地点、收藏名店与特色去处',ultra:'逐街逐楼查看所有地点'};
 const TRAVEL = [['public_transit', '公共交通'], ['driving', '驾车'], ['walking', '步行'], ['bicycle', '自行车']];
 const MODE_IDS = { transit: 'public_transit', drive: 'driving', walk: 'walking', bike: 'bicycle', '公共交通': 'public_transit', '驾车': 'driving', '步行': 'walking', '自行车': 'bicycle' };
 const coordinates = point => Array.isArray(point) ? { longitude: point[0], latitude: point[1] } : point;
@@ -468,7 +469,7 @@ export function mountMap(ui, initialState = ui.state) {
     const settings=bridge.store.read();
     const favoritePlaceIds=effectiveFavoritePlaceIds(settings.livingJapanSettings,bridge.session.engine.data);
     const readingIndex=bridge.placeReadingIndex;
-    map.setPlaceMarks?.({favoriteIds:favoritePlaceIds,bodyIds:readingIndex.bodyIds,hasContent:readingIndex.hasIndependentContent,placeEditRevision:catalog.placeEditRevision?.()});
+    map.setPlaceMarks?.({favoriteIds:favoritePlaceIds,bodyIds:readingIndex.bodyIds,proseIds:readingIndex.proseIds,hasContent:readingIndex.hasIndependentContent,placeEditRevision:catalog.placeEditRevision?.()});
     map.setReadingFilter?.(local.readingFilter===true);
   }
   async function ensureMap() {
@@ -895,13 +896,16 @@ export function mountMap(ui, initialState = ui.state) {
     renderRelated(); renderRoute(); splitter?.refresh();
   }
   function renderControls() {
+    for (const controls of $$(desktop ? '.zoom7' : '.zoom')) {
+      if (!controls.querySelector('[data-lj-map="previous-view"]')) controls.insertAdjacentHTML('beforeend','<button type="button" hidden class="lj-nav-back-accent lj-map-view-back" data-lj-map="previous-view">↶ 回上一视野</button>');
+    }
     for (const controls of $$(desktop?'.density7':'.zoom')) {
       if(!controls.querySelector('[data-lj-map="reading-filter"]')) controls.insertAdjacentHTML(desktop?'beforeend':'afterbegin','<button type="button" data-lj-map="reading-filter" aria-pressed="false" aria-label="只看有稿" title="只看有稿：淡化无独立常驻正文与专属词条的点位（通用类型词条与单纯收藏不计入有稿）">有稿</button>');
     }
     $$(`[data-lj-map="reading-filter"]`).forEach(button=>button.setAttribute('aria-pressed',String(local.readingFilter===true)));
     const modeHelp = !board && ['metro','11','12','13','14'].includes(String(local.regionCode)) ? CAPITAL_MODE_HELP : MODE_HELP;
     const sel = current(), canQuickSave = Boolean(sel && !board && !isAdministrativeEndpoint(sel));
-    $$('[data-map-mode]').forEach(node => { const active = node.dataset.mapMode === local.mode; node.classList.toggle('on', active); node.setAttribute('aria-pressed', String(active)); node.title = modeHelp[node.dataset.mapMode]; });
+    $$('[data-map-mode]').forEach(node => { const active = node.dataset.mapMode === local.mode; node.classList.toggle('on', active); node.setAttribute('aria-pressed', String(active)); node.title = modeHelp[node.dataset.mapMode]; const label = modeHelp === CAPITAL_MODE_HELP ? CAPITAL_MODE_LABELS[node.dataset.mapMode] : MODES.find(([id])=>id===node.dataset.mapMode)?.[1]; if (label && node.textContent !== label) node.textContent = label; });
     $$('[data-map-region]').forEach(node => { if(board){ node.value=state.mapView?.mapId || (board.maps?.[0] && sheetId(board.maps[0])) || '';return; } if (node.options.length !== catalog.regions().length) node.innerHTML = regionOptions(); node.value = local.regionCode; });
     $$('[data-map-favorites]').forEach(host => host.innerHTML = favorites().map((item, index) => {
       const filled = Boolean(item.entityId && item.name);
@@ -1183,6 +1187,7 @@ export function mountMap(ui, initialState = ui.state) {
     if (!board) positionRecenterButton();
   }
   function syncSearchRecenter() {
+    for (const button of $$('[data-lj-map="previous-view"]')) button.hidden = !state.mapView?.canReturnView;
     if (board || !map || !searchState.userNavigated || !searchState.result?.complete || searchState.busy || searchState.paging) {
       recenterButton.hidden = true;
       return;
@@ -1835,6 +1840,7 @@ export function mountMap(ui, initialState = ui.state) {
     else if (cmd === 'exit-search') setQuery('');
     else if (cmd === 'search-prev' || cmd === 'search-next') await searchPage(cmd === 'search-prev' ? -1 : 1);
     else if (cmd === 'search-fit') { focusIntent(); await ensureMap(); await map.fitSearchResults(); state.mapView = map.getView(); }
+    else if (cmd === 'previous-view') map?.previousView?.();
     else if (cmd === 'zoom-in' || cmd === 'zoom-out' || cmd === 'fit') { await ensureMap(); if (cmd === 'fit') { focusIntent(); map.fit(); } else map.zoom(cmd === 'zoom-in' ? 1 : -1); state.mapView = map.getView(); }
     else if (cmd === 'favorite') {
       const index = Number(node.dataset.mapFavorite);

@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {capitalAreaPresentation} from '../src/living-area-map.js';
+import {notableTenantCounts} from '../src/catalog.js';
+import {CAPITAL_ZOOM_STEPS, capitalStepScale, capitalAnchorVisible, capitalModeAllows,
+  markMunicipalStations, capitalRailVisible, capitalStationAnchorVisible, capitalStationLabelVisible,
+  capitalShopTier, isCapitalCompassLandmark, pointInSegments, pathSegments} from '../src/map-levels.js';
+
+test('适屏拍下的远景继续缩小时保持原倍率，正常视野逐级抵达十二个档位', () => {
+  assert.deepEqual(CAPITAL_ZOOM_STEPS,[0.56,0.95,1.65,2.9,5.2,9.5,18,35,72,155,320,620]);
+  assert.equal(capitalStepScale(0.29,-1),0.29);
+  assert.equal(capitalStepScale(0.29,1),0.56);
+  assert.equal(capitalStepScale(0.56,-1),0.56);
+  assert.equal(capitalStepScale(620,1),620);
+  assert.equal(capitalStepScale(0.95,3),5.2);
+  assert.equal(capitalStepScale(360,-2),155);
+  for (let i=1;i<CAPITAL_ZOOM_STEPS.length;i++) {
+    assert.equal(capitalStepScale(CAPITAL_ZOOM_STEPS[i-1],1),CAPITAL_ZOOM_STEPS[i]);
+    assert.equal(capitalStepScale(CAPITAL_ZOOM_STEPS[i],-1),CAPITAL_ZOOM_STEPS[i-1]);
+  }
+});
+
+test('轻量生活带仅有真实角色时也能准入，工程壳、通称与有稿三种身份各自保留', () => {
+  const small={id:'06500',kind:'life_area',livingAreaRole:'small',name:'品川临海与八潮'};
+  const large={id:'06501',kind:'life_area',livingAreaRole:'large',mapPriority:'ordinary',name:'惠比寿'};
+  assert.equal(capitalAnchorVisible(small,'detail',2.9),false);
+  assert.equal(capitalAnchorVisible(small,'detail',5.2),true);
+  assert.equal(capitalModeAllows(large,'map',0.56,false,false),false);
+  assert.equal(capitalModeAllows(large,'map',0.95,false,false),true);
+  assert.equal(capitalModeAllows(small,'map',0.95,true,false),true);
+  assert.equal(capitalAreaPresentation(small,false),'directory');
+  assert.equal(capitalAreaPresentation(large,false),'watermark');
+  assert.equal(capitalAreaPresentation(small,true),'stage');
+  assert.equal(small.name,'品川临海与八潮');
+});
+
+test('市町代表站遵守真实边界、内洞与离散岛，地理范围外的同名站不保送', () => {
+  const station=(id,name,x,y,lines=1)=>({id,name,x,y,longitude:139.56,latitude:36,lineIds:Array.from({length:lines},(_,i)=>String(i))});
+  // The formal regional pack places Okegawa inside Kitamoto's bounding rectangle but outside its municipal outline.
+  const kitamoto={n:'北本市',b:[-140.85,-863.61,55.7,-652.54],
+    d:'M-120.12,-666.66L-112.47,-707.82L-129.42,-727.19L-111.07,-760.68L-139.45,-788.64L-94.52,-784.69L-79.46,-771.92L-61.88,-789.87L-37.59,-785.86L-67.83,-829.33L-55.12,-863.45L3.79,-817.64L37.43,-814.45L55.7,-785.53L31.76,-766.45L39.38,-729.64L21.79,-716.52L30.6,-701.22L18.48,-684.41L0.67,-705.38L-61.85,-706.01L-73.8,-682.59L-106.01,-671.83L-103.41,-653.05L-120.32,-653.26Z'};
+  const okegawa=station('01MHI','桶川站',52.93173,-661.75038);
+  markMunicipalStations([okegawa],[kitamoto]);
+  assert.ok(!okegawa.municipalGateway);
+  const islands={n:'示例市',b:[0,0,13,10],d:'M0,0L10,0L10,10L0,10ZM2,2L4,2L4,4L2,4ZM12,6L13,6L13,8L12,8Z'};
+  const hole=station('hole','示例站',3,3,6), within=station('island','群岛站',12.5,7), gap=station('gap','换乘站',11,7,4);
+  markMunicipalStations([hole,within,gap],[islands]);
+  assert.deepEqual([hole,within,gap].map(s=>Boolean(s.municipalGateway)),[false,true,false]);
+  assert.equal(pointInSegments(12.5,7,pathSegments(islands.d)),true);
+  assert.equal(capitalStationAnchorVisible(within,'detail',1.65),true);
+  assert.equal(capitalStationLabelVisible(within,'detail',1.65),true);
+  assert.equal(capitalStationLabelVisible(within,'detail',0.95),false);
+  const branch={railTier:'branch',peripheral:true};
+  assert.equal(capitalRailVisible(branch,2,0.95,'map'),true);
+  assert.equal(capitalRailVisible({...branch,peripheral:false},2,0.95,'map'),false);
+  assert.equal(capitalRailVisible({...branch,peripheral:false},1,0.56,'schem'),true);
+});
+
+test('四档准入与容器资格按真实租户计算，双路径、收藏兼有稿、白板数量均不能重复升级', () => {
+  const links = new Map([['shopA',['floor1','mall']],['shopB',['floor2']],['shopC',['floor1']],['floor1',['mall']],['floor2',['mall']],['mall',['station']],['station',['office']]]);
+  const kinds = new Map([['floor1','facility'],['floor2','facility'],['mall','facility'],['station','station'],['office','facility']]);
+  const counts=notableTenantCounts(['shopA','shopB','shopA','shopC'],links,kinds,new Map());
+  assert.equal(counts.get('mall'),3);
+  assert.equal(counts.get('station'),3);
+  assert.equal(counts.has('office'),false);
+  const office={kind:'facility',mapPriority:'facility',type:'普通写字楼',coordinates:{longitude:139.75,latitude:35.68},childCount:112};
+  const can=(row,mode,scale)=>capitalModeAllows(row,mode,scale,false,false);
+  assert.equal(can({...office,capitalFavoriteContainer:true,capitalNotableMemberCount:1},'detail',2.9),false);
+  assert.equal(can({...office,capitalNotableMemberCount:3},'detail',2.9),true);
+  assert.equal(can(office,'detail',620),false);
+  assert.equal(can(office,'ultra',620),true);
+  assert.equal(can({...office,type:'大学'},'map',2.9),true);
+  assert.equal(can(office,'map',620),false);
+  assert.equal(can({...office,summary:'一句介绍'},'detail',35),true);
+  for (const id of ['047Y7','051X1','069RF','06ZHF','0C7E2']) assert.equal(isCapitalCompassLandmark({id}),true);
+  assert.equal(can(office,'schem',620),false);
+  assert.deepEqual([capitalShopTier({},true),capitalShopTier({summary:'简介'},false,true),capitalShopTier({summary:'简介'}),capitalShopTier({})],[4,3,2,1]);
+});
+

@@ -27,6 +27,7 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
     const n=textLength(branches.main.body);chars.set(id,n);
     if(n)bodyIds.add(id);else bodyIds.delete(id);
   }
+  const proseIds=new Set(bodyIds);
   for(const id of new Set([...Object.keys(authored),...Object.keys(store.placeExclusiveEntries || {})])){
     const rows=mergePlaceExclusiveEntriesForPlace(id,authored[id],store.placeExclusiveEntries?.[id]);
     exclusive.set(id,rows);
@@ -54,6 +55,7 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
     const personal=store.placeBodyOverrides?.[placeId]?.main?.body;
     if(typeof personal==='string'){count=textLength(personal);has=count>0;}
     chars.set(placeId,count);
+    if(has)proseIds.add(placeId);else proseIds.delete(placeId);
     if(has || exclusive.get(placeId)?.length)bodyIds.add(placeId);else bodyIds.delete(placeId);
   });
   const identities=e=>[...new Set([e?.id,...placeIdentityIds(e,data)].filter(Boolean))];
@@ -84,7 +86,7 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
     const boundCount=canonical?new Set(linked.map(b=>b.categoryId)).size:linked.length;
     return {hasProse,chars:count,packageIds,entries:standalone,indepCount:standalone.length,fragments,genCount:fragments.length,boundCount,needsLazyLoad:hasProse&&!count};
   }
-  return {bodyIds,hasIndependentContent,stats};
+  return {bodyIds,proseIds,hasIndependentContent,stats};
 }
 export function createPlaceReadingLookup(session,store,currentRevision){
   let cache;

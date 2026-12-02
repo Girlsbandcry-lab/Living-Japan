@@ -53,6 +53,12 @@ function displayRing(points, bounds) {
   return commands.join('') + 'Z';
 }
 
+export function capitalAreaPresentation(area, written) {
+  if (!area?.livingAreaRole && !['largeArea','smallArea'].includes(area?.mapPriority)) return null;
+  if (written) return 'stage';
+  return /[^·・\s]{2,}[与及][^·・\s]{2,}|(?:东|西|南|北|中央|站前)(?:口|侧|部)$|临海与|周边$|一带$/u.test(area.name || '') ? 'directory' : 'watermark';
+}
+
 export function createLivingAreaBoundaryReader({ parts, read, project }) {
   const districts = new Map();
   function district(part) {

@@ -18,8 +18,8 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
   const park=place('03ZTW','日比谷公园',300,210,'landmark',{capitalFavoriteContainer:true,capitalContentContainer:true});
   const museum=place('03ZU0','千代田区立日比谷图书文化馆',305,221,'facility',{childCount:3});
   const peer=place('peer','另一成员',306,222);
-  const tower=place('0406J','东京中城日比谷',334,205,'facility',{childCount:75});
-  const forum=place('03X22','东京国际论坛',350,199,'facility',{childCount:30});
+  const tower=place('0406J','东京中城日比谷',334,205,'facility',{childCount:75,type:'商场与百货'});
+  const forum=place('03X22','东京国际论坛',350,199,'facility',{childCount:30,type:'会展设施'});
   const catalog={loadRegion:async()=>({map:{bounds:[0,0,900,600],capitalRailVersion:1,land:[],labels:[],railways:[]}}),projection:()=>({}),landOverview:async()=>[],
     viewport:async(_,box)=>{const rows=[park,museum,tower,forum].filter(e=>e.coordinates.y>=box[1]&&e.coordinates.y<=box[3]);return {entities:rows,anchors:rows,mapMemberCounts:{'0406J':76,'03X22':28},editedPriorities:{[museum.id]:museum,[park.id]:park},favoriteContainerIds:[park.id],contentContainerIds:[park.id]}},
     requestFacilityGroup:async id=>id===park.id?{parent:park,members:[{...museum,anchorRole:undefined,mapPriority:undefined,mapRole:undefined},peer]}:{parent:id===museum.id?museum:forum,members:[]}};
