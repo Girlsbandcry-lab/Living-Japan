@@ -768,7 +768,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         const w = Math.ceil(textWidth(name, options.spacing));
         areaWatermarks.push({ text: name, x: x - w / 2, y: y + fontSize * 0.35, w, ...options });
       } else {
-        const marker = {entity:area,x,y,radius:5,color:'#438e70'};
+        const marker = {entity:area,x,y,radius:5,color:'#438e70',stagePoint:true};
         baseDots.push(marker); baseMarkers.push(marker);
         addLabel(area,name,x,y,{...options,center:false,radius:6,color:theme==='night'?'#8ed9b2':'#276f50'});
       }
@@ -975,7 +975,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     capitalClusters = ordinaryClusters;
     const iconIds = new Set([...baseIcons, ...ordinaryIcons].map(icon => icon.entity.id));
-    const centeredDot = dot => !dot.stacked && !dot.texture && dot.entity && !iconIds.has(dot.entity.id) && leadingOf(dot.entity);
+    const centeredDot = dot => !dot.stagePoint && !dot.stacked && !dot.texture && dot.entity && !iconIds.has(dot.entity.id) && leadingOf(dot.entity);
     for (const dot of [...baseDots, ...ordinaryDots]) {
       if (centeredDot(dot)) continue;
       ctx.globalAlpha = (dot.texture ? .45 : 1)*opacityOf(dot.entity); ctx.fillStyle = dot.color || capitalCategoryColor(capitalGroup(dot.entity), pal);
