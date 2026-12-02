@@ -94,3 +94,33 @@ test('A8 旧存档始终显示只改一次，新选择和导出恢复均保留',
   const html=placeExpansionCard({},(name,fields)=>name+fields,true);
   for(const name of ['上级区域及其相邻片区','所属片区及其邻近场所','命中地点及其同级','仅无独立正文时显示（默认）','下属地点'])assert.ok(html.includes(name));
 });
+
+test('点位编辑草稿持有的挂接支持原处暂停、恢复、解除，默认类型停用可撤销',async()=>{
+  for (const table of ['created','overrides']) {
+    const entity={id:'00001',name:'试验店',climateRegionId:'metro'};
+    const stored={bindings:[{categoryId:'manual',enabled:true},{categoryId:'other',enabled:true}]};
+    const state={placeEdits:{[table]:{'00001':stored}},materialLibrary:{}};
+    const lib={categories:{manual:{id:'manual',name:'手动'},other:{id:'other',name:'另一个'},auto:{id:'auto',name:'默认'}},bindings:{},regions:{},places:{}};
+    const refresh=()=>{lib.bindings=Object.fromEntries(stored.bindings.map(row=>{
+      const id='place-edit:00001:'+row.categoryId;return [id,{...row,id,entityId:entity.id}];
+    }));};
+    refresh();
+    const replies=[];
+    const ui={engine:{data:{materialLibrary:lib}},bridge:{store:{read:()=>state},session:{runtime:{
+      async savePlaceEdit(id,options){assert.equal(id,entity.id);stored.bindings=options.bindings;refresh();},
+      async saveMaterialLibrary(){assert.fail('挂接应保存在地点草稿');},
+    }}},async refresh(){},notify(){},async ask(){return replies.shift();}};
+    const editor=createMaterialEditor(ui);
+    await editor.togglePlaceBinding(entity,'manual');
+    assert.deepEqual(stored.bindings,[{categoryId:'manual',enabled:false},{categoryId:'other',enabled:true}]);
+    await editor.togglePlaceBinding(entity,'manual');
+    assert.equal(stored.bindings[0].enabled,true);
+    await editor.togglePlaceBinding(entity,'auto',true);
+    assert.deepEqual(stored.bindings.at(-1),{categoryId:'auto',enabled:false,autoTypeOverride:true});
+    await editor.togglePlaceBinding(entity,'auto',true);
+    assert.deepEqual(stored.bindings.map(row=>row.categoryId),['manual','other']);
+    replies.push({id:'remove',values:{bindingId:'place-edit:00001:manual',climateRegionId:'metro'}},{id:'close'});
+    await editor.showPlace(entity,{stayInReader:true});
+    assert.deepEqual(stored.bindings,[{categoryId:'other',enabled:true}]);
+  }
+});

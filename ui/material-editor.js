@@ -635,38 +635,56 @@ export function createMaterialEditor(ui) {
         await ui.locateMaterialNode(materialCategoryNodeId(category.id, category.layer === 'TN' ? climateRegionId || defaultMaterialRegion(library()) : ''));
         return;
       }
-      const value = raw();
-      if (result.id === 'add') {
-        const categoryId = await chooseCategory();
+      if (result.id === 'region') {
+        const value = raw();
+        value.places[id] = pointSnapshot(entity, climateRegionId);
+        await persist(value);
+      } else {
+        const categoryId = result.id === 'add' ? await chooseCategory() : link?.categoryId;
         if (!categoryId) continue;
-        const existing = links.find(binding => binding.categoryId === categoryId), bindingId = existing?.id || crypto.randomUUID();
-        if (existing) for (const originalId of existing.bindingIds) value.bindings[originalId] = { ...value.bindings[originalId], enabled: true };
-        else value.bindings[bindingId] = { id: bindingId, entityId: id, categoryId, enabled: true };
-        selected = bindingId;
-      } else if (result.id === 'toggle' && link) for (const originalId of link.bindingIds) value.bindings[originalId] = { ...value.bindings[originalId], enabled: link.enabled === false };
-      else if (result.id === 'remove' && link) { for (const originalId of link.bindingIds) delete value.bindings[originalId]; selected = ''; }
-      else if (result.id !== 'region') continue;
-      value.places[id] = pointSnapshot(entity, climateRegionId);
-      await persist(value);
+        const enabled = result.id === 'remove' ? null : result.id === 'add' || link.enabled === false;
+        await saveBinding(entity, categoryId, enabled, false, climateRegionId);
+        selected = placeBindingGroups(entity, ui.engine.data).find(row => row.categoryId === categoryId)?.id || '';
+      }
       ui.notify(result.id === 'remove' ? '挂接已解除，词条和正文保留' : result.id === 'toggle' ? '当前地点的挂接状态已保存' : result.id === 'region' ? '适用地域已保存' : '词条已挂接到当前地点');
     }
   }
 
+  // LJ-R24-PLACE-BINDING-OWNER: edit the stored binding, never its generated catalog ID.
+  async function saveBinding(entity, categoryId, enabled, automatic, climateRegionId) {
+    const owner = entityKey(entity), state = ui.bridge.store.read();
+    const place = state.placeEdits?.created?.[owner] || state.placeEdits?.overrides?.[owner];
+    const existing = placeBindingGroups(entity, ui.engine.data).find(link => link.categoryId === categoryId);
+    const remove = enabled === null || (automatic && enabled && existing?.autoTypeOverride);
+    if (Array.isArray(place?.bindings)) {
+      const bindings = place.bindings.filter(binding => binding.categoryId !== categoryId);
+      if (!remove) {
+        const previous = place.bindings.find(binding => binding.categoryId === categoryId);
+        const changed = { ...previous, categoryId, enabled };
+        if (automatic && !previous) changed.autoTypeOverride = true;
+        if (previous) bindings.splice(place.bindings.indexOf(previous), 0, changed);
+        else bindings.push(changed);
+      }
+      await ui.bridge.session.runtime.savePlaceEdit(owner, { bindings });
+      if (climateRegionId === pointRegion(entity)) { await ui.refresh(); return; }
+    }
+    const value = raw();
+    if (!Array.isArray(place?.bindings)) {
+      for (const key of existing?.bindingIds || [crypto.randomUUID()]) {
+        if (remove) delete value.bindings[key];
+        else value.bindings[key] = { ...library().bindings[key], id:key, entityId:owner, categoryId, enabled,
+          ...(automatic && !existing ? {autoTypeOverride:true} : {}) };
+      }
+    }
+    value.places[owner] = pointSnapshot(entity, climateRegionId);
+    await persist(value);
+  }
+
   async function togglePlaceBinding(entity, categoryId, automatic = false) {
     if (!isAuthor() || !library()?.categories[categoryId] || !(await allowed())) return false;
-    const value = raw(), owner = entityKey(entity);
-    const existing = placeBindingGroups(entity, ui.engine.data).find(binding => binding.categoryId === categoryId);
-    if (existing) {
-      for (const key of existing.bindingIds) {
-        if (automatic && existing.enabled === false && value.bindings[key]?.autoTypeOverride) delete value.bindings[key];
-        else value.bindings[key] = { ...value.bindings[key], enabled: existing.enabled === false };
-      }
-    } else if (automatic) {
-      const key = crypto.randomUUID();
-      value.bindings[key] = { id: key, entityId: owner, categoryId, enabled: false, autoTypeOverride:true };
-    } else return false;
-    value.places[owner] ||= pointSnapshot(entity, pointRegion(entity));
-    await persist(value);
+    const existing = placeBindingGroups(entity, ui.engine.data).find(link => link.categoryId === categoryId);
+    if (!existing && !automatic) return false;
+    await saveBinding(entity, categoryId, existing?.enabled === false, automatic, pointRegion(entity));
     return true;
   }
 
