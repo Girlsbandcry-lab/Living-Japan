@@ -2968,6 +2968,9 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#mapCanvas,#fullMap
 body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#mapCanvas,#fullMapCanvas).map .zoom>button:not(.lj-map-view-back) {
   width:36px!important;height:32px!important;min-height:32px!important;flex:none;
 }
+body[data-theme="night"] :is(#work7 .density7,#mapCanvas .level,#fullMapCanvas .level) [data-map-mode][aria-pressed="true"]{
+  color:#10243a!important;
+}
 body[data-layout="desktop"] .v7 .density7>button[data-lj-map="reading-filter"] { border-top:1px solid var(--control-line)!important }
 body:is([data-layout="portrait"],[data-layout="mobile"]) .map .zoom>button[data-lj-map="reading-filter"] { font:700 11px/1 var(--lj-font-ui,sans-serif)!important }
 body[data-layout] :is(.density7,.map .zoom)>button[data-lj-map="reading-filter"][aria-pressed="true"]{
