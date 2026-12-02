@@ -296,7 +296,7 @@ export function renderLivingAreaExpansion(data, plan, packages, materialResult) 
     for (const role of ['其余片区','其余大圈']) if (byType.has(role)) lines.push('  - ' + role + '：' + byType.get(role).join('、'));
     return '- ' + label + '：\n' + lines.join('\n');
   }
-  function render(target) {
+  function render(target, requireContent = false) {
     if (!target.show && !hasText(target)) return '';
     const {row} = target, name = row.name || row.label, parts = [];
     if (target.intro) parts.push(flattenPromptProse(target.intro));
@@ -316,14 +316,16 @@ export function renderLivingAreaExpansion(data, plan, packages, materialResult) 
     }
     const lists = [...target.lists].map(([label, rows]) => renderList(label, rows)).filter(Boolean);
     parts.push(...lists);
+    // LJ-R24-NEARBY: place hierarchy is already carried by the direct point's breadcrumb.
+    if (requireContent && !parts.some(part => part.trim())) return '';
     if (target.omitted) parts.push('还有未列出的地点。');
     if (plan.directIds.has(row.id) && textVisible(row) && (target.own.length || target.intro || lists.length)) {
       emittedPlaces.push({placeId:row.id,displayName:name,hasBody:Boolean(target.own.length),hasIntroduction:Boolean(target.intro),hasReferences:Boolean(lists.length)});
     }
     return promptObject(visible(row) ? name : '', target.context, parts);
   }
-  const directText = [...direct].map(render).filter(Boolean).join('\n\n');
-  const nearbyText = [...nearby].filter(row => !direct.has(row)).map(render).filter(Boolean).join('\n\n');
+  const directText = [...direct].map(row => render(row)).filter(Boolean).join('\n\n');
+  const nearbyText = [...nearby].filter(row => !direct.has(row)).map(row => render(row, true)).filter(Boolean).join('\n\n');
   return {text:[directText,nearbyText].filter(Boolean).join('\n\n'), directText, nearbyText, placedPackageIds:[...placedIds], emittedPackageIds:[...emittedIds],
     duplicatePackageIds:[...duplicateIds], placedMaterials:placedMaterials.filter(row => placedIds.has(row.packageId)), emittedPlaces};
 }

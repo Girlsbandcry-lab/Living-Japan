@@ -287,7 +287,8 @@ export function materialCalendarPhase(calendar,state={},segments=[],title='',all
     const {start,end}=best, stage=today<start?'before':today>end?'after':'during';
     if (!atScheduledTime && stage !== 'before') return null;
     const startDay = new Date(start);
-    const notice = allowAdvanceNotice && stage === 'before' ? { daysUntil: (start-today)/dayMs, startLabel: (startDay.getUTCMonth()+1)+'月'+startDay.getUTCDate()+'日' } : {};
+    const notice = stage === 'before' ? { ...(allowAdvanceNotice ? {daysUntil:(start-today)/dayMs} : {}),
+      startLabel:(startDay.getUTCMonth()+1)+'月'+startDay.getUTCDate()+'日' } : {};
     const label={before:'节前准备',during:'活动期间',after:'节后回顾'}[stage];
     const paragraphs=calendar.phaseParagraphs?.[stage];
     const occurrence = includeOccurrence ? {startOffset:(start-today)/dayMs,endOffset:(end-today)/dayMs} : {};

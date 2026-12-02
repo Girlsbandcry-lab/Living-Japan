@@ -35,6 +35,7 @@ export function promptItemTitle(item, library, { time = true } = {}) {
   const fragment = library?.fragments?.[item.materialFragmentId];
   if (item.promptHeading?.mode === 'none') return '';
   const title = item.promptHeading?.title || fragment?.displayTitle || item.displayName || fragment?.title || '';
+  if (time && item.eventPreviewDate) return title + ' · 节前街景参考（正日 ' + item.eventPreviewDate + '）';
   const window = time && promptTimeWindow(item, fragment);
   return [title, window && !title.includes(window) ? window : ''].filter(Boolean).join(' · ');
 }

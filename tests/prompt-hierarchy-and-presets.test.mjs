@@ -52,7 +52,8 @@ test('a shop shows its own introduction, keeps parent material and respects inde
   assert.match(building, /【中野百老汇】/);
   assert.doesNotMatch(building, /### 【周边街圈】/);
   const wider = render({ outerAreaEnabled:true, grandparentSummary:false });
-  assert.match(wider, /### 【大片区】（上级区域）/);
+  assert.match(wider, /【咖啡店】（大片区 › 周边街圈 › 中野百老汇）/);
+  assert.doesNotMatch(wider, /### 【大片区】（上级区域）/);
   assert.doesNotMatch(wider, /大区简介|街圈简介|无关街圈/);
   assert.match(render({parentEnabled:false,grandparentEnabled:false, currentSummary:'withoutBody'}), /楼内材料/);
   assert.doesNotMatch(render({parentEnabled:false,grandparentEnabled:false, currentSummary:'withoutBody'}), /大楼简介|咖啡店简介|### 【周边街圈】/);

@@ -68,8 +68,13 @@ for(const [id,original] of source) {
    checks.windows++;
    each('firstDay',f.title,()=>{
      const result=evaluate(f,first,venue,!venue&&!f.dateTrigger);
-     assert.equal(result?.body,original.body,'预热准入后保留活动全文与原始换行');
+     const paragraphs=original.body.trim().split(/\r?\n\s*\r?\n/);
+     const before=c.phaseParagraphs.before.map(n=>paragraphs[n].trim()).join('\n\n');
+     if (!before) { assert.equal(result,undefined,'没有预热场面的词条留至正日'); return; }
+     assert.equal(result?.body,before,'按原文段落顺序仅给出节前部分');
      assert.equal(result?.promptHeading?.title,f.displayTitle || f.title,'标题单列，供最终提示词组装');
+     const date=new Date(start);
+     assert.equal(result.eventPreviewDate,(date.getUTCMonth()+1)+'月'+date.getUTCDate()+'日','预热标题携带本次正日');
    });
    const previous=first-day;
    const another=spans.some(s=>[-1,0,1].some(off=>{
