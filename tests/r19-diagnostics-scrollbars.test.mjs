@@ -1,22 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
-import { promisify } from 'node:util';
-
-const root = new URL('../', import.meta.url);
-const exec = promisify(execFile);
-const browser = [
-  process.env.CHROME_BIN,
-  ...[process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
-    .filter(Boolean).flatMap(dir => ['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe'].map(name => join(dir,name))),
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ...(process.env.PATH || '').split(delimiter).flatMap(dir => ['chromium', 'chromium-browser', 'google-chrome'].map(name => join(dir,name))),
-].find(path => path && existsSync(path));
+import {runLayoutCheck, systemBrowser} from './helpers/browser-layouts.mjs';
 
 // Executed in the real layout template. Only the chat/engine data comes from this fixture.
 function checkDiagnostics(mountDiagnostics, clippedMapIntroText) {
@@ -131,34 +115,9 @@ function checkDiagnostics(mountDiagnostics, clippedMapIntroText) {
   }
 }
 
-test('第十九轮：三种真实窗口的诊断筛选、搜索栏和日夜滚动条', {skip: browser ? false : '需要 Chrome / Chromium / Edge，可设置 CHROME_BIN'}, async t => {
-  const profile = await mkdtemp(join(tmpdir(), 'living-japan-r19-'));
-  t.after(() => rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:150}));
+test('第十九轮：三种真实窗口的诊断筛选、搜索栏和日夜滚动条', systemBrowser, async t => {
   const layouts = ['desktop','portrait','mobile'];
-  const server = createServer(async (req,res) => {
-    const {pathname} = new URL(req.url,'http://localhost');
-    try {
-      if (pathname === '/') {
-        res.setHeader('Content-Type','text/html; charset=utf-8');
-        const frames = layouts.map(layout => '<iframe width="'+(layout==='desktop'?1100:340)+'" src="/ui/'+(layout==='desktop'?'desktop':'portrait')+'.html?layout='+layout+'"></iframe>');
-        res.end('<!doctype html><body>'+frames.join('')+'<script>onload=()=>{document.body.textContent=JSON.stringify(Array.from(frames,w=>w.document.body.dataset.testResult||"fixture did not finish"))}</script>');
-        return;
-      }
-      if (!/^\/(?:src|ui)\/[\w./-]+\.(?:js|css|html)$/.test(pathname)) { res.writeHead(404).end(); return; }
-      let source = await readFile(new URL('.'+pathname,root),'utf8');
-      if (pathname.endsWith('.html')) {
-        const script = '<script type="module">import {mountDiagnostics} from "./diagnostics.js"; import {clippedMapIntroText} from "./map-intro-hover.js"; window.addEventListener("load",()=>{try{('+checkDiagnostics.toString()+')(mountDiagnostics,clippedMapIntroText);document.body.dataset.testResult="ok"}catch(e){document.body.dataset.testResult=String(e)}})</script>';
-        source = source.replace('<script type="module" src="./controller.js"></script>', () => script);
-      }
-      res.setHeader('Content-Type', (pathname.endsWith('.html')?'text/html':pathname.endsWith('.css')?'text/css':'text/javascript')+';charset=utf-8');
-      res.end(source);
-    } catch { res.writeHead(404).end(); }
-  });
-  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
-  t.after(() => {server.closeAllConnections(); server.close();});
-  const {stdout} = await exec(browser, ['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--disable-extensions',
-    '--user-data-dir='+profile,'--dump-dom','http://127.0.0.1:'+server.address().port], {timeout:30000,maxBuffer:2**20});
-  const output = stdout.match(/<body>(\[.*?\])<\/body>/s)?.[1];
-  assert.ok(output,'Missing diagnostics browser result');
-  assert.deepEqual(JSON.parse(output),layouts.map(() => 'ok'));
+  const imports = 'import {mountDiagnostics} from "./diagnostics.js"; import {clippedMapIntroText} from "./map-intro-hover.js";';
+  const results = await runLayoutCheck(t, layouts, imports, `function () { (${checkDiagnostics})(mountDiagnostics, clippedMapIntroText); }`);
+  assert.deepEqual(results,layouts.map(() => 'ok'));
 });

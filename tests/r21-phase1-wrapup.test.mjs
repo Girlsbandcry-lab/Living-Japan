@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import {runLayoutCheck, systemBrowser} from './helpers/browser-layouts.mjs';
 import { createSharedMaterials } from '../src/shared-materials.js';
 import { addUserDataToData } from '../src/baseline.js';
 import { selectMaterialFragments } from '../src/material-library.js';
@@ -162,6 +163,33 @@ test('Phase 1 引擎联调：IN/EX 自动兜底、08:30–18:30 白天收窄、�
   const konTitles = konDay.packages.filter(p => p.categoryId === 'in.retail.convenience-super.konbini').map(p => p.displayName);
   assert.ok(konTitles.some(t => t.includes('常设')), `Expected konbini constant slice, got ${konTitles}`);
   assert.ok(!konTitles.some(t => t.includes('堂食')), `Scoped 堂食 slice must stay isolated by default, got ${konTitles}`);
+
+  // Mentioning 百膳 (06ZRF) adds its terminal as an indirect context without fetching the terminal text.
+  const terminal = placesV4.places.find(place => place.id === '06ZNF');
+  const parentCategory = 'in.transport.bus-air-port.airport-terminal';
+  const parent = {id:terminal.id, name:terminal.name, materialTypeId:parentCategory, regionCode:'13'};
+  function parentFallback({body = '', custom = false, hasText = true, disabled = false, legacyOwner = false, manual = false} = {}) {
+    const item = {id:'AUTHOR_PLACE_06ZNF', placeId:legacyOwner ? 'legacy-terminal' : parent.id,
+      canonicalPlaceId:parent.id, layer:'IN', authorBodyRef:{hasText}};
+    const bindings = {...data.materialLibrary.bindings};
+    if (manual) bindings.manual = {id:'manual', entityId:parent.id, categoryId:parentCategory, enabled:true};
+    const result = selectMaterialFragments({
+      data:{...data, packages:[...data.packages,item], materialLibrary:{...data.materialLibrary,bindings}},
+      settings:data.defaultSettings, placeContexts:[{entity:parent, attachedOnly:true}],
+      storyState:{date:{year:2026,month:7,day:18},clockEndpoint:{hour:14,minute:0}},
+      resolveBody:p => p.id === item.id ? {body,custom} : resolveBody(p),
+      blockReason:p => p.id === item.id && disabled ? 'package_off' : blockReason(p),
+    });
+    return result.packages.some(p => p.categoryId === parentCategory);
+  }
+  assert.equal(parentFallback(),false,'unloaded authored parent must suppress automatic fallback');
+  assert.equal(parentFallback({body:terminal.body}),false,'hot and cold parent agree');
+  assert.equal(parentFallback({legacyOwner:true}),false,'indexed by canonical owner as well as stored place ID');
+  assert.equal(parentFallback({hasText:false}),true,'a genuinely empty place can use its category');
+  assert.equal(parentFallback({custom:true}),true,'an explicit empty override wins over bundled body metadata');
+  assert.equal(parentFallback({custom:true,body:'个人正文',hasText:false}),false,'personal prose also prevents automatic fallback');
+  assert.equal(parentFallback({disabled:true}),true,'a disabled body still follows the existing switch rule');
+  assert.equal(parentFallback({manual:true}),true,'an explicit binding still applies to an authored place');
 
   // Verify narrowed 08:30-18:30 daytime IN slice (tcg-battle) does NOT fire at 06:30, and DOES fire at 10:00
   const bookEntity = { id: '0BOOK', name: '测试卡牌店', kind: 'facility', regionCode: '13', materialTypeId: 'in.subculture.game-tcg-cosplay.tcg-battle' };
@@ -368,4 +396,77 @@ test('TAIL-R20-01～04 四条收口行为逐项验证（含窄屏空正文分类
   assert.match(mapSource, /const stationContainer = row => row\?\.mapRole === 'station' && Boolean\(row\?\.capitalFavoriteContainer\);/);
   assert.match(mapSource, /const emphasizedStation = row => favoriteOf\(row\) \|\| stationContainer\(row\);/);
   assert.match(mapSource, /const leadingOf = entity => starOf\(entity\) \|\| contentMarkOf\(entity\);/);
+});
+
+async function checkMaterialRowClicks() {
+  const layout = new URLSearchParams(location.search).get('layout');
+  const desktop = layout === 'desktop';
+  document.body.dataset.layout = layout;
+  document.querySelector(desktop ? '#ljPackagesPage' : '[data-page-root="package"]').hidden = false;
+  const {runtime,user} = createWorkflowData({wrappers:{background:{top:'',bottom:''}},layout});
+  const library = user.materialLibrary;
+  for (const [id,name,parentId] of [
+    ['suite','展柜目录',null], ['parent','空父分类','suite'], ['member','唯一子项','parent'],
+    ['empty','空末级分类','suite'], ['written','有正文分类','suite'],
+  ]) {
+    library.categories[id] = {id,name,parentId,layer:'IN'};
+  }
+  const ownId = materialOwnFragmentId('written');
+  library.fragments[ownId] = {id:ownId,categoryId:'written',title:'有正文分类',regionId:'@any',ownBody:true,body:'分类的独立正文。'};
+  library.fragments.note = {id:'note',categoryId:'suite',title:'普通词条',regionId:'@any',body:'普通词条的独立正文。'};
+  const engine = createBaselineEngine(runtime,user);
+  const errors = [];
+  const ui = {
+    layout,engine,state:{page:'package'},
+    bridge:{store:{read:()=>user},session:{engine},catalog:{},placeReadingIndex:createPlaceReadingIndex(engine.data,user)},
+    getEntityForPackage:()=>null,showPage:async()=>true,notify:(message,type)=>{if(type==='error')errors.push(message);},
+  };
+  ui.reader = createReader(ui);
+  ui.openReader = ui.reader.open;
+  const materials = mountMaterials(ui);
+  const rootId = materialCategoryNodeId('suite');
+  await materials.locate(rootId);
+  const list = document.getElementById(desktop ? 'pkg10List' : 'packageList');
+  const row = id => list.querySelector('[data-material-node="'+CSS.escape(id)+'"]');
+  const tick = () => new Promise(resolve => setTimeout(resolve,0));
+  function requireState(condition, message) {
+    if (!condition || errors.length) throw Error(layout+' '+message+' '+errors.join(' / '));
+  }
+  async function clickName(id, expectedTitle, body) {
+    const name = row(id)?.querySelector('.lj-material-title-line');
+    requireState(name?.getClientRects().length, '缺少可见名称 '+id);
+    name.click();
+    await tick();
+    requireState(row(id)?.classList.contains('selected') && ui.state.materials.currentId === rootId, '点击名称应选中本项并留在原目录 '+id);
+    const reader = document.querySelector('.lj-reader-overlay');
+    requireState((reader?.querySelector('.lj-reader-head strong')?.textContent ?? null) === expectedTitle, '阅读层不符 '+id);
+    if (body) requireState(reader?.querySelector('.lj-reader-main')?.textContent.includes(body), '读到了其他正文 '+id);
+    if (reader && !desktop) {
+      reader.querySelector('[data-reader="close"]').click();
+      await tick();
+    }
+  }
+
+  await clickName(materialCategoryNodeId('written'),'有正文分类','分类的独立正文。');
+  await clickName(materialCategoryNodeId('parent'),desktop ? '空父分类' : null);
+  await clickName(materialCategoryNodeId('empty'),desktop ? '空末级分类' : null);
+  await clickName('package:'+materialPackageId('note'),'普通词条','普通词条的独立正文。');
+  requireState(!row(materialCategoryNodeId('empty')).querySelector('[data-material-enter]'), '空末级分类多出下钻按钮');
+  row(materialCategoryNodeId('parent')).querySelector('[data-material-enter]').click();
+  await tick();
+  requireState(ui.state.materials.currentId === materialCategoryNodeId('parent') && list.querySelectorAll('[data-material-node]').length===1 && row(materialCategoryNodeId('member')), '行尾按钮应进入唯一子项所在目录');
+}
+
+test('第二十一轮：在正式宽窄页面点击词条名称与行尾按钮', systemBrowser, async t => {
+  const imports = `
+    import {mountMaterials} from './materials.js';
+    import {createReader} from './reader.js';
+    import {createWorkflowData} from '../src/workflow-demo-data.js';
+    import {createBaselineEngine} from '../src/baseline.js';
+    import {createPlaceReadingIndex} from '../src/place-reading.js';
+    import {materialCategoryNodeId,materialOwnFragmentId,materialPackageId} from '../src/material-library.js';
+  `;
+  const layouts = ['desktop','portrait','mobile'];
+  const results = await runLayoutCheck(t,layouts,imports,checkMaterialRowClicks);
+  assert.deepEqual(results,layouts.map(()=>'ok'));
 });
