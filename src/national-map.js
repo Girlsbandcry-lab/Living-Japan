@@ -1847,6 +1847,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     endDragPreview();
     const capital = map?.capitalRailVersion === 1;
     const frame = capital ? capitalViewportFrame() : null;
+    if (!anchor && capital && scale >= 155 && (mode === 'detail' || mode === 'ultra') && selected?.kind === 'facility') {
+      const place = screenPoint(selected);
+      if (place && Math.abs(place[0]-frame.x) < frame.width/2 && Math.abs(place[1]-frame.y) < frame.height/2) anchor = place;
+    }
     anchor ||= frame ? [frame.x,frame.y] : [width/2,viewportHeight/2];
     const before = world(anchor);
     const minimum = capital ? minCapitalScale(frame.width,frame.height) : 0.0001;
@@ -1878,8 +1882,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const nextScale = capitalStepScale(scale,scale < 5.2 ? 3 : 2);
     if (building) selectLocal(entity);
     const zoom = building ? Math.max(155,nextScale) : nextScale;
-    const frame = building && getLivingAreaFrame(3,2,width,viewportHeight);
-    const focus = frame ? [target[0]+(width/2-frame.x)/zoom,target[1]+(viewportHeight/2-frame.y)/zoom] : target;
+    const focus = building ? capitalAlignedCenter(target,zoom,capitalViewportFrame()) : target;
     travelToView({center:focus,scale:zoom,mode:building && mode !== 'ultra' ? 'detail' : mode});
     return true;
   }

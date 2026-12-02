@@ -130,6 +130,11 @@ test('选中的设施只在选材和排摸 155 倍以上绘制楼内扇叶，缩
   for (const [mode,scale,expected] of [['detail',154,false],['map',620,false],['ultra',620,true]]) {
     await paint(mode,scale); assert.equal(hasFan(),expected);
   }
+  await paint('ultra',155,[99,100]);
+  const pixelX=()=>400+(parent.coordinates.x-renderer.getView().center[0])*renderer.getView().scale;
+  const originalX=pixelX();
+  renderer.zoom(1); renderer.zoom(1);
+  assert.equal(renderer.getView().scale,620); assert.ok(Math.abs(pixelX()-originalX)<0.001);
   renderer.syncSelection(null);
   drawn.length=0; renderer.paintLayout({measure:true}); assert.ok(!hasFan());
 });
