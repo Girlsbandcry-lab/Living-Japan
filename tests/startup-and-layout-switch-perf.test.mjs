@@ -73,6 +73,41 @@ test('a cold Japanese composition hands its idle native worker to the live catal
   assert.equal(workers.length,1);assert.deepEqual(messages.map(m=>[m.method,m.args[0].placeMetadata.sample]),[['init','compose'],['init','live']]);
   live.destroy();assert.equal(workers[0].stopped,true);
 });
+test('closing a catalog completes viewport and search cancellation, while ordinary reads still reject', async t => {
+  const originalWorker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  const posted = [];
+  class PendingWorker {
+    postMessage({ id, method }) {
+      posted.push(method);
+      if (method === 'init') queueMicrotask(() => this.onmessage({ data: { id, result: true } }));
+    }
+    terminate() {}
+  }
+  Object.defineProperty(globalThis, 'Worker', { value: PendingWorker, configurable: true });
+  t.after(() => {
+    if (originalWorker) Object.defineProperty(globalThis, 'Worker', originalWorker);
+    else delete globalThis.Worker;
+  });
+  const catalog = createCatalog({
+    baseUrl: 'https://example.test/', packSnapshot: {}, fetcher: async () => Response.json({ regions: [] }),
+  });
+  await catalog.loadIndex();
+  const requests = () => Promise.allSettled([
+    catalog.cancelViewport('map-viewport'), catalog.cancelSearch('map-search'), catalog.workerStats(),
+  ]);
+  const pending = requests();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(posted, ['init', 'cancelViewport', 'cancelSearch', 'stats']);
+  catalog.destroy();
+  for (const [viewport, search, read] of [await pending, await requests()]) {
+    assert.equal(viewport.status, 'fulfilled');
+    assert.equal(search.status, 'fulfilled');
+    assert.equal(read.status, 'rejected');
+    assert.match(read.reason.message, /资料已关闭/u);
+  }
+  assert.deepEqual(posted, ['init', 'cancelViewport', 'cancelSearch', 'stats']);
+});
+
 import { readFile } from 'node:fs/promises';
 test('published browser captures agree with the startup and ten-round-trip acceptance limits',async()=>{
   const capture=JSON.parse(await readFile(new URL('../docs/轮次交接/assets/round4/layout-performance.json',import.meta.url),'utf8'));
