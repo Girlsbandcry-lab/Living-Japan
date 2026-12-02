@@ -4784,8 +4784,13 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#mapCanvas,#fullMap
   border-bottom:1px solid var(--line)!important;border-radius:0!important;background:transparent!important;
 }
 body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#mapCanvas,#fullMapCanvas) .fav button:last-child{border-bottom:0!important}
+/* LJ-R24-FAVORITE-LABELS: fit whole vertical glyphs in the 54px portrait slots. */
 body:is([data-layout="portrait"],[data-layout="mobile"]) :is(#mapCanvas,#fullMapCanvas) .lj-fav-label{
-  writing-mode:vertical-rl!important;max-height:100%!important;width:auto!important;overflow:hidden;line-height:1.15!important;text-orientation:mixed;mask-image:var(--lj-fade-y)!important;
+  writing-mode:vertical-rl!important;
+  display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  white-space:normal!important;overflow-wrap:anywhere;word-break:break-all;overflow:hidden;
+  inline-size:3.3em!important;max-inline-size:100%!important;block-size:max-content!important;max-block-size:2.2em!important;
+  line-height:1.1!important;letter-spacing:0!important;text-orientation:mixed;mask-image:none!important;
 }
 body[data-layout="portrait"] :is(#mapCanvas,#fullMapCanvas) .search-history:not([hidden]){
   display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));height:29px!important;
