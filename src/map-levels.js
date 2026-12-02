@@ -354,13 +354,27 @@ function streetShopScore(row) {
   if (/in\.(?:culture|entertainment)\b|文娱|娱乐|画廊|剧场|劇場|影院/iu.test(type)) return 25;
   return 0;
 }
+// LJ-R25-FACILITY-TENANTS: keep destination buildings and ordinary office blocks distinct.
+export function capitalBuildingKind(row) {
+  if (row?.kind!=='facility') return '';
+  if (/^(?:GINZA\s*SIX|东京交通会馆|东京中城|六本木之丘)$/iu.test(row.name || '')) return 'venue';
+  if (isGenericCommercialOrOfficeBuilding(row)) return 'ordinary';
+  return shoppingDestination(row) || /博物馆|美术馆|剧场|剧院|文化会馆|音乐厅|映画館/u.test(buildingClass(row)) ? 'venue' : '';
+}
+export function capitalTenantTier(row, written=false, favorite=false) {
+  return written ? 0 : favorite ? 1 : capitalShopTier(row)>=2 ? 2 : 3;
+}
 export function capitalStreetSelection(row) {
   if (isGenericCommercialOrOfficeBuilding(row) || routineCare(row)) return false;
   const type=buildingClass(row), name=row.name || row.n || '';
   if (/连锁|连锁店|大型卖场|便利店/u.test(type)) return false;
   return /specialty\.books|画廊|书店|古书|小剧场|演艺场所/u.test(type) ||
     streetShopScore(row)>0 && (/(?:旗舰店|本舗|老铺|老舗)/u.test(name) ||
-      /(?:本店|总店)\s*$/u.test(name) && /专门|自家烘焙|复古|调酒师|独立|精选/u.test(type));
+      /(?:本店|总店)\s*$/u.test(name) && (
+        /自家烘焙|复古|调酒师|独立/u.test(type) ||
+        /dining|drinking|in\.food/u.test(type) && /专门/u.test(type) ||
+        /stationery|musical-instruments|文具|乐器/u.test(type)
+      ));
 }
 export function isGenericCommercialOrOfficeBuilding(row) {
   return /office-bldg|commercial-bldg|zakkyo|living-work\.(?:offices|coworking)|办公设施|办公楼|写字楼|共享办公|办公杂居|商业杂居|婚礼教堂|婚礼会场|贷会议室|出租会议室/iu.test(buildingClass(row))

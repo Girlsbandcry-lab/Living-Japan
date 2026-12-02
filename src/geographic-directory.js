@@ -1,7 +1,8 @@
 import {createPlaceRank,displayPlaceName} from './place-ranking.js';
 import {createPagedPlaceOrder} from './paged-place-order.js';
+import {capitalTenantTier} from './map-levels.js';
 // LJ-GEO-DIRECTORY: direct geographic edges drive browsing; identities and text stay separate.
-export function createGeographicDirectory({ index, read, lookup = async () => null,
+export function createGeographicDirectory({ index, read, lookup = async () => null, mapTenantRows,
   supplements = async () => [], normalizeNode = value => value,
   rootId = 'navigation:root', unassignedId = 'browse:unassigned' }) {
   const parts = index.canonicalPlaces?.geographicIndex?.parts || [];
@@ -236,14 +237,19 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
           }
         }
       }
-      const byId = new Map(), ordered = createPagedPlaceOrder((a,b) =>
-        Number(promoted.has(b.id))-Number(promoted.has(a.id)) || ranker.compare(a.rank,b.rank) || ranker.natural(a.rank,b.rank));
+      const buildingList=mapChildren && owners.length===1 && (owners[0].kind==='facility' || owners[0].peer?.kind==='facility');
+      const lightRows=buildingList && mapTenantRows ? await mapTenantRows([...members],owners[0]) : [];
+      const tenantRows=new Map(lightRows.map(row=>[row.id,row]));
+      const byId = new Map(), ordered = createPagedPlaceOrder((a,b) => buildingList
+        ? a.tenantTier-b.tenantTier || String(a.id).localeCompare(String(b.id))
+        : Number(promoted.has(b.id))-Number(promoted.has(a.id)) || ranker.compare(a.rank,b.rank) || ranker.natural(a.rank,b.rank));
       let started = performance.now(), count = 0;
       for (const id of members) {
         const row = nodes.get(id);
         if (!row || included && !included.has(id) ||
             administrativeOnly && (!(row.isAdministrative || row.type === '行政区') || row.isNavigation || row.browseOnly)) continue;
         const entry = {id,rank:ranker.prepare(metadata(row))};
+        if (buildingList) entry.tenantTier=capitalTenantTier(tenantRows.get(id) || row.peer || row,entry.rank.word===0,entry.rank.star===0);
         byId.set(id,entry); ordered.add(entry);
         if (++count % 16 === 0 && members.size > 128 && performance.now() - started >= 1) {
           if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();

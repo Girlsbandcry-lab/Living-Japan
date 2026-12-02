@@ -38,13 +38,16 @@ const tones = {
   night: { nature: '#8ed9b2', market: '#f8cc65', nightlife: '#f3a6cc', urban: '#b5beed', historic: '#e2a68b', neutral: '#a3b6c1' },
 };
 
-export function capitalAreaColor(area, theme) {
+export function capitalGeographicColor(area, theme, livingArea = false) {
   const raw = area.typeId || area.materialTypeId || area.classificationId || area.typePathIds?.at(-1);
   const id = resolveCanonicalTypeId(raw);
+  if (!livingArea && !id?.startsWith('ex.')) return null;
   let ink;
   if (id === 'ex.center-work.port-industrial-zone.fishing-port-town') ink = 'historic';
   else if (id === 'ex.living-belt.small-belt.enclave-belt') ink = 'urban';
   else if (id?.startsWith('ex.')) ink = familyInks[id.split('.')[1]];
-  if (!ink && !area.typeId) ink = inkById.get(area.id);
+  if (!ink && livingArea && !area.typeId) ink = inkById.get(area.id);
   return tones[theme === 'night' ? 'night' : 'day'][ink || 'neutral'];
 }
+
+export const capitalAreaColor = (area,theme) => capitalGeographicColor(area,theme,true);

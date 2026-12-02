@@ -36,7 +36,7 @@ export const palettes = {
 // Capital-map colors are scoped so older regional maps retain their original rendering.
 const capitalOverrides = {
   day: {
-    road: '#fffefb', street: '#d5cdc0', streetEdge: '#cbc2b2', streetCore: '#fbfaf6',
+    road: '#fffefb', street: '#d5cdc0', streetEdge: '#cbc2b2', streetCore: '#fbfaf6', localStreetEdge: '#d6cec1',
     boundary: '#88a0b5', minorBoundary: '#c3cfd9', rail: '#7996b2',
     ...placeMarkColors.day,
     station: '#1f354d', text: '#213549', textStrong: '#192a3b', textSoft: '#596e82',
@@ -46,7 +46,7 @@ const capitalOverrides = {
     education: '#1e6fa8', 'parks-nature': '#459153', sports: '#459153', other: '#64798c',
   },
   night: {
-    road: '#243850', street: '#253a52', streetEdge: '#2d4561', streetCore: '#142336',
+    road: '#243850', street: '#253a52', streetEdge: '#2d4561', streetCore: '#142336', localStreetEdge: '#273c55',
     boundary: '#547596', minorBoundary: '#314963', rail: '#6ca6df',
     ...placeMarkColors.night,
     station: '#e4dfd4', text: '#d8e2ee', textStrong: '#ebe5d9', textSoft: '#91a8c2',

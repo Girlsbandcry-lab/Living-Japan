@@ -19,7 +19,7 @@ import { createCanonicalPlaces, placeDistanceMeters } from './canonical-places.j
 import { searchPresentationKey } from './search-candidate-index.js';
 import { buildStationNameRules, createStationPresenter } from './station-presentation.js';
 import { chooseRelatedPlaces, chooseRelatedIntroductions } from './related-place-selection.js';
-import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalShopTier, capitalStreetSelection, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations } from './map-levels.js';
+import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalShopTier, capitalStreetSelection, capitalBuildingKind, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations } from './map-levels.js';
 import { isRetiredLivingArea } from './living-area-retirement.js';
 import { regionSelectionRelations, applyRegionSelection } from './region-selections.js';
 import { createMapSearchSession } from './map-search-session.js';
@@ -117,13 +117,13 @@ function simplifyPath(path, tolerance = 1, thinExplicitLines = false) {
 }
 
 /** Runs inside the dedicated worker in browsers; inline only for small Node fixtures. */
-export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch, maxRegions = 2, maxDecodedBytes = 128 * 1024 * 1024, stationNames = {}, placeMetadata, onSearchUpdate = () => {} }) {
+export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch, staticFetcher = globalThis.fetch, maxRegions = 2, maxDecodedBytes = 128 * 1024 * 1024, stationNames = {}, placeMetadata, onSearchUpdate = () => {} }) {
   const unassignedId = index.identityScheme?.unassignedId || oldUnassignedId;
   const admin = administration(index), cache = new Map(), pending = new Map();
   const pointCache = new Map(), pointPending = new Map();
   const facilityFiles = new Map();
   let landOverviewPromise, presentationPromise;
-  let roadsIndexPromise;
+  let roadsIndexPromise, localStreetIndexPromise;
   const roadCache = new Map(), roadPending = new Map();
   const overlayCache = new Map(), overlayPending = new Map();
   const overlayBytes = () => [...overlayCache.values()].reduce((n, item) => n + item.jsonBytes, 0);
@@ -135,8 +135,8 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
   const presentStation = createStationPresenter(stationNames);
   const metadataContext = { placeMetadata };
   const presentPoint = row => { const entity = presentStation(row); return entity?.displayType === '铁路车站' ? entity : presentCatalogEntity(entity, metadataContext); };
-  async function read(path) {
-    const response = await fetcher(nationalUrl(baseUrl, path));
+  async function read(path, bundled = false) {
+    const response = bundled ? await staticFetcher(new URL(path, baseUrl || new URL('../', import.meta.url))) : await fetcher(nationalUrl(baseUrl, path));
     if (!response.ok) throw new Error(`地区资料读取失败：${path} (${response.status})`);
     if (!path.endsWith('.gz')) return response.json();
     const reader = response.body.getReader(), initial = []; let initialSize = 0;
@@ -295,16 +295,31 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     presentationPromise ||= read(index.mapPresentationPath).catch(error => { presentationPromise = null; throw error; });
     return presentationForRegion(await presentationPromise, code, specs.get(code)?.regionCodes);
   }
-  async function localRoads(bounds, signal) {
+  async function localRoads(bounds, signal, withStreets = false) {
     roadsIndexPromise ||= read(index.metroRoadsPath).catch(error => { roadsIndexPromise = null; throw error; });
     const intersects = b => b && b[2] >= bounds[0] && b[0] <= bounds[2] && b[3] >= bounds[1] && b[1] <= bounds[3];
     const parts = (await roadsIndexPromise).parts.filter(part => intersects(part.bounds)), rows = new Map();
+    if (withStreets) {
+      const directory = 'data/capital-local-streets/';
+      localStreetIndexPromise ||= read(directory+'index.json',true).catch(error => { localStreetIndexPromise = null; throw error; });
+      const {cellSize,parts: blocks} = await localStreetIndexPromise;
+      checkViewport(signal);
+      for (const [gx,gy,mask,jsonBytes] of blocks) {
+        for (let i=0; i<4; i++) {
+          if (!(mask & (1 << i))) continue;
+          const x=(2*gx+i%2)*cellSize, y=(2*gy+Math.floor(i/2))*cellSize;
+          if (!intersects([x,y,x+cellSize,y+cellSize])) continue;
+          parts.push({path:directory+gx+'_'+gy+'.json.gz',jsonBytes,bundled:true});
+          break;
+        }
+      }
+    }
     for (let offset = 0; offset < parts.length; offset += 4) {
       checkViewport(signal);
       const values = await Promise.all(parts.slice(offset, offset + 4).map(async part => {
         let entry = roadCache.get(part.path);
         if (!entry) {
-          if (!roadPending.has(part.path)) roadPending.set(part.path, read(part.path).then(value => ({ rows: value.roads, bytes: part.jsonBytes || 0 })).finally(() => roadPending.delete(part.path)));
+          if (!roadPending.has(part.path)) roadPending.set(part.path, read(part.path,part.bundled).then(value => ({ rows: value.roads, bytes: part.jsonBytes || 0 })).finally(() => roadPending.delete(part.path)));
           entry = await roadPending.get(part.path);
         }
         roadCache.delete(part.path); roadCache.set(part.path, entry);
@@ -558,9 +573,9 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     for await (const rows of pointRows(region)) for (const row of rows) if (mapPointId(row) === id) return makeEntity(row, region.code, cats);
     return null;
   }
-  const facilityCounts = new Map();
+  const facilityMembers = new Map();
   async function countFacilityAnchors(anchors, signal) {
-    const pending = new Map(anchors.filter(row => (row.anchorRole || row.mapPriority) === 'facility' && !facilityCounts.has(row.id)).map(row => [row.id, row]));
+    const pending = new Map(anchors.filter(row => (row.kind==='facility' || (row.anchorRole || row.mapPriority)==='facility') && !facilityMembers.has(row.id)).map(row => [row.id, row]));
     if (!pending.size) return;
     const missingDistrict = [...pending.values()].filter(row => !row.adminNodeId);
     if (missingDistrict.length) {
@@ -571,11 +586,11 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     for (const row of byDistrict) {
       checkViewport(signal);
       const ids = await canonical.facilityMemberIds(row.id, row);
-      if (ids) facilityCounts.set(row.id, ids.length);
+      if (ids) facilityMembers.set(row.id, ids);
       else {
         const parent = await canonical.resolve(row.id);
         const members = (parent?.related || []).filter(edge => edge.kind === 'contains' && edge.membershipKind === 'facility_member');
-        facilityCounts.set(row.id, new Set(members.map(edge => edge.id)).size);
+        facilityMembers.set(row.id, [...new Set(members.map(edge => edge.id))]);
       }
     }
   }
@@ -698,8 +713,8 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     let roads = mode === 'ultra' && (maxX - minX) < 250 ? (region.raw.roads || []).filter(r => !r.b || !(r.b[2] < minX || r.b[0] > maxX || r.b[3] < minY || r.b[1] > maxY)).slice(0, 160).map(r => ({ d: r.d, k: r.k })) : [];
     const streetView = region.railStations && mode !== 'schem';
     if (index.metroRoadsPath && ['metro', '11', '12', '13', '14'].includes(region.code) && (policy.ordinary || streetView) && (maxX - minX < 250 || streetView && scale >= 5.2)) {
-      roads = await localRoads(bounds, signal);
-      if (mode === 'map') roads = roads.filter(road => ['mw','tr','pr'].includes(road.k));
+      roads = await localRoads(bounds, signal, streetView && scale >= 18);
+      if (mode === 'map') roads = roads.filter(road => ['mw','tr','pr'].includes(road.k) || road.id?.startsWith('local:'));
     }
     if (!canonical && region.code === 'metro' && mode === 'ultra' && maxX - minX < 900) {
       const center = [(minX + maxX) / 2, (minY + maxY) / 2], covered = specs.get('metro')?.coverage || [];
@@ -718,12 +733,27 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     if (editedPriorities) for (const row of Object.values(editedPriorities)) {
       if (row.x >= minX && row.x <= maxX && row.y >= minY && row.y <= maxY) countedRows.push(row);
     }
+    const tenantBuildings={}, buildingKinds={};
     if (canonical && (mode === 'detail' || mode === 'ultra' || region.railStations && mode === 'map')) {
-      await countFacilityAnchors(countedRows, signal);
+      const owners = new Map(countedRows.map(row=>[row.id,row]));
+      if (region.railStations && scale<155) for (const row of entities) for (const parentId of row.activationParentIds || []) {
+        const parent=region.prioritizedRows?.get(parentId);
+        if (parent?.kind==='facility') owners.set(parentId,parent);
+      }
+      await countFacilityAnchors([...owners.values()], signal);
       checkViewport(signal);
+      const membersInView=new Set([...entities.map(row=>row.id),...(editedIds || [])]);
+      for (const owner of owners.values()) {
+        const kind=capitalBuildingKind(owner);
+        if (!kind) continue;
+        buildingKinds[owner.id]=kind;
+        for (const id of facilityMembers.get(owner.id) || []) {
+          if (membersInView.has(id) && tenantBuildings[id]!=='venue') tenantBuildings[id]=kind;
+        }
+      }
     }
-    const mapMemberCounts = Object.fromEntries(countedRows.filter(row => facilityCounts.has(row.id)).map(row => [row.id,facilityCounts.get(row.id)]));
-    return { entities, anchors, ...(sourceLayers ? {sourceLayers} : {}), mapMemberCounts, contextAreas, roads, count: entities.length, overlays, ...(editedPriorities ? {editedPriorities} : {}) };
+    const mapMemberCounts = Object.fromEntries(countedRows.filter(row => facilityMembers.has(row.id)).map(row => [row.id,facilityMembers.get(row.id).length]));
+    return { entities, anchors, ...(sourceLayers ? {sourceLayers,tenantBuildings,buildingKinds} : {}), mapMemberCounts, contextAreas, roads, count: entities.length, overlays, ...(editedPriorities ? {editedPriorities} : {}) };
   }
   async function viewport(code, bounds, options = {}) {
     const { requestScope, requestVersion, ...view } = options;
@@ -771,7 +801,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     canonicalPeerDetails: (ids, owners) => canonical?.peerDetails(ids, owners) || [],
     canonicalPeerAreaRows: owner => canonical?.peerAreaRows(owner) || [],
     activationCandidates: texts => canonical?.activationCandidates(texts) || [], nearby: (entity, options) => canonical?.nearby(entity, options) || [], cancelViewport,
-    clear() { for (const scope of searchJobs.keys()) cancelSearch(scope); for (const scope of viewportJobs.keys()) cancelViewport(scope); mapSearch?.clear(); textSearch?.clear(); recentViews.length = 0; envelopeHits = 0; pointReuses = 0; canonical?.clear(); areaBoundaries.clear(); cache.clear(); pointCache.clear(); roadCache.clear(); roadsIndexPromise = null; facilityFiles.clear(); landOverviewPromise = null; overlayCache.clear(); overviewSummary = null; }, stats() { return { viewportCacheEntries: recentViews.length, viewportEnvelopeHits: envelopeHits, viewportPointReuses: pointReuses, cachedRegions: [...cache.keys()], pendingRegions: [...pending.keys()], cachedPointBlocks: pointCache.size, cachedOverlayBlocks: overlayCache.size, cachedOverlayBytes: overlayBytes(), cachedOverlayViewBytes: overviewSummary?.bytes || 0, cachedOverviewBytes: overviewSummary?.value.level === 'overview' ? overviewSummary.bytes : 0 }; } };
+    clear() { for (const scope of searchJobs.keys()) cancelSearch(scope); for (const scope of viewportJobs.keys()) cancelViewport(scope); mapSearch?.clear(); textSearch?.clear(); recentViews.length = 0; envelopeHits = 0; pointReuses = 0; canonical?.clear(); areaBoundaries.clear(); cache.clear(); pointCache.clear(); roadCache.clear(); roadsIndexPromise = null; localStreetIndexPromise = null; facilityFiles.clear(); landOverviewPromise = null; overlayCache.clear(); overviewSummary = null; }, stats() { return { viewportCacheEntries: recentViews.length, viewportEnvelopeHits: envelopeHits, viewportPointReuses: pointReuses, cachedRegions: [...cache.keys()], pendingRegions: [...pending.keys()], cachedPointBlocks: pointCache.size, cachedOverlayBlocks: overlayCache.size, cachedOverlayBytes: overlayBytes(), cachedOverlayViewBytes: overviewSummary?.bytes || 0, cachedOverviewBytes: overviewSummary?.value.level === 'overview' ? overviewSummary.bytes : 0 }; } };
 }
 
 function workerClient(index, baseUrl, names, packSnapshot, onSearchUpdate, onChunkError, startupThread) {
@@ -1562,7 +1592,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const parent = markContainer(listed ? options.owner : await resolveRequestPlace(id));
     if (parent?.kind !== 'facility' && !(stationOwner && parent?.kind === 'station')) return { parent, members: [], memberIds: [] };
     const ids = listed || [...new Set((parent.related || []).filter(edge => edge.kind === 'contains' && edge.membershipKind === 'facility_member' && edge.id).map(edge => edge.id))];
-    const peers = ids.length ? await requestPeerRows(ids, parent, {}, read) : [];
+    const peers = ids.length ? await requestPeerRows(ids, parent, {includeSummaries:!owner}, read) : [];
     const missing = peers.filter(row => row?.canonicalIndexOnly && !row.coordinates);
     let positioned = peers;
     if (missing.length) {
@@ -1740,7 +1770,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         }
         directory = createGeographicDirectory({ index: view,
           read: path => path.startsWith('@experiment/') ? run('geographicNodes', path.slice(12)) : run('geographicRead', path),
-          lookup: directoryLookup, supplements: directorySupplements, normalizeNode: directoryNode, rootId: navigationRoot, unassignedId });
+          lookup: directoryLookup, mapTenantRows:(ids,owner)=>requestPeerRows(ids,owner,{includeSummaries:true}),
+          supplements: directorySupplements, normalizeNode: directoryNode, rootId: navigationRoot, unassignedId });
       }
       if (directoryVersion === supplementVersion) return directory;
       if (!directoryRefresh) {
@@ -2175,7 +2206,16 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         ...(ringSections.has(row.id) ? {favoriteStationSections: ringSections.get(row.id)} : {}) } : row;
       const sourceLayers = result.sourceLayers && {...result.sourceLayers};
       if (sourceLayers) for (const id of editedIds) sourceLayers[id] = Math.min(sourceLayers[id] || 2,2);
-      return { ...result, ...(sourceLayers ? {sourceLayers} : {}),
+      const tenantBuildings={...result.tenantBuildings};
+      if (sourceLayers) for (const [id,parentId] of editedParents) {
+        if (!currentPoints.has(id)) continue;
+        delete tenantBuildings[id];
+        if (!parentId) continue;
+        const owner=currentPoints.get(parentId) || await resolveRequestPlace(parentId);
+        const kind=capitalBuildingKind(owner);
+        if (kind) tenantBuildings[id]=kind;
+      }
+      return { ...result, ...(sourceLayers ? {sourceLayers,tenantBuildings} : {}),
         favoriteContainerIds:[...favoriteContainerIds],contentContainerIds:[...contentContainerIds],
         entities: [...currentPoints.values()].map(markContainer),
         anchors: mergeCurrent(anchors).map(markContainer),

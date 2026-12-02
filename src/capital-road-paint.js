@@ -14,12 +14,20 @@ function streetWidths(scale) {
 
 export function paintCapitalStreets(roads, scale, palette, drawPath) {
   const weight = k => k === 'te' ? 0.8 : k === 'se' ? 0.9 : 1;
+  const local = [], major = [];
+  for (const road of roads) {
+    if (road.id?.startsWith('local:')) {
+      if (scale >= 18) local.push(road);
+    } else major.push(road);
+  }
   if (scale < 24) {
-    for (const road of roads) drawPath(road, null, palette.street, 1.5 * weight(road.k));
+    for (const road of local) drawPath(road, null, palette.localStreetEdge, 0.9);
+    for (const road of major) drawPath(road, null, palette.street, 1.5 * weight(road.k));
     return;
   }
   const [outer, inner] = streetWidths(scale);
-  for (const [color, width] of [[palette.streetEdge, outer], [palette.streetCore, inner]]) {
-    for (const road of roads) drawPath(road, null, color, width * weight(road.k));
-  }
+  for (const road of local) drawPath(road, null, palette.localStreetEdge, outer * 0.6);
+  for (const road of major) drawPath(road, null, palette.streetEdge, outer * weight(road.k));
+  for (const road of local) drawPath(road, null, palette.streetCore, inner * (2 / 3.4));
+  for (const road of major) drawPath(road, null, palette.streetCore, inner * weight(road.k));
 }
