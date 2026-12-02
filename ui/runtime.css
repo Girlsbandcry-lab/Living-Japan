@@ -2508,12 +2508,12 @@ body[data-layout="desktop"] #work7.side-off .lj-map-surface .lj-map-breadcrumb{
   left:58%!important;
 }
 body:is([data-layout="portrait"],[data-layout="mobile"]) :is([data-page-root="map"],[data-page-root="fullmap"]) .lj-map-surface .lj-map-breadcrumb{
-  top:46px!important;bottom:auto!important;left:40px!important;right:50px!important;
-  width:fit-content!important;max-width:calc(100% - 90px)!important;margin-inline:auto!important;transform:none!important;
+  top:46px!important;bottom:auto!important;left:40px!important;right:69px!important;
+  width:fit-content!important;max-width:calc(100% - 109px)!important;margin-inline:auto!important;transform:none!important;
   white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;
 }
 body:is([data-layout="portrait"],[data-layout="mobile"]) :is([data-page-root="map"],[data-page-root="fullmap"]):has(.search-history:not([hidden]):not([data-covered="true"])) .lj-map-surface .lj-map-breadcrumb{top:76px!important}
-body:is([data-layout="portrait"],[data-layout="mobile"]) .map .search-float{right:46px!important}
+body:is([data-layout="portrait"],[data-layout="mobile"]) .map .search-float{right:69px!important}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #fullMapCanvas .search-float{z-index:9}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .map .level{width:64px!important;box-sizing:border-box}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .map .level button{width:100%!important;padding-inline:3px!important;font-size:12.5px!important;white-space:nowrap}

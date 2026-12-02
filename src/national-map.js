@@ -968,6 +968,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         if (changed) layoutOrdinary(merged.filter(group => group.members.length > 1), removed);
       }
     }
+    fanTargets=[];
+    const shopFan=visibleShopFan(ordinaryClusters);
+    const showLabel=label=>!shopFan || !intersects(label.rect,shopFan.bounds);
     capitalMarkers = fixedMarkers.concat(ordinaryMarkers);
     for (const label of areaWatermarks) {
       ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = label.weight + ' ' + label.fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
@@ -1008,6 +1011,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       paintBadge(icon.badge);ctx.restore();
     };
     const paintLabel = label => {
+      if (!showLabel(label)) return;
       ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = label.weight + ' ' + label.fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       if (label.badge) { roundedBox(ctx, label.rect.left - 4, label.rect.top - 1, label.rect.right + 4, label.rect.bottom + 1, 4); ctx.fillStyle = label.badge; ctx.fill(); }
       else if (label.selected) { roundedBox(ctx, label.rect.left - 4, label.rect.top - 2, label.rect.right + 4, label.rect.bottom + 2, 4); ctx.fillStyle = pal.land; ctx.fill(); ctx.strokeStyle = pal.accent; ctx.lineWidth = 1.5; ctx.stroke(); }
@@ -1019,7 +1023,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     for (const ring of activeRings) paintRing(ring);
     for (const icon of activeIcons) paintIcon(icon);
     for (const label of activeLabels) paintLabel(label);
-    fanTargets = [];
+    if (shopFan) paintShopFan(shopFan,pal);
+    drawSearchResults();
+    labelHits = [...baseLabels, ...ordinaryLabels, ...activeLabels].filter(label => label.entity && !label.watermark && showLabel(label)).map(label => ({ ...label.rect, entity: label.entity }));
+  }
+  function visibleShopFan(ordinaryClusters) {
     if ((mode === 'ultra' && scale >= 320) || fanFocus) {
       const groups = [];
       const add = (parent,members,x,y) => {
@@ -1038,12 +1046,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       for (const cluster of ordinaryClusters) add(null,cluster.members,cluster.x,cluster.y);
       const distance = g => g.parent?.id && g.parent.id === (fanFocus?.parent?.id || selected?.id) ? -1 : Math.hypot(g.x-width/2,g.y-viewportHeight/2);
       groups.sort((a,b)=>distance(a)-distance(b));
-      if (groups.length) paintShopFan(groups[0],pal);
+      if (groups.length) return layoutShopFan(groups[0]);
     }
-    drawSearchResults();
-    labelHits = [...baseLabels, ...ordinaryLabels, ...activeLabels].filter(label => label.entity && !label.watermark).map(label => ({ ...label.rect, entity: label.entity }));
+    return null;
   }
-  function paintShopFan(group,pal) {
+  function layoutShopFan(group) {
     const {parent,members,x,y} = group;
     const entries = [...members].sort((a,b)=>capitalShopTier(b,bodyOf(b),favoriteOf(b))-capitalShopTier(a,bodyOf(a),favoriteOf(a)) || String(a.id).localeCompare(String(b.id))).slice(0,10);
     const sideRoom = [x, width-x], sides = sideRoom.every(space => space>=105) ? [-1,1] : [sideRoom[0]>sideRoom[1] ? -1 : 1];
@@ -1059,6 +1066,17 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const w=ctx.measureText(name).width, left=side<0 ? xx-w-7 : xx+7;
       return {entity,xx,yy,left,name,w};
     });
+    ctx.restore();
+    const bounds={
+      left:Math.min(x-50,...leaves.map(leaf=>Math.min(leaf.xx-6,leaf.left-4))),
+      right:Math.max(x+50,...leaves.map(leaf=>Math.max(leaf.xx+6,leaf.left+leaf.w+4))),
+      top:Math.min(y-9,start-26),bottom:Math.max(y+9,...leaves.map(leaf=>leaf.yy+9))
+    };
+    return {group,leaves,start,bounds};
+  }
+  function paintShopFan({group,leaves,start},pal) {
+    const {parent,members,x,y}=group;
+    ctx.save(); ctx.font='11px "LJ Sans", sans-serif'; ctx.textAlign='left';ctx.textBaseline='alphabetic';
     for (const {xx,yy} of leaves) {
       ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.strokeStyle=pal.accent;ctx.lineWidth=1;ctx.stroke();
     }
@@ -1068,7 +1086,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       ctx.fillStyle=pal.ink;ctx.fillText(name,left,yy+4);
       fanTargets.push({entity,left:Math.min(left-3,xx-6),right:Math.max(left+w+3,xx+6),top:yy-9,bottom:yy+9});
     }
-    if (parent || members.length>entries.length) {
+    if (parent || members.length>leaves.length) {
       const title=(parent?'楼内共 ':'此处共 ')+members.length+' 处 ▾', w=ctx.measureText(title).width+14;
       const left=Math.max(2,Math.min(width-w-2,x-w/2)),top=Math.max(2,Math.min(viewportHeight-20,start-25));
       roundedBox(ctx,left,top,left+w,top+18,5);ctx.fillStyle=pal.land;ctx.fill();ctx.strokeStyle=pal.accent;ctx.stroke();
