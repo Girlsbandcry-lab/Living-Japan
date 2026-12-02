@@ -79,7 +79,19 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   const queryHost = desktop ? main : document.getElementById('diagFind');
   let recordKind = 'actual', tab = 'results', filter = 'all', query = '', previewing = false, composing = false;
   let visibleLimit = FIRST_ROWS, renderedRecord = null, expandedRawRecord = null;
+  const shared = ui.bridge.state || (ui.state ||= {});
+  const view = shared.diagnosticUi ||= {recordKind,tab,filter,query,calendarSnapshot:null,calendarParams:null};
   const snapshots = {actual:null,preview:null,calendar:null};
+  let queuedPreview=false;
+  const stale = view.stale ||= {preview:false,calendar:false};
+  function suspendLayout(){
+    Object.assign(view,{recordKind,tab,filter,query,calendarSnapshot:snapshots.calendar});
+    ++recordRevision;
+  }
+  function activateLayout(){
+    ({recordKind,tab,filter,query}=view);
+    snapshots.calendar=view.calendarSnapshot;
+  }
   let recordRevision=0;
   const readRecord = kind => kind === 'calendar' ? snapshots.calendar : (snapshots[kind] = session.runtime.readDiagnosticRecord(kind, snapshots[kind]));
   const currentRecord = () => readRecord(recordKind);
@@ -101,6 +113,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     if (previewing) return '正在按当前聊天与最新设置试算…';
     if (!record) return recordKind === 'preview' ? '尚未试算当前聊天' : '尚无本聊天的实际宏记录';
     if (record.status === 'preview') return record.diagnostics?.previewInput === 'draft' ? '按输入框草稿试算' : '按当前聊天试算';
+    if(view.changedAt && new Date(record.completedAt || record.startedAt || 0).getTime()<view.changedAt)return '上一轮实际记录 · 设置已变更，可切到预览查看';
     return ({expanded:'上一轮实际发送结果',pending:'正在准备这一轮资料',macro_not_expanded:'上一轮没有使用提示注入',rejected:'上一轮没有请求资料',error:'上一轮读取资料时出错'})[record.status] || '上一轮实际发送结果';
   }
 
@@ -193,6 +206,8 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     if (item.groupId) return [`data-lj-diag-group="${e(item.groupId)}"`,'去开启全组 ›'];
     if (item.rawBlocker==='binding_off' && item.boundPlaceId) return [place(item.boundPlaceId,'binding'),simple?'去查看 ›':'恢复挂接 ›'];
     const location=item.placeId || item.boundPlaceId;
+    if (item.rawBlocker==='package_off' && location && !item.isMaterial && !item.exclusiveId)
+      return [place(location,'switch'),'去开启 ›'];
     if (item.exclusiveId && location) {
       const edit=!simple && (item.status==='closed' || item.status==='empty');
       return [place(location,edit?'exclusive-edit':'exclusive'),edit?(item.status==='closed'?'去开启 ›':'去补写 ›'):'去查看 ›'];
@@ -344,7 +359,8 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   }
 
   function saveCalendarRecord(record){
-    snapshots.calendar={...record,status:'preview',kind:'calendar',completedAt:Date.now()};
+    stale.calendar=false;
+    snapshots.calendar=view.calendarSnapshot={...record,status:'preview',kind:'calendar',completedAt:Date.now()};
   }
 
   function setRecordKind(kind) {
@@ -372,6 +388,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     render();
   }
   function openCalendarTrial(record){
+    view.calendarParams=ui.storyCalendar?.params;
     saveCalendarRecord(record);
     openResult('calendar');
   }
@@ -379,12 +396,15 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   async function runPreview(silent = false) {
     if (previewing) return false;
     const revision=recordRevision;
-    const calendar=recordKind==='calendar' && ui.storyCalendar?.trial;
+    const calendar=recordKind==='calendar' && (view.calendarParams || ui.storyCalendar?.trial);
     if(recordKind==='calendar' && !calendar)setRecordKind('preview');
+    stale[calendar?'calendar':'preview']=false;
     previewing = true; render();
     try {
       if(calendar){
-        const record=await ui.storyCalendar.resolveFullTrial({forceRefresh:true});
+        const record=ui.storyCalendar?.trial && ui.storyCalendar.params===view.calendarParams
+          ? await ui.storyCalendar.resolveFullTrial({forceRefresh:true})
+          : await session.preview(undefined,{calendarTrial:{...view.calendarParams,includeBodies:true}});
         if(!record || revision!==recordRevision)return false;
         saveCalendarRecord(record);
         if(!silent)ui.notify('日历沙盘试算已更新');
@@ -395,10 +415,14 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       setRecordKind('preview');
       if (!silent) ui.notify('当前聊天预览已更新，上一轮实际记录保留');
       return true;
-    } catch (error) { ui.notify('诊断预览未完成：' + (error.message || error), 'error'); return false; } finally { previewing = false; render(); }
+    } catch (error) { ui.notify('诊断预览未完成：' + (error.message || error), 'error'); return false; } finally {
+      previewing = false; render();
+      if(queuedPreview){queuedPreview=false;void runPreview(true);}
+    }
   }
 
   function onShow() {
+    if(stale[recordKind]){void runPreview(true);return;}
     if(recordKind==='calendar' && snapshots.calendar)return;
     const hasActual = Boolean(readRecord('actual'));
     const hasPreview = Boolean(readRecord('preview'));
@@ -449,7 +473,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
         if (recordKind !== target.dataset.ljDiagRecord) { ++recordRevision; visibleLimit = FIRST_ROWS; expandedRawRecord = null; }
         setRecordKind(target.dataset.ljDiagRecord);
         render();
-        if (recordKind === 'preview' && !readRecord('preview')) void runPreview(true);
+        if (stale[recordKind] || recordKind === 'preview' && !readRecord('preview')) void runPreview(true);
       }
       else if (target.dataset.ljDiagTab) { tab = target.dataset.ljDiagTab; render(); }
       else if (target.dataset.ljDiagMetric) {
@@ -479,8 +503,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
         if (!(await ui.locateRegion(entity)) || !mode) return;
         if(mode==='admin') focusControl('[data-action="browse-admin-switch"]');
         else if(mode==='switch') {
-          await ui.reader.open(entity,null,false,{pointSwitch:true});
-          if (!focusControl('[data-reader="toggle"]')) ui.notify('这个地点目前沿用默认开关，没有单独暂停。');
+          focusControl('[data-action="browse-own-body-switch"]');
         } else if(mode==='edit') await ui.placeEditor.open(entity,{tab:'text'});
         else if(mode==='binding' && !simple) {
           await ui.materialEditor.showPlace(entity);
@@ -578,7 +601,14 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
 
   return {
     render,
-    prepareTopNavResults,
+    prepareTopNavResults, suspendLayout, activateLayout,
+    settingsChanged(visible){
+      view.changedAt=Date.now();
+      stale.preview=stale.calendar=true;
+      if(!visible)return;
+      if(recordKind==='actual'){render();return;}
+      if(previewing)queuedPreview=true;else void runPreview(true);
+    },
     openCalendarTrial,
     openChatPreview:()=>openResult('preview'),
     onShow,

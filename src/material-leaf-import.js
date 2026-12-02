@@ -1,4 +1,5 @@
 import { compactSourceId } from './material-identifiers.js';
+import { japaneseSolarTermDay } from './japan-solar-terms.js';
 import { localDayPeriods, normalizeWeekdays, weekdayMatches, WEEKDAY_ORDER } from './material-conditions.js';
 import { packSha256 } from './region-pack-resources.js';
 import { BUILTIN_MATERIAL_CATEGORIES, MATERIAL_REGIONS } from './material-catalog.js';
@@ -251,6 +252,13 @@ export function materialCalendarPhase(calendar,state={},segments=[],title='',all
   if (knownYear != null && /^天皇诞生日(?:一般参贺)?\s*[（(]平成版[）)]$/.test(title) && (knownYear < 1989 || knownYear > 2018)) return null;
   if (knownYear != null && /^天皇诞生日(?:一般参贺)?\s*[（(]令和版[）)]$/.test(title) && knownYear < 2020) return null;
   if(!calendar)return null;
+  if(calendar.japanSolarTerm) {
+    const day=japaneseSolarTermDay(calendar.start?.month,knownYear);
+    if(day) {
+      const point={month:calendar.start.month,day};
+      calendar={...calendar,start:point,end:point,additionalDates:[]};
+    }
+  }
   const atScheduledTime = timeMatches(calendar,state,segments);
   if(!atScheduledTime && !(allowAdvanceNotice && calendar.event && calendar.leadDays && state.date?.day))return null;
   if(!calendar.start)return {label:'',prefix:''};
@@ -308,7 +316,7 @@ export function materialCalendarPhase(calendar,state={},segments=[],title='',all
   return null;
 }
 // Determine the writing-reference window from the story calendar and the author's event window.
-export function eventPlanningWindow(rule, fragment, story = {}) {
+export function eventPlanningWindow(rule, fragment, story = {}, occurrence = false) {
   const date = story.date;
   if (!rule) return false;
   if (rule.yearCycle && (!date?.year || !rule.yearCycle.includes(((date.year-4)%12+12)%12))) return false;
@@ -330,7 +338,20 @@ export function eventPlanningWindow(rule, fragment, story = {}) {
   if (!date?.month) return false;
   const [first,...additionalDates] = spans;
   const window = {start:first.start,end:first.end,additionalDates,leadDays:rule.leadDays||0,tailDays:0,event:Boolean(date.day)};
-  return Boolean(materialCalendarPhase(window,story));
+  const phase = materialCalendarPhase(window,story,[],'',false,occurrence);
+  return occurrence ? phase : Boolean(phase);
+}
+
+// LJ-R22-OFFICIAL-CALENDAR: specific celebrations and venue entries take precedence on their shared day.
+export function supersededCalendarEvents(ids, date, exclusiveIds = new Set()) {
+  const muted = new Set();
+  if (ids.has('FKF4K3Y9A') && date?.month === 12 && date.day === 24) muted.add('FUWE5SSTF');
+  if (ids.has('F57WTCPBX') && date?.month === 1 && date.day === 1) muted.add('F1M9MVJEO');
+  if (['FU345VRX3','FZ7A3I91O','FXZIWR2AE','FD7QOD4OB','FCSP3Q65W'].some(id => ids.has(id)) &&
+      (date?.month === 4 && date.day === 29 || date?.month === 5 && [3,4,5].includes(date.day))) muted.add('FOSHD90XE');
+  if (exclusiveIds.has('pex_064ds_01')) muted.add('FOVN411SI');
+  if (exclusiveIds.has('pex_03x1f_02')) muted.add('FQ4IPS0AV');
+  return muted;
 }
 
 function dateSpan(raw) {

@@ -4,7 +4,7 @@
   "mapId": "japan",
   "authorId": "living-tokyo",
   "workId": "gemini-outdoor-streets",
-  "version": 1,
+  "version": 2,
   "title": "街区与户外 · 日本通用词条全集",
   "categories": [
     {
@@ -1196,6 +1196,38 @@
       "parentId": "DWZ2RP63V",
       "canonicalId": "ex.residential-district.shitamachi-nagaya.shitamachi-work-live",
       "nodeRole": "place_type"
+    },
+    {
+      "id": "dir-ex-puzzle-ambient-community",
+      "name": "跨街区环境声味与社群日常切面",
+      "layer": "EX",
+      "parentId": "DAJ9W26BH",
+      "canonicalId": "ex.streetscape-puzzle.ambient-community",
+      "nodeRole": "material_tag"
+    },
+    {
+      "id": "leaf-ex-puzzle-rail-elevated-rumble",
+      "name": "铁道沿线电车轰鸣、架线颤音与过路风震",
+      "layer": "EX",
+      "parentId": "dir-ex-puzzle-ambient-community",
+      "canonicalId": "ex.streetscape-puzzle.ambient-community.rail-elevated-rumble",
+      "nodeRole": "material_tag"
+    },
+    {
+      "id": "leaf-ex-puzzle-exhaust-laundry-scent",
+      "name": "后巷换气扇油烟、烘焙豆香与阳台柔顺剂气味",
+      "layer": "EX",
+      "parentId": "dir-ex-puzzle-ambient-community",
+      "canonicalId": "ex.streetscape-puzzle.ambient-community.exhaust-laundry-scent",
+      "nodeRole": "material_tag"
+    },
+    {
+      "id": "leaf-ex-puzzle-multilang-bulletin-chat",
+      "name": "多语种生活告示、町会回览板与街角邻里寒暄",
+      "layer": "EX",
+      "parentId": "dir-ex-puzzle-ambient-community",
+      "canonicalId": "ex.streetscape-puzzle.ambient-community.multilang-bulletin-chat",
+      "nodeRole": "material_tag"
     }
   ],
   "regions": [],
@@ -4117,6 +4149,33 @@
         "startTime": "19:00",
         "endTime": "06:30"
       }
+    },
+    {
+      "id": "leaf-ex-puzzle-rail-elevated-rumble-body",
+      "title": "铁道沿线电车轰鸣、架线颤音与过路风震",
+      "categoryId": "leaf-ex-puzzle-rail-elevated-rumble",
+      "regionId": "@any",
+      "body": "紧贴地面铁道护栏或高架轨道桥墩两侧的街巷里，架空接触网的黑色铜线与混凝土门型架顺着路基一路延伸。列车尚未进入视线时，头顶架线会先传出细密的高频金属颤音，紧接着远处平交道口的「叮当、叮当」警报铃声顺风飘进巷弄，路边电线杆与金属护栏随之轻微发振。\n\n\n编组电车高速驶过区间时，车轮连续碾过钢轨接缝的铿锵撞击声与受电弓摩擦架线的嘶鸣瞬间压过街面交谈声，高架钢箱梁或路基挡土墙向两侧地面传导低沉的轰隆震感。紧邻轨道的老旧木造民居窗框与店铺玻璃门发出细碎共鸣，卷起的气流吹动轨旁杂草、塑料招贴旗与行人的衣角。\n\n\n早晚通勤高峰期，上下行普通车、快速列车与特急车每隔两三分钟便交错掠过，车厢空调机组的嗡鸣与减速进站时的再生制动电机变频声此起彼伏；入夜班次稀疏后，货列或末班电车拖着长长的轮轨回响远去，街面很快重新回到只有路灯镇流器轻响与远处干道胎噪的安静状态。",
+      "sourcePath": "词条/街区与户外/街面通用物件、建筑外立面与街区状态拼图/跨街区环境声味与社群日常切面/铁道沿线电车轰鸣、架线颤音与过路风震.md",
+      "conditions": {}
+    },
+    {
+      "id": "leaf-ex-puzzle-exhaust-laundry-scent-body",
+      "title": "后巷换气扇油烟、烘焙豆香与阳台柔顺剂气味",
+      "categoryId": "leaf-ex-puzzle-exhaust-laundry-scent",
+      "regionId": "@any",
+      "body": "商业街背面的窄巷与住商混居街段里，餐饮小店后墙装满了带防雨罩的金属百叶换气扇与银色镀锌排烟管道。午市备餐与傍晚开店前后，排风口持续向外吹出温热气流，空气里先后混入高汤熬煮的木鱼花鲜味、食堂炸猪排的熟油香、街角面包房刚出炉的黄油面团甜香，或是自家焙煎咖啡铺排出的深烘豆焦香；入夜后则换成炭火烧鸟的甜咸酱油烟气与铁板油脂味。\n\n\n转入紧邻商铺的一户建与低层公寓街巷，沿街二楼阳台和院墙晾衣架上挂着刚洗好的衬衫、浴巾与床单，微风吹过湿润织物时散出清淡的花香或皂香型衣物柔顺剂气味。黄昏前后，民居厨房小窗与外墙燃气热水器排气口吐出缕缕白气，隐约飘出白米饭蒸汽、味噌汤与煎秋刀鱼的家常饭菜味。\n\n\n晴朗干燥的午后还常闻到阳台拍打晒被的阳光棉布味，而潮湿阴雨天里，潮湿沥青、院角青苔与便利店门口湿雨伞的水汽味则贴着地面散开，和街角自动售货机压缩机吹出的干热风混在一起。",
+      "sourcePath": "词条/街区与户外/街面通用物件、建筑外立面与街区状态拼图/跨街区环境声味与社群日常切面/后巷换气扇油烟、烘焙豆香与阳台柔顺剂气味.md",
+      "conditions": {}
+    },
+    {
+      "id": "leaf-ex-puzzle-multilang-bulletin-chat-body",
+      "title": "多语种生活告示、町会回览板与街角邻里寒暄",
+      "categoryId": "leaf-ex-puzzle-multilang-bulletin-chat",
+      "regionId": "@any",
+      "body": "老街与多国籍住户混居的街角揭示板、垃圾集积所围网及公寓门厅玻璃上，并排贴着印有日、英、中、韩、越或尼泊尔语对照图解的可燃与资源垃圾投放日塑料牌。临街不动产中介橱窗、手机卡专门店与亚洲食材杂货铺门口挂着支持外国籍租客签约、外语咨询或家乡汇款的手写水牌，便利店收银台前的名牌上也常别着店员的母语或简易日语标识。\n\n\n同一条巷弄的木制町会告示栏里钉着防灾避难地图、周末街头清扫通知与儿童神轿招募海报，独栋民居或老公寓信箱口挂着夹在硬质塑料板里的「回览板」（町内会按户依次传阅签章的社区通知夹）。清晨清扫门前落叶与垃圾日投放时段，推买菜手推车的年长住户、牵狗散步的街坊与赶早班的年轻租客在巷口碰面，习惯放慢脚步点头问早，顺口聊两句天气冷暖或院里刚开的花木。\n\n\n午后与傍晚放学时分，戴黄色小帽的小学生结伴走过贴有「儿童110番之家」护学贴纸的街边小店，在路口执勤的绿背心自治会志愿者举起引导小旗向过路车辆示意，跟熟悉的家长和店主熟络招呼。",
+      "sourcePath": "词条/街区与户外/街面通用物件、建筑外立面与街区状态拼图/跨街区环境声味与社群日常切面/多语种生活告示、町会回览板与街角邻里寒暄.md",
+      "conditions": {}
     }
   ],
   "bindings": []

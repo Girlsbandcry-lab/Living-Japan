@@ -1,7 +1,7 @@
 import { packageDisplayName } from '../src/place-metadata.js';
-import { MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
+import { MATERIAL_LAYER_LABELS, ZERO_PROSE_PLACE_TYPE_IDS } from '../src/material-catalog.js';
 import { normalizeTnAutoRegional, regionalTnIds, tnLeafChoices, tnModes } from '../src/tn-auto-regional.js';
-import { isPlaceBodyPackage, materialGroupId, materialLayerGroupId, materialRegionGroupId, materialCategoryNodeId, materialRegionPath, materialRegionRows, categoryPath, MATERIAL_ANY_REGION_ID } from '../src/material-library.js';
+import { materialFragmentHasContent, isPlaceBodyPackage, materialGroupId, materialLayerGroupId, materialRegionGroupId, materialCategoryNodeId, materialRegionPath, materialRegionRows, categoryPath, MATERIAL_ANY_REGION_ID } from '../src/material-library.js';
 import { readingData } from '../src/reading-data.js';
 import { canonicalPlaceContext, placeParentContexts } from '../src/place-identities.js';
 import { normalizeSearchText, tokenizeSearchQuery, prepareSearchFields, matchesPreparedSearchFields } from '../src/search-text.js';
@@ -20,7 +20,7 @@ const nameFields = row => {
     ...(row.fullNames || []), ...(row.aliases || []), ...(row.searchAliases || []), ...(row.chainSearchOnlyNames || [])].filter(Boolean);
 };
 
-export function buildMaterialsModel(engine) {
+export function buildMaterialsModel(engine, { readingOnly = false } = {}) {
   const data = engine.data, nodes = new Map(), packageNodes = new Map();
   const library = data.materialLibrary;
   const controls = new Map(data.controlGroups.map(group => [group.controlGroupId, group]));
@@ -89,8 +89,18 @@ export function buildMaterialsModel(engine) {
     node.branchControl = node.control.kind !== 'package' ? node.control : null;
   }
   const path = id => { const result = [], visited = new Set(); let node = nodes.get(typeof id === 'string' ? id : id.id); while (node && !visited.has(node.id)) { visited.add(node.id); result.unshift(node); node = nodes.get(node.parentId); } return result; };
+  const populated = new Set(), readableTimeNodes = new Set();
+  for (const node of packageNodes.values()) {
+    if (!materialFragmentHasContent(library?.fragments[node.fragmentId], node.package, data)) continue;
+    if (node.fragmentId) for (const parent of path(node.id)) populated.add(parent.categoryId);
+    if (readingOnly && node.layer === 'TN' && !isPlaceBodyPackage(node.package)) {
+      for (const parent of path(node.id)) readableTimeNodes.add(parent.id);
+    }
+  }
   const termNodes = new Set();
   for (const node of nodes.values()) {
+    if (readingOnly && node.layer === 'TN' && node.kind !== 'layer' && !readableTimeNodes.has(node.id)) continue;
+    if (ZERO_PROSE_PLACE_TYPE_IDS.has(node.categoryId) && !populated.has(node.categoryId)) continue;
     if (['layer', 'material-region', 'material-category'].includes(node.kind) || (node.package && !isPlaceBodyPackage(node.package))) {
       for (const parent of path(node.id)) termNodes.add(parent.id);
     }
@@ -147,7 +157,7 @@ export function applyMaterialSelection(settings, selectedNodes, enabled, scope =
 export const materialBodySelection = nodes => nodes.filter(node => node.packageId);
 
 export function materialState(node, settings, model, scope = 'branch') {
-  return stateAlongPath(node,settings,model.path(node.id),scope,model.termNodes.has(node.id));
+  return stateAlongPath(node,settings,model.path(node.id),scope,model.termNodes.has(node.id) || isPlaceBodyPackage(node.package));
 }
 
 const groupStep=(id,name)=>({control:{kind:'group',id},name});
@@ -161,7 +171,7 @@ export function placeBodyState(data,item,settings) {
   if(group?.mode!=='singleton')path.push(groupStep(item.uiGroupId,data.placeMetadata?.groupNames?.[item.uiGroupId] || group?.label || item.parentGroup || item.uiGroupId));
   const node={kind:'package',layer:item.layer,name:packageDisplayName(item,data),package:item,packageId:item.id,control:{kind:'package',id:item.id}};
   path.unshift({...groupStep(materialLayerGroupId(item.layer),MATERIAL_LAYER_LABELS[item.layer]),kind:'layer'});
-  return stateAlongPath(node,settings,path,'body',false);
+  return stateAlongPath(node,settings,path,'body');
 }
 
 function categorySteps(library,category,regionId) {
@@ -243,7 +253,7 @@ export function mountMaterials(ui) {
     }
   }
   const state = ui.state.materials ||= { currentId: 'layer:TN', query: '', offset: 0, multi: false, selected: [], modified: false, drill: false, source: null, searchBase: null, highlighted: null };
-  let model, modelData, busy = false, composing = false, paintTimer = null, focusRequest = 0;
+  let model, modelData, readingOnly, busy = false, composing = false, paintTimer = null, focusRequest = 0;
   function cancelPendingPaint() { clearTimeout(paintTimer); paintTimer = null; }
   window.addEventListener('pagehide', cancelPendingPaint, { once: true });
   const pageSize = desktop ? 48 : 24;
@@ -280,7 +290,15 @@ export function mountMaterials(ui) {
     dockHint.querySelector('strong').textContent = directory ? node.name : '点击左侧词条阅读正文';
     dockHint.querySelector('p').textContent = directory ? '此目录没有独立正文。' : '行尾直接控制「全组」与「本篇」开关；点右侧的数字按钮可进入下级词条。';
   }
-  function getModel() { if (modelData !== ui.engine.data) { modelData = ui.engine.data; model = buildMaterialsModel(ui.engine); } if (!model.termNodes.has(state.currentId)) state.currentId = model.roots[0].id; return model; }
+  function getModel() {
+    const simple = interfaceMode(ui) === 'simple';
+    if (modelData !== ui.engine.data || readingOnly !== simple) {
+      modelData = ui.engine.data; readingOnly = simple;
+      model = buildMaterialsModel(ui.engine, { readingOnly });
+    }
+    if (!model.termNodes.has(state.currentId)) state.currentId = model.path(state.currentId).reverse().find(node => model.termNodes.has(node.id))?.id || model.roots[0].id;
+    return model;
+  }
   function mode() { return state.drill ? 'normal' : state.query ? 'search' : state.modified ? 'modified' : 'normal'; }
   function snapshot() { return { currentId: state.currentId, offset: state.offset, modified: state.modified, highlighted: state.highlighted, drill: state.drill, source: state.source, scrollTop: list.scrollTop }; }
   function overrideMap() { return ui.engine.normalizeTextOverrides(ui.bridge.store.read().livingJapanTextOverrides).records || {}; }

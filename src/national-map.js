@@ -287,8 +287,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const favoriteOf = entity => identityHas(favoritePlaceIds, entity);
   let readingFilter=false, hasContent=null;
   const bodyOf = entity => identityHas(bodyPlaceIds, entity) || (entity?.exclusiveEntries?.length && hasContent?.(entity));
-  const opacityOf = (entity,active=false) => readingFilter && entity && !active && entity.id!==selected?.id && !route.some(end=>end?.id===entity.id) && !leadingOf(entity) && ['ordinary','featured','station'].includes(roleOf(entity)) ? .24 : 1;
-  const emphasizedOf = entity => favoriteOf(entity) || bodyOf(entity);
+  const opacityOf = (entity,active=false) => readingFilter && entity && !active && entity.id!==selected?.id && !route.some(end=>end?.id===entity.id) && !contentMarkOf(entity) && ['ordinary','featured','station'].includes(roleOf(entity)) ? .24 : 1;
+  const memberRepresentedOf = entity => favoriteOf(entity) || bodyOf(entity);
+  const emphasizedOf = entity => bodyOf(entity) || (favoriteOf(entity) && roleOf(entity) !== 'ordinary');
   const starOf = entity => favoriteOf(entity) || facilityStars.has(entity?.id);
   const contentMarkOf=entity=>bodyOf(entity) || facilityContents.has(entity?.id);
   const rimBadge = (entity, x, y, rim) => placeMarkGeometry(starOf(entity), contentMarkOf(entity), x, y, rim);
@@ -419,7 +420,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       : capitalStationAnchorVisible(entity, mode, scale);
     if (emphasizedOf(entity) || holdsMarkedMember(entity)) return capitalEmphasizedVisible(entity, mode, scale);
     if (entity.mapPriority) return capitalAnchorVisible(entity, mode, scale);
-    if (role === 'ordinary') return policy.ordinary;
+    if (role === 'ordinary') return mode === 'ultra' && policy.capitalBand >= 5;
     if (role === 'featured') return mode !== 'schem' && policy.featured;
     return otherRoles;
   }
@@ -440,7 +441,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         childCount:basis.childCount, railLineCount:basis.railLineCount, displayAnchorCoordinates:basis.displayAnchorCoordinates || row.displayAnchorCoordinates };
     };
     const picked = [selected, ...route].filter(Boolean);
-    const represented = row => emphasizedOf(row) && !hidden(row) && isMapPointVisible(row, pointVisibility) && !(xy(row) && picked.some(entity => sameMapPoint(entity, row)));
+    const represented = row => memberRepresentedOf(row) && !hidden(row) && isMapPointVisible(row, pointVisibility) && !(xy(row) && picked.some(entity => sameMapPoint(entity, row)));
     const inherit = (id,row)=>{if(favoriteOf(row))starred.add(id);if(bodyOf(row))contented.add(id);};
     const tops = [], representedSections = new Set();
     for (const [id, record] of facilityGroups) {
@@ -791,21 +792,19 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const rect = watermarkRect(mark); if (watermarkIndex.hits(rect)) continue;
       watermarkIndex.add(rect); areaWatermarks.push(mark);
     }
-    // LJ-FACILITY-OCCUPANCY-20261122: saved ordinary places, and ordinary buildings that carry a star, are laid out
-    // further down with the other ordinary places, and the building and landmark anchors leave them their room. An
-    // anchor that ranks with them (saved, or carrying a star) keeps its icon and name clear of their dots, as every
-    // dot takes its space before a name is placed. Every other anchor, a written building included, keeps clear of
-    // the icon each of them would take, so the anchor is the one that gives way and stays a dot. Places that are only
-    // written make no anchor give way.
-    const starredOrdinary = point => point.role === 'ordinary' && !activeIds.has(point.entity.id) && starOf(point.entity);
+    // LJ-R22-MAP-PROSE: only authored places reserve an icon ahead of building anchors.
+    const starredOrdinary = point => point.role === 'ordinary' && !activeIds.has(point.entity.id) && starOf(point.entity) && (!readingFilter || contentMarkOf(point.entity));
     const dotClaims = rectangleIndex(), iconClaims = rectangleIndex(), yielding = new Set();
     if (mode === 'ultra') for (const point of points.filter(starredOrdinary)) {
-      const { entity, x, y } = point, radius = emphasizedOf(entity) ? 11 : 9;
+      const { entity, x, y } = point;
       dotClaims.add({ ...badgeBounds(x, y, dotReach(entity, 2), dotBadge(entity, x, y, 2)), id: entity.id });
-      iconClaims.add({ ...badgeBounds(x, y, decorationRadius(entity, radius, false), iconBadge(entity, x, y, radius, false)), id: entity.id });
+      if (bodyOf(entity)) {
+        const radius = 11;
+        iconClaims.add({ ...badgeBounds(x, y, decorationRadius(entity, radius, false), iconBadge(entity, x, y, radius, false)), id: entity.id });
+      }
     }
     if (mode === 'detail' || mode === 'ultra') {
-      for (const entity of anchors.slice().sort((a, b) => Number(starOf(b)) - Number(starOf(a)) || Number(leadingOf(b)) - Number(leadingOf(a)) || capitalPointPriority(b, mode, scale) - capitalPointPriority(a, mode, scale))) {
+      for (const entity of anchors.slice().sort((a, b) => Number(contentMarkOf(b)) - Number(contentMarkOf(a)) || Number(starOf(b)) - Number(starOf(a)) || capitalPointPriority(b, mode, scale) - capitalPointPriority(a, mode, scale))) {
         const point = screenPoint(entity), role = entity.anchorRole || entity.mapPriority;
         const text = cutMapName(entity.name || entity.n, role === 'landmark' ? 16 : 14) + facilityLabelSuffix(entity, true);
         const claims = starOf(entity) ? dotClaims : iconClaims;
@@ -902,23 +901,32 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         };
       };
       const buildingStyle = point => ({ radius: 9, fontSize: 11.5, weight: 500, text: cutMapName(point.entity.name || point.entity.n, 14) + facilityLabelSuffix(point.entity) });
-      // Saved and written places lead, together with every building that carries a star for a saved member it keeps.
-      // Such a building is no anchor here; it is drawn like a facility anchor with the star on its icon.
-      // A written building follows the starred places, so that beside one of them the building is the one left a dot.
-      const writtenBuilding = point => point.entity.kind === 'facility' && !starOf(point.entity);
-      const leading = ordinary.filter(point => leadingOf(point.entity)).sort((a, b) => Number(writtenBuilding(a)) - Number(writtenBuilding(b))).map(takeSpace);
+      const activeLeadingOf = entity => readingFilter ? contentMarkOf(entity) : leadingOf(entity);
+      const leading = ordinary.filter(point => activeLeadingOf(point.entity)).sort((a, b) =>
+        Number(contentMarkOf(b.entity)) - Number(contentMarkOf(a.entity)) || Number(starOf(b.entity)) - Number(starOf(a.entity))).map(takeSpace);
       for (const { point, marker } of leading) {
-        const style = emphasizedOf(point.entity) ? { radius: 11, fontSize: 11, weight: 600, text: cutMapName(point.entity.name || point.entity.n, 10) + facilityLabelSuffix(point.entity) } : buildingStyle(point);
-        addNamedIcon(point.entity, point.x, point.y, { ...style, ignore: passable(point), retain:true }, ordinaryIcons, ordinaryLabels, marker);
+        const written = bodyOf(point.entity), facility = point.entity.kind === 'facility';
+        const style = facility && !written ? buildingStyle(point) : { radius: written ? 11 : 9, fontSize: 11, weight: written ? 600 : 500, text: cutMapName(point.entity.name || point.entity.n, 10) + facilityLabelSuffix(point.entity) };
+        addNamedIcon(point.entity, point.x, point.y, { ...style, ignore: passable(point), retain: written || facility }, ordinaryIcons, ordinaryLabels, marker);
       }
-      // A building that holds a favorite drawn on its own, and is no anchor, queues behind the leading places and ahead
-      // of every regular place. It carries no star and stays a place of its own in every band.
-      const holders = ordinary.filter(holdsFavorite).map(takeSpace);
+      const activeHoldsMarked = point => holdsFavorite(point) && (!readingFilter || point.entity.capitalContentContainer);
+      const holders = ordinary.filter(activeHoldsMarked).map(takeSpace);
       for (const { point, marker } of holders) addNamedIcon(point.entity, point.x, point.y, { ...buildingStyle(point), ignore: sameSpot(point) }, ordinaryIcons, ordinaryLabels, marker);
-      const regular = band >= 5 ? ordinary.filter(point => !leadingOf(point.entity) && !holdsFavorite(point)) : [];
+      const regular = band >= 5 ? ordinary.filter(point => !activeLeadingOf(point.entity) && !activeHoldsMarked(point)) : [];
       if (band === 5) {
         const cells = new Set();
-        for (const point of regular) { const key = Math.round(point.x / 3) + ':' + Math.round(point.y / 3); if (cells.has(key)) continue; cells.add(key); ordinaryDots.push({ entity: point.entity, x: point.x, y: point.y, radius: 1.25, texture: true, color: pal.subtle }); }
+        for (const point of regular) {
+          if (starOf(point.entity)) {
+            const { entity, x, y } = point;
+            ordinaryDots.push({entity, x, y, radius:2});
+            ordinaryMarkers.push({entity, x, y, radius:dotReach(entity,2), badge:dotBadge(entity,x,y,2)});
+            continue;
+          }
+          const key = Math.round(point.x / 3) + ':' + Math.round(point.y / 3);
+          if (cells.has(key)) continue;
+          cells.add(key);
+          ordinaryDots.push({entity:point.entity, x:point.x, y:point.y, radius:1.25, texture:true, color:pal.subtle});
+        }
         placed = oldPlaced; solid = oldSolid; layoutOrdinary.leftovers = []; return;
       }
       const piles = new Map();
@@ -939,7 +947,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       placed = oldPlaced; solid = oldSolid; layoutOrdinary.leftovers = leftovers;
     }
-    if (mode === 'ultra' && (band >= 5 || points.some(point => point.role === 'ordinary' && leadingOf(point.entity) || holdsFavorite(point)))) {
+    if (mode === 'ultra' && (band >= 5 || points.some(point => point.role === 'ordinary' && contentMarkOf(point.entity) || holdsFavorite(point)))) {
       layoutOrdinary();
       if (band >= 8 && layoutOrdinary.leftovers?.length) {
         const near = coarse ? 18 : 14, sources = layoutOrdinary.leftovers, used = new Set(), merged = [], removed = new Set(); let changed = false;
@@ -972,7 +980,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     ctx.globalAlpha = 1;
     for (const dot of [...baseDots, ...ordinaryDots]) {
       if (!centeredDot(dot)) continue;
+      ctx.save(); ctx.globalAlpha = opacityOf(dot.entity);
       paintBadge(dotBadge(dot.entity, dot.x, dot.y, dot.radius));
+      ctx.restore();
     }
     const paintRing = ring => {
       ctx.save();ctx.globalAlpha=opacityOf(ring.entity,ring.selected);
@@ -1606,7 +1616,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const owners = new Map();
     for (const row of [...(result.entities || []), ...(result.anchors || [])]) {
       if (owners.has(row.id)) continue;
-      const readBuilding = drawBuildings && row.kind === 'facility' && (loose || holdsMarkedMember(row) || emphasizedOf(row) && !anchorIds.has(row.id));
+      const readBuilding = drawBuildings && row.kind === 'facility' && (loose || holdsMarkedMember(row) || memberRepresentedOf(row) && !anchorIds.has(row.id));
       if ((stationContainer(row) || readBuilding) && capitalLevelShown(row, undefined, false)) owners.set(row.id, row);
     }
     const wanted = facilityGroupsWanted = new Set(owners.keys());

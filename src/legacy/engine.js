@@ -1,10 +1,11 @@
 import { createSmartTextScanner, foldSmartKey } from '../smart-name-folding.js';
 import { createEventVenueIndex, matchSceneEventVenues } from '../event-venues.js';
-import { storyDatesIn, storyTimeNodes } from '../story-time-nodes.js';
+import { parseCalendarNumberToken, yearToken, writtenDate, writtenMonth, storyDatesIn, storyTimeNodes } from '../story-time-nodes.js';
+import { trafficChannelText } from '../traffic-comment.js';
 import { hasTimePlanCue, localDayPeriods, windowReference } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
 import { selectMaterialFragments, MATERIAL_ANY_REGION_ID, isPlaceBodyPackage } from '../material-library.js';
-import { createLivingAreaExpansion, renderLivingAreaExpansion, placeTextBlockReason, placeTextAdminPath, administrativePlaceGroupId, blockedPlaceDiagnostics } from '../living-area-expansion.js';
+import { createLivingAreaExpansion, renderLivingAreaExpansion, placeOwnBodyBlockReason, placeTextGroupBlockReason, placeTextAdminPath, administrativePlaceGroupId, blockedPlaceDiagnostics } from '../living-area-expansion.js';
 import { normalizeTnAutoRegional, renderRegionalTn } from '../tn-auto-regional.js';
 import { MATERIAL_LAYER_LABELS } from '../material-catalog.js';
 import { formatPlaceReference, placeIntroduction, placeReferenceType } from '../place-metadata.js';
@@ -189,11 +190,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
 
   function maskTrafficDurationForTimeChannel(value) {
     var text = value === null || value === undefined ? '' : String(value);
-    return text.replace(/<!--\s*traffic\s+info\s*[：:][\s\S]*?-->/giu, function (comment) {
-      return comment.replace(/所需\s*(?:时间\s*)?约\s*[0-9０-９]+(?:[.．][0-9０-９]+)?\s*分(?:钟)?/gu, function (duration) {
-        return duration.replace(/[^\r\n]/gu, ' ');
-      });
-    });
+    return trafficChannelText(text,'TN');
   }
 
   function textPreview(value, maxLength) {
@@ -330,17 +327,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     collect(/(?<!\d)(\d{1,6})[年\-/.]\s*(\d{1,2})[月\-/.]\s*(\d{1,2})(?!\d)(?:日|号)?/g, function (match) {
       return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]), specificity: 3 };
     });
-    collect(/(?<!\d)(\d{1,2})月\s*(\d{1,2})(?:日|号)/g, function (match) {
-      return { year: null, month: Number(match[1]), day: Number(match[2]), specificity: 2 };
+    collect(new RegExp(writtenDate,'gu'), function (match) {
+      return { year: parseCalendarNumberToken(match[1]), month: parseCalendarNumberToken(match[2]), day: parseCalendarNumberToken(match[3]), specificity: match[1] ? 3 : 2 };
     });
-    collect(/(?:(?<!\d)(\d{1,6})年\s*)?(十一|十二|十|[一二三四五六七八九])月\s*([一二三四五六七八九十]{1,3})(?:日|号)/g, function (match) {
-      return { year: match[1] ? Number(match[1]) : null, month: parseChineseNumber(match[2]), day: parseChineseNumber(match[3]), specificity: 2 };
-    });
-    collect(/(?<!\d)(?:(\d{1,6})年\s*)?(\d{1,2})月(?:\s*(上旬|中旬|下旬|初|中|末))?/g, function (match) {
-      return { year: match[1] ? Number(match[1]) : null, month: Number(match[2]), day: null, partText: match[3] || '', specificity: match[1] ? 2 : 1 };
-    });
-    collect(/(?:(?<!\d)(\d{1,6})年\s*)?(十一|十二|十|[一二三四五六七八九])月(?:\s*(上旬|中旬|下旬|初|中|末))?/g, function (match) {
-      return { year: match[1] ? Number(match[1]) : null, month: parseChineseNumber(match[2]), day: null, partText: match[3] || '', specificity: match[1] ? 2 : 1 };
+    collect(new RegExp(writtenMonth+'(?:[ \\t　]*(上旬|中旬|下旬|初|中|末))?','gu'), function (match) {
+      return { year: parseCalendarNumberToken(match[1]), month: parseCalendarNumberToken(match[2]), day: null, partText: match[3] || '', specificity: match[1] ? 2 : 1 };
     });
     if (includeRelative) collect(/次日|隔天/g, function () { return { relative: true, specificity: 1 }; });
     candidates.sort(function (left, right) {
@@ -350,11 +341,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
   }
 
   function latestExplicitYear(text) {
-    var years = /(?<!\d)(\d{1,6})(?:年|(?=[\-/.]\d{1,2}[\-/.]\d{1,2}(?!\d)))/g;
+    var years = new RegExp('(?<![0-9０-９〇零一二三四五六七八九])('+yearToken+')[ \\t　]*年|(?<!\\d)(\\d{1,6})(?=[-/.]\\d{1,2}[-/.]\\d{1,2}(?!\\d))','gu');
     var year = null;
     var match;
     while ((match = years.exec(text)) !== null) {
-      var next = Number(match[1]);
+      var next = parseCalendarNumberToken(match[1] || match[2]);
       if (calendarUTCDate(next, 1, 1)) year = next;
     }
     return year;
@@ -1267,10 +1258,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         locationBoundary: selected.locationBoundary
       });
     });
-    if (layer === 'EX' || layer === 'IN') for (const entry of entries) {
-      entry.text = entry.text.replace(/<!--\s*traffic\s+info\s*[：:]\s*从 ([\s\S]*?)处出发 [\s\S]*?，至 ([\s\S]*?)（目的地），所需时间约\d+分钟(?:[（(]含站间粗估[）)])?\s*-->/giu,
-        (_, origin, destination) => origin + '。' + destination + '。');
-    }
+    for (const entry of entries) entry.text = trafficChannelText(entry.text,layer);
     return entries;
   }
 
@@ -1375,7 +1363,6 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     var migration = DATA.settingsMigration && DATA.settingsMigration.legacyV2 ? DATA.settingsMigration.legacyV2 : null;
     defaults.masterEnabled = typeof value.masterEnabled === 'boolean' ? value.masterEnabled : defaults.masterEnabled;
     defaults.tnAutoRegional = normalizeTnAutoRegional(value.tnAutoRegional);
-    defaults.expandPeerLivingAreas = value.expandPeerLivingAreas === true;
     defaults.placeExpansion = normalizePlaceExpansion(value.placeExpansion);
     defaults.peerSelectionMode = value.peerSelectionMode === "redraw" ? "redraw" : "fixed";
     Object.assign(defaults, normalizePeerScenes(value));
@@ -1838,7 +1825,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       var pid = item.canonicalPlaceId || item.placeId;
       var place = placeEntityForText(pid, requestEntity) || {};
       var fallback = item.administrativeControlGroupIds?.map(gid => DATA.controlGroups.find(group => group.controlGroupId === gid)?.adminNodeId);
-      return placeTextBlockReason(settings, { id: pid, administrativeNodeId: item.administrativeNodeId, ...place }, fallback);
+      return placeOwnBodyBlockReason(settings, { administrativeNodeId: item.administrativeNodeId, ...place, id: pid }, fallback, item.layer);
     }
     if (!settings.layers[item.layer]) return 'layer_off';
     var controlPath = Array.isArray(item.controlGroupIds) && item.controlGroupIds.length
@@ -3450,7 +3437,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       var parents = placeParentContexts(entity, DATA), regionPath = [];
       for (var admin of parents.filter(function (parent) { return parent.relationKind === 'administrative_parent'; })) {
         if (isHiddenPlace(admin, settings.hiddenPlaceIds, DATA)) continue;
-        if (placeTextBlockReason(settings, admin, [admin.id])) break;
+        if (placeTextGroupBlockReason(settings, admin, [admin.id])) break;
         regionPath.push({ id: admin.id, name: admin.name || admin.label });
       }
       if (regionPath.length) result.regions.push({ id: entity.id, name: isHiddenPlace(entity, settings.hiddenPlaceIds, DATA) ? '所属地区' : entity.name || entity.label, path: regionPath });
@@ -4111,7 +4098,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       placeContexts: livingExpansion ? livingExpansion.materialContexts : [], storyState: restoredTimeState,
       resolveBody: bodyForRun,
       blockReason: placeAwareBlockReason, bodyPlan:calendarPlan ? null : bodyPlan,
-      activeExclusivePlaceIds: activeExclusivePlaceIds });
+      activeExclusivePlaceIds: activeExclusivePlaceIds, activeExclusiveEntryIds:new Set(exclusiveEval.diagnostics.selected.map(row=>row.id)) });
     const blockedMaterialRows = new Map(diagnostics.blockedPackages.filter(row=>getPackageById(row.id)?.materialFragmentId).map(row=>[row.id,row]));
     if (blockedMaterialRows.size) for (const evidence of materialResult.diagnostics.evaluated) {
       const row=blockedMaterialRows.get(evidence.packageId);
@@ -4560,7 +4547,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       if (!entries.length) return;
       var entity = placeEntityForText(pid, requestPlaces.get(pid));
       var placeName = entity?.name || entity?.label || pid;
-      var placeBlocker = placeTextBlockReason(effectiveSettings, { id: pid, ...entity });
+      var placeBlocker = placeTextGroupBlockReason(effectiveSettings, { id: pid, ...entity });
       var anchorMessageIndex = resolvePlaceAnchorMessageIndex(pid, evalOptions);
       var stayEntries = slicePlaceStayChannelEntries(pid, channelEntries, anchorMessageIndex, placeMap, entity);
       var placeAnchorEntry = anchorMessageIndex !== null

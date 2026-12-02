@@ -65,6 +65,7 @@ export function validateConditions(c = {}) {
   if (c.months && (!Array.isArray(c.months) || c.months.some(m => !Number.isInteger(m) || m < 1 || m > 12))) throw new Error('月份应为1至12');
   if (c.monthParts !== undefined && (!Array.isArray(c.monthParts) || c.monthParts.some(part => !Number.isInteger(part) || part < 0 || part > 2))) throw new Error('旬应选择上旬、中旬或下旬');
   if (c.weekdays !== undefined && (!Array.isArray(c.weekdays) || c.weekdays.some(w => !Number.isInteger(w) || w < 0 || w > 6))) throw new Error('星期应为周日至周六（0至6）');
+  if (c.daysOfMonth !== undefined && (!Array.isArray(c.daysOfMonth) || c.daysOfMonth.some(d => !Number.isInteger(d) || d < 1 || d > 31))) throw new Error('每月日期应为1至31');
   if ((c.startDate || c.endDate) && (monthDay(c.startDate) === null || monthDay(c.endDate) === null)) throw new Error('请完整填写起止月日，例如12-20和01-10');
   if ((c.startTime || c.endTime) && (clock(c.startTime) === null || clock(c.endTime) === null)) throw new Error('请完整填写起止时刻，例如22:00和02:00');
   if (c.weatherTypes && (!Array.isArray(c.weatherTypes) || c.weatherTypes.some(x => typeof x !== 'string'))) throw new Error('天气条件格式无效');
@@ -153,13 +154,16 @@ export function evaluateConditionWindow(c = {}, storyState = {}, { leadMinutes =
     day,
     monthPart: Number.isInteger(day) ? (day <= 10 ? 0 : day <= 20 ? 1 : 2) : calendarNumber(storyState?.date?.monthPart ?? storyState?.monthPart),
   };
-  const dates = offset && (Number.isInteger(currentDate.day) || c.months?.length || c.monthParts?.length || c.startDate)
+  const dates = offset && (Number.isInteger(currentDate.day) || c.months?.length || c.daysOfMonth?.length || c.monthParts?.length || c.startDate)
     ? shiftedCalendarDates(currentDate, storyState || {}, offset) : [currentDate];
   if (c.months?.length && (!dates.length || !dates.every(date => c.months.includes(date.month)))) {
     return { matched: false, reason: 'month_mismatch' };
   }
   if (c.monthParts?.length && (!dates.length || !dates.every(date => c.monthParts.includes(date.monthPart)))) {
     return { matched: false, reason: 'month_part_mismatch' };
+  }
+  if (c.daysOfMonth?.length && (!dates.length || !dates.every(date => c.daysOfMonth.includes(date.day)))) {
+    return { matched:false, reason:'day_mismatch' };
   }
   const weekdays = offset ? c.weekdays?.map(day => (day - offset + 7) % 7) : c.weekdays;
   if (weekdays?.length) {

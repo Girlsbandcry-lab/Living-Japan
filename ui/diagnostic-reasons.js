@@ -3,11 +3,11 @@ import { exclusiveEntryConditionText } from '../src/place-exclusive-entries.js';
 
 // LJ-R11-DIAGNOSTIC-WORDING: describe what this record actually matched or missed.
 const conditionFields = {
-  month_mismatch: ['months'], month_part_mismatch: ['monthParts'], weekday_mismatch: ['weekdays'],
+  month_mismatch: ['months'], month_part_mismatch: ['monthParts'], day_mismatch: ['daysOfMonth'], weekday_mismatch: ['weekdays'],
   date_window_mismatch: ['startDate','endDate'], time_window_mismatch: ['startTime','endTime'], weather_mismatch: ['weatherTypes'],
 };
 const conditionLabels = {
-  month_mismatch:'月份', month_part_mismatch:'上中下旬', weekday_mismatch:'星期',
+  month_mismatch:'月份', month_part_mismatch:'上中下旬', day_mismatch:'每月日期', weekday_mismatch:'星期',
   date_window_mismatch:'日期', time_window_mismatch:'时段', weather_mismatch:'天气',
 };
 
@@ -113,7 +113,7 @@ export function diagnosticWording({status, kind, detail={}, evidence={}, fragmen
     else if (evidence.matchMode === 'lead_buffer' || selected.matchMode === 'lead_buffer') reason = '已进入开始前的预告时段，'+will+'这篇参考';
     else {
       const parts = [];
-      if (conditions.months?.length || conditions.monthParts?.length || conditions.weekdays?.length || conditions.startDate) parts.push('日期');
+      if (conditions.months?.length || conditions.monthParts?.length || conditions.daysOfMonth?.length || conditions.weekdays?.length || conditions.startDate) parts.push('日期');
       if (conditions.startTime) parts.push('时段');
       if (conditions.weatherTypes?.length) parts.push('天气');
       const description = parts.length ? parts.join('与')+'条件' : '触发条件';

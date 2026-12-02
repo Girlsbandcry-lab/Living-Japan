@@ -1,3 +1,4 @@
+import { reconcileCanonicalPlaceTaxonomy } from './place-taxonomy-v3.js';
 import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
 import { placeCategoryPath, unpackCategoryItem } from './place-category-search.js';
 import {displayPlaceName,placeQueryIntent,registerAdministrativeName} from './place-ranking.js';
@@ -100,6 +101,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     return pending.get(path);
   }
   function hydrate(row, indexOnly = false) {
+    row = reconcileCanonicalPlaceTaxonomy(row);
     row = displayPlaceName(sanitizeIdentity(augmentDisplayRepresentative(row)));
     if (usesSurfaceNames(row)) {
       const category = categories.get(row.typePathIds?.at(-1));
@@ -603,6 +605,8 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
   // LJ-EARLY-PLACE-SEARCH-20261118
 
   function listedResult(row, shown) {
+    row = reconcileCanonicalPlaceTaxonomy(row);
+    shown = reconcileCanonicalPlaceTaxonomy(shown);
     const coordinates = coordinate(row.coordinates), point = project(coordinates);
     return { id: row.id, ...(usesSurfaceNames(row) ? { nameSurfaceVersion:1 } : {}), name: usesSurfaceNames(row) ? surfaceNameOf(row) : shown.name || row.name, type: shown.displayType || shown.type || row.type || '地点', kind: row.kind, subtype: row.subtype, categoryCode: row.categoryCode, typePathIds: row.typePathIds,
           legacyPlaceId: row.legacyPlaceId, packageIds: row.packageIds, bodyStatus: row.bodyStatus, sourceIds: row.sourceIds, adminNodeId: row.adminNodeId, adminPath: row.adminPath, regionCode: row.regionCode || '00', searchSource: 'canonical',

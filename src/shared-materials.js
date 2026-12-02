@@ -266,7 +266,7 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, bun
         const fragment = applyReviewedFragment(raw, conditions?.fragments?.[f.id]);
         const bundledBody = bundledBodies.get(bodyRef.hash);
         const sharedBodyRef = bundledBody === undefined ? bodyRef : { ...bodyRef, charCount: bundledBody.trim().length };
-        library.fragments[id] = { ...fragment, ...(conditions ? { officialJapanEvent: true } : {}), id, categoryId:idFor(f.categoryId), regionId:regionFor(fragment.regionId), sharedBodyRef };
+        library.fragments[id] = { ...fragment, ...(conditions ? { officialJapanEvent: true, officialEventSourceId:f.id } : {}), id, categoryId:idFor(f.categoryId), regionId:regionFor(fragment.regionId), sharedBodyRef };
       }
       for (const b of v.bindings || []) {
         const id = JSON.stringify([b.entityId,idFor(b.categoryId)]);

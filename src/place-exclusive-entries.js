@@ -66,6 +66,7 @@ export function normalizePlaceExclusiveEntry(raw = {}, fallbackPlaceId = '', { a
     conditions: {
       ...(months.length ? { months } : {}),
       ...(monthParts.length ? { monthParts } : {}),
+      ...(cond.daysOfMonth?.length ? { daysOfMonth:[...new Set(cond.daysOfMonth)].sort((a,b)=>a-b) } : {}),
       ...(weekdays.length ? { weekdays } : {}),
       ...(cond.startDate ? { startDate: String(cond.startDate).trim() } : {}),
       ...(cond.endDate ? { endDate: String(cond.endDate).trim() } : {}),
@@ -252,6 +253,7 @@ export function exclusiveEntryConditionText(entry) {
   if (c.monthParts?.length) parts.push(c.monthParts.map(p => ['上旬', '中旬', '下旬'][p]).filter(Boolean).join('、'));
   if (c.startDate && c.endDate) parts.push(`${c.startDate}至${c.endDate}`);
   if (c.weekdays?.length) parts.push(formatWeekdaysLabel(c.weekdays));
+  if (c.daysOfMonth?.length) parts.push('每月'+c.daysOfMonth.join('、')+'日');
   if (c.startTime && c.endTime) parts.push(`${c.startTime}–${c.endTime}`);
   if (c.weatherTypes?.length) parts.push(c.weatherTypes.map(w => WEATHER_LABELS[w] || w).join('／'));
   if (entry.activationKeywords?.length) parts.push(`触发词×${entry.activationKeywords.length}`);
@@ -393,7 +395,7 @@ export function openPlaceExclusiveModal({ doc, entity, entryId=null, existingEnt
     '<label>有效触发词（每行一个）<textarea data-ex-kw rows="2">'+esc((current?.activationKeywords||[]).join('\n'))+'</textarea></label>'+
     exclusivePicker('months','限定月份',c)+exclusivePicker('monthParts','限定旬',c)+
     '<div class="lj-ex-pair">'+field('开始月日','start-date','text',c.startDate,'placeholder="MM-DD"')+field('结束月日','end-date','text',c.endDate,'placeholder="MM-DD"')+'</div>'+
-    exclusivePicker('weekdays','限定星期',c)+
+    exclusivePicker('weekdays','限定星期',c)+field('每月固定日期','month-days','text',(c.daysOfMonth || []).join('、'),'placeholder="例如 1、15、28"')+
     '<fieldset><legend>限定时段</legend><div class="lj-ex-pair">'+field('开始时刻','start','time',c.startTime)+field('结束时刻','end','time',c.endTime)+'</div>'+
     '<div class="lj-ex-presets">'+timeShortcuts+'</div></fieldset>'+exclusivePicker('weatherTypes','限定天气（不选即不限）',c)+
     '<label class="lj-ex-enabled"><input type="checkbox" data-ex-enabled '+(current?.enabled===false?'':'checked')+'>启用这条词条</label></div>'+
@@ -435,6 +437,8 @@ export function openPlaceExclusiveModal({ doc, entity, entryId=null, existingEnt
       const title=get('title').value.trim();
       if(!title){banner.textContent='请填写词条标题';get('title').focus();return;}
       const conditions={startDate:get('start-date').value.trim(),endDate:get('end-date').value.trim(),startTime:get('start').value,endTime:get('end').value};
+      const monthDays=get('month-days').value.trim();
+      if(monthDays)conditions.daysOfMonth=monthDays.split(/[，,、\s]+/u).map(Number);
       for(const [name,options] of Object.entries(exclusiveOptions)){
         const selected=[...wrap.querySelectorAll('[data-ex-group="'+name+'"] [aria-pressed="true"]')].map(pill=>pill.dataset.exChoice);
         conditions[name]=options.filter(([value])=>selected.includes(String(value))).map(([value])=>value);

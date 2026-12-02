@@ -17,6 +17,7 @@ const condition = record({
   months: list({ type: 'integer', minimum: 1, maximum: 12 }),
   monthParts: list({ type: 'integer', minimum: 0, maximum: 2 }),
   weekdays: list({ type: 'integer', minimum: 0, maximum: 6 }),
+  daysOfMonth: list({ type: 'integer', minimum: 1, maximum: 31 }),
   startDate: text,
   endDate: text,
   startTime: text,
@@ -32,7 +33,7 @@ const calendarPoint = record({ month: {type:'integer',minimum:1,maximum:12}, day
   weekday:{type:'integer',minimum:0,maximum:6}, ordinal:{type:'integer',minimum:-1,maximum:5} }, ['month']);
 const paragraphNumbers = list(nonnegative);
 const eventCalendar = record({ start: calendarPoint, end: calendarPoint, event:boolean, leadDays: nonnegative, tailDays: nonnegative, dayPart: {enum:['day','night']},
-  additionalDates: list(record({start:calendarPoint,end:calendarPoint},['start','end'])),
+  japanSolarTerm: boolean, additionalDates: list(record({start:calendarPoint,end:calendarPoint},['start','end'])),
   timeWindows: list(record({from:{enum:authorTimePeriods},to:{enum:authorTimePeriods}},['from','to'])),
   phaseParagraphs: record({before:paragraphNumbers,during:paragraphNumbers,after:paragraphNumbers}) });
 const fragment = record(
@@ -46,12 +47,15 @@ const settings = record({
   diagnostics: boolean,
   namedPlaceBodiesEnabled: boolean,
   tnAutoRegional: record({ mode: { enum: ['urban_daily','nature_full','all','bound_only','custom'] }, customEnabledIds: list(label) }),
-  expandPeerLivingAreas: boolean,
   placeExpansion: record({
-    currentSummary: { enum: ['always','withoutBody','off'] }, parentScope: { enum: ['off','building','street','area'] },
-    parentSummaries: nonnegative, members: { enum: ['all','areas','off'] }, memberPerCategory: nonnegative,
+    currentSummary: { enum: ['always','withoutBody','off'] },
+    grandparentEnabled: boolean, grandparentSummary: boolean, grandparentPeersEnabled: boolean,
+    grandparentPeerLimit: nonnegative, grandparentPeerSummaries: nonnegative, outerAreaEnabled: boolean,
+    parentEnabled: boolean, parentSummary: boolean, parentPeersEnabled: boolean, parentPeerLimit: nonnegative, parentPeerSummaries: nonnegative,
+    onlyIntroducedOrFavorite: boolean, showOmitted: boolean, memberSceneQuotas: boolean,
+    members: { enum: ['all','areas','off'] }, memberPerCategory: nonnegative,
     memberSummaries: nonnegative, memberLimit: nonnegative, peers: boolean, peerSummaries: nonnegative,
-    peerLimit: nonnegative, containerPeers: boolean, listStyle: { enum: ['grouped','introduced','lines'] },
+    peerLimit: nonnegative, containerPeers: boolean,
   }),
   skipUserLocationInput: boolean,
   peerSelectionMode: { enum: ['fixed', 'redraw'] },

@@ -29,6 +29,7 @@ const authorExclusiveCondition = record({
   months: list({ type: 'integer', minimum: 1, maximum: 12 }),
   monthParts: list({ type: 'integer', minimum: 0, maximum: 2 }),
   weekdays: list({ type: 'integer', minimum: 0, maximum: 6 }),
+  daysOfMonth: list({ type: 'integer', minimum: 1, maximum: 31 }),
   startDate: text,
   endDate: text,
   startTime: text,

@@ -1,3 +1,4 @@
+const independentPackage = pkg => Boolean(pkg && !pkg.materialFragmentId && !pkg.materialAnchor && (pkg.hasBody || String(pkg.body || '').trim()));
 import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
 import { suggestPlaceCategories, placeCategoryPath } from './place-category-search.js';
 import { isPlaceNumber } from './place-numbers.js';
@@ -1139,7 +1140,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const sourceIds = [...new Set([entity.id, ...(entity.allSourceIds || entity.sourceIds || []), entity.legacyPlaceId].filter(Boolean))];
       const packageIds = [...new Set([...(entity.packageIds || []), ...(isPlaceNumber(entity.id) ? [entity.id] : sourceIds).flatMap(id => byPlace.get(id) || [])])].filter(id => !baseData.runtimeTextManifest || basePackages.has(id) || id.startsWith('LJ_USER_') || id.startsWith('LJ_MATERIAL_'));
       const legacyPlaceId = entity.legacyPlaceId || sourceIds.find(id => baselineIds.has(id));
-      entity = { ...entity, allSourceIds: sourceIds, packageIds, ...(legacyPlaceId ? { legacyPlaceId } : {}), bodyStatus: packageIds.some(id => (basePackages.get(id)?.hasBody || String(basePackages.get(id)?.body || '').trim())) ? 'builtin' : entity.bodyStatus || 'empty' };
+      entity = { ...entity, allSourceIds: sourceIds, packageIds, ...(legacyPlaceId ? { legacyPlaceId } : {}), bodyStatus: packageIds.some(id => independentPackage(basePackages.get(id))) ? 'builtin' : entity.bodyStatus || 'empty' };
       for (const id of sourceIds) canonicalIds.set(id, entity.id);
     }
     const legacy = !isPlaceNumber(entity.id) && entity.type === '车站' && railLegacy.get(`n02_station_${entity.source?.group}`);
@@ -1182,7 +1183,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const objectTypes = baseData.placePresentation?.objectTypes?.[place.sourceObjectId] || [];
       const e = { id: place.placeId, name: place.label, aliases: place.aliases || [], type: place.kind === 'station' ? '车站' : place.kind === 'editorial_area' ? '生活带' : objectTypes.join('／') || '具名地点', kind: place.kind,
         adminPath: path, adminNodes: admin.details(path), coordinates: place.coordinates || null, source: { namespace: 'living-japan-v3.6', objectId: place.sourceObjectId },
-        legacyPlaceId: place.placeId, packageIds, regionCode: pref?.regionCode || null, bodyStatus: packageIds.some(id => (basePackages.get(id)?.hasBody || String(basePackages.get(id)?.body || '').trim())) ? 'builtin' : 'empty',
+        legacyPlaceId: place.placeId, packageIds, regionCode: pref?.regionCode || null, bodyStatus: packageIds.some(id => independentPackage(basePackages.get(id))) ? 'builtin' : 'empty',
         containedBy: (baseData.locationRelations?.crossObject || []).filter(r => r.kind === 'parent_child' && r.sourceObjectId === place.sourceObjectId).map(r => `place:content_object:${r.targetObjectId}`) };
       const presented = presentCatalogEntity(e, baseData);
       builtinEntities.set(e.id, presented);
@@ -1223,7 +1224,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const builtin = { ...node, type: '行政区', isAdministrative: true, aliases: node.aliases || [], coordinates: null,
       ...(bounds ? {adminReferenceBounds:bounds, adminReferencePoint:{x:(bounds[0]+bounds[2])/2,y:(bounds[1]+bounds[3])/2}} : {}),
       source: node.source || { namespace: 'MLIT-N03-2026' }, packageIds, legacyPlaceId: null,
-      bodyStatus: packageIds.some(id => basePackages.get(id)?.hasBody || String(basePackages.get(id)?.body || '').trim()) ? 'builtin' : 'empty',
+      bodyStatus: packageIds.some(id => independentPackage(basePackages.get(id))) ? 'builtin' : 'empty',
       adminNodes: admin.details(node.adminPath || []),
       ...(typeof authorNote?.summary === 'string' ? { summary: authorNote.summary, hasSummary: Boolean(authorNote.summary.trim()) } : {}) };
     builtinEntities.set(node.id, builtin);
