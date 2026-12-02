@@ -636,7 +636,8 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const plan = fragment.eventPreview?.planning;
       const planning = plan && eventVenueIds?.has(fragment.id) && eventPlanningWindow(plan, fragment, state || {},true);
       if (localEvent && plan?.floatingSession && planning && planning.endOffset-planning.startOffset+1>14 && !keywordsByCategory.has(category.id)) continue;
-      const phase = planning ? {stage:'planning',label:'会期参考'} : fragment.calendar ? materialCalendarPhase(fragment.calendar, state, data.calendarSegments, fragment.title, Boolean(fragment.eventPreview)) : null;
+      const scheduled = fragment.calendar ? materialCalendarPhase(fragment.calendar, state, data.calendarSegments, fragment.title, Boolean(fragment.eventPreview)) : null;
+      const phase = planning ? {stage:'planning',label:'会期参考',matchedSpan:scheduled?.matchedSpan} : scheduled;
       const blocker = blockReason(item) || ((attached && (context.canonical || fragment.categoryId === matchedCatId ? links.some(b => b.enabled === false) : !links.some(b => b.enabled !== false))) ? 'binding_off' : null);
       if (localEvent && !fragment.dateTrigger && phase?.stage === 'after') continue;
       const advanceNotice = phase?.daysUntil > 0 || planning;
@@ -706,6 +707,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
         }
       }
       if (!picked.has(item.id)) picked.set(item.id, { ...item, body, materialFragmentId: fragment.id,
+        ...(phase?.matchedSpan ? {matchedCalendarSpan:phase.matchedSpan} : {}),
         ...(phase?.stage === 'before' && phase.startLabel ? {eventPreviewDate:phase.startLabel} : {}),
         ...(effective.custom ? { textOverride: { custom: true, slotKey: effective.slotKey, calendarSegmentId: effective.calendarSegmentId, baseChanged: effective.baseChanged } } : {}) });
       diagnostics.selected.push({ id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,

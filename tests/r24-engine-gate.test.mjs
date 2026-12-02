@@ -3,7 +3,7 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {selectMaterialFragments} from '../src/material-library.js';
 import {createLivingAreaExpansion, renderLivingAreaExpansion} from '../src/living-area-expansion.js';
-import {promptItemTitle} from '../src/prompt-prose.js';
+import {promptItemTitle, promptTimeWindow} from '../src/prompt-prose.js';
 
 const official = JSON.parse(await readFile(new URL('../data/materials/japan-ev-SDQ20261126.4.json', import.meta.url),'utf8'));
 function select(fragments, {date, keyword, overrides={}, replacedEventIds=[], bodyPlan}={}) {
@@ -70,4 +70,26 @@ test('正式包全部预热日期有显式有效段落编号，预热标题按�
   assert.match(early.body,/立春过后/);
   assert.doesNotMatch(early.body,/3月3日傍晚|节庆刚过/);
   assert.equal(result('父亲节',6,15).heading,'父亲节 · 节前街景参考（正日 6月16日）');
+});
+
+test('送别会仅标当季的完整档期，静态日期并列、整月与附档预热各自保留',()=>{
+  const officialEvent=official.fragments.find(f=>f.title==='人事异动壮行送别会');
+  const event={...officialEvent,categoryId:'one',regionId:'@any'};
+  const hit=(fragment,month,day)=>{
+    const {result,library}=select([fragment],{date:{year:2013,month,day},keyword:'职场送别会'});
+    const item=result.packages[0];
+    return item && promptItemTitle(item,library);
+  };
+  assert.equal(hit(event,3,24),'人事异动壮行送别会 · 3月21日—3月底');
+  assert.equal(hit(event,9,24),'人事异动壮行送别会 · 9月21日—9月底');
+  assert.equal(hit(event,8,24),undefined);
+  assert.equal(promptTimeWindow({},event),'3月21日—3月底、9月21日—9月底');
+  const calendar={...event.calendar,start:{month:3,day:1},additionalDates:[
+    {start:{month:9,day:1},end:{month:9,day:-1}},
+    {start:{month:12,day:21},end:{month:1,day:-1}}]};
+  assert.equal(promptTimeWindow({},{calendar}),'3月、9月、12月21日—1月底');
+  assert.equal(hit({...event,calendar},9,24),'人事异动壮行送别会 · 9月');
+  assert.equal(hit({...event,calendar},1,3),'人事异动壮行送别会 · 12月21日—1月底');
+  const early={...event,calendar:{...calendar,leadDays:5,phaseParagraphs:{before:[0]}}};
+  assert.equal(hit(early,8,30),'人事异动壮行送别会 · 节前街景参考（正日 9月1日）');
 });
