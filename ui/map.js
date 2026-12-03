@@ -26,8 +26,8 @@ import { flashActionFeedback, pulseCue } from './dom.js';
 // LJ-EXT-MAP: frozen layout controls share real selection, map layers and v3.6 trip estimates.
 const MODES = [['schem', '示意'], ['map', '地图'], ['detail', '精细'], ['ultra', '超精细']];
 const MODE_HELP = { schem: '重点铁路、大地区与少量标志', map: '大地区与地理轮廓', detail: '大地区；放大查看精选地点和车站', ultra: '地区文字；近景展开分类场所' };
-const CAPITAL_MODE_LABELS = {schem:'1 动线档',map:'2 舞台档',detail:'3 选材档',ultra:'4 排摸档'};
-const CAPITAL_MODE_HELP = {schem:'看铁路和换乘',map:'挑街区、公园和场馆作为舞台',detail:'找有稿地点、收藏名店与特色去处',ultra:'逐街逐楼查看所有地点'};
+const CAPITAL_MODE_LABELS = {schem:'电车档',map:'舞台档',detail:'选材档',ultra:'全览档'};
+const CAPITAL_MODE_HELP = {schem:'看电车线路和换乘',map:'挑街区、公园和场馆作为舞台',detail:'找有稿地点、收藏名店与特色去处',ultra:'逐街逐楼查看所有地点'};
 const TRAVEL = [['public_transit', '公共交通'], ['driving', '驾车'], ['walking', '步行'], ['bicycle', '自行车']];
 const MODE_IDS = { transit: 'public_transit', drive: 'driving', walk: 'walking', bike: 'bicycle', '公共交通': 'public_transit', '驾车': 'driving', '步行': 'walking', '自行车': 'bicycle' };
 const coordinates = point => Array.isArray(point) ? { longitude: point[0], latitude: point[1] } : point;
@@ -819,7 +819,11 @@ export function mountMap(ui, initialState = ui.state) {
     drawer.hidden = !opened;
     if (desktop) {
       const hasSearch = Boolean(local.query.trim());
-      drawer.querySelector('.map-compact-title').textContent = (current()?.name || '当前地点') + ' · 目录';
+      const ownerName=current()?.name;
+      const heading=drawer.querySelector('.map-compact-title');
+      if (heading.textContent!==(ownerName || '当前地点')+' · 目录' || Boolean(heading.firstElementChild)!==Boolean(ownerName)) {
+        heading.innerHTML = (ownerName ? '<span class="lj-directory-owner-name">'+esc(ownerName)+'</span>' : '当前地点') + ' · 目录';
+      }
       for (const tabs of $$('.lj-fullmap-tabs')) {
         tabs.hidden = !hasSearch;
         for (const tab of tabs.querySelectorAll('button')) {
@@ -1623,6 +1627,7 @@ export function mountMap(ui, initialState = ui.state) {
         if (svg) btn.replaceChildren(svg, document.createTextNode(local.full ? '退出全图' : '全地图'));
       });
     } else {
+      if (local.full) splitter?.finishDrag?.();
       $('[data-page-root="map"]').hidden = local.full; $('[data-page-root="fullmap"]').hidden = !local.full; (local.full ? hosts[1] : normalSurfaceHost).prepend(surface); $('#device').classList.toggle('fullmap', local.full);
     }
     if (!desktop && local.full) bottomSheet?.refresh();
@@ -1928,6 +1933,8 @@ export function mountMap(ui, initialState = ui.state) {
     }
   };
   prepare();
+  syncModeButtons();
+  if (desktop) $('.density7').hidden = false;
   const categoryResize=new ResizeObserver(entries=>{
     for(const {target} of entries)updateCategoryOverflow(target.querySelector('[data-map-category-options]'));
   });
@@ -1948,13 +1955,8 @@ export function mountMap(ui, initialState = ui.state) {
     const saved = bridge.store.read().livingJapanUIPreferences?.mapSplitHeights || {};
     for (const mode of ['portrait', 'mobile']) if (!Number.isFinite(local.splitHeights[mode]) && Number.isFinite(saved[mode]) && saved[mode] >= 104 && saved[mode] <= 700) local.splitHeights[mode] = saved[mode];
     splitter = mountMapSplitter({ page: $('[data-page-root="map"]'), map: $('#mapCanvas'), feed: $('#mapFeed'), related: $('#mapRelated'), route: $('#mapFeed>.routebar') || $('[data-page-root="map"]>.routebar'), state: local.splitHeights, layout: ui.layout,
-      onCommit: height => bridge.store.update(data => {
-        const preferences = data.livingJapanUIPreferences || {};
-        const nextHeights = { ...preferences.mapSplitHeights };
-        if (Number.isFinite(height)) nextHeights[ui.layout] = height;
-        else delete nextHeights[ui.layout];
-        data.livingJapanUIPreferences = { ...preferences, mapSplitHeights: nextHeights };
-      }).catch(error => ui.notify(error.message, 'error')),
+      onResizeGesture: (active, commitView) => map?.setSplitResizing(active, commitView),
+      onCommit: height => bridge.saveMapSplitHeight(ui.layout, height).catch(error => ui.notify(error.message, 'error')),
     });
   }
   document.addEventListener('click', handleClick); document.addEventListener('dblclick', doubleClick);
@@ -1983,6 +1985,7 @@ export function mountMap(ui, initialState = ui.state) {
     await refreshRoute();
   }
   function suspendLayout() {
+    splitter?.finishDrag?.();
     ensureSearchCleared();
     if (!layoutActive) return;
     if (mapReady) state.mapView = map.getView();

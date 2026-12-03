@@ -1,5 +1,24 @@
+import { overviewSourceDigest } from '../data/capital-map-medium/overview-source.js';
 import { mediumSourceDigest, mediumTiles, independentPositions } from '../data/capital-map-medium/index.js';
 import { packSha256 } from './region-pack-resources.js';
+
+// LJ-R27-OVERVIEW-DIRECTORY: the index only represents the exact sources used by canonical membership.
+export function overviewSourceIdentity(index) {
+  const view = index.views?.find(row => row.code === 'metro');
+  const spec = index.canonicalPlaces;
+  if (!view?.sha256 || !spec || index.runtimeSource?.kind !== 'overture') return null;
+  const regions = new Set(view.regionCodes);
+  const parts = [spec.parts, spec.aliasParts, spec.catalogIndex?.parts, spec.geographicIndex?.parts];
+  if (parts.some(group => !group?.length)) return null;
+  const identity = [];
+  for (const group of parts) {
+    const rows = group.filter(part => !part.regionCodes || part.regionCodes.some(code => regions.has(code)));
+    if (!rows.length || rows.some(part => !part.sha256)) return null;
+    identity.push(rows.map(part => [part.path, part.sha256, part.detailPath, part.bucket, part.regionCodes,
+      part.adminNodeIds, Boolean(part.adminCounts)]));
+  }
+  return JSON.stringify([view.mapPath, view.sha256, view.regionCodes, (index.adminNodes || []).map(row => row.id), identity]);
+}
 
 // These samples retain the first ordinary source row of each eight-unit world cell,
 // all reviewed introductions, and identities shared with the station stream.
@@ -10,7 +29,7 @@ export function createCapitalMediumMap(index, placeMetadata, read) {
     Object.values(table || {}).some(row => row?.summary || row?.hasSummary));
   if (!metro?.sha256 || !spatial?.parts || overrides) return null;
 
-  let matchingSource;
+  let matchingSource, matchingOverview, overviewRequest, positionRequest;
   const tiles = new Map(), districts = new Map(), members = new Map();
   function checkSource() {
     const regions = new Set(metro.regionCodes);
@@ -36,6 +55,27 @@ export function createCapitalMediumMap(index, placeMetadata, read) {
     }
     return (await tiles.get(tile))?.get(part.path);
   }
-  return { block, districts, members, independentPointStream: () => independentPositions && (matchingSource ||= checkSource()),
-    clear() { tiles.clear(); districts.clear(); members.clear(); } };
+  async function overviewTable(name) {
+    if (!matchingOverview) {
+      const source = overviewSourceIdentity(index);
+      matchingOverview = source && packSha256(new TextEncoder().encode(source)).then(hash => hash === overviewSourceDigest);
+    }
+    if (!await matchingOverview) return null;
+    const payload = await read('data/capital-map-medium/' + name + '.json.gz', true);
+    return payload.sourceDigest === overviewSourceDigest ? payload : null;
+  }
+  const overviewFacilities = () => overviewRequest ||= overviewTable('overview-facilities')
+    .then(data => data && new Map(Object.entries(data.members))).catch(() => null);
+  const overviewMemberPositions = () => positionRequest ||= overviewTable('overview-member-positions').then(data => {
+    // LJ-R27-FACILITY-POSITIONS: only materialize requested coordinates, including their original source metadata.
+    if (!data) return null;
+    return id => {
+      const point = data.positions[id];
+      if (!Array.isArray(point)) return point;
+      const [x,y,longitude,latitude,type] = point;
+      return {x,y,longitude,latitude,...data.coordinateTypes[type]};
+    };
+  }).catch(() => null);
+  return { block, districts, members, overviewFacilities, overviewMemberPositions, independentPointStream: () => independentPositions && (matchingSource ||= checkSource()),
+    clear() { tiles.clear(); districts.clear(); members.clear(); matchingOverview = overviewRequest = positionRequest = undefined; } };
 }

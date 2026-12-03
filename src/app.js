@@ -111,7 +111,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const prepareUserData = externalBoard ? catalog.prepare : await createCanonicalContextPreparer({ data: baseline.data, catalog, index: await catalog.loadIndex(), baseUrl, fetcher, packSnapshot });
   if (prepareUserData) await prepareUserData(store.read());
   const listeners = new Set();
-  let viewRevision = 0, layoutWrite;
+  let viewRevision = 0, layoutWrite, splitHeightWrite;
   const emit = () => { ++viewRevision; listeners.forEach(fn => fn()); };
   const unsubscribeInterface = interfacePreferences?.subscribe?.(emit);
   // Compiled once, after the pack mode, shared materials and the save's place contexts are all in the data.
@@ -444,6 +444,20 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const bridge = {
     baseline, session, store, catalog, board, updates, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks,
     get viewRevision() { return viewRevision; },
+    async saveMapSplitHeight(layout, height) {
+      try {
+        await store.update(data => {
+          const preferences = data.livingJapanUIPreferences || {};
+          const heights = { ...preferences.mapSplitHeights };
+          if (Number.isFinite(height)) heights[layout] = height;
+          else delete heights[layout];
+          data.livingJapanUIPreferences = { ...preferences, mapSplitHeights: heights };
+          splitHeightWrite = data.revision + 1;
+        });
+      } finally {
+        splitHeightWrite = null;
+      }
+    },
     get placeReadingIndex() { return readPlaceIndex(); },
     layoutReady(win) { if (frame?.contentWindow === win && !shell.hidden) warmOtherLayout(true); },
     sharedMaterials: terms ? { list:terms.list, receive:terms.receive, previousFragments:terms.previousFragments, async adopt(key,version) {
@@ -506,6 +520,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const unsubscribeStore=store.subscribe(data => {
     pinned=isPinned(data); syncShellTheme(data);
     if (layoutWrite && layoutWrite.revision === data.revision && layoutWrite.value === data.extensionUi?.layout) { layoutWrite = null; return; }
+    if (splitHeightWrite === data.revision) return;
     emit();
   });
   return bridge;

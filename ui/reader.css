@@ -281,6 +281,7 @@ body[data-layout] .lj-reader-info-head button:hover{background:var(--hover)!impo
 .lj-reader-empty-box p:last-child{margin-bottom:0}
 
 .lj-reader-main textarea{
+  font-family:var(--lj-font-prose,sans-serif);font-weight:400;letter-spacing:.01em;
   flex:1;min-height:0;width:100%;resize:none;box-sizing:border-box;
   padding:11px 12px;border:1px solid var(--control-line);border-radius:6px;
   background:var(--editor-bg,#fff);color:var(--ink);font-size:14.5px;line-height:1.85;
@@ -325,10 +326,11 @@ body[data-theme="night"] .lj-reader-head{
   border-bottom-color:rgba(239,163,92,.24)!important;
 }
 .lj-reader-main article{
-  font-family:var(--lj-font-prose,Georgia,serif)!important;
+  font-family:var(--lj-font-prose,sans-serif)!important;
+  font-weight:400;
   font-size:15px!important;
   line-height:1.92!important;
-  letter-spacing:.022em!important;
+  letter-spacing:.01em!important;
   color:var(--ink)!important;
 }
 

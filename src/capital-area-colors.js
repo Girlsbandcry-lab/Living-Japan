@@ -34,20 +34,26 @@ const familyInks = {
   'waterfront-coast': 'nature', 'mountains-rural': 'nature', 'streets-bridges': 'neutral',
 };
 const tones = {
-  day: { nature: '#276f50', market: '#805900', nightlife: '#933b62', urban: '#535a82', historic: '#874831', neutral: '#576971' },
+  day: { nature: '#35684c', market: '#9a4e1c', nightlife: '#9e354a', urban: '#3e5673', historic: '#7a4b3a', neutral: '#665e57' },
   night: { nature: '#8ed9b2', market: '#f8cc65', nightlife: '#f3a6cc', urban: '#b5beed', historic: '#e2a68b', neutral: '#a3b6c1' },
 };
 
 export function capitalGeographicColor(area, theme, livingArea = false) {
   const raw = area.typeId || area.materialTypeId || area.classificationId || area.typePathIds?.at(-1);
-  const id = resolveCanonicalTypeId(raw);
+  const id = resolveCanonicalTypeId(raw) || (typeof raw === 'string' && raw.startsWith('ex.living-belt.') ? raw : null);
   if (!livingArea && !id?.startsWith('ex.')) return null;
   let ink;
-  if (id === 'ex.center-work.port-industrial-zone.fishing-port-town') ink = 'historic';
-  else if (id === 'ex.living-belt.small-belt.enclave-belt') ink = 'urban';
+  // LJ-R27-AREA-TYPE: authored belts keep their own ink even when an underlying type looks natural.
+  if (livingArea || id?.startsWith('ex.living-belt.')) {
+    ink = inkById.get(area.id) || (id === 'ex.living-belt.small-belt.enclave-belt' ? 'urban' : 'neutral');
+  } else if (id === 'ex.center-work.port-industrial-zone.fishing-port-town') ink = 'historic';
   else if (id?.startsWith('ex.')) ink = familyInks[id.split('.')[1]];
-  if (!ink && livingArea && !area.typeId) ink = inkById.get(area.id);
   return tones[theme === 'night' ? 'night' : 'day'][ink || 'neutral'];
 }
 
 export const capitalAreaColor = (area,theme) => capitalGeographicColor(area,theme,true);
+
+export function capitalPrefixColor(prefix,theme) {
+  const palette=tones[theme === 'night' ? 'night' : 'day'];
+  return prefix === '街' ? palette.market : prefix === '桥' ? palette.neutral : null;
+}

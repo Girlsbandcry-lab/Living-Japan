@@ -1,5 +1,5 @@
 // LJ-NARROW-MAP-SPLITTER: free smooth resize across 0..N child rows, scale-safe window drag, dblclick reset.
-export function mountMapSplitter({ page, map, feed, related, route, state, layout, onCommit = () => {} }) {
+export function mountMapSplitter({ page, map, feed, related, route, state, layout, onCommit = () => {}, onResizeGesture = () => {} }) {
   const document = page.ownerDocument, view = document.defaultView;
   const handle = document.createElement('div'), originalGrid = page.style.gridTemplateRows;
   const level = map.querySelector('.level'), zoom = map.querySelector('.zoom');
@@ -68,7 +68,7 @@ export function mountMapSplitter({ page, map, feed, related, route, state, layou
     view?.removeEventListener('blur', cancelOnBlur);
   }
 
-  function end(event) {
+  function end(event, commitView = true) {
     if (!drag || (event?.pointerId !== undefined && drag.id !== event.pointerId)) return;
     const finished = drag;
     drag = null;
@@ -84,6 +84,7 @@ export function mountMapSplitter({ page, map, feed, related, route, state, layou
       state[layout] = finished.preferred;
     }
     refresh();
+    onResizeGesture(false, commitView);
   }
 
   function cancelOnBlur() {
@@ -104,6 +105,7 @@ export function mountMapSplitter({ page, map, feed, related, route, state, layou
       preferred: state[layout],
       scale: limits.scale,
     };
+    onResizeGesture(true);
     page.classList.add('lj-map-split-dragging');
     try { handle.setPointerCapture?.(event.pointerId); } catch {}
     view?.addEventListener('pointermove', move, true);
@@ -141,10 +143,11 @@ export function mountMapSplitter({ page, map, feed, related, route, state, layou
 
   return {
     refresh,
+    finishDrag() { end(null, false); },
     useState(next) { state = next; },
     destroy() {
       dead = true;
-      if (drag) end({ pointerId: drag.id });
+      end(null, false);
       stopWindowListeners();
       observer?.disconnect();
       view?.removeEventListener('resize', refresh);

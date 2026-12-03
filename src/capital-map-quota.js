@@ -5,7 +5,8 @@ export function capitalQuotaPitch(scale) {
   return 2 ** Math.round(Math.log2(targetPixels / scale));
 }
 
-const quotas = {2: 2, 3: 4, 4: 6};
+const overviewQuotas = {2: 1, 3: 2, 4: 3};
+const regionalQuotas = {2: 2, 3: 4, 4: 6};
 
 const countOnly = /^(?:[·・･•]\s*(?:[0-9０-９]+|[NＮ])\s*[处處]\s*)+$/iu;
 export function capitalMapBaseName(row) {
@@ -26,6 +27,7 @@ function comparePlaces(a, b) {
 // A failed icon or name collision consumes neither the child's slot nor the parent's slot.
 export function fillCapitalMapQuota(candidates, scale, maxLayer, place, occupied = []) {
   const pitch = capitalQuotaPitch(scale);
+  const quotas = scale < .85 ? overviewQuotas : regionalQuotas;
   const keyOf = (row, size) => Math.floor(row.x / size) + ',' + Math.floor(row.y / size);
   const broad = scale >= 0.45 && scale < 5.2;
   const lastLayer = broad ? Math.min(4,maxLayer) : Math.min(3,maxLayer);
@@ -70,6 +72,8 @@ export function fillCapitalMapQuota(candidates, scale, maxLayer, place, occupied
   const ranked = candidates.filter(capitalMapBaseName).sort(comparePlaces);
   const waiting = new Set();
   for (let layer = 2; layer <= lastLayer; layer++) {
+    // LJ-R27-CELL-SATURATION: an empty but physically blocked cell also has a finite trial budget.
+    const misses = new Map();
     let offers = ranked.filter(row=>row.layer===layer || layer===4 && waiting.has(row.id));
     if (layer===3 && broad) {
       // Give manuscripts, favorites and one-line shops their normal turn before a local substitute.
@@ -78,6 +82,10 @@ export function fillCapitalMapQuota(candidates, scale, maxLayer, place, occupied
     for (const row of offers) {
       if (inherited.has(row.id) || placed.has(row.id)) continue;
       const key = keyOf(row, pitch), parent = keyOf(row, 2 * pitch);
+      if (misses.get(key) >= 3) {
+        if (broad && layer<4) waiting.add(row.id);
+        continue;
+      }
       if (layer===3 && broad && (row.layer===2 || row.detailReserve) && selectedParents.has(parent)) {
         waiting.add(row.id);
         continue;
@@ -86,10 +94,15 @@ export function fillCapitalMapQuota(candidates, scale, maxLayer, place, occupied
         if (broad && layer < 4) waiting.add(row.id);
         continue;
       }
-      if (!place(row,layer)) {
-        if (broad && layer < 4) waiting.add(row.id);
+      const result=place(row,layer);
+      if (result!==true) {
+        misses.set(key,(misses.get(key) || 0)+1);
+        // An occupied icon footprint never clears as more marks arrive. Text reservations can.
+        if (broad && layer<4 && result==='reserved') waiting.add(row.id);
+        else waiting.delete(row.id);
         continue;
       }
+      misses.delete(key);
       occupy(counts,key,layer);
       occupy(parentCounts,parent,layer);
       if (layer===3) selectedParents.add(parent);

@@ -4,6 +4,7 @@ import { spatialParentIds } from './map-document-composition.js';
 import { matchesSearchFields, normalizeSearchText } from './search-text.js';
 import { createTextSearchSession } from './text-search-session.js';
 import { createMapSearchSession } from './map-search-session.js';
+import { hiddenPlaceId, normalizeHiddenPlaceIds } from './place-hidden.js';
 import { createSearchResultItem } from './search-result.js';
 import { applyPlaceEdit, placeEditPackageId } from './place-edits.js';
 import { boardNavigationRoot, isPlaceNumber } from './place-numbers.js';
@@ -47,7 +48,14 @@ export function createBoardCatalog(board, {data} = {}) {
   let rows = new Map(), signature, revision = 0, graph;
   const personal = new Set();
 
+  let searchHiddenIds = new Set(), hiddenSignature = '[]';
   function synchronize(state = {}) {
+    const hidden = normalizeHiddenPlaceIds(state.livingJapanSettings?.hiddenPlaceIds).sort();
+    const visibility = JSON.stringify(hidden);
+    if (hiddenSignature !== visibility) {
+      hiddenSignature = visibility;
+      searchHiddenIds = new Set(hidden.flatMap(id => [id, hiddenPlaceId(id, data)]));
+    }
     const next = JSON.stringify([state.placeEdits, state.customSlots, state.materialLibrary?.places, state.personalPlaces, state.placeBodyOverrides]);
     if (next === signature) return false;
     signature = next; revision++; personal.clear();
@@ -181,10 +189,10 @@ export function createBoardCatalog(board, {data} = {}) {
 
   let rankSource,rankStamp,rankSignature,rankVersion=0,rankCache={};
   function rankingContext(){
-    const stamp=revision+'/'+(rankSource?.version() || 0);
+    const stamp=revision+'/'+(rankSource?.version() || 0)+'/'+hiddenSignature;
     if(rankStamp!==stamp){
       rankStamp=stamp;
-      const data=rankSource?.read() || {},signature=JSON.stringify([revision,data]);
+      const data=rankSource?.read() || {},signature=JSON.stringify([revision,hiddenSignature,data]);
       if(signature===rankSignature)return rankCache;
       rankSignature=signature;
       rankCache={...data,version:++rankVersion};
@@ -203,8 +211,13 @@ export function createBoardCatalog(board, {data} = {}) {
     return rankCache;
   }
   const notify = e => callbacks.get(e.requestScope)?.(e);
-  const text = createTextSearchSession({scan:async()=>({scanned:0}), formatItem:createSearchResultItem, onUpdate:notify});
-  const map = createMapSearchSession({scan:async()=>({scanned:0}), formatItem:createSearchResultItem, onUpdate:notify,
+  async function scan(query, options) {
+    const matches = find(query, options).filter(row => !searchHiddenIds.has(row.id));
+    options.onBatch(matches, {phase:'remainder',scanned:rows.size});
+    return {scanned:rows.size};
+  }
+  const text = createTextSearchSession({scan, formatItem:createSearchResultItem, onUpdate:notify});
+  const map = createMapSearchSession({scan, formatItem:createSearchResultItem, onUpdate:notify,
     positionOf:e=>{const p=e.coordinates;return {kind:p?'point':'unlocated',point:p ? {x:p.mapX??p.longitude??0,y:p.mapY??p.latitude??0} : null};}});
 
   async function start(session, query, opts) {
@@ -216,7 +229,7 @@ export function createBoardCatalog(board, {data} = {}) {
     }
     if (searchEpoch.get(opts.requestScope) !== epoch) return {cancelled:true};
     callbacks.set(opts.requestScope, opts.onUpdate);
-    return session.start(query, {...opts, regionCode:board.id, supplemental:find(query, opts), supplementalSignature:String(revision),rankContext:rankingContext()});
+    return session.start(query, {...opts, regionCode:board.id, rankContext:{...rankingContext(),placePicker:Boolean(opts.placePicker)}});
   }
 
   let latestState = {};
