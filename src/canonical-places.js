@@ -1053,8 +1053,43 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     summaries.set(key, value); while (summaries.size > 24) summaries.delete(summaries.keys().next().value);
     return value;
   }
+  // A sample belongs to the actual decoded spatial block of one pack; eviction or a new pack drops it.
+  let projectedBlocks = new WeakMap();
   async function viewport(regionCode, bounds, { mode, visible, consider, signal } = {}) {
     const seen = new Set();
+    if (regionCode === 'metro' && mode === 'ultra' && spatial && overture) {
+      const options = {regionCode,bounds,signal}, yieldScan = scanYield(signal);
+      for (const stationsOnly of [true,false]) {
+        const passed = new Set();
+        for (const part of orderedSpatialParts(options,stationsOnly)) {
+          check(signal);
+          const data = await block(part.path);
+          let samples = projectedBlocks.get(data);
+          if (!samples) {
+            samples = [];
+            for (const raw of data.rows || []) {
+              if (excludePlaceRow(raw)) continue;
+              samples.push({row:raw,xy:project(raw.coordinates),station:rail(raw)});
+            }
+            projectedBlocks.set(data,samples);
+          }
+          for (const sample of samples) {
+            const row=sample.row;
+            if (passed.has(row.id) || stationsOnly && !sample.station) continue;
+            passed.add(row.id);
+            const redirect = row.writingRepresentativeId && row.writingRepresentativeId !== row.id;
+            if (redirect && !sample.writingPlace) sample.writingPlace=await resolve(row.writingRepresentativeId);
+            const point=redirect ? sample.writingPlace : row;
+            if (!point || seen.has(point.id) || !visible(point)) continue;
+            seen.add(point.id);
+            const xy=redirect ? project(point.coordinates) : sample.xy;
+            if (xy) consider(...xy,()=>redirect ? point : (sample.hydrated ||= hydrate(row,true)),point);
+          }
+          await yieldScan();
+        }
+      }
+      return;
+    }
     for (const stationsOnly of mode === 'ultra' ? [true, false] : [true]) for await (const row of spatialRows({ regionCode, bounds, signal }, stationsOnly)) {
       const redirected = row.writingRepresentativeId && row.writingRepresentativeId !== row.id;
       const representative = redirected ? await resolve(row.writingRepresentativeId) : row;
@@ -1083,5 +1118,5 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     }
     return found.sort((a, b) => a.distanceMeters - b.distanceMeters || a.id.localeCompare(b.id)).slice(0, limit);
   }
-return { resolve, resolveLight, resolveLights, peerDetails, peerRows, facilityMemberIds, peerAreaRows, resolveReference, geographicNodes, activationCandidates, livingAreas, search, scanSearch, searchResultItem, searchSpatialContext, adminMemberBounds, searchIndexFields, summary, children, position, viewport, viewportSources, nearby, clear() { cache.clear(); lightCache.clear(); spatialCache.clear(); stationCache.clear(); areaCache.clear(); activationCache.clear(); summaries.clear(); geographicLoads.clear(); parentNames.clear(); geographicContexts.clear(); districtContainers.clear(); administrativeNames.clear(); lookupCandidates?.clear?.(); searchDocuments = new WeakMap(); } };
+return { resolve, resolveLight, resolveLights, peerDetails, peerRows, facilityMemberIds, peerAreaRows, resolveReference, geographicNodes, activationCandidates, livingAreas, search, scanSearch, searchResultItem, searchSpatialContext, adminMemberBounds, searchIndexFields, summary, children, position, viewport, viewportSources, nearby, clear() { projectedBlocks = new WeakMap(); cache.clear(); lightCache.clear(); spatialCache.clear(); stationCache.clear(); areaCache.clear(); activationCache.clear(); summaries.clear(); geographicLoads.clear(); parentNames.clear(); geographicContexts.clear(); districtContainers.clear(); administrativeNames.clear(); lookupCandidates?.clear?.(); searchDocuments = new WeakMap(); } };
 }

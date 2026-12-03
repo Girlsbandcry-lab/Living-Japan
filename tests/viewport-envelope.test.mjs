@@ -2,12 +2,34 @@ import { deferred } from './helpers/deferred.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCatalog, createRegionService } from '../src/catalog.js';
+import { createCanonicalPlaces } from '../src/canonical-places.js';
 
 const baseUrl = 'https://example.test/';
 const index = { regions: [{ code: '13', mapPath: 'map.json' }] };
 const opts = { mode: 'ultra', scale: 40, limit: 50 };
 const point = (x, y, name) => [x, y, 0, name, [], '', '', 'shop', name, '', 'fixture'];
 const area = (id, b) => ({ id, name: id, mapPriority: 'smallArea', x: b[0], y: b[1], livingAreaBounds: b });
+test('metro overlapping pans and nested views reuse projected shard rows, reapply filters and release samples on clear', async () => {
+  const rows = [3,8,12].map(x=>({id:'p'+x,name:'Point '+x,kind:'poi',coordinates:{x,y:2}}));
+  const index = {runtimeSource:{kind:'overture'},views:[{code:'metro',regionCodes:['13']}],
+    canonicalPlaces:{parts:[],spatialIndex:{parts:[{path:'s',regionCodes:['13'],bounds:[0,0,20,20]}],stationParts:[]}}};
+  let projections = 0, reads = 0;
+  const places = createCanonicalPlaces({index,read:async()=>{reads++;return {rows}},
+    project:point=>{projections++;return [point.x,point.y]}});
+  const take=async (left,right,allow=()=>true) => {
+    const result=[];
+    await places.viewport('metro',[left,0,right,10],{mode:'ultra',visible:allow,
+      consider(x,y,hydrate) { if(x>=left && x<=right) result.push(hydrate().id); }});
+    return result;
+  };
+  assert.deepEqual(await take(2,10),['p3','p8']);
+  assert.deepEqual(await take(6,14),['p8','p12']);
+  assert.deepEqual(await take(6,10,row=>row.id!=='p8'),[]);
+  assert.equal(reads,1); assert.equal(projections,3);
+  places.clear();
+  assert.deepEqual(await take(6,10),['p8']);
+  assert.equal(reads,2); assert.equal(projections,6);
+});
 function service(data, beforeRead) {
   return createRegionService({ index, baseUrl, fetcher: async () => {
     await beforeRead?.();

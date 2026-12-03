@@ -9,9 +9,13 @@ const shows=(place,mode,scale)=>capitalModeAllows(place,mode,scale,false,false);
 test('首都圈商场按百货规模和店馆细类进入舞台或选材，普通办公杂居楼留给排摸',()=>{
   const mall='in.retail.mall-department';
   for (const row of [facility('松屋银座 主馆','设施','',92),facility('银座三越','百货',mall,171),
-    facility('西银座百货店','百货',mall,33),facility('有乐町中心大厦','商场与百货',mall,63)]) {
+    facility('有乐町中心大厦','商场与百货',mall,63)]) {
     assert.ok(shows(row,'map',5.2),row.name);
   }
+  const localDepartment=facility('西银座百货店','百货',mall,33);
+  assert.equal(shows(localDepartment,'map',5.2),false);
+  assert.equal(shows(localDepartment,'map',9.5),false);
+  assert.equal(shows(localDepartment,'detail',9.5),true);
   for (const row of [facility('银座 Place','商场与百货',mall,15),facility('EXITMELSA','商场与百货',mall,39),
     facility('教文馆','书店与旧书店','in.specialty.books',4),facility('银座 茑屋书店','书店与旧书店','in.specialty.books',2),
     facility('三笠会馆本店','餐饮集合设施','in.food.food-hall',10)]) {
@@ -31,16 +35,20 @@ test('同格日常补位时优先沿街餐饮咖啡、书店和零售，选材�
     assert.ok(score>=25&&score<=35,type);
   }
   const restaurant={kind:'poi',name:'本町洋食 本店',materialTypeId:'in.food.restaurant',type:'日式洋食专门店'};
-  assert.ok(capitalStreetSelection(restaurant));
-  assert.equal(shows(restaurant,'detail',18),false);
-  assert.ok(shows(restaurant,'detail',35));
-  assert.equal(capitalStreetSelection({...restaurant,name:'本町普通餐厅'}),false);
-  assert.equal(capitalStreetSelection({...restaurant,type:'牛丼连锁店'}),false);
+  assert.equal(capitalStreetSelection(restaurant),false);
+  for (const name of ['本町洋食 本店','本町普通餐厅']) {
+    const place={...restaurant,name};
+    assert.equal(shows(place,'detail',35),false);
+    assert.ok(shows(place,'ultra',35));
+    assert.ok(shows({...place,hasSummary:true},'detail',35));
+  }
+  assert.ok(capitalStreetSelection({...restaurant,materialTypeId:'in.specialty.books'}));
 });
 
 test('楼内名次先排有稿、收藏、简介，右栏用同一名次先排整楼再分页',async()=>{
   const mall=facility('GINZA SIX','综合购物中心','in.retail.mall-department',150);
   assert.equal(capitalBuildingKind(mall),'venue');
+  assert.equal(capitalBuildingKind(facility('饭能银座商店街','日常商业与购物街区','ex.commercial',15)),'open');
   assert.equal(capitalBuildingKind(facility('コンワビル','商业综合体','in.retail.mall-department',8)),'ordinary');
   const rows=[{id:'mall',...mall,parentId:'navigation:root'},...['a-ordinary','b-summary','c-star','d-prose'].map(id=>({id,name:id,parentId:'mall',kind:'poi'}))];
   const rankContext={version:1,bodies:['d-prose'],favorites:['c-star']};

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createNationalMap, paintEntityCircleIcon } from '../src/national-map.js';
 import { capitalAreaColor } from '../src/capital-area-colors.js';
 import { mapPointIconId } from '../src/map-point-icons.js';
+import { capitalQuotaPitch } from '../src/capital-map-quota.js';
 
 function area(id, name, x) {
   return {
@@ -64,7 +65,7 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}) {
   };
 }
 
-test('真实绘图入口在舞台、选材两档画出可点的片区分类色，干净地名只作底纹，工程名仅留目录', async t => {
+test('舞台、选材以分类印色居中写片区名，干净地名只作底纹，工程名仅留目录', async t => {
   const stage = area('002B2', '盆栽村周边', 78), directory = area('hidden', '品川临海与八潮', 100);
   const watermark = area('watermark', '惠比寿', 122);
   const { renderer, paint, drawn, selected, click } = scene(t, [stage, directory, watermark]);
@@ -77,29 +78,34 @@ test('真实绘图入口在舞台、选材两档画出可点的片区分类色�
     assert.ok(areaWords.includes(stage.name), areaWords);
     assert.ok(words.includes(watermark.name), words);
     assert.ok(!words.includes(directory.name), words);
-    const markers = drawn.filter(row => row.radius && row.color === ink);
-    assert.deepEqual(markers.map(({ x, y, radius }) => [x, y, radius]), [[191, 120, 5]]);
+    const firstGlyph=drawn.find(row=>row.color===ink && row.text===stage.name[0]);
+    assert.equal(firstGlyph.x+stage.name.length*5,191);
+    assert.ok(!drawn.some(row=>row.radius && row.color===ink));
     assert.ok(!drawn.some(row => row.radius && row.y === 120 && [400, 609].includes(row.x)));
   }
   click(400, 120);
   click(609, 120);
   assert.deepEqual(selected, []);
-  click(191, 120);
+  click(178, 120);
   assert.deepEqual(selected, [stage.id]);
 });
 
-test('广域目的地在鸟瞰可点，番町等普通有稿街区到中景才加入', async t => {
-  const stage = area('0484Y', '银座四丁目交叉口周边', 100), local = area('046ML', '番町', 165);
+test('广域目的地和普通有稿街区都可在鸟瞰和中景显示，碰撞时仍按实在可用的文字位置', async t => {
+  const stage = {...area('0484Y', '银座四丁目交叉口周边', 100), childCount:70}, local = area('046ML', '番町', 165);
   const { renderer, paint, drawn, selected, click } = scene(t, [stage,local]);
   renderer.setPlaceMarks({ bodyIds: [stage.id,local.id], proseIds: [stage.id,local.id] });
   await paint('map', 0.56);
-  const markers = drawn.filter(row => row.radius && row.color === '#805900');
-  assert.ok(!drawn.some(row=>row.radius && row.color==='#535a82'));
-  assert.deepEqual(markers.map(({ x, y }) => [x, y]), [[400, 120]]);
+  const glyph=()=>drawn.filter(row=>row.text).map(row=>row.text).join('');
+  assert.ok(glyph().includes(stage.name)); assert.ok(!glyph().includes(local.name));
+  assert.ok(!drawn.some(row=>row.radius));
   click(400, 120);
   assert.deepEqual(selected, [stage.id]);
   await paint('map', 2.9);
-  assert.ok(drawn.some(row=>row.radius && Math.abs(row.x-(400+65*2.9))<0.01 && row.y===120));
+  assert.ok(glyph().includes(local.name));
+  assert.ok(!drawn.some(row=>row.radius && Math.abs(row.x-(400+65*2.9))<0.01));
+  const other=scene(t,[local]);other.renderer.setPlaceMarks({bodyIds:[local.id],proseIds:[local.id]});
+  await other.paint('map',.56,[165,100]);assert.ok(other.drawn.map(row=>row.text||'').join('').includes(local.name));
+  other.click(400,120);assert.deepEqual(other.selected,[local.id]);
 });
 
 test('明确EX叶、个人改类和混合片区在日夜使用对应色组', async t => {
@@ -119,6 +125,78 @@ test('明确EX叶、个人改类和混合片区在日夜使用对应色组', asy
     assert.equal(capitalAreaColor({ id: '0484Y' }, theme), amber);
     assert.equal(capitalAreaColor({ ...waterfront, typeId: 'ex.center-work.port-industrial-zone.fishing-port-town' }, theme), bronze);
     assert.equal(capitalAreaColor({ ...waterfront, typeId: 'ex.nightlife-alley.yokocho-guard.micro-yokocho' }, theme), purple);
+  }
+});
+
+test('在共同视野内平移三次，固定地图网格中的两处公园始终各有完整圆标与名字',async t=>{
+  const parks=[['park-a','甲园',85],['park-b','乙园',106]].map(([id,name,x])=>({
+    id,name,kind:'facility',type:'公园',mapPriority:'facility',regionCode:'13',coordinates:{x,y:100}
+  }));
+  const h=scene(t,parks);h.renderer.setPlaceMarks({bodyIds:parks.map(p=>p.id),proseIds:parks.map(p=>p.id)});
+  await h.paint('map',2.5);
+  const check=()=>{
+    const words=h.drawn.map(row=>row.text||'').join('');
+    for(const park of parks) {
+      assert.ok(words.includes(park.name),words);
+      const center=h.renderer.getView().center,x=400+(park.coordinates.x-center[0])*2.5,y=120+(100-center[1])*2.5;
+      assert.ok(h.drawn.some(row=>row.radius===9 && Math.abs(row.x-x)<.01 && Math.abs(row.y-y)<.01),park.name);
+    }
+  };
+  check();
+  for(const [dx,dy] of [[35,0],[-37,36],[0,-45]]) {
+    h.gesture('pointerdown',220,120);h.gesture('pointermove',220+dx,120+dy);h.gesture('pointerup',220+dx,120+dy);
+    const view=h.renderer.getView();await h.paint('map',2.5,view.center);check();
+  }
+});
+
+test('轻拖后仍向目录读取完整的父格，同一格不能因为第二次少读西半边而改选',async t=>{
+  const boxes=[],h=scene(t,[],{viewport:async(_code,box)=>{boxes.push(box.slice());return {anchors:[],entities:[]};}});
+  for(const x of [487,517]) await h.paint('ultra',1.2,[x,450]);
+  const pitch=2*capitalQuotaPitch(1.2);
+  assert.ok(boxes.length>=2);
+  for(const box of boxes.slice(-2)) for(const edge of box) assert.equal(Math.abs(edge%pitch),0);
+});
+
+test('稀疏区两个相邻景点分别显名，三家近到不能并排画圆的名店保留一家的完整标志',async t=>{
+  const make=(id,name,x,y,kind,type,extra={})=>({id,name,kind,type,regionCode:'13',coordinates:{x,y},...extra});
+  const park=make('00XXL','姆明谷公园',91,79,'facility','公园',{mapPriority:'facility'});
+  const museum=make('00XX9','metsa village',110,75,'facility','公园',{mapPriority:'facility'});
+  const shops=[['00XAW','夢彩菓すずき',100,100],['00XBT','新岛田屋',103,98],['0F0DM','长寿庵',100.7,98.8]]
+    .map(([id,name,x,y])=>make(id,name,x,y,'poi','餐饮店',{materialTypeId:'in.dining.teishoku-fast.diner',hasSummary:true}));
+  const rows=[park,museum,...shops],h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[park,museum],
+    sourceLayers:{'00XXL':2,'00XX9':2,'00XAW':3,'00XBT':3,'0F0DM':3}})});
+  h.renderer.setPlaceMarks({bodyIds:[park.id,museum.id],favoriteIds:rows.map(p=>p.id)});
+  for (const zoom of [2.5,4]) {
+    await h.paint('detail',zoom);
+    const words=h.drawn.map(row=>row.text||'').join('');
+    for (const place of [park,museum,shops[0]]) assert.ok(words.includes(place.name),zoom+' '+words);
+    assert.ok(h.drawn.some(row=>row.radius===7 && row.x===400 && row.y===120));
+  }
+});
+
+test('舞台与选材同看收藏店真坐标，普通公园可在隔壁格补入，多档切换保留同一舞台',async t=>{
+  const make=(id,name,x,classificationId,kind)=>({id,name,kind,classificationId,regionCode:'13',coordinates:{x,y:100}});
+  const park=make('park','临街游园',99,'ex.parks-gardens.urban-forest-park.metro-forest-park','facility');
+  const second=make('second','沿溪公园',166,'ex.parks-gardens.urban-forest-park.metro-forest-park','facility');
+  const shop=make('shop','收藏小店',100,'in.dining.teishoku-fast.diner','poi');
+  const h=scene(t,[],{viewport:async()=>({entities:[park,second,shop],anchors:[park,second]})});
+  h.renderer.setPlaceMarks({favoriteIds:[shop.id]});
+  for(const mode of ['detail','map','ultra','map']){
+    await h.paint(mode,2.5);
+    const words=h.drawn.map(row=>row.text||'').join('');
+    assert.ok(words.includes(second.name),words);assert.ok(!words.includes(park.name),words);
+    assert.equal(words.includes(shop.name),mode!=='map',words);
+  }
+});
+
+test('同一格的有稿片区占标题位，普通地名水印不把其余空间全部写满',async t=>{
+  const a=area('a','中町',75),b=area('b','西町',106),c=area('c','城西',250);
+  const rows=[a,b,c].map(row=>({...row,livingAreaBounds:[row.displayAnchorCoordinates.x-90,60,row.displayAnchorCoordinates.x+90,140]}));
+  const h=scene(t,rows);h.renderer.setPlaceMarks({bodyIds:[a.id],proseIds:[a.id]});
+  for(const mode of ['map','detail','ultra']){
+    await h.paint(mode,1.6,[160,100]);
+    const text=h.drawn.map(row=>row.text||'').join('');
+    assert.ok(text.includes(a.name),text);assert.ok(!text.includes(b.name),text);
   }
 });
 
@@ -253,7 +331,7 @@ test('具名馆内的店在155倍以前归楼，普通写字楼的独立简介�
 });
 
 test('有楼内稿的银座 Place 即使档案标为杂居楼，在155倍和620倍仍可用母楼打开扇叶', async t=>{
-  const parent={id:'04DJV',name:'银座 Place',kind:'facility',mapPriority:'facility',type:'杂居楼',capitalContentContainer:true,regionCode:'13',coordinates:{x:100,y:100}};
+  const parent={id:'04DJV',name:'银座 Place',kind:'facility',mapPriority:'facility',type:'杂居楼',capitalContentContainer:true,capitalNotableMemberCount:1,regionCode:'13',coordinates:{x:100,y:100}};
   const tenant={id:'04DJW',name:'NISSAN CROSSING',kind:'poi',type:'展厅',regionCode:'13',coordinates:{x:102,y:100}};
   const h=scene(t,[],{viewport:async()=>({entities:[parent],anchors:[parent],buildingKinds:{'04DJV':'venue'},sourceLayers:{'04DJV':2}}),
     requestFacilityGroup:async()=>({parent,members:[tenant,{...tenant,id:'tenant2',name:'楼内第二店'}]})});
@@ -269,7 +347,7 @@ test('有楼内稿的银座 Place 即使档案标为杂居楼，在155倍和620�
   }
 });
 
-test('同一无星无稿的店在选材显示后，排摸读取省略简介的楼内名册也保留其店名和图标', async t=>{
+test('普通办公楼在45倍由视口摘要保留店名和图标，155倍排摸再读取楼内名册', async t=>{
   const coords={x:100,y:100}, shop={id:'04GAI',name:'新富鮨',kind:'poi',type:'板前寿司店',regionCode:'13',coordinates:coords,hasSummary:true};
   const office={...shop,id:'04GAB',name:'コンワビル',kind:'facility',type:'办公楼',mapPriority:'facility',coordinates:{x:102,y:100},hasSummary:false};
   const {hasSummary,...lightShop}=shop;
@@ -284,16 +362,18 @@ test('同一无星无稿的店在选材显示后，排摸读取省略简介的�
     assert.ok(h.drawn.map(r=>r.text || '').join('').includes(shop.name),'店名 '+mode);
     assert.ok(h.drawn.some(r=>r.x===400 && r.y===120 && r.radius>=8),'独立图标 '+mode);
   }
+  assert.equal(groupReads,0);
+  await h.paint('ultra',155);
   assert.ok(groupReads>0);
 });
 
 test('同一视野任意换档，已出地名保留相同坐标，四档额外资料不能重排三档', async t => {
   const poi = (id, name, x, extra={}) => ({id,name,type:'餐厅',kind:'poi',regionCode:'13',coordinates:{x,y:100},...extra});
   const station = poi('transit','东京站',62,{type:'车站',kind:'station',mapRole:'station',railLineCount:12});
-  const museum = poi('stage','近代美术馆',81,{kind:'facility',type:'美术馆',mapPriority:'landmark',anchorRole:'landmark'});
+  const museum = poi('stage','近代美术馆',81,{kind:'facility',type:'美术馆',materialTypeId:'in.culture-leisure.museum-gallery.art-museum',mapPriority:'landmark',anchorRole:'landmark'});
   const restaurant = poi('featured','有特色的小店',101,{shortIntro:'街角的老店'});
   const shop = poi('everyday','街角面包店',123);
-  const extra = poi('new-museum','街头展厅',101.1,{type:'美术馆'});
+  const extra = poi('new-museum','街头展厅',101.1,{type:'美术馆',classificationId:'in.culture-leisure.museum-gallery.art-museum'});
   const rows = {schem:[station],map:[station,museum],detail:[station,museum,restaurant],ultra:[extra,shop,restaurant,station,museum]};
   const sourceLayers = {transit:1,stage:2,featured:3,everyday:4,'new-museum':4};
   const fixture = scene(t,[],{viewport:async(_code,_bounds,{mode})=>({entities:rows[mode],anchors:rows[mode].filter(row=>row===museum),sourceLayers})});
@@ -317,16 +397,17 @@ test('同一视野任意换档，已出地名保留相同坐标，四档额外�
   }
 });
 
-test('地标与换乘站同坐标时，另找空位保留两者的完整名称', async t => {
+test('地标与换乘站同坐标时保留完整站名，空间不足的地标只画2.75像素微点', async t => {
   const point = {regionCode:'13',coordinates:{x:100,y:100}};
   const station = {...point,id:'station',name:'换乘总站',kind:'station',type:'车站',mapRole:'station',railLineCount:11};
-  const tower = {...point,id:'051X1',name:'东京铁塔',kind:'facility',type:'观景塔',mapPriority:'landmark',anchorRole:'landmark'};
+  const tower = {...point,id:'051X1',name:'东京铁塔',kind:'facility',type:'观景塔',materialTypeId:'ex.streets-bridges.deck-tunnel-landmark.outdoor-tower-monument',mapPriority:'landmark',anchorRole:'landmark'};
   const fixture = scene(t,[station,tower]);
   for (const mode of ['map','detail','ultra','map']) {
     await fixture.paint(mode,6.5);
     const text = fixture.drawn.map(row=>row.text||'').join('');
     assert.ok(text.includes(station.name),mode);
-    assert.ok(text.includes(tower.name),mode);
+    assert.ok(!text.includes(tower.name),mode);
+    assert.ok(fixture.drawn.some(row=>row.x===400 && row.y===120 && row.radius===2.75),mode);
   }
 });
 
@@ -351,7 +432,7 @@ test('实物地点使用自身EX叶的日夜图标色，室内文化体育仍走
 test('低倍国家地标可覆盖次站轻环，贴近控件时只换文字方向', async t => {
   const point = {regionCode:'13',coordinates:{x:100,y:100}};
   const station = {...point,id:'secondary',name:'神田站',kind:'station',type:'车站',mapRole:'station',railLineCount:5};
-  const tower = {...point,id:'051X1',name:'东京铁塔',kind:'facility',type:'观景塔',mapPriority:'landmark',anchorRole:'landmark'};
+  const tower = {...point,id:'051X1',name:'东京铁塔',kind:'facility',type:'观景塔',materialTypeId:'ex.streets-bridges.deck-tunnel-landmark.outdoor-tower-monument',mapPriority:'landmark',anchorRole:'landmark'};
   const button = {left:410,right:485,top:102,bottom:138};
   const fixture = scene(t,[station,tower],{},{getPickObstacles:()=>[button]});
   for (const mode of ['map','detail','ultra']) {
@@ -363,7 +444,7 @@ test('低倍国家地标可覆盖次站轻环，贴近控件时只换文字方�
 });
 
 test('千代田区的行政名称给皇居正圆让位，两者都能辨认', async t => {
-  const palace = {id:'047Y7',name:'皇居',kind:'facility',regionCode:'13',mapPriority:'landmark',coordinates:{x:100,y:100}};
+  const palace = {id:'047Y7',name:'皇居',kind:'facility',regionCode:'13',materialTypeId:'ex.historic-sando.castle-heritage.palace-villa-heritage',mapPriority:'landmark',coordinates:{x:100,y:100}};
   const district = {id:'capital-admin-13101',n:'千代田区',x:100,y:100,span:200};
   const fixture = scene(t,[palace],{
     loadRegion:async()=>({map:{bounds:[0,0,900,600],capitalRailVersion:1,land:[],labels:[district],railways:[]}}),
@@ -387,4 +468,13 @@ test('同一街口的两家一句话名店从18倍放大到35、45、72倍均保
     const names = drawn.map(item => item.text || '').join('');
     for (const {name} of places) assert.ok(names.includes(name),scale+'倍应保留'+name);
   }
+});
+
+test('地名只靠近画布或控件边缘时保留完整圆和字',async t=>{
+  const park={id:'edge-park',name:'公园',kind:'facility',type:'公园',regionCode:'13',mapPriority:'facility',coordinates:{x:100,y:124.7}};
+  const h=scene(t,[park],{},{getPickObstacles:()=>[{left:432.5,right:490,top:218,bottom:239}]});
+  h.renderer.setPlaceMarks({bodyIds:[park.id]});
+  await h.paint('map',4.5);
+  assert.ok(h.drawn.map(row=>row.text||'').join('').includes(park.name));
+  assert.ok(h.drawn.some(row=>row.x===400 && Math.abs(row.y-231.15)<.01 && row.radius===9));
 });

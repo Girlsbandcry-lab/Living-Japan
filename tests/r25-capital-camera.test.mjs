@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createNationalMap} from '../src/national-map.js';
-import {CAPITAL_FULL_BOUNDS} from '../src/map-levels.js';
+import {CAPITAL_FULL_BOUNDS, capitalFitScale} from '../src/map-levels.js';
 
-function camera(t,cameraStations=[],roadRows=[]) {
+function camera(t,cameraStations=[],roadRows=[],getLivingAreaFrame) {
   let size={width:800,height:500}, serial=0;
   const frames=new Map(), handlers=new Map();
   const saved=[globalThis.requestAnimationFrame,globalThis.cancelAnimationFrame,globalThis.matchMedia];
@@ -16,7 +16,7 @@ function camera(t,cameraStations=[],roadRows=[]) {
   const host={style:{},ownerDocument:{createElement:()=>canvas},getBoundingClientRect:canvas.getBoundingClientRect,appendChild(){}};
   const land=[{n:'本土',code:'13101',b:[-1200,-700,1700,1600],d:'M-1200,-700L1700,-500L1250,1600L-700,1420Z'},
     {n:'离岛',code:'13361',b:[1980,3980,2020,4020],d:'M1980,3980L2020,3980L2020,4020L1980,4020Z'}];
-  const renderer=createNationalMap(host,{catalog:{
+  const renderer=createNationalMap(host,{getLivingAreaFrame,catalog:{
     projection:()=>({}),landOverview:async()=>[],loadRegion:async()=>({map:{capitalRailVersion:1,land,cameraStations,railways:[],labels:[]}}),
     viewport:async()=>({entities:[],anchors:[],roads:roadRows}),
   }});
@@ -39,21 +39,18 @@ test('单帧高速滚轮限幅且保持合法鼠标锚点，边角连续缩放�
   for(let i=0;i<32;i++){h.fire('wheel',798,498,{deltaY:-4000});h.render();}
   assert.equal(h.renderer.getView().scale,620);
   for(let i=0;i<66;i++){h.fire('wheel',2,2,{deltaY:4000});h.render();}
-  assert.equal(h.renderer.getView().scale,.055);
+  assert.equal(h.renderer.getView().scale,capitalFitScale(800,500));
   assert.deepEqual(h.renderer.getView().center,[890,735]);
 });
 
 test('越界拖动、异常旧视野、大幅改尺寸与离岛定位共用相机边界',async t=>{
   const h=camera(t);await h.restore([500,500],620);
   h.fire('pointerdown',400,250);h.fire('pointermove',-1e7,-1e7);h.fire('pointerup',-1e7,-1e7);
-  const nearLand=h.renderer.getView().center;
-  assert.ok(nearLand[0]<=1700 && nearLand[1]<=1600);
-  assert.ok(nearLand[0]>=1250 && nearLand[1]>=-500);
+  const [w,n,e,s]=CAPITAL_FULL_BOUNDS;
+  assert.deepEqual(h.renderer.getView().center,[e,s]);
   await h.restore([1e8,1e8],1000);
   assert.equal(h.renderer.getView().scale,620);
-  assert.deepEqual(h.renderer.getView().center,nearLand);
-  const [w,n,e,s]=CAPITAL_FULL_BOUNDS;
-  assert.ok(nearLand[0]>=w && nearLand[0]<=e && nearLand[1]>=n && nearLand[1]<=s);
+  assert.deepEqual(h.renderer.getView().center,[e,s]);
   await h.restore([2000,4000],155);
   assert.deepEqual(h.renderer.getView().center,[2000,4000]);
   await h.restore([500,500],620);
@@ -63,8 +60,10 @@ test('越界拖动、异常旧视野、大幅改尺寸与离岛定位共用相�
   h.resize(300,260);
   await h.restore([1e8,-1e8],.001);
   const small=h.renderer.getView();
-  assert.ok(small.scale>.04 && small.scale<.05);
-  assert.deepEqual(small.center,[890,735]);
+  assert.equal(small.scale,capitalFitScale(300,260));
+  assert.deepEqual(small.center,[e,n]);
+  h.fire('pointerdown',150,130);h.fire('pointermove',175,110);h.fire('pointerup',175,110);
+  assert.deepEqual(h.renderer.getView().center,[e-25/small.scale,n+20/small.scale]);
 });
 
 test('捏合与双击下潜都受边界约束，返回恢复合法旧视野并取消排队滚轮',async t=>{
@@ -85,22 +84,56 @@ test('捏合与双击下潜都受边界约束，返回恢复合法旧视野并�
   assert.deepEqual(h.renderer.getView(),before);
 });
 
-test('坏视野和离陆拖动回到当前档优先可读的实际车站，海岸、山谷、离岛定位保持原处',async t=>{
+test('越界中心停在边界，继续拖动可离开边界，附近车站不会吸走镜头',async t=>{
   const rural={name:'近岸支线站',x:1210,y:1540,railLineCount:1};
   const major={name:'可读交通站',x:890,y:1120,railLineCount:8};
   const h=camera(t,[rural,major]);
+  const [, ,east,south]=CAPITAL_FULL_BOUNDS;
   await h.restore([1e7,1e7],45);
-  assert.deepEqual(h.renderer.getView().center,[rural.x,rural.y]);
+  assert.deepEqual(h.renderer.getView().center,[east,south]);
   await h.restore([1e7,1e7],1);
-  assert.deepEqual(h.renderer.getView().center,[major.x,major.y]);
+  assert.deepEqual(h.renderer.getView().center,[east,south]);
   await h.restore([1000,1100],45);
   assert.deepEqual(h.renderer.getView().center,[1000,1100]);
   h.fire('pointerdown',400,250);h.fire('pointermove',-1e7,-1e7);h.fire('pointerup',-1e7,-1e7);
-  assert.deepEqual(h.renderer.getView().center,[rural.x,rural.y]);
+  assert.deepEqual(h.renderer.getView().center,[east,south]);
+  h.fire('pointerdown',400,250);h.fire('pointermove',445,295);h.fire('pointerup',445,295);
+  assert.deepEqual(h.renderer.getView().center,[east-1,south-1]);
   await h.restore([1250,1600],45);
   assert.deepEqual(h.renderer.getView().center,[1250,1600]);
   await h.restore([2000,4000],45);
   assert.deepEqual(h.renderer.getView().center,[2000,4000]);
+});
+
+test('全境下限与中近景都按鼠标位移连续平移，最低档重复后退保留人工视野',async t=>{
+  const h=camera(t), minimum=capitalFitScale(800,500);
+  for (const scale of [minimum,0.45,4.5,45]) {
+    await h.restore([890,735],scale);
+    h.fire('pointerdown',250,180); h.fire('pointermove',285,230); h.fire('pointerup',285,230);
+    const target=[890-35/scale,735-50/scale];
+    assert.deepEqual(h.renderer.getView().center,target);
+    if (scale===minimum) {
+      h.fire('wheel',200,200,{deltaY:1200});h.render();
+      assert.equal(h.renderer.getView().scale,minimum);
+      assert.deepEqual(h.renderer.getView().center,target);
+    }
+  }
+});
+
+test('工具栏偏在右侧时，四个边缘站都能拖到实际画布中央',async t=>{
+  const frame={x:300,y:220,width:560,height:420};
+  const h=camera(t,[],[],()=>frame), scale=capitalFitScale(frame.width,frame.height);
+  for (const target of [[-430,-1143],[3562,259],[881,2766],[-1224,1955]]) {
+    const dx=32,dy=20;
+    await h.restore([target[0]+dx/scale,target[1]+dy/scale],scale);
+    // Start inside the boundary even for a station near its eastern edge.
+    const start=h.renderer.getView().center;
+    h.fire('pointerdown',300,200);
+    h.fire('pointermove',300+(start[0]-target[0])*scale,200+(start[1]-target[1])*scale);
+    h.fire('pointerup',300+(start[0]-target[0])*scale,200+(start[1]-target[1])*scale);
+    const end=h.renderer.getView().center;
+    assert.ok(Math.hypot(end[0]-target[0],end[1]-target[1])<1e-6);
+  }
 });
 
 async function zoomStreet(h,x=400,y=250) {

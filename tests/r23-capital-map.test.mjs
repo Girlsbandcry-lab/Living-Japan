@@ -31,7 +31,7 @@ test('轻量生活带仅有真实角色时也能准入，工程壳、通称与�
   assert.equal(capitalAnchorVisible(small,'detail',5.2),true);
   assert.equal(capitalModeAllows(large,'map',0.56,false,false),false);
   assert.equal(capitalModeAllows(large,'map',0.95,false,false),true);
-  assert.equal(capitalModeAllows(small,'map',0.95,true,false),false);
+  assert.equal(capitalModeAllows(small,'map',0.95,true,false),true);
   assert.equal(capitalModeAllows(small,'map',2.9,true,false),true);
   assert.equal(capitalModeAllows({...small,id:'0EF4D',name:'箱根汤本'},'map',0.95,true,false),true);
   assert.equal(capitalAreaPresentation(small,false),'directory');
@@ -71,18 +71,24 @@ test('四档准入与容器资格按真实租户计算，双路径、收藏兼�
   assert.equal(counts.get('mall'),3);
   assert.equal(counts.get('station'),3);
   assert.equal(counts.has('office'),false);
-  const office={kind:'facility',mapPriority:'facility',type:'普通写字楼',coordinates:{longitude:139.75,latitude:35.68},childCount:112};
+  const office={kind:'facility',mapPriority:'facility',type:'普通写字楼',materialTypeId:'in.living-work.offices',coordinates:{longitude:139.75,latitude:35.68},childCount:112};
   const can=(row,mode,scale)=>capitalModeAllows(row,mode,scale,false,false);
   assert.equal(can({...office,capitalFavoriteContainer:true,capitalNotableMemberCount:1},'detail',2.9),false);
   assert.equal(can({...office,capitalNotableMemberCount:3},'detail',2.9),false);
-  assert.equal(can({...office,type:'购物中心',capitalNotableMemberCount:3},'detail',5.2),true);
+  assert.equal(can({...office,type:'购物中心',materialTypeId:'in.retail.mall-department',capitalNotableMemberCount:3},'detail',5.2),true);
   assert.equal(can(office,'detail',620),false);
   assert.equal(can(office,'ultra',620),true);
-  assert.equal(can({...office,type:'大学'},'map',2.9),true);
+  assert.equal(can({...office,type:'大学',materialTypeId:'in.education.university'},'map',2.9),true);
   assert.equal(can(office,'map',620),false);
   assert.equal(can({...office,summary:'一句介绍'},'detail',35),false);
-  assert.equal(can({...office,type:'小吃店',kind:'poi',summary:'一句介绍'},'detail',35),true);
-  for (const id of ['047Y7','051X1','069RF','06ZHF','0C7E2']) assert.equal(isCapitalCompassLandmark({id}),true);
+  assert.equal(can({...office,type:'小吃店',materialTypeId:'in.food.restaurant',kind:'poi',summary:'一句介绍'},'detail',35),true);
+  for (const [id,typeId] of [['047Y7','ex.historic-sando.castle-heritage.palace-villa-heritage'],['051X1','ex.architecture.tower'],
+    ['069RF','ex.architecture.tower'],['06ZHF','in.transport.airport'],['0C7E2','ex.architecture.tower']]) {
+    const row={id,kind:'facility',mapPriority:'landmark',typeId};
+    assert.ok(isCapitalCompassLandmark(row));
+    assert.ok(isCapitalCompassLandmark({...row,id:'a-different-record',name:'更名地点'}));
+    assert.equal(isCapitalCompassLandmark({...row,typeId:'in.living-work.offices'}),false);
+  }
   assert.equal(can(office,'schem',620),false);
   assert.deepEqual([capitalShopTier({},true),capitalShopTier({summary:'简介'},false,true),capitalShopTier({summary:'简介'}),capitalShopTier({})],[4,3,2,1]);
 });
@@ -97,20 +103,20 @@ test('真实地名、作者独立街区与工程分类在地图分流，但原�
 });
 test('杂居楼在排摸近景才显示，重要公共地标与精选商铺分档',()=> {
   for(const name of ['第二大盛丸平河町ビル','SR広尾ビル','GEMS 银座','白金NEEDS婚礼会场']) {
-    const row={name,type:name.includes('婚礼')?'婚礼会场':'商业杂居大楼',kind:'facility',anchorRole:'landmark',coordinates:{longitude:139.76,latitude:35.67}};
+    const row={name,type:name.includes('婚礼')?'婚礼会场':'商业杂居大楼',kind:'facility',materialTypeId:'in.living-work.offices',anchorRole:'landmark',coordinates:{longitude:139.76,latitude:35.67}};
     for(const mode of ['map','detail'])for(const scale of [.09,2.9,35,620])assert.equal(capitalModeAllows(row,mode,scale,false,false),false);
     assert.equal(capitalModeAllows(row,'ultra',9.5,false,false),false);
     for(const scale of [35,45,72]) assert.equal(capitalModeAllows(row,'ultra',scale,false,false),true);
   }
-  assert.equal(capitalModeAllows({name:'GINZA SIX',kind:'facility',type:'商业杂居大楼'},'map',2.9,false,false),true);
+  assert.equal(capitalModeAllows({name:'GINZA SIX',kind:'facility',type:'商场与百货',materialTypeId:'in.retail.mall-department',childCount:157},'map',2.9,false,false),true);
 });
 
 test('四档每一比例先排地标和特色店，日常餐饮零售文娱均优先于诊所', () => {
   for (const zoom of [2.9,6.5,9.5,35,45,72,155,620]) {
     const priority = row => capitalPointPriority(row,'ultra',zoom);
     const featured = priority({type:'餐厅',shortIntro:'一行实地特色'});
-    const landmark = priority({name:'江户东京博物馆',mapPriority:'landmark'});
-    const care = priority({name:'车站东口理疗室',type:'医疗'});
+    const landmark = priority({name:'江户东京博物馆',materialTypeId:'in.culture.museum',mapPriority:'landmark'});
+    const care = priority({name:'车站东口理疗室',type:'医疗',typeId:'in.medical-life.hospital-clinic.internal-pediatric'});
     for (const type of ['餐厅','零售商店','剧场','日常设施']) {
       const ordinary = priority({type});
       assert.ok(landmark > featured && featured > ordinary && ordinary > care);
@@ -123,12 +129,31 @@ test('广域三档用真实首都圈一句话地点，四档再补大学和区�
   assert.equal(rows.length,1224);
   assert.equal(new Set(rows.map(row=>row[0])).size,rows.length);
   assert.ok(rows.every(([,name,lon,lat])=>name && Number.isFinite(lon) && Number.isFinite(lat)));
-  const store={id:rows[0][0],name:rows[0][1],type:rows[0][4],hasSummary:true};
-  assert.equal(capitalModeAllows(store,'detail',0.85,false,false),false);
+  const store={id:rows[0][0],name:rows[0][1],type:rows[0][4],classificationId:rows[0][5],kind:rows[0][6],hasSummary:true};
+  assert.equal(capitalModeAllows(store,'detail',0.44,false,false),false);
+  assert.equal(capitalModeAllows(store,'detail',0.45,false,false),true);
+  assert.equal(capitalModeAllows(store,'detail',0.85,false,false),true);
   assert.equal(capitalModeAllows(store,'detail',1.2,false,false),true);
   assert.equal(capitalModeAllows(store,'map',1.2,true,false),false);
   assert.equal(capitalModeAllows(store,'detail',0.45,true,false),true);
-  const university={name:'地方大学',type:'大学'};
+  const university={name:'地方大学',type:'大学',materialTypeId:'in.education.university'};
   assert.equal(capitalModeAllows(university,'map',1.2,false,false),false);
   assert.equal(capitalModeAllows(university,'ultra',1.2,false,false),true);
+});
+
+test('普通商业容器在9.5倍前留空，公共目的地按自身正文与真实分类入舞台', () => {
+  const unit = {kind:'facility',mapPriority:'facility',name:'街区中心',type:'商场与百货',materialTypeId:'in.retail.mall-department',childCount:8};
+  for (const mode of ['map','detail','ultra']) for (const scale of [0.85,2.5,4,6.5,9.49]) {
+    assert.equal(capitalModeAllows({...unit,capitalNotableMemberCount:7},mode,scale,false,false),false);
+    assert.equal(capitalModeAllows({...unit,kind:'poi',childCount:1},mode,scale,false,false),false);
+  }
+  assert.equal(capitalModeAllows(unit,'detail',9.5,false,false),true);
+  assert.equal(capitalModeAllows({...unit,childCount:62},'map',6.5,false,false),true);
+  for (const [type,materialTypeId] of [['大型主题乐园与郊外游乐园','in.sports.amusement-park'],['滨水公园','ex.open-space.waterfront-park'],['风景名胜','ex.mountains-rural.open-viewpoint.summit-cape-deck'],['国立博物馆','in.culture.museum']]) {
+    assert.equal(capitalModeAllows({...unit,type,materialTypeId,childCount:2},'map',0.45,true,false),true,type);
+  }
+  const landmark={...unit,anchorRole:'landmark',materialTypeId:'in.culture-leisure.zoo-theme-tower.theme-park',type:'大型主题乐园'};
+  assert.equal(capitalModeAllows(landmark,'map',2.5,false,false),true);
+  assert.equal(capitalModeAllows({...landmark,materialTypeId:'ex.parks-gardens.playground-dog-park',type:'儿童游乐场'},'map',2.5,false,false),false);
+  assert.equal(capitalModeAllows(unit,'map',2.5,true,true),true);
 });
