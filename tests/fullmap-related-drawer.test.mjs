@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import {createRelatedPanel} from '../ui/related-panel.js';
+import {esc} from '../ui/dom.js';
 
 test('独立目录追加不选中，父级原地展开并可返回，末级才选中',async()=>{
   const child={id:'shop',name:'小店'}, floor={id:'floor',name:'商场',hasChildren:true}, peer={id:'peer',name:'同级'};
@@ -32,11 +33,11 @@ test('横版目录显示当前真实数量，搜索与地点目录页签反映�
   const method=text.slice(start,text.indexOf('\n  }',start)+4);
   const button=slot=>({dataset:{mapSlot:slot},setAttribute(k,v){this[k]=v;},focus(){this.focused=true;}});
   const tabPairs=Array.from({length:2},()=>({buttons:[button('search'),button('related')],querySelectorAll(){return this.buttons;}}));
-  const title={},heading={},detail=button(''),list={replaceChildren(){}},content={};
+  const title={get textContent(){return (this.innerHTML || '').replace(/<[^>]*>/g,'');}},heading={},detail=button(''),list={replaceChildren(){}},content={};
   const drawer={hidden:true,contains:()=>false,querySelector:s=>s==='.map-compact-title'?title:content};
   const nodes={'.related-list7':list,'#mapFullRelated7':drawer,'#mapCompact7 [data-lj-map="details"]':detail,'#mapFullSearch7 .map-compact-title':heading};
   const local={full:true,fullRelatedOpen:false,query:'中野'}, scopes=[];
-  const render=runInNewContext('('+method+')',{desktop:true,local,state:{},document:{activeElement:null},
+  const render=runInNewContext('('+method+')',{desktop:true,esc,local,state:{},document:{activeElement:null},
     current:()=>({name:'中野百老汇'}),$:s=>nodes[s],$$:()=>tabPairs,relatedSelection:{
       directory:opened=>opened?{own:false,total:28}:{own:true,total:128},render:host=>scopes.push(host),
     }});

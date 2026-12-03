@@ -362,6 +362,7 @@ export function mountBrowser(ui) {
       const emptyText = result ? (categoryId ? '这个地区没有该分类的点位。' : '没有匹配的地点。') : board && current === top && !modified?.checked ? '本板块尚未添加地区或点位。' : '本层没有符合筛选的点位。';
       emptyMarkup = `<div class="lj-empty">${emptyText}</div>`;
     }
+    list.toggleAttribute('data-search-results',Boolean(result));
     list.innerHTML = found.map(row).join('') || emptyMarkup;
     if (result) void revealSearchChildren(ticket);
     const node = result ? searchRegion() : known(current), codes = (node?.regionCodes || [node?.regionCode]).filter(Boolean);

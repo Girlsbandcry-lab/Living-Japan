@@ -75,12 +75,13 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     if (!subject) return '';
     if (!page) return initialFailure ? '<div class="lj-related-status">相关地点读取失败 ' + button('retry', '重试') + '</div>' : '';
     const number = Math.floor(view.offset / size) + 1, pages = Math.max(1, Math.ceil(page.total / size));
-    const title = view.owner ? (view.owner.name || view.owner.label) + '的下级地点' : page.ownChildren ? '下级地点' : '同级地点';
+    const ownerName=view.owner?.name || view.owner?.label;
+    const title = ownerName ? '<span class="lj-directory-owner-name">'+escape(ownerName)+'</span>的下级地点' : page.ownChildren ? '下级地点' : '同级地点';
     const label = page.total ? title : view.owner ? title + '（暂无）' : '暂无同级地点';
     const count = page.total ? `<small> · ${page.total}</small>` : '';
     const pager = !mapUnifiedRows && pages > 1 ? `<div class="lj-related-pager" role="group" aria-label="地点分页">${number > 1 ? button('prev','‹','','上一页') : ''}<span>${number} / ${pages}</span>${number < pages ? button('next','›','','下一页') : ''}</div>` : '';
     const switchList = page.ownChildren ? button('peers','看同级','','查看当前地点的同级地点') : view.peers ? button('own','看下级','','返回当前地点的下级地点') : '';
-    const head = `<div class="lj-related-toolbar">${stack.length ? button('back','‹ 返回') : ''}<b>${escape(label)}${count}</b>${switchList}${pager}</div>`;
+    const head = `<div class="lj-related-toolbar">${stack.length ? button('back','‹ 返回') : ''}<b>${label}${count}</b>${switchList}${pager}</div>`;
     if (!page.items.length) return head;
     const marks=placeMarks?.();
     const rows = page.items.map(row => {

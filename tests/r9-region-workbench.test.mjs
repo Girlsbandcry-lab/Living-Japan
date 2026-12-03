@@ -34,7 +34,7 @@ test('地区页两档桌面栏宽和两窄版目录行使用各自的阅读尺�
   assert.deepEqual(widths, ['224px minmax(300px, 0.96fr) minmax(390px, 1.12fr) !important',
     '204px minmax(256px, 0.94fr) minmax(340px, 1.08fr) !important']);
   assert.equal(properties(list)['min-height'], '56px');
-  assert.equal(properties(list + ' .lj-name')['font-size'], '14.5px');
+  assert.equal(properties(list + ' .lj-name')['font-size'], '14.2px');
   assert.equal(properties(list + ' .lj-name')['-webkit-line-clamp'], '2');
   assert.equal(properties(list + ' .lj-place-subline > .lj-place-chip')['max-width'], '132px');
   assert.equal(properties(list + ' .lj-place-summary')['text-overflow'], 'ellipsis');

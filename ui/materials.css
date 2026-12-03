@@ -71,7 +71,7 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-material-tools butt
 .lj-material-tools .lj-button.is-danger{color:var(--origin,#ad4338)!important;border-color:color-mix(in srgb,var(--origin,#ad4338) 42%,var(--line))!important}
 .lj-material-tools .lj-button.is-danger:hover{background:color-mix(in srgb,var(--origin,#ad4338) 10%,var(--panel))!important}
 
-.lj-material-row .pkg10-name{white-space:normal;overflow-wrap:anywhere;line-height:1.35;font-weight:650}
+.lj-material-row .lj-material-title-line>:is(.pkg10-name,.lj-name){white-space:normal;overflow-wrap:anywhere;font:400 14.2px/1.35 var(--lj-font-display)!important;letter-spacing:.015em;color:var(--lj-place-ink)}
 .lj-material-row .pkg10-open{height:auto;min-height:42px}
 .lj-material-tools .lj-button,.lj-material-pages .lj-button{min-height:26px;padding:2px 8px;font-size:12px}
 

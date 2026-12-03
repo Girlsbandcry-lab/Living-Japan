@@ -47,6 +47,11 @@ function instrument(source) {
     const pick='const was = drag; touches.delete(event.pointerId);';
     replace(pick,'if(window.__quickInputs){const p=localPoint(event);window.__quickInputs.push({point:p,open:drag?.pickOpen,moved:drag?.moved,blit:gestureRaster?.blit ? {x:gestureRaster.blit.x,y:gestureRaster.blit.y,z:gestureRaster.blit.zoom}:null,raw:window.__quickDetails(...p),time:performance.now()});} '+pick);
   }
+  if(process.argv.includes('--panel-proof'))quickControls+=`window.__panelEntity=async id=>{const e=await catalog.resolve(id);return e?{id:e.id,name:e.name,kind:e.kind,xy:xy(e),p:screenPoint(e),childCount:e.childCount}:null;};window.__panelFans=()=>fanTargets.filter(i=>i.fanDrawer).map(i=>({id:i.fanDrawer.parent?.id,members:i.fanDrawer.members.length,x:(i.left+i.right)/2,y:(i.top+i.bottom)/2}));window.__panelPoints=()=>({groups:capitalClusters.map(c=>({x:(c.rect.left+c.rect.right)/2,y:(c.rect.top+c.rect.bottom)/2}))});window.__panelHit=(x,y)=>{const v=hit([x,y]);return {id:v?.id,kind:v?.kind,group:v?.capitalPickList?.length||0};};`;
+  if(process.argv.includes('--panel-touch')){
+    replace('function hideCapitalPickList() {','function hideCapitalPickList() { if(pickLayer)window.__sheetTrace?.push({action:"close",t:performance.now(),stack:new Error().stack});');
+    replace('function startCapitalPick(state) {','function startCapitalPick(state) {window.__sheetTrace?.push({action:"open",t:performance.now(),kind:state.kind,stack:new Error().stack});');
+  }
   const start='function render() {';
   replace(start, start+`
     window.__paintAgain=()=>render();
@@ -220,7 +225,7 @@ async function run(){
     ...(fixedRaster?{args:['--disable-accelerated-2d-canvas']}:{})});
   try{
     const mobile=matrixLayout==='mobile';
-    const c=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1360,height:850},isMobile:mobile,hasTouch:mobile,locale:'zh-CN',deviceScaleFactor:1,serviceWorkers:'block'});
+    const c=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1360,height:850},isMobile:mobile,hasTouch:mobile || process.argv.includes('--touch-desktop'),locale:'zh-CN',deviceScaleFactor:1,serviceWorkers:'block'});
     const writes=new Map(),modules={},errors=[];
     await c.addInitScript(setupProbe);
     if(matrixLayout) await c.addInitScript(require('./capital-interaction-matrix.cjs').monitor);
@@ -230,6 +235,7 @@ async function run(){
     const differences=execFileSync('git',['diff',baseline,'--name-only','--','src','ui','index.js','style.css'],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
     const tracked=new Set(['src/national-map.js','src/capital-map-quota.js','ui/map.js',...differences.filter(f=>phase==='before' || /^(?:src|ui)\/(?:national-map|capital-map|map-levels|map-controls)/.test(f))].filter(Boolean));
     if(process.argv.includes('--focus') || process.argv.includes('--worker-fields'))tracked.add('src/catalog.js');
+    if(process.argv.includes('--panel-proof'))for(const name of ['ui/runtime.css','ui/reader.css','ui/materials.css','ui/place-editor.css','ui/browse.js','ui/related-panel.js','ui/diagnostics.js','ui/map.js','src/national-map.js'])tracked.add(name);
     if(process.argv.includes('--typeface') || process.argv.includes('--ink-regression'))for(const name of ['src/capital-area-colors.js','src/map-palette.js','ui/controller.js'])tracked.add(name);
     if(process.argv.includes('--focus-bar')){tracked.add('ui/map-splitter.js');tracked.add('src/app.js');}
     await c.route('**/Living-Japan/**',async r=>{
@@ -237,6 +243,7 @@ async function run(){
       if(!tracked.has(name))return r.continue();
       let src;
       if(name==='src/national-map.js' && process.argv.includes('--mode-commit=P1'))src=execFileSync('git',['show','57eba2f:'+name],{cwd:root,maxBuffer:8e6});
+      else if(process.argv.includes('--panel-p2-control'))src=execFileSync('git',['show','f7483a1d4f436337fab4a78c61511e86c316cb8b:'+name],{cwd:root,maxBuffer:12e6});
       else if(phase==='before' || name==='src/catalog.js' && process.argv.includes('--reference-worker'))src=execFileSync('git',['show',baseline+':'+name],{cwd:root,maxBuffer:8e6});
       else {
         const response=await r.fetch({headers:{'cache-control':'no-cache'}});
@@ -311,6 +318,9 @@ async function run(){
     }
     if(matrixLayout && process.argv.some(arg=>arg.startsWith('--mode-commit='))){
       await require('./capital-mode-commit.cjs').measure({out,page,f,aim,setFull,drag,modules});return;
+    }
+    if(matrixLayout && process.argv.includes('--panel-proof')){
+      await require('./capital-panel-typeface.cjs').measure({out,page,f,aim,setFull,modules,layout:matrixLayout,errors,sharp:dependency('sharp')});return;
     }
     if(matrixLayout && process.argv.some(arg=>arg.startsWith('--quick-pick='))){
       await require('./capital-quick-pick.cjs').measure({out,page,f,c,aim,setFull,modules,layout:matrixLayout});return;

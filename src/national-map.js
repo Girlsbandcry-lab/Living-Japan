@@ -1648,7 +1648,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (!pickLayer || !pickState) return;
     if (container.closest?.('#fullMapCanvas') && container.ownerDocument.body.dataset.layout !== 'desktop') return;
     const style = pickLayer.style, shown = Math.min(height, viewportHeight);
-    if (pickLayer.className.includes('lj-map-pick-sheet')) {
+    if (pickLayer.className.includes('lj-map-pick-sheet') && pickLayer.ownerDocument.body?.dataset.layout !== 'desktop') {
       // Portrait keeps the list between the search bar and the currently visible part of the place dock.
       const controls = getPickObstacles(width,height) || [];
       const strips = controls.filter(r=>r.right-r.left>width*.5 && r.top<shown && r.bottom>0).sort((a,b)=>a.top-b.top);
@@ -1659,11 +1659,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       style.bottom=height-lower+8+'px';
       style.maxHeight=Math.max(0,Math.min(640,lower-upper-16))+'px';
-      if (pickLayer.ownerDocument.body?.dataset.layout === 'desktop') {
-        const top=lower-8-Math.min(pickLayer.offsetHeight || 320,lower-upper-16);
-        const leftControls=controls.filter(r=>r.left<12 && r.right<width*.5 && r.bottom>top && r.top<lower);
-        style.left=Math.max(8,...leftControls.map(r=>r.right+4))+'px';
-      }
       return;
     }
     const point = pickState.point, edge = 8, tallest = Math.max(120, Math.min(640, shown - edge * 2));
@@ -1723,6 +1718,36 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   }
   function showCapitalPickList(members, point) {
     startCapitalPick({ kind: 'generic', status: 'ready', members, point, stack: [] });
+  }
+  // LJ-PICK-OPENING-TOUCH: a touch can release on the canvas and send its mouse events to the newly opened list.
+  function captureOpeningTouch(layer, opening, parent) {
+    const x = opening.clientX, y = opening.clientY, began = Date.now();
+    const listeners = new AbortController(), capture = {capture:true, signal:listeners.signal};
+    let pending = true, repeat = false;
+    const finish = () => { pending = repeat = false; listeners.abort(); };
+    const distance = event => Math.hypot(event.clientX - x, event.clientY - y);
+    if (parent) lastBuildingTap = {entity:parent, point:localPoint(opening), time:began};
+    layer.addEventListener('pointerdown', event => {
+      pending = false;
+      if (!repeat && parent && pickState?.parent?.id === parent.id && event.pointerType === 'touch' && Date.now() - began < 360 && distance(event) < 18) repeat = true;
+      else finish();
+    }, capture);
+    layer.addEventListener('pointercancel', finish, capture);
+    function mouseEvent(event) {
+      // Embedded Chromium may only supply a MouseEvent, with integer screen coordinates.
+      const touch = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents ||
+        (!event.pointerType && !event.sourceCapabilities && distance(event) < (repeat ? 18 : 2));
+      if ((!pending && !repeat) || !event.detail || !touch) { finish(); return; }
+      if (repeat && distance(event) >= 18) { finish(); return; }
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (event.type !== 'click') return;
+      if (repeat) {
+        finish(); lastBuildingTap = null; hideCapitalPickList(); dive(parent, localPoint(event));
+      } else { pending = false; if (!parent) finish(); }
+    }
+    // A native select can open on the compatibility mousedown, before the click arrives.
+    layer.addEventListener('mousedown', mouseEvent, capture);
+    layer.addEventListener('click', mouseEvent, capture);
   }
   async function showCapitalFacilityList(parent, point, stack = [], restore = null, childCount = 0) {
     const token = startCapitalPick({ kind: 'facility', status: 'loading', parent, point, stack, restore, page: restore?.page, filter: restore?.filter });
@@ -2869,6 +2894,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       lastTouch=null; lastBuildingTap=null;
     } else if (was?.id === event.pointerId) tapsSinceDrag=Math.min(2,tapsSinceDrag+1);
     if (was?.id === event.pointerId && !was.moved && event.type !== 'pointercancel') {
+      const previousLayer = pickLayer;
       // With a pick list open, the click that lands outside it only closes the list and touches nothing beneath.
       if (was.pickOpen) {
         const p=localPoint(event);
@@ -2904,6 +2930,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       } else if (event.pointerType==='touch' && lastTouch?.id==='@map' && Date.now()-lastTouch.time<350 && Math.hypot(point[0]-lastTouch.point[0],point[1]-lastTouch.point[1])<18 && dive(null,point)) {
         lastTouch=null; suppressDoubleClickUntil=Date.now()+500;
       } else { if(event.pointerType==='touch')lastTouch={id:'@map',point,time:Date.now()}; hideCapitalPickList(); releaseLivingFocus(); const consumed = onEmptyClick() === true; if (!consumed && !event.button && deselectable() && selected) deselectLocal(); }}
+      if (event.pointerType === 'touch' && pickLayer && pickLayer !== previousLayer) {
+        captureOpeningTouch(pickLayer, event, pickState?.parent);
+      }
     }
     if (touches.size === 1 && was?.moved) {
       const [id, point] = touches.entries().next().value;

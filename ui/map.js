@@ -819,7 +819,11 @@ export function mountMap(ui, initialState = ui.state) {
     drawer.hidden = !opened;
     if (desktop) {
       const hasSearch = Boolean(local.query.trim());
-      drawer.querySelector('.map-compact-title').textContent = (current()?.name || '当前地点') + ' · 目录';
+      const ownerName=current()?.name;
+      const heading=drawer.querySelector('.map-compact-title');
+      if (heading.textContent!==(ownerName || '当前地点')+' · 目录' || Boolean(heading.firstElementChild)!==Boolean(ownerName)) {
+        heading.innerHTML = (ownerName ? '<span class="lj-directory-owner-name">'+esc(ownerName)+'</span>' : '当前地点') + ' · 目录';
+      }
       for (const tabs of $$('.lj-fullmap-tabs')) {
         tabs.hidden = !hasSearch;
         for (const tab of tabs.querySelectorAll('button')) {
