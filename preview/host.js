@@ -74,26 +74,33 @@ try {
     await bridge.open();
   }
   async function checkData() {
+    const response = await nativeFetch('/preview/pack-inventory.json');
+    if (!response.ok) throw Error('没有读取到本次预览的地区包清单');
+    const expected = await response.json();
     const snapshot = bridge.packManager.getRuntimeSnapshot();
     const manifest = snapshot.manifests.find(item => item.id === 'metro');
     const parts = manifest?.nationalManifestFragment.canonicalPlaces.parts;
     const count = parts?.reduce((total, part) => total + part.count, 0);
     const activePacks = snapshot.activePackIds;
     const blockCount = Object.keys(snapshot.chunks).length;
-    // LJ-002: match the official data contract used by the preview server.
-    if (manifest?.version !== 'SDQ20261126.3' || count !== 536034 || activePacks.length !== 10 || blockCount !== 939)
-      throw Error('扩展没有载入完整的十个地区包');
-    const part = parts.find(item => item.path.startsWith('canonical/rows/11101/'));
+    const versions = new Map(snapshot.manifests.map(item => [item.id, item.version]));
+    const enabled = new Set(activePacks);
+    if (count !== expected.places || enabled.size !== expected.packages.length ||
+        expected.packages.some(({id, version}) => !enabled.has(id) || versions.get(id) !== version) ||
+        blockCount !== Object.keys(expected.chunks).length ||
+        Object.entries(expected.chunks).some(([hash, bytes]) => snapshot.chunks[hash]?.bytes !== bytes))
+      throw Error('扩展载入的地区、版本、地点或内容块与本次预览资料不符');
+    const part = parts.find(item => item.count > 0);
     const data = await bridge.packManager.readResource('data/national/' + part.path);
-    if (!data.ok) throw Error('扩展未能读取埼玉市西区的正式地点');
+    if (!data.ok) throw Error('扩展未能读取正式地点分片');
     const { rows } = await new Response(data.body.pipeThrough(new DecompressionStream('gzip'))).json();
-    if (rows.length !== part.count) throw Error('埼玉市西区的地点数量不符');
+    if (rows.length !== part.count) throw Error('读取到的地点数量与分片清单不符');
     return { version: manifest.version, places:count, installedBlocks:blockCount, activePacks,
       probe:{ path:part.path, rows:rows.length, firstPlace:{ id:rows[0].id, name:rows[0].name } } };
   }
   window.LivingJapanPreview = { checkData };
   const result = await checkData();
-  status.textContent = '已载入 ' + result.activePacks.length + ' 个地区包，共 ' + result.places.toLocaleString('zh-CN') + ' 个正式地点和结构对象。浏览器已读出埼玉市西区的一组 ' + result.probe.rows + ' 条记录。';
+  status.textContent = '已载入 ' + result.activePacks.length + ' 个地区包，共 ' + result.places.toLocaleString('zh-CN') + ' 个正式地点和结构对象。浏览器已读出一组正式地点，共 ' + result.probe.rows + ' 条。';
   simulate.disabled = false;
   simulate.onclick = async () => {
     if (!box.value.trim()) return;

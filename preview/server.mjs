@@ -15,25 +15,42 @@ const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
 const catalog = await readJson(path.join(source, 'catalog.json'));
 const registry = { schemaVersion: 1, setupComplete: true, packages: {}, chunks: {} };
 const assets = new Map();
+const packageIds = new Set(catalog.packages.map(entry => entry.id));
+if (packageIds.size !== catalog.packages.length || !packageIds.has('metro') || !packageIds.has('common'))
+  throw Error('预览目录缺少首都圈、共通包或含有重复的地区包。');
 for (const entry of catalog.packages) {
   const manifest = await readJson(path.join(source, entry.manifestUrl));
   if (manifest.version !== entry.version || manifest.id !== entry.id || manifest.contentSha256 !== entry.contentSha256)
     throw Error('地区目录和清单不一致：' + entry.id);
+  if (manifest.dependencies.some(id => !packageIds.has(id)))
+    throw Error('预览目录缺少地区包的依赖：' + entry.id);
   registry.packages[entry.id] = {
     enabled: entry.id !== 'common',
     installed: { version: entry.version, manifestUrl: '/region-packs/' + entry.manifestUrl, manifest }
   };
   for (const chunk of manifest.chunks) {
     const url = '/user/files/living-japan-pack-' + chunk.sha256 + '.json.gz';
+    if (!/^[a-f0-9]{64}$/.test(chunk.sha256) || !Number.isSafeInteger(chunk.bytes) || chunk.bytes <= 0 ||
+        (registry.chunks[chunk.sha256] && registry.chunks[chunk.sha256].bytes !== chunk.bytes))
+      throw Error('地区清单中的内容块校验值或字节数不符：' + entry.id);
     registry.chunks[chunk.sha256] = { sha256: chunk.sha256, bytes: chunk.bytes, url, verified: true };
     assets.set(url, path.resolve(source, path.dirname(entry.manifestUrl), chunk.url));
   }
 }
 
-const metro = registry.packages.metro?.installed.manifest;
-const rows = metro?.nationalManifestFragment.canonicalPlaces.parts.reduce((n, part) => n + part.count, 0);
-if (metro?.version !== 'SDQ20261126.3' || rows !== 536034 || catalog.packages.length !== 10 || assets.size !== 939)
-  throw Error('本预览需要 SDQ20261126.3 的十份正式地区包、939 个不同的数据块及 536,034 个点位。');
+// LJ-PREVIEW-PACK-INVENTORY: the catalog and package manifests describe the mounted edition and shared blocks.
+const metro = registry.packages.metro.installed.manifest;
+const places = metro.nationalManifestFragment.canonicalPlaces;
+const rows = places.parts.reduce((n, part) => n + part.count, 0);
+if (!rows || rows !== places.counts.canonicalPlaces || places.parts.some(part => {
+  const file = metro.files['data/national/' + part.path];
+  return !Number.isSafeInteger(part.count) || part.count < 0 || file?.sha256 !== part.sha256 || file?.bytes !== part.bytes;
+})) throw Error('首都圈地点数量或分片与正式清单不符。');
+const inventory = Buffer.from(JSON.stringify({
+  packages: catalog.packages.map(({id, version}) => ({id, version})),
+  chunks: Object.fromEntries(Object.values(registry.chunks).map(({sha256, bytes}) => [sha256, bytes])),
+  places: rows
+}));
 
 if (process.argv.includes('--check')) {
   for (const chunk of Object.values(registry.chunks)) {
@@ -63,6 +80,16 @@ const server = http.createServer(async (request, response) => {
   if (!['GET','HEAD'].includes(request.method)) { response.writeHead(405).end(); return; }
   try {
     const url = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    const directLayout = /^\/Living-Japan\/ui\/(desktop|portrait|mobile)\.html$/.exec(url);
+    if (directLayout && request.headers['sec-fetch-dest'] === 'document') {
+      response.writeHead(302, { Location: '/' + directLayout[1] + '.html', 'Cache-Control':'no-store', Vary:'Sec-Fetch-Dest' }).end();
+      return;
+    }
+    if (url === '/preview/pack-inventory.json') {
+      response.writeHead(200, { 'Content-Type':'application/json', 'Content-Length':inventory.length, 'Cache-Control':'no-cache' });
+      response.end(request.method === 'HEAD' ? undefined : inventory);
+      return;
+    }
     if (url === '/user/files/living-japan-region-packs.json' || url === '/Living-Japan/data/region-pack-source.json') {
       const isRegistry = url.startsWith('/user/');
       const body = isRegistry ? registryBytes : Buffer.from(JSON.stringify({ schemaVersion: 1, catalogUrl: '/region-packs/catalog.json' }));
