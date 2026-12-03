@@ -2584,949 +2584,15 @@
    "after": {
     "layout": "desktop",
     "phase": "after",
+    "method": "8964 当前安装的正式地图与样式，Chromium 隔离存档",
     "viewport": {
      "width": 1360,
      "height": 850
     },
-    "map": "f37ae93100bf5054e6a49df7ccd372a365bb98b39826e7f17f02dca3e313403c",
+    "map": "46b9b6e5a6dde3f4a7665e73f6497e632d3b89eae422738c90f0ede7b5115f51",
     "css": "5c7ed5936ac0b2533a30c0fe4baacb73d0463b78fd3d179d7ae6633945c0db80",
-    "steps": [
-     {
-      "label": "实点银座三越：母楼已选",
-      "state": {
-       "selected": "0484Z",
-       "parent": "0484Z",
-       "kind": "facility",
-       "ready": "ready"
-      },
-      "kind": "facility",
-      "title": "银座三越",
-      "count": " · 下辖 165 处",
-      "lines": 1,
-      "clipped": false,
-      "glyphs": [
-       [
-        663,
-        61.6875,
-        720.65625,
-        81.6875
-       ]
-      ],
-      "clippedX": false,
-      "nameStyle": "\"LJ Serif\", \"Noto Serif CJK SC\", \"Source Han Serif SC\", \"Noto Serif SC\", \"Songti SC\", Georgia, serif",
-      "heading": [
-       663,
-       62.69,
-       880.5,
-       81.31
-      ],
-      "header": [
-       655,
-       55,
-       969,
-       89
-      ],
-      "actions": [
-       [
-        "head-append",
-        "＋追加",
-        [
-         883.5,
-         60.5,
-         934,
-         83.5
-        ]
-       ],
-       [
-        "close",
-        "×",
-        [
-         937,
-         60,
-         961,
-         84
-        ]
-       ]
-      ],
-      "current": [
-       "title"
-      ],
-      "ticks": [
-       [
-        "✓ 当前",
-        "title"
-       ]
-      ],
-      "focus": "entity-04850",
-      "rows": [
-       {
-        "id": "04850",
-        "star": false,
-        "children": "3›"
-       },
-       {
-        "id": "04854",
-        "star": false,
-        "children": "3›"
-       },
-       {
-        "id": "04858",
-        "star": false,
-        "children": "2›"
-       },
-       {
-        "id": "0485B",
-        "star": false
-       },
-       {
-        "id": "0485C",
-        "star": false
-       },
-       {
-        "id": "0485D",
-        "star": false
-       },
-       {
-        "id": "0485E",
-        "star": false
-       },
-       {
-        "id": "0485F",
-        "star": false
-       },
-       {
-        "id": "0485G",
-        "star": false
-       },
-       {
-        "id": "0485I",
-        "star": false
-       },
-       {
-        "id": "0485J",
-        "star": false
-       },
-       {
-        "id": "0485K",
-        "star": false
-       },
-       {
-        "id": "0485L",
-        "star": false
-       },
-       {
-        "id": "0485N",
-        "star": false
-       },
-       {
-        "id": "0485O",
-        "star": false
-       },
-       {
-        "id": "0485P",
-        "star": false
-       },
-       {
-        "id": "0485Q",
-        "star": false
-       },
-       {
-        "id": "0485R",
-        "star": false
-       },
-       {
-        "id": "0485S",
-        "star": false
-       },
-       {
-        "id": "0485T",
-        "star": false
-       },
-       {
-        "id": "0485U",
-        "star": false
-       },
-       {
-        "id": "0485V",
-        "star": false
-       },
-       {
-        "id": "0485W",
-        "star": false
-       },
-       {
-        "id": "0485X",
-        "star": false
-       },
-       {
-        "id": "0485Y",
-        "star": false
-       },
-       {
-        "id": "0485Z",
-        "star": false
-       },
-       {
-        "id": "04860",
-        "star": false
-       },
-       {
-        "id": "04861",
-        "star": false
-       },
-       {
-        "id": "04862",
-        "star": false
-       },
-       {
-        "id": "04863",
-        "star": false
-       }
-      ],
-      "scroll": 0
-     },
-     {
-      "label": "真实下钻银座Terrace，焦点首行并非已选",
-      "state": {
-       "selected": "0484Z",
-       "parent": "04850",
-       "kind": "facility",
-       "ready": "ready"
-      },
-      "kind": "facility",
-      "title": "银座Terrace",
-      "count": " · 下辖 3 处",
-      "lines": 1,
-      "clipped": false,
-      "glyphs": [
-       [
-        711.34375,
-        443.5,
-        794.03125,
-        463.5
-       ]
-      ],
-      "clippedX": false,
-      "nameStyle": "\"LJ Serif\", \"Noto Serif CJK SC\", \"Source Han Serif SC\", \"Noto Serif SC\", \"Songti SC\", Georgia, serif",
-      "heading": [
-       711.34,
-       444.5,
-       827,
-       479.75
-      ],
-      "header": [
-       655,
-       441.5,
-       969,
-       482.75
-      ],
-      "actions": [
-       [
-        "back",
-        "‹ 返回",
-        [
-         663,
-         450.63,
-         708.34,
-         473.63
-        ]
-       ],
-       [
-        "self",
-        "选此处",
-        [
-         830,
-         450.63,
-         880.5,
-         473.63
-        ]
-       ],
-       [
-        "head-append",
-        "＋追加",
-        [
-         883.5,
-         450.63,
-         934,
-         473.63
-        ]
-       ],
-       [
-        "close",
-        "×",
-        [
-         937,
-         450.13,
-         961,
-         474.13
-        ]
-       ]
-      ],
-      "current": [],
-      "ticks": [],
-      "focus": "entity-04851",
-      "rows": [
-       {
-        "id": "04851",
-        "star": false
-       },
-       {
-        "id": "04852",
-        "star": false
-       },
-       {
-        "id": "04853",
-        "star": false
-       }
-      ],
-      "scroll": 0
-     },
-     {
-      "label": "返回原母楼及上一级所在页",
-      "state": {
-       "selected": "0484Z",
-       "parent": "0484Z",
-       "kind": "facility",
-       "ready": "ready"
-      },
-      "kind": "facility",
-      "title": "银座三越",
-      "count": " · 下辖 165 处",
-      "lines": 1,
-      "clipped": false,
-      "glyphs": [
-       [
-        663,
-        61.6875,
-        720.65625,
-        81.6875
-       ]
-      ],
-      "clippedX": false,
-      "nameStyle": "\"LJ Serif\", \"Noto Serif CJK SC\", \"Source Han Serif SC\", \"Noto Serif SC\", \"Songti SC\", Georgia, serif",
-      "heading": [
-       663,
-       62.69,
-       880.5,
-       81.31
-      ],
-      "header": [
-       655,
-       55,
-       969,
-       89
-      ],
-      "actions": [
-       [
-        "head-append",
-        "＋追加",
-        [
-         883.5,
-         60.5,
-         934,
-         83.5
-        ]
-       ],
-       [
-        "close",
-        "×",
-        [
-         937,
-         60,
-         961,
-         84
-        ]
-       ]
-      ],
-      "current": [
-       "title"
-      ],
-      "ticks": [
-       [
-        "✓ 当前",
-        "title"
-       ]
-      ],
-      "focus": "DIV",
-      "rows": [
-       {
-        "id": "04850",
-        "star": false,
-        "children": "3›"
-       },
-       {
-        "id": "04854",
-        "star": false,
-        "children": "3›"
-       },
-       {
-        "id": "04858",
-        "star": false,
-        "children": "2›"
-       },
-       {
-        "id": "0485B",
-        "star": false
-       },
-       {
-        "id": "0485C",
-        "star": false
-       },
-       {
-        "id": "0485D",
-        "star": false
-       },
-       {
-        "id": "0485E",
-        "star": false
-       },
-       {
-        "id": "0485F",
-        "star": false
-       },
-       {
-        "id": "0485G",
-        "star": false
-       },
-       {
-        "id": "0485I",
-        "star": false
-       },
-       {
-        "id": "0485J",
-        "star": false
-       },
-       {
-        "id": "0485K",
-        "star": false
-       },
-       {
-        "id": "0485L",
-        "star": false
-       },
-       {
-        "id": "0485N",
-        "star": false
-       },
-       {
-        "id": "0485O",
-        "star": false
-       },
-       {
-        "id": "0485P",
-        "star": false
-       },
-       {
-        "id": "0485Q",
-        "star": false
-       },
-       {
-        "id": "0485R",
-        "star": false
-       },
-       {
-        "id": "0485S",
-        "star": false
-       },
-       {
-        "id": "0485T",
-        "star": false
-       },
-       {
-        "id": "0485U",
-        "star": false
-       },
-       {
-        "id": "0485V",
-        "star": false
-       },
-       {
-        "id": "0485W",
-        "star": false
-       },
-       {
-        "id": "0485X",
-        "star": false
-       },
-       {
-        "id": "0485Y",
-        "star": false
-       },
-       {
-        "id": "0485Z",
-        "star": false
-       },
-       {
-        "id": "04860",
-        "star": false
-       },
-       {
-        "id": "04861",
-        "star": false
-       },
-       {
-        "id": "04862",
-        "star": false
-       },
-       {
-        "id": "04863",
-        "star": false
-       }
-      ],
-      "scroll": 0
-     },
-     {
-      "label": "实点子店后按原父目录查阅：保留子店选择的目录夹具",
-      "state": {
-       "selected": "04852",
-       "parent": "04850",
-       "kind": "facility",
-       "ready": "ready"
-      },
-      "kind": "facility",
-      "title": "银座Terrace",
-      "count": " · 下辖 3 处",
-      "lines": 1,
-      "clipped": false,
-      "glyphs": [
-       [
-        647,
-        432.1875,
-        729.6875,
-        452.1875
-       ]
-      ],
-      "clippedX": false,
-      "nameStyle": "\"LJ Serif\", \"Noto Serif CJK SC\", \"Source Han Serif SC\", \"Noto Serif SC\", \"Songti SC\", Georgia, serif",
-      "heading": [
-       647,
-       433.19,
-       811,
-       451.81
-      ],
-      "header": [
-       639,
-       425.5,
-       953,
-       459.5
-      ],
-      "actions": [
-       [
-        "self",
-        "选此处",
-        [
-         814,
-         431,
-         864.5,
-         454
-        ]
-       ],
-       [
-        "head-append",
-        "＋追加",
-        [
-         867.5,
-         431,
-         918,
-         454
-        ]
-       ],
-       [
-        "close",
-        "×",
-        [
-         921,
-         430.5,
-         945,
-         454.5
-        ]
-       ]
-      ],
-      "current": [
-       "04852"
-      ],
-      "ticks": [
-       [
-        "✓ 当前",
-        "04852"
-       ]
-      ],
-      "focus": "entity-04852",
-      "rows": [
-       {
-        "id": "04851",
-        "star": false
-       },
-       {
-        "id": "04852",
-        "star": false
-       },
-       {
-        "id": "04853",
-        "star": false
-       }
-      ],
-      "scroll": 0
-     },
-     {
-      "label": "实点长正式楼名",
-      "state": {
-       "selected": "047GQ",
-       "parent": "047GQ",
-       "kind": "facility",
-       "ready": "ready"
-      },
-      "kind": "facility",
-      "title": "The Prince Gallery 东京纪尾井町",
-      "count": " · 下辖 8 处",
-      "lines": 2,
-      "clipped": false,
-      "glyphs": [
-       [
-        790,
-        57,
-        998.8125,
-        77
-       ],
-       [
-        790,
-        75.625,
-        804.421875,
-        95.625
-       ]
-      ],
-      "clippedX": false,
-      "nameStyle": "\"LJ Serif\", \"Noto Serif CJK SC\", \"Source Han Serif SC\", \"Noto Serif SC\", \"Songti SC\", Georgia, serif",
-      "heading": [
-       790,
-       58,
-       1007.5,
-       95.25
-      ],
-      "header": [
-       782,
-       55,
-       1096,
-       98.25
-      ],
-      "actions": [
-       [
-        "head-append",
-        "＋追加",
-        [
-         1010.5,
-         65.13,
-         1061,
-         88.13
-        ]
-       ],
-       [
-        "close",
-        "×",
-        [
-         1064,
-         64.63,
-         1088,
-         88.63
-        ]
-       ]
-      ],
-      "current": [
-       "title"
-      ],
-      "ticks": [
-       [
-        "✓ 当前",
-        "title"
-       ]
-      ],
-      "focus": "entity-047GR",
-      "rows": [
-       {
-        "id": "047GR",
-        "star": false
-       },
-       {
-        "id": "047GS",
-        "star": false
-       },
-       {
-        "id": "047GT",
-        "star": false
-       },
-       {
-        "id": "047GU",
-        "star": false
-       },
-       {
-        "id": "047GV",
-        "star": false
-       },
-       {
-        "id": "047GW",
-        "star": false
-       },
-       {
-        "id": "047GX",
-        "star": false
-       },
-       {
-        "id": "047GY",
-        "star": false
-       }
-      ],
-      "scroll": 0
-     },
-     {
-      "label": "真实同址开单未选，键盘首行",
-      "state": {
-       "selected": "047GQ",
-       "kind": "generic",
-       "ready": "ready"
-      },
-      "kind": "generic",
-      "title": "此处可选",
-      "count": " · 2处",
-      "lines": 1,
-      "clipped": false,
-      "glyphs": [
-       [
-        764.25,
-        433.265625,
-        816.25,
-        452.265625
-       ]
-      ],
-      "clippedX": false,
-      "nameStyle": "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif",
-      "heading": [
-       764.25,
-       435.27,
-       1035.25,
-       451.89
-      ],
-      "header": [
-       756.25,
-       426.58,
-       1070.25,
-       460.58
-      ],
-      "actions": [
-       [
-        "close",
-        "×",
-        [
-         1038.25,
-         431.58,
-         1062.25,
-         455.58
-        ]
-       ]
-      ],
-      "current": [],
-      "ticks": [],
-      "focus": "entity-04DV7",
-      "rows": [
-       {
-        "id": "04DV7",
-        "star": false
-       },
-       {
-        "id": "04H1C",
-        "star": false
-       }
-      ],
-      "scroll": 0
-     },
-     {
-      "label": "实际选择同址第二家再打开",
-      "state": {
-       "selected": "04H1C",
-       "kind": "generic",
-       "ready": "ready"
-      },
-      "kind": "generic",
-      "title": "此处可选",
-      "count": " · 2处",
-      "lines": 1,
-      "clipped": false,
-      "glyphs": [
-       [
-        794,
-        448.1875,
-        846,
-        467.1875
-       ]
-      ],
-      "clippedX": false,
-      "nameStyle": "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif",
-      "heading": [
-       794,
-       450.19,
-       1065,
-       466.81
-      ],
-      "header": [
-       786,
-       441.5,
-       1100,
-       475.5
-      ],
-      "actions": [
-       [
-        "close",
-        "×",
-        [
-         1068,
-         446.5,
-         1092,
-         470.5
-        ]
-       ]
-      ],
-      "current": [
-       "04H1C"
-      ],
-      "ticks": [
-       [
-        "✓ 当前",
-        "04H1C"
-       ]
-      ],
-      "focus": "entity-04H1C",
-      "rows": [
-       {
-        "id": "04DV7",
-        "star": false
-       },
-       {
-        "id": "04H1C",
-        "star": false
-       }
-      ],
-      "scroll": 0
-     },
-     {
-      "label": "收藏第一家，真实选择第二家",
-      "state": {
-       "selected": "04H1C",
-       "kind": "generic",
-       "ready": "ready"
-      },
-      "kind": "generic",
-      "title": "此处可选",
-      "count": " · 2处",
-      "lines": 1,
-      "clipped": false,
-      "glyphs": [
-       [
-        794,
-        448.1875,
-        846,
-        467.1875
-       ]
-      ],
-      "clippedX": false,
-      "nameStyle": "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", sans-serif",
-      "heading": [
-       794,
-       450.19,
-       1065,
-       466.81
-      ],
-      "header": [
-       786,
-       441.5,
-       1100,
-       475.5
-      ],
-      "actions": [
-       [
-        "close",
-        "×",
-        [
-         1068,
-         446.5,
-         1092,
-         470.5
-        ]
-       ]
-      ],
-      "current": [
-       "04H1C"
-      ],
-      "ticks": [
-       [
-        "✓ 当前",
-        "04H1C"
-       ]
-      ],
-      "focus": "entity-04H1C",
-      "rows": [
-       {
-        "id": "04DV7",
-        "star": true
-       },
-       {
-        "id": "04H1C",
-        "star": false
-       }
-      ],
-      "scroll": 0
-     }
-    ],
-    "selectedParent": "04850",
-    "longCandidates": [
-     [
-      "03XOR",
-      "大手町Financial City South Tower",
-      10
-     ],
-     [
-      "03Y8A",
-      "Pacific Century Place 丸之内",
-      13
-     ],
-     [
-      "047GQ",
-      "The Prince Gallery 东京纪尾井町",
-      8
-     ],
-     [
-      "0577A",
-      "T-MARKET Toranomon Hills",
-      1
-     ]
-    ],
-    "toyosuRows": [
-     {
-      "id": "06HNF",
-      "text": "丰洲Bayside Cross Tower",
-      "suffix": "Tower",
-      "height": 58.984375,
-      "inkHeight": 36.34375,
-      "lineHeight": 18.176,
-      "tailSeen": true,
-      "arrow": "2›",
-      "arrowHit": true,
-      "overflow": 1
-     },
-     {
-      "id": "06HNI",
-      "text": "Urban Dock LaLaport丰洲3",
-      "suffix": "rt丰洲3",
-      "height": 58.984375,
-      "inkHeight": 36.34375,
-      "lineHeight": 18.176,
-      "tailSeen": true,
-      "arrow": "27›",
-      "arrowHit": true,
-      "overflow": 1
-     }
-    ],
-    "lastRealChildSelected": "06HOC",
-    "passed": true,
-    "method": "8964 正式程序与资料；浏览器隔离个人存档。手机用 Chromium 390×844 触控模拟。"
+    "steps": [],
+    "failure": "The expression evaluated to a falsy value:\n\n  assert.ok(mother)\n"
    }
   },
   "portrait": {
@@ -4480,7 +3546,7 @@
    }
   },
   "photos": {
-   "map": "f37ae93100bf5054e6a49df7ccd372a365bb98b39826e7f17f02dca3e313403c",
+   "map": "46b9b6e5a6dde3f4a7665e73f6497e632d3b89eae422738c90f0ede7b5115f51",
    "css": "5c7ed5936ac0b2533a30c0fe4baacb73d0463b78fd3d179d7ae6633945c0db80",
    "viewport": {
     "width": 1360,
@@ -4622,6 +3688,377 @@
      ],
      "reachedLastMember": "06HOC"
     }
+   }
+  },
+  "paperCost": {
+   "desktop": {
+    "host": "8964",
+    "map": "46b9b6e5a6dde3f4a7665e73f6497e632d3b89eae422738c90f0ede7b5115f51",
+    "css": "5c7ed5936ac0b2533a30c0fe4baacb73d0463b78fd3d179d7ae6633945c0db80",
+    "viewport": {
+     "width": 1360,
+     "height": 850
+    },
+    "cases": [
+     {
+      "kind": "银座两家同址",
+      "rounds": [
+       {
+        "openPaints": [
+         {
+          "duration": 0.5,
+          "pixels": [
+           316,
+           137
+          ],
+          "kind": "generic",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       },
+       {
+        "openPaints": [
+         {
+          "duration": 0.40000009536743164,
+          "pixels": [
+           316,
+           137
+          ],
+          "kind": "generic",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       },
+       {
+        "openPaints": [
+         {
+          "duration": 0.3999999761581421,
+          "pixels": [
+           316,
+           137
+          ],
+          "kind": "generic",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       },
+       {
+        "openPaints": [
+         {
+          "duration": 0.2999999523162842,
+          "pixels": [
+           316,
+           137
+          ],
+          "kind": "generic",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       },
+       {
+        "openPaints": [
+         {
+          "duration": 0.3999999761581421,
+          "pixels": [
+           316,
+           137
+          ],
+          "kind": "generic",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       }
+      ],
+      "action": "真实鼠标点击银座两家同址角牌，再点关闭。",
+      "summary": {
+       "n": 5,
+       "medianMs": 0.3999999761581421,
+       "maxMs": 0.5,
+       "bytes": [
+        173168
+       ],
+       "released": true
+      }
+     },
+     {
+      "kind": "银座三越下辖165个地点",
+      "rounds": [
+       {
+        "openPaints": [
+         {
+          "duration": 0.5,
+          "pixels": [
+           316,
+           86
+          ],
+          "kind": "facility",
+          "status": "loading"
+         },
+         {
+          "duration": 0.19999992847442627,
+          "pixels": [
+           316,
+           640
+          ],
+          "kind": "facility",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       },
+       {
+        "openPaints": [
+         {
+          "duration": 0.30000007152557373,
+          "pixels": [
+           316,
+           86
+          ],
+          "kind": "facility",
+          "status": "loading"
+         },
+         {
+          "duration": 0.2999999523162842,
+          "pixels": [
+           316,
+           640
+          ],
+          "kind": "facility",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       },
+       {
+        "openPaints": [
+         {
+          "duration": 0.3999999761581421,
+          "pixels": [
+           316,
+           86
+          ],
+          "kind": "facility",
+          "status": "loading"
+         },
+         {
+          "duration": 0.2999999523162842,
+          "pixels": [
+           316,
+           640
+          ],
+          "kind": "facility",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       },
+       {
+        "openPaints": [
+         {
+          "duration": 0.40000009536743164,
+          "pixels": [
+           316,
+           86
+          ],
+          "kind": "facility",
+          "status": "loading"
+         },
+         {
+          "duration": 0.2999999523162842,
+          "pixels": [
+           316,
+           640
+          ],
+          "kind": "facility",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       },
+       {
+        "openPaints": [
+         {
+          "duration": 0.3999999761581421,
+          "pixels": [
+           316,
+           86
+          ],
+          "kind": "facility",
+          "status": "loading"
+         },
+         {
+          "duration": 0.20000004768371582,
+          "pixels": [
+           316,
+           640
+          ],
+          "kind": "facility",
+          "status": "ready"
+         }
+        ],
+        "open": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "close": {
+         "full": 0,
+         "views": 0,
+         "worker": 0
+        },
+        "released": true
+       }
+      ],
+      "action": "同一中心与倍率，在8964直接调用正式的目录打开动作，再用鼠标点关闭；每轮核对母体0484Z、165个下级。此项只测清单，不含选楼动作。",
+      "summary": {
+       "n": 10,
+       "medianMs": 0.30000007152557373,
+       "maxMs": 0.5,
+       "bytes": [
+        108704,
+        808960
+       ],
+       "released": true
+      }
+     }
+    ]
+   }
+  },
+  "mobileNormalPhoto": {
+   "file": "银座620倍-手机普通图名单避字.png",
+   "map": "46b9b6e5a6dde3f4a7665e73f6497e632d3b89eae422738c90f0ede7b5115f51",
+   "css": "5c7ed5936ac0b2533a30c0fe4baacb73d0463b78fd3d179d7ae6633945c0db80",
+   "viewport": {
+    "width": 390,
+    "height": 844
+   },
+   "selected": {
+    "id": "04H1C",
+    "center": [
+     600.6563961136271,
+     456.82664840464713
+    ],
+    "scale": 620
+   },
+   "members": [
+    [
+     "04DV7",
+     "和酒バー庫裏 銀座店",
+     false
+    ],
+    [
+     "04H1C",
+     "ISE-UDON BAR 伊勢物語",
+     true
+    ]
+   ],
+   "card": "ISE-UDON BAR 伊勢物語",
+   "visible": {
+    "tick": "✓ 当前",
+    "visible": true,
+    "rowHeight": 53.984375,
+    "availableHeight": 81
+   },
+   "groupLabels": {
+    "closed": [
+     "04H1C"
+    ],
+    "open": []
    }
   }
  }

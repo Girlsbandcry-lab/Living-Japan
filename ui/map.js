@@ -522,7 +522,20 @@ export function mountMap(ui, initialState = ui.state) {
         onSelect(entity, origin) {
           if (state.placeEditor?.picker) return;
           const ticket = focusIntent(entity.id);
-          run(() => choose(entity, Boolean(local.query.trim()) && !origin?.searchResult, ticket));
+          // LJ-R29-CANVAS-SEARCH: an ordinary map point shows its card without discarding the current search page.
+          run(async () => {
+            if (!(await choose(entity,false,ticket))) {
+              if (focusCurrent(ticket)) map?.syncSelection(current());
+              return;
+            }
+            if (origin?.searchResult || !local.query.trim()) return;
+            local.lastSearchTap=null;
+            if (local.full) setFullMapOverlay('none');
+            else {
+              local.normalSearchSuspended=true;
+              renderSelection();renderSearch();
+            }
+          });
         },
         onEndpoint:(kind,entity)=>run(()=>endpoint(kind,entity)),
         getRouteEndpoints:()=>({origin:state.routeOrigin,destination:state.routeDestination,board:Boolean(board),isAdmin:isAdministrativeEndpoint}),

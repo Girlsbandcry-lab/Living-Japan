@@ -1,21 +1,26 @@
 import {capitalMapBaseName} from './capital-map-quota.js';
 export {capitalMapBaseName};
+// LJ-R29-MAP-NAME-TAIL: keep the part that distinguishes neighbouring buildings within the same label budget.
+const buildingNameTail = /(?:[0-9０-９]{1,4}(?:[号號][馆館楼樓栋棟]|[馆館栋棟])?|[A-ZＡ-Ｚ][馆館栋棟]|[东東西南北]{1,2}(?:街[区區]|[馆館栋棟翼])|[本主新别別][馆館棟栋]|(?<![a-z])(?:(?:east|west|north|south)[ -]+)?(?:annexe?|tower|wing))$/iu;
 export function cutMapName(value, max = 10) {
   const name = String(value || '');
   const unit = char => char.charCodeAt(0) > 0x2e7f ? 1 : 0.56;
-  const suffix = name.match(/(?:[0-9０-９]{1,4}(?:号[馆館楼棟]|[馆館栋棟])?|[A-ZＡ-Ｚ][馆館栋棟])$/u)?.[0] || '';
   let units = 0, output = '';
   for (const char of name) {
     units += unit(char);
     if (units > max) {
-      if (suffix) {
-        const limit = max - [...suffix].reduce((sum,c)=>sum+unit(c), 1);
-        while (output.length && units-unit(char)>limit) {
-          const last = Array.from(output).at(-1);
-          output = output.slice(0,-last.length); units -= unit(last);
-        }
+      const suffix = name.match(buildingNameTail)?.[0];
+      if (!suffix) return output.trimEnd() + '…';
+      const suffixWidth = Array.from(suffix).reduce((sum,c)=>sum+unit(c),0);
+      const tail = suffixWidth + 1 <= max ? suffix : '';
+      const prefixBudget = max - 1 - (tail ? suffixWidth : 0);
+      let prefix = '', used = 0;
+      for (const c of output) {
+        used += unit(c);
+        if (used > prefixBudget) break;
+        prefix += c;
       }
-      return output.trimEnd() + '…' + suffix;
+      return prefix.trimEnd() + '…' + tail;
     }
     output += char;
   }

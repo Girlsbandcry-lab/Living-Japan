@@ -4,6 +4,21 @@ import {buildCapitalPlaceDirectory,applyCapitalPlaceDirectory,capitalTenantOwner
 import {capitalCandidateProfile,capitalOrdinaryVisible,cutMapName} from '../src/map-levels.js';
 import {fillCapitalMapQuota} from '../src/capital-map-quota.js';
 
+test('狭窄画布短名保留分馆和街区方位，普通店名仍从头截取',()=>{
+  const width = text => Array.from(text).reduce((n,c)=>n+(c.charCodeAt(0)>0x2e7f?1:.56),0);
+  for(const suffix of ['东街区','西街区','南館','北棟','ANNEX','West Wing','Tower','２号館']){
+    const name='海港生活购物长廊 '+suffix;
+    const short=cutMapName(name,8);
+    assert.ok(short.endsWith('…'+suffix),short);
+    assert.ok(width(short)<=8,short);
+    assert.equal(cutMapName(name,50),name);
+    assert.ok(width(cutMapName(name,2))<=2);
+  }
+  assert.ok(cutMapName('购物长廊日本桥ANNEX',7).endsWith('…ANNEX'));
+  assert.equal(cutMapName('浅草日常食堂 Coffee',4),'浅草日常…');
+  assert.equal(cutMapName('浅草日常食堂 MONEYTOWER',4),'浅草日常…');
+});
+
 test('按同ID正式表面名和直接下级校准锚点，跨区母楼按真实父边查找', async()=>{
   const node=(id,name,kind,type,childCount,parents=[])=>({id,name,childCount,parents:parents.map(id=>({id})),
     adminNodeId:'district',peer:{kind,materialTypeId:type,typePathIds:['layer:IN',type]}});

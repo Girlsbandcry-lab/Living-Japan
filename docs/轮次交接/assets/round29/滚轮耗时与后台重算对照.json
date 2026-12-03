@@ -2366,5 +2366,49 @@
         ]
       }
     ]
+  },
+  "cleanMapUnderList": {
+    "wheel": {
+      "stops": 24,
+      "paints": 24,
+      "held": 0,
+      "recomputations": 12,
+      "reads": 44,
+      "waitMedian": 225.4,
+      "waitMax": 582.9,
+      "inputRows": 12615
+    },
+    "drag": {
+      "stops": 6,
+      "paints": 6,
+      "held": 0,
+      "recomputations": 2,
+      "reads": 0,
+      "waitMedian": 21.1,
+      "waitMax": 58.3,
+      "inputRows": 3038
+    }
+  },
+  "afterCanvasSearchAndNames": {
+    "wheel": {
+      "stops": 24,
+      "wholePaints": 24,
+      "duringGesture": 0,
+      "worker": 12,
+      "spatialReads": 44,
+      "rows": 12615,
+      "medianMs": 230.9,
+      "maxMs": 549.6
+    },
+    "drag": {
+      "stops": 6,
+      "wholePaints": 6,
+      "duringGesture": 0,
+      "worker": 2,
+      "spatialReads": 0,
+      "rows": 3038,
+      "medianMs": 21.3,
+      "maxMs": 54.1
+    }
   }
 }

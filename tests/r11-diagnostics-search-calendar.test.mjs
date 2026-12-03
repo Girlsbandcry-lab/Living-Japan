@@ -68,7 +68,16 @@ r11MapTest('用地图命令选择常用或历史会退出，选择同一搜索�
     r11MapAssert.equal(local.query,cmd==='search-choose'?'便利店':'');
     r11MapAssert.equal(map.markers.length,cmd==='search-choose'?1:0);
   }
-  r11MapAssert.match(r11MapFiles[0],/choose\(entity, Boolean\(local\.query\.trim\(\)\) && !origin\?\.searchResult/);
+  const start=r11MapFiles[0].indexOf('        onSelect(entity, origin) {');
+  const callback=r11MapFiles[0].slice(start,r11MapFiles[0].indexOf('\n        },',start)+10);
+  for(const numbered of [false,true]){
+    const {f,env,local,map}=r11MapFixture();local.query='便利店';f.dirty();
+    let selected;env.run=fn=>{selected=fn();};
+    const onSelect=r11MapRun('({'+callback+'}).onSelect',env);
+    onSelect({id:'tower'},numbered?{searchResult:true}:undefined);await selected;
+    r11MapAssert.equal(local.query,'便利店');r11MapAssert.equal(map.markers.length,1);
+    r11MapAssert.equal(!!local.normalSearchSuspended,!numbered);
+  }
   r11MapAssert.match(r11MapFiles[2],/if\(options\.showMap\)\{[\s\S]{1,140}modules\.map\?\.clearSearch\(\)/);
 });
 r11MapTest('国家地图空队列反复清空不重绘；指针按住时的待挂结果、悬停和展开同时清除',()=>{

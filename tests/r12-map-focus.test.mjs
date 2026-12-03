@@ -38,6 +38,31 @@ test('取消未保存检查时选中卡及镜头不抢走当前阅读位置；�
   assert.equal(regular.calls[0].locate,false);
   assert.equal(regular.local.searchFocusId,null);
 });
+test('地图圆标先获阅读确认再让出原搜索页，编号点保持搜索，迟到确认不覆盖新的选点',async()=>{
+  const start=map.indexOf('        onSelect(entity, origin) {');
+  const callback=map.slice(start,map.indexOf('\n        },',start)+10);
+  for(const full of [false,true]){
+    const local={full,query:'三鹰',searchListScroll:{top:178},normalSearchSuspended:false,fullSearchOpen:full};
+    let ticket=0,selected='上次选择',painted=selected,pending;
+    const confirmations=[];
+    const scope={state:{},local,focusIntent:()=>++ticket,focusCurrent:n=>n===ticket,current:()=>({id:selected}),
+      renderSelection(){},renderSearch(){},map:{syncSelection:n=>{painted=n.id;}},
+      setFullMapOverlay:kind=>{local.fullSearchOpen=kind==='search';},
+      run:fn=>{pending=fn();},choose:async(entity,clear,n)=>{
+        const accept=await new Promise(r=>confirmations.push(r));if(!accept||n!==ticket)return false;
+        if(clear)local.query='';selected=painted=entity.id;return true;
+      }};
+    const click=runInNewContext('({'+callback+'}).onSelect',scope);
+    painted='新母楼';click({id:painted});assert.equal(local.normalSearchSuspended,false);assert.equal(local.fullSearchOpen,full);
+    confirmations.shift()(false);await pending;assert.equal(painted,selected,'取消读稿应恢复画布原选中');assert.equal(local.fullSearchOpen,full);
+    click({id:'编号点'},{searchResult:true});confirmations.shift()(true);await pending;
+    assert.equal(local.fullSearchOpen,full);assert.equal(local.normalSearchSuspended,false);assert.equal(local.query,'三鹰');
+    click({id:'慢店'});const slow=pending;click({id:'新母楼'});const fast=pending;
+    confirmations.pop()(true);await fast;confirmations.shift()(false);await slow;
+    assert.equal(selected,'新母楼');assert.equal(painted,'新母楼');assert.equal(local.query,'三鹰');
+    assert.equal(local.searchListScroll.top,178);assert.equal(local.normalSearchSuspended,!full);assert.equal(local.fullSearchOpen,false);
+  }
+});
 test('搜索飞图逐帧移向目标，并在用户接管视野时停止',async()=>{
   const sample=(interrupt)=>{
     const frames=[];
@@ -91,7 +116,7 @@ test('近邻清单开单聚焦已选或首行，取消归还打开前的控件�
   const canvas=node(),first=node(),second=node(),opener=node(),card=node();
   canvas.ownerDocument=doc;doc.body=node();doc.createElement=node;
   const scope={canvas,container:{appendChild(){}},coarseLayout:()=>false,width:800,viewportHeight:600,viewEpoch:1,pickToken:0,pickState:null,pickLayer:null,pickBackdrop:null,
-    onPickListChange(){},closeMapPager(){},setOpenGroupInk(){},selected:{id:'second'},renderCapitalPick(){
+    onPickListChange(){},closeMapPager(){},setOpenGroupInk(){},releasePickGeography(){},selected:{id:'second'},renderCapitalPick(){
       scope.pickLayer.querySelector=s=>s.includes('aria-current')?(scope.selected?.id==='second'?second:null):first;
     }};
   const invoke=name=>runInNewContext('('+method(renderer,name)+')',scope);

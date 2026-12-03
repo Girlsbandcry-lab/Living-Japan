@@ -115,7 +115,7 @@ function instrument(source) {
   const distribution=source.includes('const shopFan=visibleShopFan(ordinaryClusters);') ? 'const shopFan=visibleShopFan(ordinaryClusters);' : 'const showLabel=label=>{';
   replace(distribution,'if(measure)measure.paintStart=performance.now(); '+distribution);
   const street='paintCapitalStreets(roads, scale, palette, drawPath);';
-  replace(street,'{const t=performance.now();'+street+'if(probe?.current)probe.current.streetMs+=performance.now()-t;}');
+  replace(street,'{const t=performance.now();'+street+'if(window.__paintProbe?.current)window.__paintProbe.current.streetMs+=performance.now()-t;}');
   const dotCall=/ctx\.arc\(dot\.x,\s*dot\.y,([^,]+),\s*0,\s*Math\.PI\s*\*\s*2\);/;
   if(!dotCall.test(source)) throw Error('Missing microdot arc');
   source=source.replace(dotCall,(full,radius)=>full+' if(measure)measure.dot(dot.x,dot.y,roleOf(dot.entity)==="station" || Boolean(dot.entity?.railTier),'+radius+',ctx.globalAlpha,dot.entity.id, scale>=18 ? xy(dot.entity).map(v=>Math.floor(v/capitalOrdinaryWorldPitch(scale))).join(\",\") : null,ctx.fillStyle);');

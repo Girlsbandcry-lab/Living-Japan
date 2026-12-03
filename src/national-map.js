@@ -185,6 +185,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   container.appendChild(canvas);
   const mainContext = canvas.getContext('2d'), handlers = [], paths = new Map(), overlayPaths = new Map(), touches = new Map();
   let ctx = mainContext, groupInk, setOpenGroupInk;
+  let geographyClip, pickGeography, pickGeographyView, pickSizeObserver;
   let hiddenGroupHits = [];
   function releaseGroupInk() {
     setOpenGroupInk = null;
@@ -242,7 +243,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   let tapsSinceDrag = 2;
   let labelCandidates = [], markerRects = [], shownLabelKeys = new Set(), wheelActive = false;
   let overlays = null, overviewLand = [], overviewPromise, theme = 'day', palette = mapPalette(theme);
-  const paintLandSeams = createJapanLandSeamPainter(() => { if (!dead) schedule(); }, onError);
+  let landRevision = 0;
+  const paintLandSeams = createJapanLandSeamPainter(() => { ++landRevision; if (!dead) schedule(); }, onError);
   let pointVisibility = normalizeMapPointVisibility(), visibilityKey = JSON.stringify(pointVisibility);
   let hasSize = false, pendingFit = null, pendingFitAvoidControls = false, outline = null, locateEpoch = 0;
   // LJ-LIVING-AREA-FOCUS-20261118: only explicit location owns a temporary outline, independent of the details selection.
@@ -357,9 +359,13 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const labelMargin = () => map?.capitalRailVersion===1 && mode!=='schem' && scale>=.45 ? 160 : 0;
   const localPoint = event => { const r = dragPreview?.rect || canvas.getBoundingClientRect(); return [event.clientX - r.left, event.clientY - r.top]; };
   const path = (d, cache = paths) => { if (typeof Path2D === 'undefined') return null; if (!cache.has(d)) cache.set(d, new Path2D(d)); return cache.get(d); };
+  function insideGeographyClip(row) {
+    const b=row.b, view=geographyClip;
+    return !b || b[2]>=view[0] && b[0]<=view[2] && b[3]>=view[1] && b[1]<=view[3];
+  }
   function drawPath(record, fill, stroke, strokeWidth, cache = paths) {
     // LJ-MAP-VIEWPORT-GEOMETRY-20261031: preserve source bounds and skip only offscreen geometry.
-    const b = record.b, view = bounds(), margin = strokeWidth / scale;
+    const b = record.b, view = geographyClip || bounds(), margin = strokeWidth / scale;
     if (b && (b[2] < view[0] - margin || b[0] > view[2] + margin || b[3] < view[1] - margin || b[1] > view[3] + margin)) return;
     const p = path(record.d, cache); if (!p) return;
     if (fill) { ctx.fillStyle = fill; ctx.fill(p); }
@@ -648,6 +654,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const returnTo = dismissed === true && pickState?.kind === 'generic' && pickState.returnTo;
     ++pickToken; pickState = null;
     if(wasOpen)setOpenGroupInk?.(null);
+    releasePickGeography();
     if (pickLayer) { closeMapPager(pickLayer); pickLayer.remove(); pickLayer = null; }
     if (pickBackdrop) { pickBackdrop.remove(); pickBackdrop = null; }
     if (wasOpen) onPickListChange?.(false);
@@ -1837,6 +1844,64 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   // place holds the whole list, the list is shortened until one does.
   function positionCapitalPick(onlyIfChanged=false) {
     if (!pickLayer || !pickState) return;
+    placeCapitalPick(onlyIfChanged);
+    syncPickGeography();
+  }
+  function releasePickGeography() {
+    if (!pickGeography) return;
+    pickSizeObserver?.disconnect();
+    pickSizeObserver = null;
+    pickGeography.width = pickGeography.height = 0;
+    pickGeography.remove();
+    pickGeography = pickGeographyView = null;
+  }
+  // LJ-R29-PICK-GEOGRAPHY: only the sheet's actual bounds get a clean base beneath its single paper surface.
+  function syncPickGeography() {
+    if (!pickLayer || !map || (pickState?.kind !== 'generic' && pickState?.kind !== 'facility')) {
+      releasePickGeography();
+      return;
+    }
+    const mapRect=canvas.getBoundingClientRect(),sheet=pickLayer.getBoundingClientRect();
+    if (!mapRect.width || !sheet.width || !sheet.height) return;
+    const factor=width/mapRect.width;
+    const x=(sheet.left-mapRect.left)*factor,y=(sheet.top-mapRect.top)*factor,w=sheet.width*factor,h=sheet.height*factor;
+    const ratio=Math.min(globalThis.devicePixelRatio || 1,2);
+    const view=[x,y,w,h,width,viewportHeight,center[0],center[1],scale,mode,theme,ratio,map,roads,overlays,overviewLand,landRevision];
+    if (pickGeographyView && view.every((value,i)=>value===pickGeographyView[i])) return;
+    if (!pickGeography) {
+      pickGeography=canvas.ownerDocument.createElement('canvas');
+      pickGeography.className='lj-map-pick-geography';
+      pickGeography.setAttribute('aria-hidden','true');
+      const radius=canvas.ownerDocument.defaultView?.getComputedStyle(pickLayer).borderRadius;
+      Object.assign(pickGeography.style,{position:'absolute',pointerEvents:'none',zIndex:'6',borderRadius:radius});
+      container.appendChild(pickGeography);
+      if (typeof ResizeObserver !== 'undefined') {
+        pickSizeObserver=new ResizeObserver(syncPickGeography);
+        pickSizeObserver.observe(pickLayer);
+      }
+    }
+    pickGeographyView=view;
+    Object.assign(pickGeography.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+    const pixelsW=Math.max(1,Math.round(w*ratio)),pixelsH=Math.max(1,Math.round(h*ratio));
+    if (pickGeography.width!==pixelsW) pickGeography.width=pixelsW;
+    if (pickGeography.height!==pixelsH) pickGeography.height=pixelsH;
+    const prior=ctx, local=pickGeography.getContext('2d');
+    // The widest capital street edge is 12px; include paths whose stroke just enters the crop.
+    geographyClip=[...world([x-6,y-6]),...world([x+w+6,y+h+6])];
+    ctx=local;
+    try {
+      const sx=pixelsW/w,sy=pixelsH/h;
+      local.setTransform(1,0,0,1,0,0);
+      local.fillStyle=palette.sea;local.fillRect(0,0,pixelsW,pixelsH);
+      local.setTransform(sx*scale,0,0,sy*scale,sx*(width/2-center[0]*scale-x),sy*(viewportHeight/2-center[1]*scale-y));
+      paintGeographicBase();
+    } finally {
+      ctx=prior;
+      geographyClip=null;
+    }
+  }
+  function placeCapitalPick(onlyIfChanged=false) {
+    if (!pickLayer || !pickState) return;
     const subject=pickSubjectBounds(), signature=subject && [subject.left,subject.top,subject.right,subject.bottom,subject.name?.left,subject.name?.top,subject.name?.right,subject.name?.bottom].join(',');
     if (onlyIfChanged===true && signature===pickState.drawnSubject) return;
     pickState.drawnSubject=signature;
@@ -2198,6 +2263,60 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const {surface,b}=background,[left,top]=screen(b);
     ctx.drawImage(surface,left,top,(b[2]-b[0])*scale,(b[3]-b[1])*scale);
   }
+  // Both the map and the paper's underlay use the same physical map at the same zoom.
+  function paintGeographicBase() {
+    if (mode !== 'schem' || map.capitalRailVersion === 1) {
+      paintLandSeams(ctx, bounds(), scale, palette);
+      const detailedCodes = new Set((map.land || []).map(land => String(land.code || '').slice(0, 2)));
+      for (const land of overviewLand) if (!detailedCodes.has(land.code)) drawPath(land, palette.land, null, 0);
+      for (const land of map.land || []) drawPath(land, palette.land, null, 0);
+      if (map.capitalRailVersion===1 && scale<0.28) for (const land of overviewLand) {
+        if (['11','12','13','14'].includes(String(land.code))) drawPath(land,null,palette.boundary,0.8);
+      }
+    }
+    if (mode === 'schem' && map.schematic) {
+      for (const line of map.schematic.lines) {
+        ctx.beginPath(); line.points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (line.closed) ctx.closePath();
+        ctx.strokeStyle = schematicLineColor(line.color, theme); ctx.lineWidth = 3 / scale; ctx.lineJoin = 'round'; ctx.stroke();
+      }
+    } else {
+      if (mode !== 'schem' && !(map.capitalRailVersion === 1 && scale < 0.28)) {
+        for (const park of map.parks || []) drawPath(park, palette.park, null, 0);
+        for (const river of (map.rivers || []).filter(r => mode !== 'map' || !r.w || r.w >= 4)) drawPath(river, null, palette.river, 1.6);
+      }
+      const usePbf = mode !== 'schem' && map.pbfRailways;
+      const level = capitalRailLevel(mode,scale);
+      const rails = map.capitalRailVersion === 1 ? map.railways.filter(rail => capitalRailVisible(rail,level,scale,mode))
+        : usePbf ? [] : mode === 'map' ? (map.railways || []).filter(r => /山手|中央|東海道|东海道|東北|东北|総武|总武|京浜|京滨/.test(r.n)) : map.railways || [];
+      ctx.save();
+      if (map.capitalRailVersion === 1 && mode !== 'schem' && scale >= 18) ctx.globalAlpha = 0.38;
+      for (const rail of rails) {
+        const capital = map.capitalRailVersion === 1;
+        const color = capital && mode !== 'schem' ? palette.rail : rail.c ? schematicLineColor(rail.c, theme) : palette.rail;
+        if(rail.schematic)ctx.setLineDash([5/scale,3/scale]);
+        drawPath(rail, null, color, capital ? capitalRailWidth(mode, rail.railTier) : mode === 'schem' ? 2.4 : 0.8);
+        if(rail.schematic)ctx.setLineDash([]);
+      }
+      ctx.restore();
+      if (mode !== 'schem') {
+        if (map.capitalRailVersion === 1 && scale >= 5.2) {
+          ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+          if (geographyClip) paintCapitalStreets(roads.filter(insideGeographyClip),scale,palette,drawPath);
+          else paintCapitalStreets(roads, scale, palette, drawPath);
+          ctx.restore();
+        } else for (const road of roads) drawPath(road, null, palette.road, mode === 'map' ? 0.85 : 1);
+      }
+      // LJ-PBF-RENDER-01: verified lines replace old rail strokes; viewport paths are disposable.
+      if (mode !== 'schem') {
+        for (const boundary of overlays?.boundaries || []) if (map.capitalRailVersion !== 1 || scale >= 0.28 || boundary.adminLevel === 4) drawPath(boundary, null, boundary.adminLevel === 4 ? palette.boundary : palette.minorBoundary, boundary.adminLevel === 4 ? 0.9 : 0.6, overlayPaths);
+        if (usePbf && overlays?.railwaysActive) for (const rail of overlays.railways) {
+          const color = { rail: palette.rail, subway: palette.subway, light_rail: palette.lightRail, tram: palette.tram }[rail.kind] || palette.rail;
+          const branch = rail.service && rail.service !== 'main';
+          drawPath(rail, null, branch ? palette.branch : color, branch ? 0.55 : rail.kind === 'subway' ? 1.1 : 0.9, overlayPaths);
+        }
+      }
+    }
+  }
   function captureGestureRaster() {
     if (gestureRaster || !paintedView) return;
     const surface=canvas.ownerDocument.createElement('canvas');
@@ -2247,56 +2366,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, width, height); ctx.fillStyle = palette.sea; ctx.fillRect(0, 0, width, height);
     if (!map) return;
     ctx.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * (width / 2 - center[0] * scale), ratio * (viewportHeight / 2 - center[1] * scale));
-    if (mode !== 'schem' || map.capitalRailVersion === 1) {
-      paintLandSeams(ctx, bounds(), scale, palette);
-      const detailedCodes = new Set((map.land || []).map(land => String(land.code || '').slice(0, 2)));
-      for (const land of overviewLand) if (!detailedCodes.has(land.code)) drawPath(land, palette.land, null, 0);
-      for (const land of map.land || []) drawPath(land, palette.land, null, 0);
-      if (map.capitalRailVersion===1 && scale<0.28) for (const land of overviewLand) {
-        if (['11','12','13','14'].includes(String(land.code))) drawPath(land,null,palette.boundary,0.8);
-      }
-    }
-    if (mode === 'schem' && map.schematic) {
-      for (const line of map.schematic.lines) {
-        ctx.beginPath(); line.points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); if (line.closed) ctx.closePath();
-        ctx.strokeStyle = schematicLineColor(line.color, theme); ctx.lineWidth = 3 / scale; ctx.lineJoin = 'round'; ctx.stroke();
-      }
-    } else {
-      if (mode !== 'schem' && !(map.capitalRailVersion === 1 && scale < 0.28)) {
-        for (const park of map.parks || []) drawPath(park, palette.park, null, 0);
-        for (const river of (map.rivers || []).filter(r => mode !== 'map' || !r.w || r.w >= 4)) drawPath(river, null, palette.river, 1.6);
-      }
-      const usePbf = mode !== 'schem' && map.pbfRailways;
-      const level = capitalRailLevel(mode,scale);
-      const rails = map.capitalRailVersion === 1 ? map.railways.filter(rail => capitalRailVisible(rail,level,scale,mode))
-        : usePbf ? [] : mode === 'map' ? (map.railways || []).filter(r => /山手|中央|東海道|东海道|東北|东北|総武|总武|京浜|京滨/.test(r.n)) : map.railways || [];
-      ctx.save();
-      if (map.capitalRailVersion === 1 && mode !== 'schem' && scale >= 18) ctx.globalAlpha = 0.38;
-      for (const rail of rails) {
-        const capital = map.capitalRailVersion === 1;
-        const color = capital && mode !== 'schem' ? palette.rail : rail.c ? schematicLineColor(rail.c, theme) : palette.rail;
-        if(rail.schematic)ctx.setLineDash([5/scale,3/scale]);
-        drawPath(rail, null, color, capital ? capitalRailWidth(mode, rail.railTier) : mode === 'schem' ? 2.4 : 0.8);
-        if(rail.schematic)ctx.setLineDash([]);
-      }
-      ctx.restore();
-      if (mode !== 'schem') {
-        if (map.capitalRailVersion === 1 && scale >= 5.2) {
-          ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-          paintCapitalStreets(roads, scale, palette, drawPath);
-          ctx.restore();
-        } else for (const road of roads) drawPath(road, null, palette.road, mode === 'map' ? 0.85 : 1);
-      }
-      // LJ-PBF-RENDER-01: verified lines replace old rail strokes; viewport paths are disposable.
-      if (mode !== 'schem') {
-        for (const boundary of overlays?.boundaries || []) if (map.capitalRailVersion !== 1 || scale >= 0.28 || boundary.adminLevel === 4) drawPath(boundary, null, boundary.adminLevel === 4 ? palette.boundary : palette.minorBoundary, boundary.adminLevel === 4 ? 0.9 : 0.6, overlayPaths);
-        if (usePbf && overlays?.railwaysActive) for (const rail of overlays.railways) {
-          const color = { rail: palette.rail, subway: palette.subway, light_rail: palette.lightRail, tram: palette.tram }[rail.kind] || palette.rail;
-          const branch = rail.service && rail.service !== 'main';
-          drawPath(rail, null, branch ? palette.branch : color, branch ? 0.55 : rail.kind === 'subway' ? 1.1 : 0.9, overlayPaths);
-        }
-      }
-    }
+    paintGeographicBase();
     if (outline && geographicView()) {
       ctx.save();
       if (outline.livingArea) ctx.lineJoin = 'round';
@@ -3524,5 +3594,5 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (outline?.livingArea) livingFocusId = value.outlineFocusId || value.outlineId;
       changed(true, null); await refresh();
     },
-    destroy() { clearSearchMarkerTop(); fontSet?.removeEventListener?.('loadingdone', onFontLoaded); endDragPreview(); cancelDeselect(); dead = true; ++regionEpoch; ++viewEpoch; observer?.disconnect(); if (frame != null) frameCancel(frame); if (pendingRefresh) clearTimeout(pendingRefresh); for (const args of handlers) canvas.removeEventListener(...args); canvas.remove(); releaseGroupInk(); pickLayer?.remove(); pickBackdrop?.remove(); breadcrumb?.remove(); pickLayer = null; pickBackdrop = null; pickState = null; breadcrumb = null; paths.clear(); overlayPaths.clear(); areaOutlines.clear(); areaParents.clear(); overlays = null; visible = []; viewportAnchors = []; contextAreas = []; capitalMarkers = []; capitalClusters = []; searchResults = []; searchHits = []; hoveredSearchId = null; pendingSearchResults = null; map = null; breadcrumbView=null; } };
+    destroy() { clearSearchMarkerTop(); fontSet?.removeEventListener?.('loadingdone', onFontLoaded); endDragPreview(); cancelDeselect(); dead = true; ++regionEpoch; ++viewEpoch; observer?.disconnect(); if (frame != null) frameCancel(frame); if (pendingRefresh) clearTimeout(pendingRefresh); for (const args of handlers) canvas.removeEventListener(...args); canvas.remove(); releaseGroupInk(); releasePickGeography(); pickLayer?.remove(); pickBackdrop?.remove(); breadcrumb?.remove(); pickLayer = null; pickBackdrop = null; pickState = null; breadcrumb = null; paths.clear(); overlayPaths.clear(); areaOutlines.clear(); areaParents.clear(); overlays = null; visible = []; viewportAnchors = []; contextAreas = []; capitalMarkers = []; capitalClusters = []; searchResults = []; searchHits = []; hoveredSearchId = null; pendingSearchResults = null; map = null; breadcrumbView=null; } };
 }

@@ -40,7 +40,9 @@ async function measure({f,page,aim,run,save,layout,phase,mobileFull}) {
     return f.evaluate(async ({key,ref,ids})=>{
       const obs=__chooserObserve(), scene=__memberMap(), group=__group29().find(g=>ids.every(id=>g.ids.includes(id)));
       if(!group)throw Error('未找到银座两店角牌');
-      const surface=Array.from(document.querySelectorAll('.lj-map-surface canvas')).find(el=>el.getBoundingClientRect().width && !el.hidden),layers=[...surface.parentElement.children].filter(el=>el.tagName==='CANVAS'&&!el.hidden);
+      const surface=Array.from(document.querySelectorAll('.lj-map-surface canvas')).find(el=>el.getBoundingClientRect().width && !el.hidden);
+      // Compare the two map drawing layers. The sheet's separate, locally positioned geographic paper is measured independently.
+      const layers=[...surface.parentElement.children].filter(el=>(el===surface || el.classList.contains('lj-map-group-ink'))&&!el.hidden);
       const raster=document.createElement('canvas');
       raster.width=surface.width;raster.height=surface.height;
       const ctx=raster.getContext('2d',{willReadFrequently:true});

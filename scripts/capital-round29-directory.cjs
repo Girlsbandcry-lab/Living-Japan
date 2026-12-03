@@ -13,8 +13,26 @@ probe.instrument = source => original(source).replace('window.__memberXY=', `win
   const first=await call(0);let items=[...first.items];while(items.length<first.total){const next=await call(items.length);if(!next.items.length)break;items.push(...next.items);}
   return {name:row.name,total:first.total,items:items.map(r=>({id:r.id,name:r.name,count:r.childCount||0}))};};window.__facilityHit29=(x,y)=>hit([x,y])?.id;window.__memberXY=`);
 const hash = ids => crypto.createHash('sha256').update(ids.slice().sort().join('|')).digest('hex').slice(0,16);
+if(options.includes('--plain-cases')){
+  const base=probe.instrument;
+  probe.instrument=source=>base(source).replace('window.__memberXY=',`window.__plainTargets=()=>{
+    const rows=[],r=canvas.getBoundingClientRect();
+    function add(entity,x,y,source,extra={}) {
+      if(!entity || !Number.isFinite(x) || !Number.isFinite(y))return;
+      if(document.elementFromPoint(r.left+x*r.width/width,r.top+y*r.width/width)!==canvas)return;
+      const target=hit([x,y]),pin=target?.searchVisual;
+      if((source==='pin'?pin?.entity?.id:target?.id)!==entity.id)return;
+      rows.push({id:entity.id,name:entity.name||entity.n,kind:entity.kind,type:entity.type,count:countedAnchors[entity.id]??entity.childCount??null,source,x,y,rx:x/width,ry:y*r.width/(width*r.height),...extra});
+    }
+    for(const pin of searchHits)if(pin.kind==='pin')add(pin.entity,pin.x,pin.y,'pin');
+    for(const marker of capitalMarkers)add(marker.entity,marker.x,marker.y,marker.standalone?'mini':'circle',{favorite:!!favoriteOf(marker.entity),written:!!bodyOf(marker.entity)});
+    for(const label of labelHits)add(label.entity,(label.left+label.right)/2,(label.top+label.bottom)/2,'text');
+    return rows;
+  };window.__memberXY=`);
+}
 
 async function inspectBuildingClick({page,f,aim,setFull,modules}){
+  const extra=options.includes('--plain-cases'),plain=options.includes('--plain-search')||extra;
   const building='08YXG',prior='064DS',queryText='三鹰',cases=[];
   const mobile=layout==='mobile', desktop=layout==='desktop';
   const query=f.locator('[data-map-query]:visible').first();
@@ -33,22 +51,31 @@ async function inspectBuildingClick({page,f,aim,setFull,modules}){
   }
   async function readSearch(){
     const val=await query.inputValue();if(!await results.isVisible())return {val};
-    return results.evaluate((el,val)=>({val,page:el.querySelector('[data-page-menu]')?.textContent,scroll:el.querySelector('[data-map-search-list]')?.scrollTop,
+    return results.evaluate((el,val)=>({val,page:el.querySelector('[data-page-menu]')?.textContent,cursor:JSON.parse(el.dataset.searchAudit).queryId,scrollKey:el.dataset.scrollKey,scroll:el.querySelector('[data-map-search-list]')?.scrollTop,
       ids:[...el.querySelectorAll('[data-map-search-row]')].map(n=>n.dataset.mapSearchRow)}),val);
   }
   const snapshot=()=>f.evaluate(()=>{const visible=n=>n.getClientRects().length && getComputedStyle(n).visibility==='visible';
     const rows=sel=>[...document.querySelectorAll(sel)].filter(visible).map(n=>n.textContent.trim()).filter(Boolean);
     return {selected:LivingJapanView.ui.state.selectedId,canvas:__memberMap().view.selectedId,kind:document.querySelector('.lj-map-pick-list')?.dataset.kind||null,
       popup:rows('.lj-map-pick-title'),inline:rows('.lj-related-toolbar b'),titles:rows('[data-map-title]'),query:document.querySelector('[data-map-query]:not([hidden])')?.value};});
-  for(const full of [false,true]){
+  const plans=extra ? [
+    {full:false,kind:'facility',scale:9.5},{full:false,kind:'facility',scale:18},{full:true,kind:'facility',scale:35},
+    {full:true,kind:'facility',mode:'map',scale:155},
+    {full:false,kind:'zero',scale:155,center:'048MH'},{full:true,kind:'ordinary',scale:72,center:'04DV7'},
+    {full:false,kind:'station',scale:9.5,center:'04DV7'},{full:true,kind:'mini',scale:1,center:'04DV7'},
+    {full:false,kind:'pin',scale:72},{full:false,kind:'cancel',scale:18,center:'08YXG'}
+  ] : [{full:false},{full:true}];
+  const only=options.find(a=>a.startsWith('--only='))?.split('=')[1].split(',');
+  for(const spec of plans.filter(x=>!only||only.includes(x.kind))){
+    const {full}=spec;
     await setFull(full);
-    const scene={full};cases.push(scene);
+    const scene={...spec};cases.push(scene);
     try{
       if(await query.inputValue())await query.fill('');
       await click(f.locator('[data-map-favorite="0"]:visible').first());
       await f.waitForFunction(id=>LivingJapanView.ui.state.selectedId===id,prior);
-      const center=await f.evaluate(id=>__memberXY(id),building);
-      await aim({center,mode:'ultra',scale:155,viewHistory:[]});
+      const center=await f.evaluate(id=>__memberXY(id),spec.center||building);
+      await aim({center,mode:spec.mode||'ultra',scale:spec.scale||(plain?72:155),viewHistory:[]});
       await query.fill(queryText);
       const next=results.locator('[data-page-step="1"]');
       await next.waitFor({timeout:35000});
@@ -56,9 +83,48 @@ async function inspectBuildingClick({page,f,aim,setFull,modules}){
       const list=results.locator('[data-map-search-list]'), box=await list.boundingBox();
       await page.mouse.move(box.x+box.width*.6,box.y+box.height*.5);await page.mouse.wheel(0,178);
       await f.waitForFunction(()=>[...document.querySelectorAll('[data-map-search-list]')].some(n=>n.offsetWidth&&n.scrollTop>0),null,{timeout:3500});
-      scene.before=await readSearch();assert.ok(scene.before.ids.length);await point();
+      if(spec.kind==='pin'){
+        const pageState=await readSearch(),mid=await f.evaluate(ids=>Promise.all(ids.map(__memberXY)).then(a=>a.find(Boolean)),pageState.ids);
+        await aim({center:mid,mode:'ultra',scale:spec.scale,viewHistory:[]});
+        if(!await results.isVisible())await click(query);
+        await results.locator('[data-map-search-row]').first().waitFor({timeout:20000});
+      }
+      scene.before=await readSearch();assert.ok(scene.before.ids.length);
+      if(spec.kind==='cancel'){
+        const toggle=f.locator('[data-mode-cycle]:visible').first();
+        if(await f.evaluate(()=>document.body.dataset.interfaceMode==='simple'))await click(toggle);
+        await f.evaluate(async id=>{const ui=LivingJapanView.ui;await ui.openReader(await ui.bridge.catalog.resolve(id),null,true);},prior);
+        const draft=f.locator('.lj-reader-overlay textarea.text-editor:visible');await draft.fill('尚未保存的隔离测试文字',{timeout:6000});
+      }
+      let expected=building;
+      if(extra){
+        const candidates=await f.evaluate(()=>__plainTargets()), byDistance=(a,b)=>Math.hypot(a.rx-.5,a.ry-.5)-Math.hypot(b.rx-.5,b.ry-.5);
+        const filter={facility:r=>r.kind==='facility'&&r.count>0,zero:r=>r.kind==='facility'&&(r.count===0||r.id===spec.center),ordinary:r=>r.kind==='poi'&&r.source==='circle',station:r=>r.kind==='station'||r.type==='车站',mini:r=>r.source==='mini',pin:r=>r.source==='pin',cancel:r=>r.kind==='facility'&&r.count>0};
+        const pick=candidates.filter(r=>r.id!==prior&&filter[spec.kind](r)).sort(byDistance)[0];
+        if(!pick)throw Error('无遮挡画布未找到'+spec.kind+'；实绘样例 '+JSON.stringify(candidates.slice(0,5)));
+        scene.target=pick;expected=pick.id;
+        if(spec.kind==='zero'){
+          const official=await f.evaluate(id=>__relations29(id,'children'),pick.id);assert.equal(official.total,0);scene.confirmedChildren=official.total;
+        }
+        const rect=await mapCanvas.boundingBox(),x=rect.x+rect.width*pick.rx,y=rect.y+rect.height*pick.ry;
+        await(mobile?page.touchscreen.tap(x,y):page.mouse.click(x,y));
+      }else await point();
+      if(spec.kind==='cancel'){
+        await click(f.getByRole('button',{name:'继续编辑',exact:true}));
+        assert.equal(await f.locator('.lj-reader-overlay textarea.text-editor:visible').inputValue(),'尚未保存的隔离测试文字');
+        scene.readerRetained=true;expected=prior;
+      }
       await page.waitForTimeout(650);
       scene.first=await snapshot();
+      if(plain){
+        assert.equal(scene.first.selected,expected);assert.equal(scene.first.canvas,expected);assert.equal(scene.first.kind,null);
+        assert.equal(scene.first.query,queryText,'地图非编号圆标不应清空原搜索');
+        if(['pin','cancel'].includes(spec.kind))assert.equal(await results.isVisible(),true,'编号点与取消操作保留原搜索可见');
+        else if(full)await click(query);else await click(f.locator('[data-lj-map="resume-search"]:visible').first());
+        await results.waitFor({timeout:5000});await page.waitForTimeout(180);scene.returned=await readSearch();
+        assert.deepEqual(scene.returned,scene.before,'原查询、页、完整ID和滚动须一并恢复');
+        scene.pass=true;
+      }else{
       if(full){
         const popup=f.locator('.lj-map-pick-list[data-kind=facility]:visible');await popup.waitFor({timeout:7000});
         await click(popup.locator('.lj-map-pick-close'));
@@ -74,8 +140,9 @@ async function inspectBuildingClick({page,f,aim,setFull,modules}){
         assert.ok(full?display.popup.some(t=>t.includes('旧古河')):display.inline.some(t=>t.includes('下级')));
       }
       scene.pass=true;
+      }
     }catch(e){scene.error=e.message.slice(0,600);scene.last=await snapshot().catch(()=>null);}
-    fs.writeFileSync(path.join(out,'有词点母楼-'+layout+'.json'),JSON.stringify({layout,modules,cases},null,2));
+    fs.writeFileSync(path.join(out,(extra?'各类地图选点保搜索-':plain?'三鹰第二页点单圆标-':'有词点母楼-')+layout+'.json'),JSON.stringify({layout,modules,cases},null,2));
     console.log('有词点母楼',layout,full,scene.pass||scene.error);
   }
   if(cases.some(v=>!v.pass))process.exitCode=1;
@@ -138,7 +205,7 @@ async function inspectNestedDirectory({page,f,setFull,modules}){
 }
 probe.measure = async({page,f,aim,setFull,modules}) => {
   if(options.includes('--nested'))return inspectNestedDirectory({page,f,setFull,modules});
-  if(options.includes('--building-search'))return inspectBuildingClick({page,f,aim,setFull,modules});
+  if(options.includes('--building-search') || options.some(a=>a.startsWith('--plain-')))return inspectBuildingClick({page,f,aim,setFull,modules});
   const mobile=layout==='mobile', desktop=layout==='desktop';
   const report={layout,viewport:page.viewportSize(),modules,cases:[]};
   const save=()=>fs.writeFileSync(path.join(out,'目录往返-'+layout+'.json'),JSON.stringify(report,null,2)+'\n');

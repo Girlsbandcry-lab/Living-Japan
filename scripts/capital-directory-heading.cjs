@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
 const [layout='mobile',phase='after',folder]=process.argv.slice(2).filter(arg=>!arg.startsWith('--'));
 const photos=process.argv.includes('--photos');
+const paperCost=process.argv.includes('--paper-cost');
 const out=path.resolve(folder||'docs/轮次交接/assets/round29');
 const old=phase==='before',mobile=layout==='mobile';
 // Replay the two intermediate Round 29 files from --before-dir=... or LJ_HEADING_BEFORE.
@@ -13,7 +14,15 @@ const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const probe=require('./capital-member-picks.cjs'), original=probe.instrument;
 process.env.LJ_PAINT_BASELINE_REF ||= '9854e2e';
 process.argv=[process.execPath,path.resolve('scripts/audit-capital-paint.cjs'),'after',out,'--matrix='+layout,'--view-back','--map-members','--round29-matrix'];
-probe.instrument=source=>original(old?read('national-map.js').toString('utf8'):source).replace('window.__memberXY=',`
+probe.instrument=source=>{
+  let app=old?read('national-map.js').toString('utf8'):source;
+  if(paperCost){
+    assert.ok(app.includes('pickGeographyView=view;')&&app.includes('geographyClip=null;'));
+    app=app.replace('function syncPickGeography() {','$& const sampleStart=performance.now();')
+      .replace('geographyClip=null;','geographyClip=null;(window.__paperCosts||=[]).push({duration:performance.now()-sampleStart,pixels:[pixelsW,pixelsH],kind:pickState.kind,status:pickState.status});')
+      .replace('function paintCapitalScene(mapData, points, view, visible, controls) {','$& window.__paperLayouts=(window.__paperLayouts||0)+1;');
+  }
+  return original(app).replace('window.__memberXY=',`
   window.__dirHit=(x,y)=>{const h=hit([x,y]);return h?.id||h?.capitalPickList?.map(r=>r.id)};
   window.__dirState=()=>({selected:selected?.id||null,parent:pickState?.parent?.id,kind:pickState?.kind,ready:pickState?.status});
   window.__dirLong=async()=>{const candidates=new Map();for(const term of ['大楼','三井','购物中心','百货','酒店']){
@@ -23,7 +32,7 @@ probe.instrument=source=>original(old?read('national-map.js').toString('utf8'):s
     const record=await catalog.mapDirectChildren(row);if(record?.members.length)out.push([row.id,row.name,record.members.length]);if(out.length===4)break;
   }return out;};
   window.__dirReview=async id=>{const parent=await catalog.resolve(id);return showCapitalFacilityList(parent,[width/2,viewportHeight/2]);};
-  window.__memberXY=`);
+  window.__memberXY=`);};
 probe.measure=async({page,f,aim,setFull,modules})=>{
   const file=path.join(out,'楼内归属与实际画布.json');
   const run={layout,phase,method:old?'8964 正式资料与宿主，回放 Round 29 本轮调整目录标题前保存的两份对应文件，不代表 .8 整套版本':'8964 当前安装的正式地图与样式，Chromium 隔离存档',viewport:page.viewportSize(),map:old?hash(read('national-map.js')):modules['src/national-map.js'],css:old?hash(read('runtime.css')):modules['ui/runtime.css'],steps:[]};
@@ -75,9 +84,75 @@ probe.measure=async({page,f,aim,setFull,modules})=>{
   async function choose(id){await click(sheet.locator('[data-focus-key="entity-'+id+'"]'));await f.waitForFunction(id=>__memberMap().view.selectedId===id&&__inspectView().ready,id);await page.waitForTimeout(350);}
   async function members(){const pos=await f.evaluate(()=>{const g=__memberMap().groups.find(g=>g.chip&&g.ids.includes('04DV7')&&g.ids.includes('04H1C'));return [g.x,g.y];});await tap(pos);await ready();}
   try{
-    await setFull(true);
+    await setFull(!(photos && mobile));
     const history=JSON.parse(fs.readFileSync(path.join(out,'同址清单五时刻与焦点栏.json'),'utf8')).after;
     const example=history.find(x=>x.layout==='desktop' && x.full && x.form==='collapsed');
+    if(paperCost){
+      const cases=[],stats=()=>f.evaluate(async()=>{const ws=await(await parent.LivingJapanReady).catalog.workerStats();return {full:__paperLayouts,views:ws.viewportRequests,worker:ws.viewportRecalculations};});
+      const counter=(a,b)=>Object.fromEntries(Object.keys(a).map(k=>[k,b[k]-a[k]]));
+      async function cost(kind,open,setup) {
+        const entry={kind,rounds:[]};cases.push(entry);
+        for(let i=0;i<5;i++){
+          await close();if(setup)await setup();await page.waitForTimeout(180);await f.evaluate(()=>{window.__paperCosts=[];});
+          const before=await stats();await open();await page.waitForTimeout(180);
+          const opened=await stats(),round={openPaints:await f.evaluate(()=>__paperCosts.slice()),open:counter(before,opened)};
+          const c=await f.evaluateHandle(()=>document.querySelector('.lj-map-pick-geography'));
+          await close();await page.waitForTimeout(140);
+          round.close=counter(opened,await stats());
+          round.released=await c.evaluate(n=>!n.isConnected&&n.width*n.height===0);
+          await c.dispose();assert.ok(round.released);entry.rounds.push(round);
+        }
+      }
+      await aim({mode:'ultra',scale:620,center:example.camera.center,viewHistory:[]});
+      await cost('银座两家同址',members);
+      await at('0484Z');
+      // In a dense block a repeated tap can select a tenant. Use the actual directory action
+      // for this timing so every round paints the same 165-member official list.
+      await cost('银座三越下辖165个地点',async()=>{
+        await f.evaluate(id=>__dirReview(id),'0484Z');await ready();
+        assert.equal((await f.evaluate(()=>__dirState())).parent,'0484Z');
+        assert.ok((await sheet.locator('.lj-map-pick-title-count').textContent()).includes('165'));
+      });
+      cases[0].action='真实鼠标点击银座两家同址角牌，再点关闭。';
+      cases[1].action='同一中心与倍率，在8964直接调用正式的目录打开动作，再用鼠标点关闭；每轮核对母体0484Z、165个下级。此项只测清单，不含选楼动作。';
+      for(const entry of cases) {
+        const samples=entry.rounds.flatMap(r=>r.openPaints.map(p=>p.duration)).sort((a,b)=>a-b);
+        entry.summary={n:samples.length,medianMs:samples[Math.floor(samples.length/2)],maxMs:samples.at(-1),
+          bytes:[...new Set(entry.rounds.flatMap(r=>r.openPaints.map(p=>p.pixels[0]*p.pixels[1]*4)))],
+          released:entry.rounds.every(r=>r.released)};
+      }
+      const result=JSON.parse(fs.readFileSync(file,'utf8'));
+      (result.directoryHeading.paperCost||={})[layout]={host:'8964',map:run.map,css:run.css,viewport:run.viewport,cases};
+      fs.writeFileSync(file,JSON.stringify(result,null,1)+'\n');return;
+    }
+    if(photos && mobile) {
+      assert.ok(!old);
+      const ids=['04DV7','04H1C'];
+      const cam={mode:'ultra',scale:620,center:await f.evaluate(id=>__memberXY(id),ids[0]),viewHistory:[]};
+      await aim(cam);await members();await choose(ids[1]);
+      const ownNames=()=>f.evaluate(ids=>__memberMap().labels.filter(l=>ids.includes(l.id)).map(l=>l.id),ids);
+      const before=await ownNames();assert.deepEqual(before,[ids[1]]);
+      await members();
+      const current=sheet.locator('[data-focus-key="entity-'+ids[1]+'"]');
+      await current.scrollIntoViewIfNeeded();
+      const visible=await current.evaluate(n=>{
+        const r=n.getBoundingClientRect(),v=n.closest('.lj-map-pick-items').getBoundingClientRect();
+        const tick=n.querySelector('.lj-map-pick-current'),t=tick?.getBoundingClientRect();
+        return {tick:tick?.textContent,visible:!!t && t.bottom<=v.bottom+1 && t.top>=v.top-1,
+          rowHeight:r.height,availableHeight:v.height};
+      });
+      const names=await sheet.locator('.lj-map-pick-row').evaluateAll(ns=>ns.map(n=>[n.dataset.id,n.querySelector('.lj-map-pick-name')?.textContent.trim(),n.hasAttribute('aria-current')||!!n.querySelector('[aria-current=true]')]));
+      const selected=await f.evaluate(()=>__memberMap().view),after=await ownNames();
+      const card=f.locator('#mainPlaceName:visible').first(),title=(await card.textContent()).trim();
+      assert.equal(selected.selectedId,ids[1]);assert.deepEqual(after,[]);
+      assert.deepEqual(names.map(n=>[n[0],n[2]]),[[ids[0],false],[ids[1],true]]);
+      assert.ok(title.includes('ISE-UDON'));assert.ok(visible.visible,JSON.stringify(visible));
+      const filename='银座620倍-手机普通图名单避字.png';
+      await page.screenshot({path:path.join(out,filename)});
+      const result=JSON.parse(fs.readFileSync(file,'utf8'));
+      result.directoryHeading.mobileNormalPhoto={file:filename,map:run.map,css:run.css,viewport:run.viewport,selected:{id:selected.selectedId,center:selected.center,scale:selected.scale},members:names,card:title,visible,groupLabels:{closed:before,open:after}};
+      fs.writeFileSync(file,JSON.stringify(result,null,1)+'\n');return;
+    }
     if(photos) {
       assert.equal(layout,'desktop');assert.ok(!old);
       await aim({mode:'ultra',scale:620,center:example.camera.center,viewHistory:[]});

@@ -46,7 +46,10 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
     }, replaceChildren() {this.children=[];}, remove() {if(this===pickSheet)pickSheet=null;}, removeEventListener() {},
     insertAdjacentHTML() {}, querySelector() { return null; }, querySelectorAll() { return []; },
     getContext: () => context,
-    getBoundingClientRect: () => ({ left: 0, top: 0, ...surface }),
+    getBoundingClientRect() {
+      if(this.className?.split(' ').includes('lj-map-pick-list') && surface.sheetRect)return surface.sheetRect;
+      return {left:0,top:0,...surface};
+    },
     addEventListener(name, handler) { this.events.set(name,handler);if (tag === 'canvas') listeners.set(name, handler); },
   });
   const renderer = createRenderer(element(), {
@@ -691,6 +694,42 @@ test('楼名、下辖数和当前成员分别显示，普通同址名单与楼�
     assert.equal(nodes.find(n=>n.className==='lj-map-pick-title-count').textContent,owner?' · 下辖 2 处':' · 2处');
     assert.equal(nodes.some(n=>n.dataset.focusKey==='self'),!!owner && selected?.id!==owner.id);
     h.closeChooser();
+  }
+});
+
+test('同址与楼的单层纸在真实矩形内复用纯地理，翻页不重绘，改高只换小画布，关闭释放',async t=>{
+  const src=new URL('../src/national-map.js',import.meta.url);
+  const code=(await readFile(src,'utf8')).replace('function render() {',`function render() {
+    globalThis.__paperProbe={
+      open:(parent,rows)=>parent?showCapitalFacilityList(parent,[400,120]):showCapitalPickList(rows,[400,120]),
+      rerender:()=>renderCapitalPick(),canvas:()=>pickGeography,
+      world:point=>world(point),close:hideCapitalPickList};`)
+    .replace('function paintGeographicBase() {','$& globalThis.__paperPaints.push(geographyClip && [...geographyClip]);')
+    .replace('function paintCapitalScene(mapData, points, view, visible, controls) {','$& globalThis.__paperLayouts++;')
+    .replace(/from '(\.{1,2}\/[^']+)'/g,(_,p)=>"from '"+new URL(p,src).href+"'");
+  const {createNationalMap:observed}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  globalThis.__paperPaints=[];globalThis.__paperLayouts=0;
+  t.after(()=>{delete globalThis.__paperPaints;delete globalThis.__paperLayouts;delete globalThis.__paperProbe;});
+  const parent={id:'parent',name:'设施',kind:'facility',regionCode:'13',coordinates:{x:100,y:100}};
+  const children=['a','b'].map(id=>({...parent,id,name:id,kind:'poi'}));
+  let views=0,reads=0;
+  const h=scene(t,[],{viewport:async()=>{views++;return {entities:[parent],anchors:[parent]};},
+    mapDirectChildren:async()=>{reads++;return {parent,members:children};}},{},observed);
+  await h.paint('ultra',620);const baselineViews=views,layouts=globalThis.__paperLayouts,probe=globalThis.__paperProbe;
+  h.surface.sheetRect={left:80,top:20,width:210,height:100};
+  assert.ok(!probe.canvas());
+  for(const owner of [null,parent]){
+    h.surface.sheetRect.height=100;globalThis.__paperPaints.length=0;
+    await probe.open(owner,children);
+    const underlay=probe.canvas(),initialReads=reads;
+    assert.equal(underlay.className,'lj-map-pick-geography');
+    assert.equal(underlay.width,210);assert.equal(underlay.height,100);
+    assert.deepEqual(globalThis.__paperPaints,[[...probe.world([74,14]),...probe.world([296,126])]]);
+    probe.rerender();assert.equal(globalThis.__paperPaints.length,1,'几何未动的分页及筛选复用背景');
+    h.surface.sheetRect.height=70;probe.rerender();
+    assert.equal(probe.canvas(),underlay);assert.equal(underlay.height,70);assert.equal(globalThis.__paperPaints.length,2);
+    assert.equal(reads,initialReads);assert.equal(views,baselineViews);assert.equal(globalThis.__paperLayouts,layouts);
+    probe.close();assert.ok(!probe.canvas());assert.equal(underlay.width*underlay.height,0);
   }
 });
 
