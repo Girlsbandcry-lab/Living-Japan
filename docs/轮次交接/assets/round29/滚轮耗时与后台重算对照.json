@@ -1,0 +1,285 @@
+{
+  "units": "毫秒。等待从末次输入到最终整绘起点。两组次序为先旧后新、先新后旧。B组逐次地点、数据读取及绘图记录见同目录滚轮拖动JSON。",
+  "pairs": {
+    "A": {
+      "before": {
+        "wheel": {
+          "n": 24,
+          "paints": 24,
+          "held": 0,
+          "worker": {
+            "viewportRequests": 12,
+            "viewportRecalculations": 12,
+            "viewportExactHits": 0,
+            "viewportEnvelopeHits": 2,
+            "viewportSpatialFileReads": 44,
+            "viewportMediumTileReads": 0,
+            "streetAlternateRequests": 4
+          },
+          "transferred": 12815,
+          "lastPaintMedianMax": [
+            15.2,
+            51.7
+          ],
+          "waitToLastPaintStartMedianMax": [
+            213.3,
+            704.7
+          ],
+          "releaseToPaintEndMedianMax": [
+            233.3,
+            719
+          ],
+          "sampledRaf": {
+            "frames": 96,
+            "worst": 7.1
+          }
+        },
+        "drag": {
+          "n": 6,
+          "paints": 6,
+          "held": 0,
+          "worker": {
+            "viewportRequests": 2,
+            "viewportRecalculations": 2,
+            "viewportExactHits": 0,
+            "viewportEnvelopeHits": 0,
+            "viewportSpatialFileReads": 0,
+            "viewportMediumTileReads": 0,
+            "streetAlternateRequests": 0
+          },
+          "transferred": 3067,
+          "lastPaintMedianMax": [
+            16.1,
+            29
+          ],
+          "waitToLastPaintStartMedianMax": [
+            5.5,
+            31.2
+          ],
+          "releaseToPaintEndMedianMax": [
+            21.8,
+            60.2
+          ],
+          "sampledRaf": {
+            "frames": 30,
+            "worst": 7.2
+          }
+        }
+      },
+      "after": {
+        "wheel": {
+          "n": 24,
+          "paints": 24,
+          "held": 0,
+          "worker": {
+            "viewportRequests": 12,
+            "viewportRecalculations": 12,
+            "viewportExactHits": 0,
+            "viewportEnvelopeHits": 2,
+            "viewportSpatialFileReads": 44,
+            "viewportMediumTileReads": 0,
+            "streetAlternateRequests": 4
+          },
+          "transferred": 12615,
+          "lastPaintMedianMax": [
+            17.6,
+            60.3
+          ],
+          "waitToLastPaintStartMedianMax": [
+            213.4,
+            611.5
+          ],
+          "releaseToPaintEndMedianMax": [
+            230.9,
+            625.2
+          ],
+          "sampledRaf": {
+            "frames": 98,
+            "worst": 7.4
+          }
+        },
+        "drag": {
+          "n": 6,
+          "paints": 6,
+          "held": 0,
+          "worker": {
+            "viewportRequests": 2,
+            "viewportRecalculations": 2,
+            "viewportExactHits": 0,
+            "viewportEnvelopeHits": 0,
+            "viewportSpatialFileReads": 0,
+            "viewportMediumTileReads": 0,
+            "streetAlternateRequests": 0
+          },
+          "transferred": 3038,
+          "lastPaintMedianMax": [
+            17.9,
+            26.9
+          ],
+          "waitToLastPaintStartMedianMax": [
+            5.3,
+            34.4
+          ],
+          "releaseToPaintEndMedianMax": [
+            24.8,
+            61.3
+          ],
+          "sampledRaf": {
+            "frames": 32,
+            "worst": 7.4
+          }
+        }
+      }
+    },
+    "B": {
+      "before": {
+        "wheel": {
+          "n": 24,
+          "paints": 24,
+          "held": 0,
+          "worker": {
+            "viewportRequests": 12,
+            "viewportRecalculations": 12,
+            "viewportExactHits": 0,
+            "viewportEnvelopeHits": 2,
+            "viewportSpatialFileReads": 44,
+            "viewportMediumTileReads": 0,
+            "streetAlternateRequests": 4
+          },
+          "transferred": 12815,
+          "lastPaintMedianMax": [
+            13.2,
+            46.4
+          ],
+          "waitToLastPaintStartMedianMax": [
+            213.8,
+            569.3
+          ],
+          "releaseToPaintEndMedianMax": [
+            229.2,
+            582.2
+          ],
+          "sampledRaf": {
+            "frames": 93,
+            "worst": 7.1
+          }
+        },
+        "drag": {
+          "n": 6,
+          "paints": 6,
+          "held": 0,
+          "worker": {
+            "viewportRequests": 2,
+            "viewportRecalculations": 2,
+            "viewportExactHits": 0,
+            "viewportEnvelopeHits": 0,
+            "viewportSpatialFileReads": 0,
+            "viewportMediumTileReads": 0,
+            "streetAlternateRequests": 0
+          },
+          "transferred": 3067,
+          "lastPaintMedianMax": [
+            18.1,
+            28
+          ],
+          "waitToLastPaintStartMedianMax": [
+            5.4,
+            30.1
+          ],
+          "releaseToPaintEndMedianMax": [
+            27.8,
+            54.6
+          ],
+          "sampledRaf": {
+            "frames": 30,
+            "worst": 7.1
+          }
+        }
+      },
+      "after": {
+        "wheel": {
+          "n": 24,
+          "paints": 24,
+          "held": 0,
+          "worker": {
+            "viewportRequests": 12,
+            "viewportRecalculations": 12,
+            "viewportExactHits": 0,
+            "viewportEnvelopeHits": 2,
+            "viewportSpatialFileReads": 44,
+            "viewportMediumTileReads": 0,
+            "streetAlternateRequests": 4
+          },
+          "transferred": 12615,
+          "lastPaintMedianMax": [
+            13.4,
+            47.7
+          ],
+          "waitToLastPaintStartMedianMax": [
+            213.4,
+            559.0
+          ],
+          "releaseToPaintEndMedianMax": [
+            225.4,
+            572.1
+          ],
+          "sampledRaf": {
+            "frames": 94,
+            "worst": 7.2
+          }
+        },
+        "drag": {
+          "n": 6,
+          "paints": 6,
+          "held": 0,
+          "worker": {
+            "viewportRequests": 2,
+            "viewportRecalculations": 2,
+            "viewportExactHits": 0,
+            "viewportEnvelopeHits": 0,
+            "viewportSpatialFileReads": 0,
+            "viewportMediumTileReads": 0,
+            "streetAlternateRequests": 0
+          },
+          "transferred": 3038,
+          "lastPaintMedianMax": [
+            14.6,
+            22.6
+          ],
+          "waitToLastPaintStartMedianMax": [
+            5.8,
+            32.7
+          ],
+          "releaseToPaintEndMedianMax": [
+            22.4,
+            55.3
+          ],
+          "sampledRaf": {
+            "frames": 30,
+            "worst": 7
+          }
+        }
+      }
+    }
+  },
+  "postFocusAnimationCheck": {
+    "wheel": {
+      "n": 24,
+      "paints": 24,
+      "held": 0,
+      "recalculations": 12,
+      "shardReads": 44,
+      "medianRelease": 230.1,
+      "maxRelease": 650.6
+    },
+    "drag": {
+      "n": 6,
+      "paints": 6,
+      "held": 0,
+      "recalculations": 2,
+      "shardReads": 0,
+      "medianRelease": 21.5,
+      "maxRelease": 54
+    }
+  }
+}

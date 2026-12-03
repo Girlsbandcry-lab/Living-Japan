@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createNationalMap} from '../src/national-map.js';
 import {CAPITAL_FULL_BOUNDS, capitalFitScale} from '../src/map-levels.js';
 
-function camera(t,cameraStations=[],roadRows=[],getLivingAreaFrame,{paint={},viewport,catalog={}}={}) {
+function camera(t,cameraStations=[],roadRows=[],getLivingAreaFrame,{paint={},viewport,catalog={},getFocusFrame}={}) {
   let size={width:800,height:500}, serial=0;
   const frames=new Map(), handlers=new Map();
   const saved=[globalThis.requestAnimationFrame,globalThis.cancelAnimationFrame,globalThis.matchMedia];
@@ -17,7 +17,7 @@ function camera(t,cameraStations=[],roadRows=[],getLivingAreaFrame,{paint={},vie
   canvas.ownerDocument=host.ownerDocument;
   const land=[{n:'本土',code:'13101',b:[-1200,-700,1700,1600],d:'M-1200,-700L1700,-500L1250,1600L-700,1420Z'},
     {n:'离岛',code:'13361',b:[1980,3980,2020,4020],d:'M1980,3980L2020,3980L2020,4020L1980,4020Z'}];
-  const renderer=createNationalMap(host,{getLivingAreaFrame,catalog:{
+  const renderer=createNationalMap(host,{getLivingAreaFrame,getFocusFrame,catalog:{
     projection:()=>({}),landOverview:async()=>[],loadRegion:async()=>({map:{capitalRailVersion:1,land,cameraStations,railways:[],labels:[]}}),
     viewport:viewport || (async()=>({entities:[],anchors:[],roads:roadRows})),
     ...catalog,
@@ -284,6 +284,35 @@ test('单帧高速滚轮限幅且保持合法鼠标锚点，边角连续缩放�
   for(let i=0;i<66;i++){h.fire('wheel',2,2,{deltaY:4000});h.render();}
   assert.equal(h.renderer.getView().scale,capitalFitScale(800,500));
   assert.deepEqual(h.renderer.getView().center,[890,735]);
+});
+
+test('首都圈下潜与定位共用常驻净区，片区单击只为真正移动记一次原档视野',async t=>{
+  const focus={x:246,y:238,width:492,height:460}, obstacleFrame={x:125,y:153,width:210,height:180};
+  const boundary={id:'area',regionCode:'metro',livingArea:true,b:[483,492,515,509],d:'M483 492L515 492L515 509Z'};
+  const h=camera(t,[],[],()=>obstacleFrame,{getFocusFrame:()=>focus,
+    catalog:{livingAreaBoundary:async row=>row.id==='area'?boundary:null}});
+  const base={regionCode:'metro',center:[500,500],scale:2.9,mode:'map'};
+  const screen=([x,y])=>{const v=h.renderer.getView();return [(x-v.center[0])*v.scale+400,(y-v.center[1])*v.scale+250];};
+  const near=(point,target)=>assert.ok(Math.hypot(...point.map((x,i)=>x-target[i]))<1e-7,JSON.stringify([point,target]));
+  const middle=[focus.x,focus.y];
+  await h.renderer.setView(base);h.render();
+  h.fire('dblclick',429,250);near(screen([510,500]),middle);
+  h.renderer.previousView();assert.deepEqual(h.renderer.getView().center,base.center);
+  await h.renderer.locate({id:'ordinary',kind:'poi',coordinates:{x:514,y:490}},{pointViewportRatio:.33});
+  near(screen([514,490]),middle);assert.equal(h.renderer.getView().viewHistory.length,0);
+  for(const area of [
+    {id:'area',livingAreaRole:'large',coordinates:{x:502,y:501}},
+    {id:'point-area',livingAreaRole:'small',mapAreaMode:'neighborhoodPoint',coordinates:{x:506,y:491}},
+  ]){
+    await h.renderer.setView(base);
+    await h.renderer.locate(area,{areaVisit:true});
+    const v=h.renderer.getView(), point=area.id==='area'?[499,500.5]:[506,491];
+    near(screen(point),middle);assert.equal(v.mode,'map');assert.ok(v.scale>base.scale);
+    assert.deepEqual(v.viewHistory,[{center:base.center,scale:base.scale,mode:base.mode}]);
+    await h.renderer.locate(area,{areaVisit:true});assert.equal(h.renderer.getView().viewHistory.length,1);
+    h.renderer.previousView();const returned=h.renderer.getView();
+    assert.deepEqual([returned.center,returned.scale,returned.mode,returned.canReturnView],[base.center,base.scale,base.mode,false]);
+  }
 });
 
 test('越界拖动、异常旧视野、大幅改尺寸与离岛定位共用相机边界',async t=>{

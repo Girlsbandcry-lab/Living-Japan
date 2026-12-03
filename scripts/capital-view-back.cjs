@@ -5,6 +5,8 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 
 async function measure({out,page,f,aim,setFull,modules,layout}) {
+  const firstHistory=process.argv.find(a=>a.startsWith('--first-history='))?.split('=')[1];
+  if (firstHistory) return verifyFirstHistory({out,page,f,aim,setFull,modules,layout,action:firstHistory});
   const mobile = layout === 'mobile';
   const visible = selector => f.locator(selector + ':visible').first();
   const back = visible('[data-lj-map="previous-view"]');
@@ -31,10 +33,20 @@ async function measure({out,page,f,aim,setFull,modules,layout}) {
       const r=b.getBoundingClientRect(),s=getComputedStyle(b), x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;
       const surface=canvas.closest('.lj-map-surface').getBoundingClientRect();
       const bounds={left:Math.max(0,(r.x-surface.x)*frame.width/surface.width),right:Math.min(frame.width,(r.right-surface.x)*frame.width/surface.width),top:Math.max(0,(r.y-surface.y)*frame.height/surface.height),bottom:Math.min(frame.height,(r.bottom-surface.y)*frame.height/surface.height)};
-      const level=[...document.querySelectorAll('.density7,.level,.zoom,.zoom7')].filter(e=>e.offsetWidth && e.offsetHeight)
+      const neighbors=[...b.parentElement.querySelectorAll('button')].filter(e=>e!==b && e.offsetWidth);
+      const aligned=neighbors.length>0 && neighbors.every(e=>{
+        const n=e.getBoundingClientRect();
+        return n.bottom<=r.top+.51 && Math.abs(n.left+n.width/2-x)<1;
+      });
+      const level=[...document.querySelectorAll('.density7,.level,.zoom button,.zoom7 button')].filter(e=>e!==b && e.offsetWidth && e.offsetHeight)
         .map(e=>{const t=e.getBoundingClientRect();return {type:e.className,left:t.left,right:t.right,top:t.top,bottom:t.bottom};});
       const overlappingNames=frame.labels.filter(t=>t.left<bounds.right&&t.right>bounds.left&&t.top<bounds.bottom&&t.bottom>bounds.top).map(t=>t.id);
-      return {...common,visible:true,text:b.textContent,bounds,visibleNames:frame.labels.length,overlappingNames,css:{background:s.backgroundColor,ink:s.color,line:s.borderTopColor,physicalCssWidth:s.borderTopWidth,shadow:s.boxShadow},hit:document.elementFromPoint(x,y)===b,
+      const textContained=[...b.children].every(span=>{
+        const range=document.createRange();range.selectNodeContents(span);
+        const t=range.getBoundingClientRect();
+        return t.left>=r.left && t.right<=r.right && t.top>=r.top && t.bottom<=r.bottom;
+      });
+      return {...common,visible:true,text:b.textContent,bounds,aligned,textContained,visibleNames:frame.labels.length,overlappingNames,css:{background:s.backgroundColor,ink:s.color,line:s.borderTopColor,physicalCssWidth:s.borderTopWidth,shadow:s.boxShadow},hit:b.contains(document.elementFromPoint(x,y)),
         viewportContained:r.left>=0 && r.top>=0 && r.right<=innerWidth+.51 && r.bottom<=innerHeight+.51,
         levelOverlap:level.filter(t=>t.left<r.right&&t.right>r.left&&t.top<r.bottom&&t.bottom>r.top).length,
         controls:level,raw:{left:r.x,right:r.right,top:r.y,bottom:r.bottom},dpr:devicePixelRatio};
@@ -68,13 +80,14 @@ async function measure({out,page,f,aim,setFull,modules,layout}) {
       await back.waitFor({state:'visible',timeout:9000});
       await f.waitForFunction(()=>{const p=__paintProbe.records.at(-1),v=__inspectView();return v.ready && v.view.scale>2.9 && Math.abs(p.scale-v.view.scale)<.0001;});
       const open=await info(), matches=open.masks.filter(r=>sameBounds(r,open.bounds));
-      assert.equal(matches.length,1,'Live paint must mask the protruding action exactly once '+JSON.stringify([open.bounds,open.masks]));
+      assert.equal(matches.length,1,'Live paint must mask the return button exactly once '+JSON.stringify([open.bounds,open.masks]));
       assert.deepEqual(open.overlappingNames,[],'Painted map labels must clear the return button');
-      assert.ok(open.hit && open.viewportContained && !open.levelOverlap,'Action is unobstructed and clear of map controls');
+      assert.ok(open.hit && open.viewportContained && !open.levelOverlap && open.aligned,'Action is unobstructed in its own row beneath the other zoom controls: '+JSON.stringify(open));
       assert.equal(open.css.background,theme==='day'?'rgb(251, 252, 254)':'rgb(19, 36, 56)');
       assert.equal(open.css.ink,theme==='day'?'rgb(21, 72, 128)':'rgb(191, 224, 255)');
       assert.equal(open.css.line,theme==='day'?'rgb(91, 130, 173)':'rgb(88, 153, 214)');
       assert.equal(open.text.trim(),'↶ 回上一视野');
+      assert.equal(open.textContained,true,'Every character must fit inside the zoom column button');
       let file=null;
       if(layout==='desktop' || full === mobile){
         const name=layout==='desktop'?(full?'横版全图':'横版普通'):mobile?'手机全图':'电脑竖版普通';
@@ -93,12 +106,55 @@ async function measure({out,page,f,aim,setFull,modules,layout}) {
     }
   }
 }
+// Run each first-history case in its own fresh, isolated host window.
+async function verifyFirstHistory({out,page,f,aim,setFull,modules,layout,action}) {
+  assert.ok(['single','double','outside'].includes(action));
+  await setFull(false);
+  await aim({center:[613.5365,457.1977],scale:35,mode:'ultra',viewHistory:[]});
+  const history=f.locator('#mapCanvas [data-map-history]'),canvas=f.locator('.lj-map-surface canvas:visible').first();
+  const target=await f.evaluate(outside=>{
+    const c=document.querySelector('.lj-map-surface canvas'),row=document.querySelector('#mapCanvas [data-map-history]');
+    if (!row.hidden) throw Error('The recent-place row must begin empty');
+    row.hidden=false;const area=row.getBoundingClientRect();row.hidden=true;
+    const r=c.getBoundingClientRect();
+    for(const item of window.__firstHistoryTargets()) {
+      const [x,y]=item.at, cx=r.left+x*r.width/c.offsetWidth, cy=r.top+y*r.height/c.offsetHeight;
+      const inside=cx>area.left+2 && cx<area.right-2 && cy>area.top+2 && cy<area.bottom-2;
+      if(inside!==outside && document.elementFromPoint(cx,cy)===c) return {...item,w:c.offsetWidth,h:c.offsetHeight};
+    }
+  },action==='outside');
+  assert.ok(target,'A visible ordinary place must lie in the requested part of the map');
+  const r=await canvas.boundingBox(),x=r.x+target.at[0]*r.width/target.w,y=r.y+target.at[1]*r.height/target.h;
+  if(layout==='mobile'){
+    await page.touchscreen.tap(x,y);
+    if(action==='double'){await page.waitForTimeout(60);await page.touchscreen.tap(x,y);}
+  }else if(action==='double')await page.mouse.dblclick(x,y,{delay:42});
+  else await page.mouse.click(x,y);
+  await f.waitForFunction(id=>window.__inspectView().view.selectedId===id && document.querySelector('#mapCanvas [data-map-history] button'),target.id);
+  const immediatelyVisible=await history.isVisible();
+  if(action!=='double')assert.equal(immediatelyVisible,action==='outside');
+  await history.waitFor({state:'visible'});
+  const settled=await f.evaluate(()=>window.__inspectView().view);
+  assert.equal(settled.viewHistory.length,action==='double'?1:0);
+  assert.equal(settled.selectedId,target.id);
+  const first=history.locator('button').first();
+  await first.evaluate(el=>{
+    window.__historyButtonInputs=[];
+    document.addEventListener('click',e=>{if(e.target.closest('[data-lj-map="history"]') && e.isTrusted)window.__historyButtonInputs.push(e.detail);},true);
+  });
+  await first.focus();await first.press('Enter');await first.click();
+  const inputs=await f.evaluate(()=>window.__historyButtonInputs);
+  assert.ok(inputs.includes(0) && inputs.some(n=>n>0));
+  fs.mkdirSync(out,{recursive:true});
+  fs.writeFileSync(path.join(out,'首次最近地点-'+layout+'-'+action+'.json'),JSON.stringify({layout,action,modules,target,immediatelyVisible,settled,inputs},null,1));
+}
 // Use the bounds passed into this actual completed render, rather than re-reading the DOM after it.
 function instrument(source) {
   const begin='function render() {',end='paintedView = { center: [...center], scale };';
   if(!source.includes(begin)||!source.includes(end))throw Error('找不到真实地图绘制入口/完成处');
   return source.replace(begin,begin+`
     window.__returnHitEmpty=(x,y)=>!hit([x,y]);
+    window.__firstHistoryTargets=()=>labelHits.filter(h=>h.entity.kind==='poi').map(({entity})=>({id:entity.id,name:entity.name,at:screen(xy(entity))})).filter(p=>hit(p.at)?.id===p.id);
     window.__inspectView=()=>({view:getView(),ready:readingView===null&&pendingRefresh===null,active:layoutActive,w:width,h:viewportHeight});
   `).replace(end,end+`
     const labels=labelHits.map(({entity,left,right,top,bottom})=>({id:entity.id,left,right,top,bottom}));

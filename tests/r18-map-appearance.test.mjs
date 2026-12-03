@@ -121,3 +121,14 @@ test('可见的回上一视野按钮在缩放工具左侧独立参与地图避�
     assert.deepEqual(fit(),free);
   }
 });
+
+test('竖版普通地图为整条分隔手柄及触屏接触半径让位',()=>{
+  let touch=false;
+  const separator={matches:s=>s==='.lj-map-splitter',getBoundingClientRect:()=>({left:0,right:390,top:307,bottom:331})};
+  const page={id:'mapPage',ownerDocument:{defaultView:{matchMedia:()=>({matches:touch})}},
+    querySelectorAll:s=>s.includes('.lj-map-splitter')?[separator]:[]};
+  const surface={closest:()=>page,getBoundingClientRect:()=>({left:0,top:0,width:390,height:319})};
+  const fit=()=>livingAreaFitFrame(surface,390,319,390,319);
+  assert.equal(fit().height,307);
+  touch=true;assert.equal(fit().height,298);
+});

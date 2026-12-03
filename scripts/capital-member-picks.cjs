@@ -13,7 +13,7 @@ function instrument(source) {
   return source.replace(entry,entry+`
     window.__inspectView=()=>({view:getView(),ready:readingView===null&&pendingRefresh===null,active:layoutActive,w:width,h:viewportHeight});
     window.__memberMap=()=>({view:getView(),route:route.map(r=>r?.id),theme,w:width,h:viewportHeight,
-      groups:capitalClusters.map(c=>({x:c.x,y:c.y,count:c.members.length,chip:!!c.w,ids:c.members.map(e=>e.id)})),
+      groups:capitalClusters.map(c=>({x:c.x,y:c.y,count:c.members.length,chip:!!c.w,ids:c.members.map(e=>e.id)})).concat(capitalMarkers.filter(m=>m.number && m.group).map(m=>({x:m.number.x,y:m.number.y,count:m.group.length,chip:true,ids:m.group.map(e=>e.id)}))),
       markers:capitalMarkers.filter(m=>m.named).map(m=>({id:m.entity.id,name:m.entity.name,x:m.x,y:m.y,star:!!favoriteOf(m.entity),body:!!bodyOf(m.entity),badge:m.badge?{x:m.badge.x,y:m.badge.y}:null,group:m.group?.map(e=>e.id)})),
       labels:labelHits.map(l=>({id:l.entity.id,x:(l.left+l.right)/2,y:(l.top+l.bottom)/2})),pick:pickState?.kind});
     window.__memberXY=async id=>xy(await catalog.resolve(id));
@@ -93,7 +93,7 @@ async function measure({out,page,f,aim,setFull,modules,layout}) {
   await centerOn(id,620);
   let scene=await last();
   const findChip=s=>s.groups.find(g=>g.chip && ids.every(i=>g.ids.includes(i)));
-  const chip=findChip(scene);assert.ok(chip,'真实同址方牌 '+JSON.stringify(scene.groups));
+  const chip=findChip(scene);assert.ok(chip,'可点的同组角牌 '+JSON.stringify(scene.groups));
   await tap(chip);let rows=await readRows();assert.equal(rows.length,3);
   await pick(id);
   const favorite=f.locator('[data-lj-map="toggle-favorite"]:visible').first();

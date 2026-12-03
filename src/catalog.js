@@ -8,6 +8,7 @@ import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf, completePlaceName
 import { createLivingAreaBoundaryReader, livingAreaGeometryParts } from './living-area-map.js';
 import { currentMetroNames } from './metro-names.js';
 import capitalCuratedPlaces from '../data/capital-map-curated.js';
+import { buildCapitalPlaceDirectory, applyCapitalPlaceDirectory, capitalTenantOwners, changedFacilityParents } from './capital-map-directory.js';
 import { capitalMapLandmarkRoles } from '../data/capital-map-landmark-roles.js';
 import { getIdentityOverride, identityOverrides, sanitizeIdentity } from './place-identity-overrides.js';
 import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayRepresentative, isHiddenAggregateDisplayPoint } from './place-display-representatives.js';
@@ -424,7 +425,15 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
         ...station, type:'车站', mapRole:'station', nameSurfaceVersion:1, canonicalPlace:true, canonicalIndexOnly:true,
         coordinates:{x:station.x,y:station.y,longitude:station.longitude,latitude:station.latitude},
       })) : [];
-      const mapAnchors = raw.mapAnchors?.map(anchor => {
+      const directoryParts = index.canonicalPlaces?.geographicIndex?.parts;
+      const directory = capitalRail && directoryParts?.length && raw.mapAnchors?.length
+        ? await mediumMap?.placeDirectory() || await buildCapitalPlaceDirectory(directoryParts,read,
+          [...raw.mapAnchors.map(row=>row.id),...capitalCuratedPlaces.map(row=>row[0])],id=>canonical.resolveLight(id))
+        : null;
+      const nativeIds = new Set(raw.mapAnchors?.map(row=>row.id));
+      const mapAnchors = raw.mapAnchors?.flatMap(rawAnchor => {
+        const anchor = applyCapitalPlaceDirectory(rawAnchor,directory);
+        if (!anchor || anchor.id!==rawAnchor.id && nativeIds.has(anchor.id)) return [];
         const mapPriority = (capitalRail && capitalMapLandmarkRoles[anchor.id]) || anchor.mapPriority;
         const area = ['largeArea','smallArea'].includes(mapPriority);
         const point = {...coordinatesAt(anchor.x,anchor.y,projection)};
@@ -460,7 +469,8 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
         station.railLines = capitalRailStationLines(station, map.railways);
         station.railLineCount = station.railLines.length;
       }
-      const region = { code, raw, stores, stations, map, metrics: { fetchDecodeMs: +(fetchedAt - start).toFixed(1), prepareMs: +(at() - fetchedAt).toFixed(1), rawBytes: spec.jsonBytes || 0 } };
+      const region = { code, raw, stores, stations, map, directory, indoorOwners:directory ? capitalTenantOwners(directory) : null,
+        metrics: { fetchDecodeMs: +(fetchedAt - start).toFixed(1), prepareMs: +(at() - fetchedAt).toFixed(1), rawBytes: spec.jsonBytes || 0 } };
       if (capitalRail) {
         markMunicipalStations(railStations,raw.geo?.land);
         region.railStations=railStations;
@@ -687,6 +697,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       sourceLayers[row.id] = layer;
     }
     const samples = memo ? [] : null;
+    const stableCells=canonical && region.railStations && !completeNearView && !curatedOnly ? new Map() : null;
     let truncated = false;
     const keep = (x, y, make, layer) => {
       const row = make();
@@ -703,12 +714,22 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       const gx = Math.floor(x / cell), gy = Math.floor(y / cell);
       if (gx < grid[0] || gx > grid[2] || gy < grid[1] || gy > grid[3]) return;
       const key = `${gx},${gy}`;
+      if (stableCells && raw) {
+        if (x<minX || x>maxX || y<minY || y>maxY) return;
+        const rank=capitalPointPriority(raw,mode,scale), previous=stableCells.get(key);
+        if (!previous || rank>previous.rank || rank===previous.rank && raw.id<previous.id)
+          stableCells.set(key,{id:raw.id,rank,x,y,make,layer});
+        return;
+      }
       if (bins.has(key)) return; bins.add(key);
       if (x >= minX && x <= maxX && y >= minY && y <= maxY) keep(x, y, make, layer);
     };
-    // For a sampled view each cell keeps the first candidate even when it lies outside the rectangle.
+    // Cropping off the winning point of an edge cell can expose a different runner-up.
+    const cutWinner=stableCells && previous?.samples?.some(({x,y,layer})=>layer===4 &&
+      (x<minX || x>maxX || y<minY || y>maxY) && Math.floor(x/cell)>=grid[0] && Math.floor(x/cell)<=grid[2] &&
+      Math.floor(y/cell)>=grid[1] && Math.floor(y/cell)<=grid[3]);
     // A changed cell size, changed shard sequence, truncated scan, or legacy regional subquery must run its own selection.
-    const reusePoints = previous?.samples && previous.sources === sources && previous.curatedOnly === curatedOnly && (completeNearView || curatedOnly || previous.cell === cell)
+    const reusePoints = !cutWinner && previous?.samples && previous.sources === sources && previous.curatedOnly === curatedOnly && (completeNearView || curatedOnly || previous.cell === cell)
       && (canonical || region.code !== 'metro' || mode !== 'ultra');
     if (reusePoints) {
       (memo?.stats || viewportStats).viewportPointReuses++;
@@ -739,6 +760,10 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       }
       }
     }
+    if(stableCells?.size) {
+      const ordered=[...stableCells.values()].sort((a,b)=>a.id.localeCompare(b.id));
+      for(const {x,y,make,layer} of ordered)keep(x,y,make,layer);
+    }
     if (memo) Object.assign(memo, { cell, sources, curatedOnly, samples: truncated ? null : samples });
     if (canonical && capitalPool && region.code === 'metro') {
       const existing = new Set([...anchors,...result].map(row=>row.id));
@@ -752,7 +777,8 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
         const position = curatedPositions[i];
         if (!position || position[0] < minX || position[0] > maxX || position[1] < minY || position[1] > maxY) continue;
         const coordinates = {longitude,latitude};
-        const row = {id,name,type,classificationId,materialTypeId:classificationId,kind,coordinates,hasSummary:true,canonicalPlace:true,canonicalIndexOnly:true};
+        const row = applyCapitalPlaceDirectory({id,name,type,classificationId,materialTypeId:classificationId,kind,coordinates,hasSummary:true,canonicalPlace:true,canonicalIndexOnly:true},region.directory);
+        if (!row) continue;
         if (!isMapPointVisible(row,visibility)) continue;
         sourceLayers[id] = 3; result.push(row);
       }
@@ -784,12 +810,19 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     const editedPriorities = region.prioritizedRows && editedIds?.length
       ? Object.fromEntries(editedIds.filter(id=>region.prioritizedRows.has(id)).map(id=>[id,region.prioritizedRows.get(id)])) : undefined;
     // Regional membership files are needed for an opened building or a tenant in view, not for every raw map anchor.
-    const countedRows = !capitalPool || scale >= 155 ? [...anchors] : anchors.filter(row=>row.childCount == null);
+    const countedRows = region.directory ? [] : !capitalPool || scale >= 155 ? [...anchors] : anchors.filter(row=>row.childCount == null);
     if (editedPriorities) for (const row of Object.values(editedPriorities)) {
       if (row.x >= minX && row.x <= maxX && row.y >= minY && row.y <= maxY) countedRows.push(row);
     }
     const tenantBuildings={}, buildingKinds={};
-    if (canonical && (mode === 'detail' || mode === 'ultra' || region.railStations && mode === 'map')) {
+    if (region.directory) {
+      for (const row of entities) {
+        const kind = region.directory.indoor[row.id] || capitalBuildingKind(row);
+        if (kind) buildingKinds[row.id]=kind;
+        const owner = region.indoorOwners.get(row.id);
+        if (owner) tenantBuildings[row.id]=owner;
+      }
+    } else if (canonical && (mode === 'detail' || mode === 'ultra' || region.railStations && mode === 'map')) {
       if (capitalPool) for (const row of anchors) {
         const kind = capitalBuildingKind(row);
         if (kind) buildingKinds[row.id]=kind;
@@ -826,9 +859,10 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       }
     }
     const mapMemberCounts = {};
-    for (const row of [...anchors,...countedRows]) {
+    for (const row of (region.directory ? entities : [...anchors,...countedRows])) {
       if (row.kind !== 'facility' && (row.anchorRole || row.mapPriority) !== 'facility') continue;
-      if (facilityMembers.has(row.id)) mapMemberCounts[row.id] = facilityMembers.get(row.id).length;
+      if (region.directory) mapMemberCounts[row.id] = row.directoryChildCount ?? region.directory.counts[row.id] ?? 0;
+      else if (facilityMembers.has(row.id)) mapMemberCounts[row.id] = facilityMembers.get(row.id).length;
       else if (Number.isFinite(row.childCount)) mapMemberCounts[row.id] = row.childCount;
     }
     let streetSample;
@@ -975,6 +1009,10 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     canonicalResolveLights: (ids, owner) => canonical?.resolveLights(ids, owner) || [],
     canonicalPeerRows: (ids, owner) => canonical?.peerRows(ids, owner) || [],
     canonicalFacilityMemberIds: (id, owner) => canonical?.facilityMemberIds(id, owner) || null,
+    async changedMapParents(code, edits) {
+      const directory=(await ensure(code)).directory;
+      return directory ? changedFacilityParents(directory,edits) : [];
+    },
     async mapStationChoices() {
       if (!specs.has('metro')) return [];
       const region = await ensure('metro');
@@ -1202,6 +1240,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   // LJ-BROWSE-PERF-20261101: index direct administration once; refresh supplements only after their data changes.
   const administrativeIds = [], administrativeChildren = new Map(), directGeographicCounts = new Map();
   let directory, directoryRefresh, supplementVersion = 0, directoryVersion = -1, personalSignature = '[]';
+  let mapCountRevision = -1, mapTopologyKey, changedMapParents;
   const facilities = createFacilityGroups(), facilityRegions = new Map();
   const unassigned = { id: unassignedId, name: '地区待确认', type: '待确认地区', kind: 'browse-unassigned', browseOnly: true, parentId: navigationRoot, regionCode: '00' };
   const hasUnassigned = () => authorByRegion.has('00') || Boolean([...personalPlaces.values()].some(entity => resolvedOldIds.has(entity.id) && personalParent(entity) === unassignedId) || (index?.canonicalPlaces ? index.canonicalPlaces.parts.some(part => part.regionCodes?.includes('00')) : index?.regions?.find(region => region.code === '00')?.pbfParts?.some(unassignedPart)));
@@ -1994,6 +2033,45 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     return { ...result, items: (await Promise.all(result.items.map(hydrateDirectoryNode))).filter(Boolean) };
   }
   async function browseChildren(id, options = {}) { return (await browsePage(id, options)).items; }
+  async function mapDirectChildren(parent, favoriteIds) {
+    const graph=await getDirectory();
+    const {items}=await graph.page(parent.id,await directoryOptions({limit:Number.MAX_SAFE_INTEGER,favoriteIds}));
+    const rows=await requestPeerRows(items.map(item=>item.id),parent,{includeSummaries:true});
+    const byId=new Map(rows.map(row=>[row.id,row]));
+    const members=await Promise.all(items.map(async node=>{
+      const row=byId.get(node.id) || await hydrateDirectoryNode(node);
+      return row && {...row,childCount:node.childCount,directoryChildCount:node.childCount};
+    }));
+    return {parent,members:members.filter(Boolean),fromDirectory:true};
+  }
+  async function currentMapCounts(code, base, points) {
+    if (code !== 'metro' || !index.canonicalPlaces?.geographicIndex?.parts?.length) return base;
+    if (mapCountRevision !== supplementVersion) {
+      mapCountRevision = supplementVersion;
+      const changed = new Map();
+      for (const row of authorPlaces.values()) {
+        const ids = spatialParentIds(row);
+        if (!ids.length && !Object.hasOwn(row,'parentId')) continue;
+        changed.set(row.id,ids);
+      }
+      for (const id of withdrawnPlaces) changed.set(id,[]);
+      for (const [id,parent] of editedParents) changed.set(id,parent ? [parent] : []);
+      const edits=[...changed], key=JSON.stringify(edits);
+      if (key!==mapTopologyKey) {
+        mapTopologyKey=key;
+        changedMapParents=edits.length ? run('changedMapParents',code,edits).then(ids=>new Map(ids.map(id=>[id,null]))) : new Map();
+      }
+    }
+    const parents = await changedMapParents;
+    if (!parents.size) return base;
+    const counts={...base};
+    for (const id of parents.keys()) {
+      if (points.get(id)?.kind!=='facility' && !Object.hasOwn(base,id)) continue;
+      if (!parents.get(id)) parents.set(id,getDirectory().then(graph=>graph.page(id,{limit:1})).then(page=>page.total));
+      counts[id]=await parents.get(id);
+    }
+    return counts;
+  }
   const children = browseChildren;
   async function browseNode(id) { return hydrateDirectoryNode(await (await getDirectory()).node(id)); }
   async function browseParent(entity, options = {}) {
@@ -2282,7 +2360,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const resolved = await resolveEntity(id);
       return originalEntity(resolved?.id) || null;
     },
-    resolve: resolveEntity, resolveLight, resolveRequestPlace: id => resolveRequestPlace(id), requestPeerRows, requestFacilityGroup, requestFacilityGroups, requestPeerAreaRows, searchMapStations,
+    resolve: resolveEntity, resolveLight, resolveRequestPlace: id => resolveRequestPlace(id), requestPeerRows, requestFacilityGroup, requestFacilityGroups, mapDirectChildren, requestPeerAreaRows, searchMapStations,
     placeEditRevision:()=>editSignature,
     requestCacheStats: () => ({ details: requestDetails.stats(), peers: requestPeers.stats() }),
     resolveLights: async ids => (await Promise.all(ids.map(resolveLight))).filter(Boolean),
@@ -2375,7 +2453,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         }
       }
       // Saved/written places are directed lookups, never a full-map geographic scan or body injection.
-      const anchors = [...(result.anchors || []).filter(row=>!movedIds.has(row.id)),...movedAnchors], contextAreas = [...(result.contextAreas || []).filter(row=>!movedIds.has(row.id))];
+      const anchors = [...(result.anchors || []).filter(row=>!movedIds.has(row.id) && !withdrawnPlaces.has(row.id)),...movedAnchors], contextAreas = [...(result.contextAreas || []).filter(row=>!movedIds.has(row.id) && !withdrawnPlaces.has(row.id))];
       const cx = bounds ? (bounds[0] + bounds[2]) / 2 : null, cy = bounds ? (bounds[1] + bounds[3]) / 2 : null;
       for (const {entity,point,anchor} of direct) {
         if (!isMapPointVisible(entity, options.pointVisibility)) continue;
@@ -2433,7 +2511,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         const kind=capitalBuildingKind(owner);
         if (kind) tenantBuildings[id]=kind;
       }
-      return { ...result, ...(sourceLayers ? {sourceLayers,tenantBuildings} : {}),
+      const mapMemberCounts = sourceLayers ? await currentMapCounts(code,result.mapMemberCounts || {},currentPoints) : result.mapMemberCounts;
+      return { ...result, mapMemberCounts, ...(sourceLayers ? {sourceLayers,tenantBuildings} : {}),
         favoriteContainerIds:[...favoriteContainerIds],contentContainerIds:[...contentContainerIds],
         entities: [...currentPoints.values()].map(markContainer),
         anchors: mergeCurrent(anchors).map(markContainer),

@@ -31,14 +31,17 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
     moveTo(x,y){lines=[[x,y]];},
     lineTo(x,y){lines.push([x,y]);},
     arc(x, y, radius) { arcs.push({ x, y, radius }); },
-    fill() { for (const arc of arcs) drawn.push({ ...arc, color: this.fillStyle, alpha: this.globalAlpha }); },
+    fill() {
+      for (const arc of arcs) drawn.push({ ...arc, color: this.fillStyle, alpha: this.globalAlpha });
+      if (!arcs.length && lines.length>2) drawn.push({polygon:lines.slice(),color:this.fillStyle,alpha:this.globalAlpha});
+    },
     stroke(path) { if (path?.source) drawn.push({ path: path.source, color: this.strokeStyle, lineWidth: this.lineWidth, alpha: this.globalAlpha });
       else if(lines.length===2)drawn.push({line:lines.slice(),color:this.strokeStyle,lineWidth:this.lineWidth}); },
     fillText(text, x, y) { drawn.push({ text, x, y, color: this.fillStyle }); },
   }, { get: (target, key) => key in target ? target[key] : () => {} });
   const element = tag => ({
     dataset: {}, style: {}, ownerDocument: { createElement: element, fonts },
-    children:[], events:new Map(), setAttribute() {}, appendChild(node) {
+    children:[], events:new Map(), setAttribute() {}, focus() {}, appendChild(node) {
       this.children.push(node);if(node.className?.split(' ').includes('lj-map-pick-list'))pickSheet=node;
     }, replaceChildren() {this.children=[];}, remove() {if(this===pickSheet)pickSheet=null;}, removeEventListener() {},
     insertAdjacentHTML() {}, querySelector() { return null; }, querySelectorAll() { return []; },
@@ -68,6 +71,7 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
   return {
     renderer, drawn, selected, pickLists, gesture, surface, fonts,
     memberIds:()=>memberButtons().map(node=>node.dataset.focusKey.slice(7)),
+    closeChooser(){pickSheet.events.get('keydown')({key:'Escape',preventDefault(){},stopPropagation(){}});},
     chooseMember(id) {const button=memberButtons().find(node=>node.dataset.focusKey==='entity-'+id);assert.ok(button,id);button.events.get('click')({stopPropagation(){}});},
     async paint(mode, scale = 9.5, center = [100, 100]) {
       await renderer.setView({ regionCode: 'metro', mode, scale, center });
@@ -363,7 +367,7 @@ test('稀疏区两个相邻景点分别显名，三家近到不能并排画圆�
   }
 });
 
-test('舞台与选材同看收藏店真坐标，普通公园可在隔壁格补入，多档切换保留同一舞台',async t=>{
+test('同一视野切档保留两座公园，贴住园标的纯收藏小店从同点名单选取',async t=>{
   const make=(id,name,x,classificationId,kind)=>({id,name,kind,classificationId,regionCode:'13',coordinates:{x,y:100}});
   const park=make('park','临街游园',99,'ex.parks-gardens.urban-forest-park.metro-forest-park','facility');
   const second=make('second','沿溪公园',166,'ex.parks-gardens.urban-forest-park.metro-forest-park','facility');
@@ -373,8 +377,55 @@ test('舞台与选材同看收藏店真坐标，普通公园可在隔壁格补�
   for(const mode of ['detail','map','ultra','map']){
     await h.paint(mode,2.5);
     const words=h.drawn.map(row=>row.text||'').join('');
-    assert.ok(words.includes(second.name),words);assert.ok(!words.includes(park.name),words);
-    assert.equal(words.includes(shop.name),mode!=='map',words);
+    assert.ok(words.includes(second.name) && words.includes(park.name),words);
+    assert.ok(!words.includes(shop.name),words);
+    h.click(400,120);
+    if(mode==='map') assert.equal(h.renderer.getView().selectedId,park.id);
+    else {assert.deepEqual(h.memberIds().sort(),[park.id,shop.id]);h.chooseMember(shop.id);}
+    h.renderer.syncSelection(null);
+  }
+});
+
+test('仅收藏小店在远景可点透底星，有介绍仍署名；当只有迷你章的空间时保留真实内容身份',async t=>{
+  const shop={id:'shop',name:'街边小铺',kind:'poi',classificationId:'in.dining.teishoku-fast.diner',coordinates:{x:100,y:100}};
+  const printed=h=>h.drawn.map(row=>row.text||'').join('');
+  const colors=h=>h.drawn.filter(row=>row.polygon).map(row=>row.color);
+  const fixture=(row,controls=[])=>scene(t,[],{viewport:async()=>({entities:[row],anchors:[]})},{getPickObstacles:()=>controls});
+  const clear=fixture(shop);
+  clear.renderer.setPlaceMarks({favoriteIds:[shop.id]});
+  await clear.paint('detail',.85);assert.ok(!printed(clear).includes(shop.name));assert.ok(colors(clear).includes('#F7B928'));
+  clear.click(402,121);assert.deepEqual(clear.selected,[shop.id]);
+  clear.renderer.syncSelection(null);await clear.paint('detail',9.5);assert.ok(printed(clear).includes(shop.name));
+  const curated=fixture({...shop,hasSummary:true});curated.renderer.setPlaceMarks({favoriteIds:[shop.id]});
+  await curated.paint('detail',2.9);assert.ok(printed(curated).includes(shop.name));
+  const walls=[{left:0,top:0,right:394,bottom:240},{left:406,top:0,right:800,bottom:240},
+    {left:394,top:0,right:406,bottom:113},{left:394,top:127,right:406,bottom:240}];
+  for (const favorite of [true,false]) {
+    const h=fixture(shop,walls);
+    h.renderer.setPlaceMarks({favoriteIds:favorite?[shop.id]:[],bodyIds:[shop.id],proseIds:[shop.id]});
+    await h.paint('detail',18);
+    assert.ok(!printed(h).includes(shop.name));assert.ok(colors(h).includes('#D4382D'));
+    assert.equal(colors(h).includes('#F7B928'),favorite);assert.ok(!h.drawn.some(ink=>ink.radius===1.4));
+    h.click(400,120);assert.deepEqual(h.selected,[shop.id]);
+  }
+  const covered=fixture(shop,[{left:397,top:114,right:405,bottom:127}]);
+  covered.renderer.setPlaceMarks({favoriteIds:[shop.id]});await covered.paint('detail',.85);
+  assert.ok(!colors(covered).includes('#F7B928'));covered.click(400,120);assert.deepEqual(covered.selected,[]);
+});
+
+test('迷你星与已画分类图标实际间隔1.5像素时可独立点击，间隔不足1像素仍避让',async t=>{
+  for(const [separation,expected] of [[15,true],[14,false]]){
+    const row=(id,name,dy)=>({id,name,kind:'poi',hasSummary:true,classificationId:'in.dining.teishoku-fast.diner',
+      coordinates:{x:100,y:100+dy/9.5}});
+    const first=row('a','早入图的邻店',-separation),target=row('z','面包店',0);
+    const h=scene(t,[],{viewport:async()=>({entities:[first,target],anchors:[]})});
+    h.renderer.setPlaceMarks({favoriteIds:[first.id,target.id]});
+    await h.paint('detail',9.5);
+    const words=h.drawn.map(r=>r.text||'').join('');
+    assert.ok(words.includes(first.name) && !words.includes(target.name),words);
+    const mini=h.drawn.some(r=>r.polygon && r.color==='#F7B928' && r.polygon.every(([x,y])=>Math.abs(x-400)<5 && Math.abs(y-120)<5));
+    assert.equal(mini,expected,'圆心距 '+separation);
+    if(expected){h.click(400,120);assert.equal(h.renderer.getView().selectedId,target.id);}
   }
 });
 
@@ -510,31 +561,61 @@ test('远景未绘的近邻无单独热区，近景各具名设施均可点，�
   assert.equal(overlap.renderer.getView().selectedId,null);
 });
 
+test('银座式近邻仅在两枚圆标与两段名称都能放下时拆开',async t=>{
+  const rows=['甲店','乙店'].map((name,i)=>({id:'pair'+i,name,kind:'poi',type:'餐饮店',regionCode:'13',coordinates:{x:100+i*15/620,y:100}}));
+  const h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[]})});
+  for(const scale of [310,620]){
+    await h.paint('ultra',scale);
+    assert.ok(h.drawn.some(row=>row.text==='2'),'右上角显示可点总数');
+    assert.ok(h.drawn.map(row=>row.text||'').join('').includes('甲店'),'保留代表的名称');
+    h.click(400,120);assert.deepEqual(h.memberIds().sort(),['pair0','pair1']);
+    h.chooseMember('pair1');h.renderer.syncSelection(null);
+  }
+});
+
 test('同址三店切换收藏或独立正文后，名称、标记和圆标都能逐一选店，取消后恢复数量牌',async t=>{
   const rows=['珈琲','古本','洋食'].map((name,i)=>({id:'shop'+i,name,kind:'poi',type:'餐饮店',regionCode:'13',coordinates:{x:100,y:100}}));
   const h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[]})});
   await h.paint('ultra',620);
   const text=()=>h.drawn.map(r=>r.text||'').join('');
-  assert.ok(text().includes('3处'),text());h.click(400,120);assert.deepEqual(h.memberIds().sort(),rows.map(r=>r.id));h.chooseMember('shop1');
+  assert.ok(h.drawn.some(p=>p.text==='3'),text());h.click(400,120);assert.deepEqual(h.memberIds().sort(),rows.map(r=>r.id));h.chooseMember('shop1');
   h.renderer.syncSelection(null);
   for(const mark of ['favoriteIds','bodyIds']) {
     h.renderer.setPlaceMarks({[mark]:['shop2']});
     await h.paint('ultra',620);
     for(const part of ['名称','标记','图标']) {
       h.drawn.length=0;h.renderer.paintLayout();
-      assert.ok(text().includes('洋食 ·3处'),text());
-      const label=h.drawn.find(r=>r.text?.startsWith('洋'));assert.ok(label);
+      const shown=rows.find(row=>row.id===h.renderer.getView().selectedId) || rows[2];
+      assert.ok(text().includes(shown.name) && h.drawn.some(p=>p.text==='3') && !text().includes('·3处'),text());
+      const label=h.drawn.find(r=>r.text?.startsWith(shown.name[0]));assert.ok(label);
       const coords=part==='名称'?[label.x+8,label.y-4]:part==='标记'?[406,113]:[400,120];
       h.click(...coords);
       assert.deepEqual(h.memberIds(),['shop2','shop0','shop1'],part);
       const target=part==='名称'?'shop2':part==='标记'?'shop1':'shop0';
       h.chooseMember(target);assert.equal(h.renderer.getView().selectedId,target);
     }
-    h.renderer.setPlaceMarks({});await h.paint('ultra',620);
+    h.renderer.syncSelection(null);await h.paint('ultra',620);
+    assert.ok(text().includes('洋食'),'取消焦点后恢复有星或有稿代表');
+    h.renderer.syncSelection(rows[0]);h.renderer.setPlaceMarks({});await h.paint('ultra',620);
     assert.equal(h.renderer.getView().selectedId,'shop0');
-    assert.ok(text().includes('3处') && !text().includes('洋食 ·3处'),text());
+    assert.ok(h.drawn.some(p=>p.text==='3') && !text().includes('洋食') && h.drawn.some(p=>p.text==='3') && !text().includes('·3处'),text());
     h.click(400,120);assert.deepEqual(h.memberIds().sort(),rows.map(r=>r.id));h.chooseMember('shop0');
   }
+});
+
+test('密集处选中普通组的第二家只画自己的短名，完整成员仍由同一角牌打开', async t=>{
+  const rows=['第一家普通餐店','第二家正式店铺名称十分长并带有多段分店门牌后缀'].map((name,i)=>({
+    id:'long'+i, name, kind:'poi', type:'餐饮店', regionCode:'13', coordinates:{x:100,y:100},
+  }));
+  const h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[]})});
+  await h.paint('ultra',620);
+  h.click(400,120);h.chooseMember('long1');
+  await h.paint('ultra',620);
+  const text=h.drawn.map(r=>r.text||'').join('');
+  assert.ok(text.includes('第二家') && text.includes('…'),text);
+  assert.ok(!text.includes('第一家') && !text.includes('选中') && !text.includes(' / '),text);
+  h.click(400,120);assert.deepEqual(h.memberIds().sort(),['long0','long1']);
+  h.chooseMember('long0');assert.equal(h.renderer.getView().selectedId,'long0');
 });
 
 test('同址不同路线成员各自署名，数量牌与选材可见名单在圆心及文字末端一致',async t=>{
@@ -544,17 +625,45 @@ test('同址不同路线成员各自署名，数量牌与选材可见名单在�
   for (const scale of [72,155]) {
     h.renderer.setPlaceMarks({favoriteIds:['p0']});h.renderer.syncSelection(rows[1]);h.renderer.setRoute(rows[1],rows[2]);
     await h.paint('ultra',scale);
-    assert.ok(text().includes('起点 · 乙店') && text().includes('终点 · 丙店') && text().includes('甲店 ·3处'),text());
+    assert.ok(text().includes('起点 · 乙店') && text().includes('终点 · 丙店') && !text().includes('甲店') && h.drawn.some(p=>p.text==='3'),text());
     h.click(400,120);assert.deepEqual(h.memberIds(),['p0','p1','p2']);h.chooseMember('p2');
     h.renderer.setPlaceMarks({});h.renderer.setRoute(rows[1],null);await h.paint('ultra',620);
-    assert.ok(text().includes('3处') && text().includes('起点 · 乙店'),text());
+    assert.ok(h.drawn.some(p=>p.text==='3') && text().includes('起点 · 乙店'),text());
     h.click(400,120);assert.deepEqual(h.memberIds().sort(),['p0','p1','p2']);h.chooseMember('p0');
     h.renderer.setPlaceMarks({favoriteIds:['p0','p1']});h.renderer.setRoute(null,null);await h.paint('detail',scale);
     for (const spot of ['圆心','文字尾端']) {
       const label=h.drawn.find(r=>r.text?.startsWith('甲'));assert.ok(label,text());
-      h.click(...(spot==='圆心'?[400,120]:[label.x+'甲店 ·2处'.length*7-3,label.y-4]));
+      h.click(...(spot==='圆心'?[400,120]:[label.x+'甲店'.length*7-3,label.y-4]));
       assert.deepEqual(h.memberIds(),['p0','p1'],spot);h.chooseMember('p0');await h.paint('detail',scale);
     }
+  }
+});
+
+test('正在选择的同址组只隐藏自己的组名及其点击框，关单恢复且不重排或读取视口',async t=>{
+  const src=new URL('../src/national-map.js',import.meta.url);
+  const local=(await readFile(src,'utf8')).replace('function render() {',
+    "function render() { globalThis.__titleHitCheck=()=>({labels:labelHits.map(l=>({id:l.entity.id,x:l.right-2,y:(l.top+l.bottom)/2})),numbers:capitalMarkers.filter(m=>m.number).map(m=>({id:m.entity.id,...m.number})),hit:(x,y)=>hit([x,y])?.capitalPickList?.map(e=>e.id)});")
+    .replace('function paintCapitalScene(mapData, points, view, visible, controls) {','$& globalThis.__titleLayoutCount++;')
+    .replace(/from '(\.{1,2}\/[^']+)'/g,(_,p)=>"from '"+new URL(p,src).href+"'");
+  const {createNationalMap:observed}=await import('data:text/javascript;base64,'+Buffer.from(local).toString('base64'));
+  let reads=0;globalThis.__titleLayoutCount=0;
+  t.after(()=>{delete globalThis.__titleLayoutCount;delete globalThis.__titleHitCheck;});
+  const rows=['甲店','乙店','丙店','丁店'].map((name,i)=>({id:'p'+i,name,kind:'poi',type:'餐饮店',regionCode:'13',
+    coordinates:{x:100+(i>=2?.31:0),y:100}}));
+  const h=scene(t,[],{viewport:async()=>{reads++;return {entities:rows,anchors:[]};}}, {}, observed);
+  h.renderer.setRoute(rows[2],null);
+  for(const selected of [null,rows[1]]){
+    h.renderer.syncSelection(selected);await h.paint('ultra',620);
+    const first=selected?.id || 'p0',before=globalThis.__titleHitCheck(),title=before.labels.find(l=>l.id===first),other=before.labels.find(l=>l.id==='p2');
+    const number=before.numbers.find(n=>n.id===first);assert.ok(title && other && number);
+    const readCount=reads, layouts=globalThis.__titleLayoutCount;
+    h.click(number.x,number.y);assert.deepEqual(h.memberIds(),['p0','p1']);
+    const open=globalThis.__titleHitCheck();assert.ok(!open.labels.some(l=>l.id===first));
+    assert.equal(open.hit(title.x,title.y),undefined);assert.deepEqual(open.hit(number.x,number.y),['p0','p1']);
+    assert.deepEqual(open.hit(other.x,other.y),['p2','p3']);
+    h.closeChooser();const restored=globalThis.__titleHitCheck();
+    assert.deepEqual(restored.labels,before.labels);assert.deepEqual(restored.hit(title.x,title.y),['p0','p1']);
+    assert.equal(reads,readCount);assert.equal(globalThis.__titleLayoutCount,layouts);
   }
 });
 
@@ -574,17 +683,20 @@ test('72倍同址标记的圆和角徽在无焦点平移后仍打开整组',asyn
   }
 });
 
-test('窄窗的同址双端点完整署名，三段可见文字的末尾各自打开完整清单',async t=>{
+test('窄窗同组只署两处真实路线端点，文字末尾和数牌均打开三家完整清单',async t=>{
   const rows=['甲收藏用于窄窗验收','乙地起点长名称','丙地终点长名称'].map((name,i)=>({id:'s'+i,name,kind:'poi',type:'餐饮店',regionCode:'13',coordinates:{x:100,y:100}}));
   const h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[]})});
   h.surface.width=340;h.renderer.setPlaceMarks({favoriteIds:['s0']});h.renderer.setRoute(rows[1],rows[2]);h.renderer.syncSelection(rows[0]);
-  const names=[rows[0].name+' ·3处','起点 · '+rows[1].name,'终点 · '+rows[2].name];
+  const names=['起点 · '+rows[1].name,'终点 · '+rows[2].name];
   for(const name of names){
     await h.paint('ultra',72);
     const glyphs=h.drawn.filter(l=>l.text),parts=glyphs.map(l=>l.text).join(''),last=parts.indexOf(name)+name.length-1;
-    assert.ok(parts.includes(name),parts);const tail=glyphs[last];h.click(tail.x+3,tail.y-4);
+    assert.ok(parts.includes(name) && !parts.includes(rows[0].name),parts);const tail=glyphs[last];h.click(tail.x+3,tail.y-4);
     assert.deepEqual(h.memberIds(),['s0','s1','s2']);h.chooseMember('s0');
   }
+  await h.paint('ultra',72);
+  const number=h.drawn.find(row=>row.text==='3');
+  h.click(number.x,number.y-2);assert.deepEqual(h.memberIds(),['s0','s1','s2']);h.chooseMember('s0');
 });
 
 test('选中或设为路线端点的地名会给旁边母楼留位，点母楼圆标和文字只命中母楼',async t=>{
@@ -804,14 +916,15 @@ test('四条边越界的地点退场，按钮下的地点把本格机会交给�
   await new Promise(resolve=>setImmediate(resolve));
   covered.drawn.length=0;covered.renderer.paintLayout();
   const panned=covered.drawn.map(p=>p.text||'').join('');
-  assert.ok(panned.includes('乙园') && panned.includes('丙园'),'拖开工具条后，原有两个完整地点保留：'+panned+' '+covered.renderer.getView().center);
-  assert.ok(!panned.includes('甲园'),'该子格原有两个舞台地点，刚露出的高排位地点不能挤走它们');
+  assert.ok(panned.includes('甲园') && panned.includes('乙园'),'工具条移开后按当前视野稳定排序：'+panned);
+  assert.ok(!panned.includes('丙园'),'子格仍遵守两个舞台地点的配额');
   await covered.renderer.setMode('detail');
   covered.drawn.length=0;covered.renderer.paintLayout();
   const deeper=covered.drawn.map(p=>p.text||'').join('');
-  assert.ok(deeper.includes('乙园') && deeper.includes('丙园') && deeper.includes('丁茶屋'),'拖停在同一中心，进入选材应保留舞台的圆和名并新增特色店');
+  assert.ok(deeper.includes('甲园') && deeper.includes('乙园') && deeper.includes('丁茶屋'),'拖停在同一中心，进入选材应保留舞台的圆和名并新增特色店');
   const direct=scene(t,[core,visible,next],{},{getPickObstacles:()=>[{left:307,right:312,top:39,bottom:52}]});
   await direct.paint('map',2.5,covered.renderer.getView().center);
   const independent=direct.drawn.map(p=>p.text||'').join('');
+  assert.equal(independent,panned,'独立定位与拖入同一视野的绘制结果一致');
   assert.ok(independent.includes('甲园') && independent.includes('乙园') && !independent.includes('丙园'),'独立定位按原始数据顺序分配名额');
 });

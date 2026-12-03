@@ -31,6 +31,10 @@ function instrument(source) {
     source=source.replace(a,b);
   }
   let quickControls='';
+  if(process.argv.includes('--round29-matrix')){
+    replace('gesture.rolledBack=true;', 'gesture.rolledBack=true;window.__r29WheelEvents?.push({reason:"退回上个可读视野",scale,center:[...center]});');
+    replace('wheelCeiling=gesture.pointer; return;', 'wheelCeiling=gesture.pointer;window.__r29WheelEvents?.push({reason:"当前位置无可读地标",scale,center:[...center]}); return;');
+  }
   if(process.argv.some(a=>a.startsWith('--mode-commit='))){
     const ready='if (dead || epoch !== viewEpoch || region !== code) return;\n      const nextAreas=';
     if(!source.includes(ready)) source=source.replaceAll('\r\n','\n');
@@ -78,7 +82,7 @@ function instrument(source) {
     around('await Promise.all(reads);','facility-ipc-wait','[owners.size,reads.length,facilityGroups.size]');
     replace('await Promise.all(reads);','await Promise.all(reads);'+m('facility-ipc-ready'));
     replace('if (catalog.requestFacilityGroup) group = await catalog.requestFacilityGroup', 'if (catalog.requestFacilityGroup && (!globalThis.__r27Chain || ++globalThis.__r27FacilityCalls)) group = await catalog.requestFacilityGroup');
-    around('endDragPreview(true); schedule();','schedule-final');
+    around(source.includes('endDragPreview(true); schedule();')?'endDragPreview(true); schedule();':'endDragPreview(); schedule();','schedule-final');
   }
   if(process.argv.includes('--typeface')){
     replace('const areaWatermarks = [], adminWatermarks = [];', 'const areaWatermarks = [], adminWatermarks = []; if(measure){measure.type = []; window.__r27Project=project;window.__r27Selected=()=>({xy:selected&&screenPoint(selected),obstacles:getPickObstacles(width,height),ranges:selected && labelHits.filter(x=>x.entity.id===selected.id).map(x=>[x.left,x.top,x.right,x.bottom])});window.__r27Large=(visible.anchors||[]).filter(a=>a.livingAreaRole==="large" && bodyOf(a)).map(a=>({id:a.id,xy:xy(a),name:a.name}));}');
@@ -122,7 +126,7 @@ function instrument(source) {
   if(process.argv.includes('--worker-fields'))replace(icon,icon+" if(measure){(measure.members ||= {})[icon.entity.id]={id:icon.entity.id,name:icon.entity.name||icon.entity.n,kind:icon.entity.kind,static:icon.entity.childCount??null,count:countedAnchors[icon.entity.id]??null,tenant:tenantBuildings[icon.entity.id]??null,body:bodyOf(icon.entity),favorite:favoriteOf(icon.entity)};}");
   if(process.argv.includes('--layer-check')){
     const pointStart='const overviewCentres=[...activeRings];';
-    replace(pointStart,pointStart+" if(measure){measure.trace={inFrame:points.filter(p=>['01M5I','0F0A9'].includes(p.entity.id)).map(p=>[p.entity.id,p.entity.name,p.x,p.y]),retained:[...held.keys()],prior:lastPanLayout?{center:lastPanLayout.center,mode:lastPanLayout.mode,pan:lastPanLayout.pan}:null,obstacles:controlRects};}");
+    replace(pointStart,pointStart+" if(measure){measure.trace={inFrame:points.filter(p=>['01M5I','0F0A9'].includes(p.entity.id)).map(p=>[p.entity.id,p.entity.name,p.x,p.y]),retained:typeof held==='undefined'?[]:[...held.keys()],prior:typeof lastPanLayout!=='undefined'&&lastPanLayout?{center:lastPanLayout.center,mode:lastPanLayout.mode,pan:lastPanLayout.pan}:null,obstacles:controlRects};}");
     replace(icon,icon+" if(measure)(measure.placed ||= []).push([icon.entity.id,icon.x,icon.y]);");
   }
   const ring='const paintRing = ring => {';replace(ring,ring+' if(window.__matrix&&measure)(measure.targets ||= []).push({id:ring.entity.id,x:ring.x,y:ring.y});');
@@ -232,7 +236,9 @@ async function run(){
     browser=await dependency('playwright').chromium.launch({executablePath:process.env.CHROME_PATH || path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),headless:true,
       args:[...(gate?.chromeArgs || []),...(fixedRaster?['--disable-accelerated-2d-canvas']:[])]});
     const mobile=matrixLayout==='mobile';
-    const c=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1360,height:850},isMobile:mobile,hasTouch:mobile || process.argv.includes('--touch-desktop'),locale:'zh-CN',deviceScaleFactor:1,serviceWorkers:'block'});
+    const portrait=matrixLayout==='portrait' && process.argv.includes('--round29-matrix');
+    const viewport=mobile ? {width:390,height:844} : portrait ? {width:850,height:1110} : {width:1360,height:850};
+    const c=await browser.newContext({viewport,isMobile:mobile,hasTouch:mobile || process.argv.includes('--touch-desktop'),locale:'zh-CN',deviceScaleFactor:1,serviceWorkers:'block'});
     const writes=new Map(),modules={},errors=[];
     await c.addInitScript(setupProbe);
     if(matrixLayout) await c.addInitScript(require('./capital-interaction-matrix.cjs').monitor);

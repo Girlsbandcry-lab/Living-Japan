@@ -10,6 +10,8 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { createCanonicalPlaces } from '../src/canonical-places.js';
 import { createCapitalMediumMap, overviewSourceIdentity } from '../src/capital-medium-map.js';
 import { capitalShopTier } from '../src/map-levels.js';
+import { buildCapitalPlaceDirectory } from '../src/capital-map-directory.js';
+import capitalCuratedPlaces from '../data/capital-map-curated.js';
 import { isRetiredLivingArea } from '../src/living-area-retirement.js';
 import { isSecondaryDisplayPoint, isHiddenAggregateDisplayPoint } from '../src/place-display-representatives.js';
 
@@ -39,7 +41,18 @@ function read(resourcePath) {
   return JSON.parse(gunzipSync(bytes));
 }
 
-if (process.argv.includes('--probe-overview') || process.argv.includes('--probe-positions')) {
+if (process.argv.includes('--place-directory-only')) {
+  const raw = read(mapSpec.mapPath);
+  const canonical = createCanonicalPlaces({index,read:async resource=>read(resource),chunkFor:name=>manifest.files['data/national/'+name]?.chunkId});
+  const ids = [...raw.mapAnchors.map(row=>row.id),...capitalCuratedPlaces.map(row=>row[0])];
+  const table = await buildCapitalPlaceDirectory(directories,read,ids,id=>canonical.resolveLight(id));
+  const identity = overviewSourceIdentity(index);
+  if (!identity) throw Error('资料包缺少正式目录来源摘要');
+  const buffer=gzipSync(JSON.stringify({sourceDigest:hash(identity),...table}),{level:9});
+  fs.mkdirSync(outputDir,{recursive:true});
+  fs.writeFileSync(path.join(outputDir,'place-directory.json.gz'),buffer);
+  console.log({places:Object.keys(table.places).length, indoor:Object.keys(table.indoor).length, redirects:Object.keys(table.redirects).length,bytes:buffer.length});
+} else if (process.argv.includes('--probe-overview') || process.argv.includes('--probe-positions')) {
   const base = process.env.LIVING_JAPAN_HOST || 'http://127.0.0.1:8964/';
   const samples = [];
   const directory = createCapitalMediumMap(index, {}, async (resource, bundled) => {

@@ -1,0 +1,724 @@
+{
+  "host": "8964",
+  "centeredSamples": [
+    [
+      "06HKR",
+      "06HNI",
+      694.125816,
+      510.071367
+    ],
+    [
+      "047UO",
+      "047KV",
+      524.978176,
+      411.730358
+    ],
+    [
+      "05720",
+      "05721",
+      556.317913,
+      477.110346
+    ],
+    [
+      "06HFW",
+      "06HFX",
+      683.680415,
+      495.314643
+    ]
+  ],
+  "observed": "记录最终视口实际绘制的具名正圆、文字、工作线程候选及其母体类型；每个镜头等待异步刷新结束",
+  "frames": [
+    {
+      "owner": "06HKR",
+      "child": "06HNI",
+      "s": 9.5,
+      "rows": [
+        [
+          "06HNI",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "06HKR",
+          true,
+          2,
+          "venue",
+          "venue"
+        ]
+      ],
+      "icons": [
+        "06HNI"
+      ],
+      "labels": [
+        [
+          "06HNI",
+          "Urban Dock LaLaport丰洲3"
+        ]
+      ]
+    },
+    {
+      "owner": "06HKR",
+      "child": "06HNI",
+      "s": 18,
+      "rows": [
+        [
+          "06HNI",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "06HKR",
+          true,
+          2,
+          "venue",
+          "venue"
+        ]
+      ],
+      "icons": [
+        "06HNI"
+      ],
+      "labels": [
+        [
+          "06HNI",
+          "Urban Dock LaLaport丰洲3 · 下辖27处"
+        ]
+      ]
+    },
+    {
+      "owner": "06HKR",
+      "child": "06HNI",
+      "s": 35,
+      "rows": [
+        [
+          "06HNI",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "06HKR",
+          true,
+          2,
+          "venue",
+          "venue"
+        ]
+      ],
+      "icons": [
+        "06HNI"
+      ],
+      "labels": [
+        [
+          "06HNI",
+          "Urban Dock LaLaport丰洲3 · 下辖27处"
+        ]
+      ]
+    },
+    {
+      "owner": "06HKR",
+      "child": "06HNI",
+      "s": 72,
+      "rows": [
+        [
+          "06HNI",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "06HKR",
+          true,
+          2,
+          "venue",
+          "venue"
+        ]
+      ],
+      "icons": [
+        "06HNI"
+      ],
+      "labels": [
+        [
+          "06HNI",
+          "Urban Dock LaLaport丰洲3 · 下辖27处"
+        ]
+      ]
+    },
+    {
+      "owner": "06HKR",
+      "child": "06HNI",
+      "s": 155,
+      "rows": [
+        [
+          "06HNI",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "06HKR",
+          true,
+          2,
+          "venue",
+          "venue"
+        ]
+      ],
+      "icons": [
+        "06HNI",
+        "06HKR"
+      ],
+      "labels": [
+        [
+          "06HNI",
+          "Urban Dock LaLaport丰洲3 · 下辖27处"
+        ],
+        [
+          "06HKR",
+          "Urban Dock LaLaport丰洲2 · 下辖5处"
+        ]
+      ]
+    },
+    {
+      "owner": "06HKR",
+      "child": "06HNI",
+      "s": 310,
+      "rows": [
+        [
+          "06HNI",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "06HKR",
+          true,
+          2,
+          "venue",
+          "venue"
+        ]
+      ],
+      "icons": [
+        "06HNI",
+        "06HKR"
+      ],
+      "labels": [
+        [
+          "06HNI",
+          "Urban Dock LaLaport丰洲3 · 下辖27处"
+        ],
+        [
+          "06HKR",
+          "Urban Dock LaLaport丰洲2 · 下辖5处"
+        ]
+      ]
+    },
+    {
+      "owner": "047UO",
+      "child": "047KV",
+      "s": 9.5,
+      "rows": [
+        [
+          "047UO",
+          false,
+          null,
+          null,
+          null
+        ],
+        [
+          "047KV",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [],
+      "labels": []
+    },
+    {
+      "owner": "047UO",
+      "child": "047KV",
+      "s": 18,
+      "rows": [
+        [
+          "047UO",
+          false,
+          null,
+          null,
+          "ordinary"
+        ],
+        [
+          "047KV",
+          false,
+          null,
+          null,
+          null
+        ]
+      ],
+      "icons": [],
+      "labels": []
+    },
+    {
+      "owner": "047UO",
+      "child": "047KV",
+      "s": 35,
+      "rows": [
+        [
+          "047UO",
+          false,
+          null,
+          null,
+          "ordinary"
+        ],
+        [
+          "047KV",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [],
+      "labels": []
+    },
+    {
+      "owner": "047UO",
+      "child": "047KV",
+      "s": 72,
+      "rows": [
+        [
+          "047UO",
+          true,
+          4,
+          null,
+          "ordinary"
+        ],
+        [
+          "047KV",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [
+        "047KV"
+      ],
+      "labels": [
+        [
+          "047KV",
+          "キンコーズ 四ッ谷店"
+        ]
+      ]
+    },
+    {
+      "owner": "047UO",
+      "child": "047KV",
+      "s": 155,
+      "rows": [
+        [
+          "047UO",
+          true,
+          4,
+          null,
+          "ordinary"
+        ],
+        [
+          "047KV",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [
+        "047KV",
+        "047UO"
+      ],
+      "labels": [
+        [
+          "047KV",
+          "キンコーズ 四ッ谷店"
+        ],
+        [
+          "047UO",
+          "New曲町大厦"
+        ]
+      ]
+    },
+    {
+      "owner": "047UO",
+      "child": "047KV",
+      "s": 310,
+      "rows": [
+        [
+          "047UO",
+          true,
+          4,
+          null,
+          "ordinary"
+        ],
+        [
+          "047KV",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [
+        "047KV",
+        "047UO"
+      ],
+      "labels": [
+        [
+          "047KV",
+          "キンコーズ 四ッ谷店"
+        ],
+        [
+          "047UO",
+          "New曲町大厦"
+        ]
+      ]
+    },
+    {
+      "owner": "05720",
+      "child": "05721",
+      "s": 9.5,
+      "rows": [
+        [
+          "05720",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "05721",
+          true,
+          4,
+          "venue",
+          null
+        ]
+      ],
+      "icons": [],
+      "labels": []
+    },
+    {
+      "owner": "05720",
+      "child": "05721",
+      "s": 18,
+      "rows": [
+        [
+          "05720",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "05721",
+          false,
+          null,
+          null,
+          null
+        ]
+      ],
+      "icons": [],
+      "labels": []
+    },
+    {
+      "owner": "05720",
+      "child": "05721",
+      "s": 35,
+      "rows": [
+        [
+          "05720",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "05721",
+          false,
+          null,
+          null,
+          null
+        ]
+      ],
+      "icons": [],
+      "labels": []
+    },
+    {
+      "owner": "05720",
+      "child": "05721",
+      "s": 72,
+      "rows": [
+        [
+          "05720",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "05721",
+          true,
+          4,
+          "venue",
+          null
+        ]
+      ],
+      "icons": [],
+      "labels": []
+    },
+    {
+      "owner": "05720",
+      "child": "05721",
+      "s": 155,
+      "rows": [
+        [
+          "05720",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "05721",
+          true,
+          4,
+          "venue",
+          null
+        ]
+      ],
+      "icons": [
+        "05721"
+      ],
+      "labels": [
+        [
+          "05721",
+          "トラピリカ"
+        ]
+      ]
+    },
+    {
+      "owner": "05720",
+      "child": "05721",
+      "s": 310,
+      "rows": [
+        [
+          "05720",
+          true,
+          2,
+          null,
+          "venue"
+        ],
+        [
+          "05721",
+          true,
+          4,
+          "venue",
+          null
+        ]
+      ],
+      "icons": [
+        "05721"
+      ],
+      "labels": [
+        [
+          "05721",
+          "トラピリカ"
+        ]
+      ]
+    },
+    {
+      "owner": "06HFW",
+      "child": "06HFX",
+      "s": 9.5,
+      "rows": [
+        [
+          "06HFW",
+          true,
+          2,
+          null,
+          "ordinary"
+        ],
+        [
+          "06HFX",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [],
+      "labels": []
+    },
+    {
+      "owner": "06HFW",
+      "child": "06HFX",
+      "s": 18,
+      "rows": [
+        [
+          "06HFW",
+          true,
+          2,
+          null,
+          "ordinary"
+        ],
+        [
+          "06HFX",
+          false,
+          null,
+          null,
+          null
+        ]
+      ],
+      "icons": [],
+      "labels": []
+    },
+    {
+      "owner": "06HFW",
+      "child": "06HFX",
+      "s": 35,
+      "rows": [
+        [
+          "06HFW",
+          true,
+          2,
+          null,
+          "ordinary"
+        ],
+        [
+          "06HFX",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [
+        "06HFW"
+      ],
+      "labels": [
+        [
+          "06HFW",
+          "丰洲ON大厦 · 下辖2处"
+        ]
+      ]
+    },
+    {
+      "owner": "06HFW",
+      "child": "06HFX",
+      "s": 72,
+      "rows": [
+        [
+          "06HFW",
+          true,
+          2,
+          null,
+          "ordinary"
+        ],
+        [
+          "06HFX",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [
+        "06HFX",
+        "06HFW"
+      ],
+      "labels": [
+        [
+          "06HFX",
+          "全家 丰洲ON大楼店"
+        ],
+        [
+          "06HFW",
+          "丰洲ON大厦 · 下辖2处"
+        ]
+      ]
+    },
+    {
+      "owner": "06HFW",
+      "child": "06HFX",
+      "s": 155,
+      "rows": [
+        [
+          "06HFW",
+          true,
+          2,
+          null,
+          "ordinary"
+        ],
+        [
+          "06HFX",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [
+        "06HFX",
+        "06HFW"
+      ],
+      "labels": [
+        [
+          "06HFX",
+          "全家 丰洲ON大楼店"
+        ],
+        [
+          "06HFW",
+          "丰洲ON大厦 · 下辖2处"
+        ]
+      ]
+    },
+    {
+      "owner": "06HFW",
+      "child": "06HFX",
+      "s": 310,
+      "rows": [
+        [
+          "06HFW",
+          true,
+          2,
+          null,
+          "ordinary"
+        ],
+        [
+          "06HFX",
+          true,
+          4,
+          "ordinary",
+          null
+        ]
+      ],
+      "icons": [
+        "06HFX",
+        "06HFW"
+      ],
+      "labels": [
+        [
+          "06HFX",
+          "全家 丰洲ON大楼店"
+        ],
+        [
+          "06HFW",
+          "丰洲ON大厦 · 下辖2处"
+        ]
+      ]
+    }
+  ]
+}

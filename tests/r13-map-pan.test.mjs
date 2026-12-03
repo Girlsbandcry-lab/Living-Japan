@@ -42,9 +42,9 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
   try{
     renderer.setPlaceMarks({favoriteIds:[museum.id],bodyIds:[museum.id]});
     await paint(214);assert.equal(badge(160,80).length,0);assert.equal(badge(210,190).length,2);
-    assert.ok(names().includes('东京中城日比谷 ·76处'), names());
+    assert.ok(names().includes('东京中城日比谷 · 下辖76处'), names());
     await paint(207);assert.equal(badge(160,150).length,0);assert.equal(badge(210,260).length,0);
-    assert.ok(names().includes('东京中城日比谷 ·76处'), names());
+    assert.ok(names().includes('东京中城日比谷 · 下辖76处'), names());
     textWidth=1000;fonts.dispatchEvent(new Event('loadingdone'));await paint(207);
     assert.ok(!names().includes('东京国际论坛'));
     assert.ok(!records.some(r=>r.op==='fill'&&r.path.length===1&&r.path[0][2]>0&&at(r.path[0],660,40,.01)));
@@ -104,6 +104,26 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
       assert.ok(x>=0 && x+sheet.offsetWidth<=width && y>=0 && y+sheet.offsetHeight<=viewportHeight);
       assert.ok(x+sheet.offsetWidth<=dock.left || y+sheet.offsetHeight<=dock.top);
       backdrop.events.get('pointerdown')();backdrop.events.get('click')();controls=[];
+    });
+    await t.test('同址圆心和地名末尾打开同一清单，宽窗在真实长名之外摆放',async()=>{
+      width=1200; body.dataset.layout='desktop';
+      await renderer.setView({regionCode:'metro',mode:'ultra',scale:155,center:[350,199]});
+      renderer.syncSelection(forum); records.length=0;renderer.paintLayout({measure:true});
+      const label=records.findLast(r=>r.op==='text' && r.s.startsWith('东'));assert.ok(label,names());
+      const glyphs=records.filter(r=>r.op==='text' && r.y===label.y);
+      const box={left:Math.min(...glyphs.map(r=>r.x))-4,right:Math.max(...glyphs.map(r=>r.x+r.s.length*textWidth))+4,top:label.y-15,bottom:label.y+4};
+      const positions=[];
+      for(const [x,y] of [[600,120],[box.right-6,label.y-3]]) {
+        const press={...close,clientX:x,clientY:y};
+        pointer.get('pointerdown')(press);pointer.get('pointerup')({...press,type:'pointerup'});
+        assert.ok(!sheet.removed);
+        const px=parseFloat(sheet.style.left),py=parseFloat(sheet.style.top);
+        assert.ok(px+sheet.offsetWidth<=box.left || px>=box.right || py+sheet.offsetHeight<=box.top || py>=box.bottom);
+        positions.push([px,py]);
+        backdrop.events.get('pointerdown')();backdrop.events.get('click')();
+      }
+      assert.deepEqual(positions[0],positions[1]);
+      width=800;renderer.paintLayout({measure:true});
     });
     const {scale,center}=renderer.getView();
     for (viewportHeight of [120,240]) {

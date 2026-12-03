@@ -286,7 +286,9 @@ test('首都圈普通点按世界格少量发送，独立正文收藏和地点�
     canonicalPlaces:{parts:[],spatialIndex:{parts:[{path:'spatial.json',regionCodes:['13'],bounds:[0,0,20,20]}],stationParts:[]}}};
   const service=createRegionService({baseUrl,index,fetcher:async url=>Response.json(resources[new URL(url).pathname.split('/').at(-1)])});
   const options={mode:'ultra',editedIds:['s28','s29']};
-  const view=await service.viewport('metro',[0,0,8,8],{...options,scale:18});
+  const early=await service.viewport('metro',[0,0,8,8],{...options,scale:18});
+  assert.deepEqual(early.entities.map(r=>r.id).sort(),['intro','mall','s28','s29'].sort());
+  const view=await service.viewport('metro',[0,0,8,8],{...options,scale:35});
   assert.deepEqual(view.entities.map(r=>r.id).sort(),['intro','mall',...points.slice(0,8).map(r=>r.id),'s28','s29'].sort());
   assert.equal(view.mapMemberCounts.mall,61);
   const close=await service.viewport('metro',[0,0,8,8],{...options,scale:72});
@@ -301,12 +303,16 @@ test('首都圈普通点按世界格少量发送，独立正文收藏和地点�
   assert.equal(await service.viewport('metro',[0,0,8,8],{...options,scale:9.500000157180297}),medium);
 });
 
+// Keep the original pixel placement of the 18× case at the 35× street-shop threshold.
+const streetScale=35, streetUnit=18/streetScale;
+const streetCenter=[4*streetUnit,2*streetUnit];
 function streetFixture(prepare) {
   const points=Array.from({length:30},(_,i)=>({
     id:'shop-'+String(i).padStart(2,'0'),name:'试验商店'+i,kind:'poi',
     materialTypeId:'in.dining.cafe-sweets.boutique-cafe',coordinates:{x:i<=8 ? 1 : i<=10 ? 3 : 5+i/100,y:2},
   }));
   prepare?.(points);
+  for (const row of points) { row.coordinates.x*=streetUnit; row.coordinates.y*=streetUnit; }
   const resources={'map.json':{mapAnchors:[],transport:{capitalRailVersion:1,railStations:[],railways:[]}},
     'points.json':{rows:points}};
   const index={runtimeSource:{kind:'overture'},views:[{code:'metro',regionCodes:['13'],mapPath:'map.json'}],
@@ -317,11 +323,11 @@ function streetFixture(prepare) {
 
 test('同格前八被强标记遮住，后台跳过已占圆和字，分页保留所有还能落下的候选和原排名',async()=>{
   const {worker,points}=streetFixture();
-  const view=await worker.viewport('metro',[0,0,8,8],{mode:'ultra',scale:18});
+  const view=await worker.viewport('metro',[0,0,8,8],{mode:'ultra',scale:streetScale});
   assert.deepEqual(view.entities.map(r=>r.id),points.slice(0,8).map(r=>r.id));
   const {id,cells:[[cell,cursor]]}=view.streetSample;
   assert.equal(cursor.id,'shop-08');
-  const frame={center:[4,2],scale:18,width:240,height:160,gap:8,controls:[],metrics:[],
+  const frame={center:streetCenter,scale:streetScale,width:240,height:160,gap:8,controls:[],metrics:[],
     boxes:[[55,65,77,95,0],[92,65,111,95,1]]};
   const first=worker.streetAlternates(id,[[cell,cursor.offset,false]],frame);
   assert.deepEqual(first.rows.map(r=>r.id),points.slice(11,19).map(r=>r.id));
@@ -353,7 +359,7 @@ function streetCanvas(t,catalog) {
     projection:()=>({}), landOverview:async()=>[],loadRegion:async()=>({map:{capitalRailVersion:1,railways:[],labels:[],land:[]}}),...catalog,
   },getPickObstacles:()=>[{left:331,right:398,top:95,bottom:145}],onError:e=>errors.push(e),onSelect:row=>selected.push(row.id)});
   t.after(()=>map.destroy());
-  const show=(scale,center=[4,2])=>map.setView({regionCode:'metro',mode:'ultra',scale,center});
+  const show=(scale,center=streetCenter)=>map.setView({regionCode:'metro',mode:'ultra',scale,center});
   return {show,selected,fonts,hide:ids=>map.setHiddenPlaces(ids,{}),paint(){labels.length=0;map.paintLayout({measure:true});assert.deepEqual(errors,[]);return [...labels];},
     click(x,y){for(const type of ['pointerdown','pointerup'])events.get(type)({type,pointerId:1,pointerType:'mouse',button:0,clientX:x,clientY:y,preventDefault(){}});}};
 }
@@ -363,12 +369,12 @@ test('画布以真实前八和续页补上同格第十二家可读店，点击�
   const scene=streetCanvas(t,{viewport:worker.viewport,streetAlternates:async(...args)=>{
     const page=worker.streetAlternates(...args);returns.push(page.rows.map(r=>r.id));return page;
   }});
-  await scene.show(18);
+  await scene.show(streetScale);
   const labels=scene.paint().join('');
   assert.ok(returns.length>0 && returns.flat().includes('shop-11'),'实际画布向真实后台索取了递补点');
   assert.ok(labels.includes(points[11].name),labels);
   assert.ok(!labels.includes(points[12].name),'同格内仍由排名靠前且不碰撞的地点占位');
-  scene.click(400+(points[11].coordinates.x-4)*18,120);
+  scene.click(400+(points[11].coordinates.x-streetCenter[0])*streetScale,120);
   assert.deepEqual(scene.selected,['shop-11']);
 });
 
@@ -377,7 +383,7 @@ test('上一镜头的递补晚到时，不得写回新视野与新点击区域',
   const scene=streetCanvas(t,{viewport:worker.viewport,streetAlternates:async(...args)=>{
     const page=worker.streetAlternates(...args);started.resolve();await release.promise;return page;
   }});
-  const old=scene.show(18);
+  const old=scene.show(streetScale);
   await started.promise;
   await scene.show(72,[280,80]);
   release.resolve();
@@ -401,7 +407,7 @@ test('读取街道续页期间字体到齐，旧字宽筛出的结果不进入�
     }
     return page;
   }});
-  const view=scene.show(18);
+  const view=scene.show(streetScale);
   await started.promise;
   scene.fonts.dispatchEvent(new Event('loadingdone'));release.resolve();
   await view;
@@ -409,7 +415,7 @@ test('读取街道续页期间字体到齐，旧字宽筛出的结果不进入�
   const first=scene.paint().join('');
   assert.ok(first.includes(points[11].name) && !first.includes(old.name),first);
   const firstViews=views,firstPages=starts.length;
-  await scene.show(18);
+  await scene.show(streetScale);
   assert.equal(views,firstViews);assert.equal(starts.length,firstPages);
   assert.equal(scene.paint().join(''),first);
 });
@@ -421,7 +427,7 @@ test('递补已有下一页时，本页全被地点目录撤下仍能补到后�
     const page=worker.streetAlternates(...args);pages.push(page);
     return pages.length===1 ? {...page,rows:[]} : page;
   }});
-  await scene.show(18);
+  await scene.show(streetScale);
   assert.ok(pages.length>=2,'空页带有已前进的游标，仍会继续读');
   assert.equal(requests[0][0][3] ?? 8,8,'一个格的首次补读仍取八个');
   assert.equal(requests[1][0][3],64,'同一格需要再读时，画布明确请求较长的续页');
@@ -433,7 +439,7 @@ test('同格递补中的重复地点不能抢占尚能显示的独立店位置',
     for(const row of rows.slice(11,24)) row.legacyPlaceId=rows[0].id;
   });
   const scene=streetCanvas(t,{viewport:worker.viewport,streetAlternates:worker.streetAlternates});
-  await scene.show(18);
+  await scene.show(streetScale);
   const text=scene.paint().join('');
   assert.ok(text.includes(points[24].name),'与首批地点共用旧身份的候选均被排除后，继续找到首个独立ID');
 });
@@ -444,7 +450,7 @@ test('停在原镜头隐藏首批店，尚未传来的下一个地点能够在�
   const scene=streetCanvas(t,{viewport:worker.viewport,streetAlternates:async(...args)=>{
     pages++; return worker.streetAlternates(...args);
   }});
-  await scene.show(18);
+  await scene.show(streetScale);
   assert.ok(scene.paint().join('').includes(points[0].name));
   assert.equal(pages,0,'首批有空位时没有递补请求');
   await scene.hide(points.slice(0,8).map(row=>row.id));
@@ -453,7 +459,7 @@ test('停在原镜头隐藏首批店，尚未传来的下一个地点能够在�
 });
 
 test('后台累计分别记录重算、精确复读、取消、空间读片及递补行数，清理后归零',async()=>{
-  const {worker}=streetFixture(),rect=[0,0,8,8],opts={mode:'ultra',scale:18,requestScope:'check'};
+  const {worker}=streetFixture(rows=>{for(const row of rows) row.materialTypeId='in.medical-life.hospital-clinic.internal-pediatric';}),rect=[0,0,8,8],opts={mode:'ultra',scale:18,requestScope:'check'};
   const first=await worker.viewport('metro',rect,{...opts,requestVersion:2});
   await worker.viewport('metro',rect,{...opts,requestVersion:3});
   await worker.viewport('metro',rect,{...opts,requestVersion:1});

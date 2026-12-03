@@ -49,7 +49,8 @@ test('楼内名次先排有稿、收藏、简介，右栏用同一名次先排�
   const mall=facility('GINZA SIX','综合购物中心','in.retail.mall-department',150);
   assert.equal(capitalBuildingKind(mall),'venue');
   assert.equal(capitalBuildingKind(facility('饭能银座商店街','日常商业与购物街区','ex.commercial',15)),'open');
-  assert.equal(capitalBuildingKind(facility('コンワビル','商业综合体','in.retail.mall-department',8)),'ordinary');
+  assert.equal(capitalBuildingKind(facility('コンワビル','办公楼','in.living-work.office-mice.highrise-office',8)),'ordinary');
+  assert.equal(capitalBuildingKind(facility('小型购物中心','购物中心','in.complex-amenities.mall-building.shopping-mall',8)),'venue');
   const rows=[{id:'mall',...mall,parentId:'navigation:root'},...['a-ordinary','b-summary','c-star','d-prose'].map(id=>({id,name:id,parentId:'mall',kind:'poi'}))];
   const rankContext={version:1,bodies:['d-prose'],favorites:['c-star']};
   let reads=0;

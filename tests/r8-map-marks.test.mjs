@@ -43,6 +43,24 @@ test('三态共用方形章：夹页在星后，远景居中、近景骑边，�
  assert.ok(!src.includes("nameLine.insertAdjacentHTML('afterbegin',placeMarkIcon"));
 });
 
+test('不同尺寸站环和店标的三种骑边章连同日间底晕均不超过宿主直径六成，独立章热区包含完整墨迹',()=>{
+  for (const [fav,body] of [[true,false],[false,true],[true,true]]) {
+    for (const rim of [3,3.75,4.75,5.75,7.25,7.725,9.725,11.825,14]) {
+      const mark=placeMarkGeometry(fav,body,50,50,rim);
+      const points=placeMarkLayers(fav,body,mark.micro).flatMap(layer=>layer.pts);
+      for(const axis of [0,1]) {
+        const coords=points.map(p=>p[axis]*mark.radius);
+        const halo=mark.micro?Math.min(1.55,mark.radius*.40):2;
+        assert.ok(Math.max(...coords)-Math.min(...coords)+halo<=2*rim*.60);
+      }
+    }
+    const mark=placeMarkGeometry(fav,body,50,50,0,{standalone:true});
+    assert.ok(mark.micro && mark.centered);assert.equal(mark.x,50);assert.equal(mark.y,50);
+    for(const layer of placeMarkLayers(fav,body,true))for(const [x,y] of layer.pts)
+      assert.ok(Math.abs(x)*mark.radius<=mark.reach && Math.abs(y)*mark.radius<=mark.reach);
+  }
+});
+
 test('真实目录从标记成员按代向上到子楼和父楼；更换标记后不沿用上次状态',async t=>{
  const parent='051X1',nested='051X2',shop='051XQ',station='ring',section='section';
  const row=(id,kind,within,ring)=>({id,name:id,kind,coordinates:{x:10,y:10},regionCode:'13',...(ring?{officialRail:{mapStationId:ring}}:{}),

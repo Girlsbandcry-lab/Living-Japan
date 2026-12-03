@@ -57,7 +57,8 @@ function monitor(){
 }
 async function measure({root,out,scratch,page,f,c,aim,setFull,modules,layout,errors,phase}){
   const mobile=layout==='mobile',cdp=mobile?await c.newCDPSession(page):null;
-  const {CAPITAL_ZOOM_STEPS,capitalFitScale}=await import(pathToFileURL(path.join(root,'src/map-levels.js')).href);
+  const {CAPITAL_ZOOM_STEPS,CAPITAL_FULL_BOUNDS,capitalFitScale}=await import(pathToFileURL(path.join(root,'src/map-levels.js')).href);
+  const round29=process.argv.includes('--round29-matrix');
   const result={layout,viewport:page.viewportSize(),steps:CAPITAL_ZOOM_STEPS,modules,runs:[],errors};
   const dest=path.join(out,'三端交互-'+layout+'.json');
   const actual=await f.evaluate(()=>document.body.dataset.layout);
@@ -128,6 +129,7 @@ async function measure({root,out,scratch,page,f,c,aim,setFull,modules,layout,err
   async function observe(kind,dir,p,logMotion=.095,travel){
     const before=await pose(),base=await stats();
     await f.evaluate(()=>{__paintProbe.records=[];__matrix.previews=0;__matrix.inputs={};__matrix.calls=[];parent.__matrix.calls=[];});
+    if(round29 && kind==='continuous')await f.evaluate(()=>{window.__r29WheelEvents=[];});
     const chain=process.argv.includes('--timing-chain');
     if(chain)await f.evaluate(()=>{for(const w of new Set([window,parent])){w.__r27Chain=[];w.__r27FacilityCalls=0;w.__r27HydrationYields=0;w.__r27YieldMs=0;w.__matrix.methods={};}});
     await gesture(p,kind,dir,logMotion,travel);
@@ -154,7 +156,8 @@ async function measure({root,out,scratch,page,f,c,aim,setFull,modules,layout,err
       return {parts:raw.map(([k,t,d])=>[k,t-origin,d]),facility,methods};
     }):null;
     const after=await pose(),end=await stats();
-    return {kind,dir,travel,input:event,expected:p.expected,selected:after.selected,from:before.scale,to:after.scale,fromCenter:before.center,toCenter:after.center,selectionChanged:before.selected!==after.selected,
+    const limits=round29 && kind==='continuous' ? await f.evaluate(()=>window.__r29WheelEvents) : null;
+    return {kind,dir,travel,input:event,expected:p.expected,selected:after.selected,from:before.scale,to:after.scale,fromCenter:before.center,toCenter:after.center,selectionChanged:before.selected!==after.selected,...(limits?.length?{limits}:{}),
       ...frame,...(chainData?{chain:chainData}:{}),workerStages:end?.[8]?.filter(stage=>!base?.[8]?.some(x=>x.t===stage.t)),work:base&&end?Object.fromEntries(counterNames.map((key,i)=>[key,end[i]-base[i]])):null};
   }
   async function visibleTarget() {
@@ -346,6 +349,24 @@ async function measure({root,out,scratch,page,f,c,aim,setFull,modules,layout,err
     console.log('SINGLE',layout,worst.mode,worst.full,row.kind,samples.map(a=>[a.to,a.postInputWait,a.finalPaint,a.nextFrameAfterInput,a.work?.recalculations]));
     fs.writeFileSync(path.join(out,process.argv.includes('--timing-chain')?'竖版首访分段.json':process.argv.includes('--reference-worker')?'远景同镜旧Worker.json':'单窗慢项复核-'+layout+'.json'),JSON.stringify({layout,mode:worst.mode,full:worst.full,source:row,samples,modules},null,1)+'\n');return;
   }
+  if(process.argv.includes('--round29-wheel-check')){
+    const original=JSON.parse(fs.readFileSync(dest)),review=[];
+    for(const run of original.runs){
+      const matches=run.actions.filter(a=>a.kind==='continuous' && !a.edge && (a.to-a.from)*a.dir<1e-7);
+      if(!matches.length)continue;
+      await setFull(run.full);
+      for(const row of matches){
+        await aim({center:row.fromCenter,scale:row.from,mode:run.mode});
+        const next=run.steps[run.steps.indexOf(row.stop)+row.dir];
+        const motion=Math.min(.095,Math.abs(Math.log(next/row.from))*.4);
+        const sample=await observe('continuous',row.dir,await hitPoint(),motion);
+        review.push({full:run.full,mode:run.mode,stop:row.stop,dir:row.dir,fromCenter:row.fromCenter,
+          from:sample.from,to:sample.to,limits:sample.limits||[]});
+      }
+    }
+    fs.writeFileSync(path.join(out,'滚轮边界复核-'+layout+'.json'),JSON.stringify(review)+'\n');
+    console.log('WHEEL GUARD',layout,review.length,review.filter(a=>a.limits.length).length);return;
+  }
   const short=process.env.R27_MATRIX_SMOKE==='1';
   const modes=short?['ultra']:['schem','map','detail','ultra'];
   for(const full of short?[true]:[false,true]){
@@ -366,21 +387,42 @@ async function measure({root,out,scratch,page,f,c,aim,setFull,modules,layout,err
           const current=await pose(),want=steps[i];
           run.visits.push({dir,target:want,scale:current.scale});
           if(Math.abs(current.scale-want)>Math.max(1e-6,want*.00001))run.failures.push({dir,target:want,actual:current.scale,reason:'按钮档位偏差'});
+          const firstAction=run.actions.length;
           if(dir===1){
             const length=[12,28,46][i%3];
             for(const vector of [[-length,0],[length,0],[0,-length],[0,length]])
               run.actions.push(await observe('drag',Math.sign(vector[0] || vector[1]),p,.095,vector));
           }
+          if(round29)for(const action of run.actions.slice(firstAction))action.stop=want;
+          if(round29 && (dir===1 && i===start || dir===-1 && i===end)){
+            const bound=await observe('continuous',-dir,p);
+            run.actions.push({...bound,stop:want,edge:dir===1?'min':'max'});
+          }
           if(i===last)break;
           const next=steps[i+dir], logMotion=Math.min(.095,Math.abs(Math.log(next/current.scale))*.4);
-          const continuous=await observe('continuous',dir,p,logMotion);run.actions.push(continuous);
+          const continuous=await observe('continuous',dir,p,logMotion);
+          if(round29)continuous.stop=want;
+          run.actions.push(continuous);
           if((continuous.to-continuous.from)*dir<1e-7)continuous.noScaleChange=true;
           for(let attempt=0;attempt<2;attempt++){
             const now=(await pose()).scale;
             if(Math.abs(now-next)<Math.max(1e-6,next*.00001))break;
-            const discrete=await observe('discrete',Math.sign(next-now),p);run.actions.push(discrete);
+            const discrete=await observe('discrete',Math.sign(next-now),p);
+            if(round29)discrete.stop=want;
+            run.actions.push(discrete);
             if(Math.abs(discrete.to-steps[i+dir])<Math.max(1e-6,steps[i+dir]*.00001))break;
 
+          }
+        }
+      }
+      if(round29){
+        const [west,north,east,south]=CAPITAL_FULL_BOUNDS, cx=(west+east)/2,cy=(north+south)/2;
+        for(const [edge,center,vector] of [['west',[west,cy],[24,0]],['east',[east,cy],[-24,0]],
+          ['north',[cx,north],[0,24]],['south',[cx,south],[0,-24]]]){
+          await aim({mode,scale:1.6,center});
+          for(const moving of [1,-1]){
+            const travel=vector.map(n=>n*moving), sample=await observe('drag',moving,p,.095,travel);
+            run.actions.push({...sample,stop:1.6,edge,moving:moving===1?'out':'in'});
           }
         }
       }
@@ -526,4 +568,76 @@ function reportMatrix() {
   console.log('Checked '+all.length+' trusted actions; '+issues.length+' issues');
   if(issues.length){console.log(issues.join('\n'));process.exitCode=1;}
 }
-if(require.main===module)reportMatrix();
+function reportCurrentMatrix(rawDir,output){
+  const report={
+    environment:'8964 模拟酒馆，浏览器可信鼠标或模拟触屏输入。三种布局并发验证功能，耗时不作单窗性能比较。',
+    method:'用地图本身的布局和视图入口固定普通/全图、模式、初始中心与倍率，再送真实鼠标和缩放按钮或浏览器模拟触屏输入。每一视图从同一东京中心起步，连续放大/缩小后按实际按钮到下一档。每档向四侧拖动。缩放极限各多送一次输入，另在四个陆域边界各向外、向内拖一次。手机用双指缩放，未用物理手机。',
+    stopColumns:['倍率','到达成功/应到','四向拖成功/实测','连续缩放成功/实测（含可读范围保护）','按钮成功/实测','极限及边界成功/实测'],
+    layouts:[],issues:[],total:{arrivals:0,actions:0,passedActions:0,viewportRequests:0,recalculations:0,exactHits:0}
+  };
+  const close=(a,b)=>Math.abs(a-b)<Math.max(1e-6,Math.abs(b)*1e-5);
+  const add=(layout,full,mode,scale,kind,reasons,data)=>report.issues.push({layout,full,mode,scale,kind,reasons,...data});
+  for(const layout of ['desktop','portrait','mobile']){
+    const data=JSON.parse(fs.readFileSync(path.join(rawDir,'三端交互-'+layout+'.json')));
+    const proofFile=path.join(rawDir,'滚轮边界复核-'+layout+'.json');
+    const proof=fs.existsSync(proofFile)?JSON.parse(fs.readFileSync(proofFile)):[];
+    const section={layout,viewport:data.viewport,template:data.template,modules:data.modules,groups:[]};report.layouts.push(section);
+    if(data.runs.length!==8 || data.effectiveLayout!==layout || data.errors?.length)
+      add(layout,null,null,null,'宿主',['实际布局、脚本错误或运行组数不符'],{effective:data.effectiveLayout,runs:data.runs.length,errors:data.errors});
+    for(const run of data.runs){
+      const stats=new Map(run.steps.map(n=>[n,Array.from({length:5},()=>[0,0])]));
+      const totals=Object.fromEntries(data.counterNames.map(k=>[k,0]));
+      Object.assign(totals,{fullPaints:0,previews:0,whileHeld:0,covered:0,readableLimits:0});
+      const protectedStops=[];
+      for(const v of run.visits){
+        const cell=stats.get(v.target)[0];cell[1]++;report.total.arrivals++;
+        if(close(v.target,v.scale))cell[0]++;
+        else add(layout,run.full,run.mode,v.target,'倍率停靠',['实际倍率不同'],{dir:v.dir,actual:v.scale});
+      }
+      for(const a of run.actions){
+        const reasons=[],dz=a.to-a.from,delta=a.toCenter.map((v,i)=>v-a.fromCenter[i]);
+        if(!a.work)reasons.push('缺少后台统计');
+        if(a.selectionChanged)reasons.push('意外改变所选地点');
+        if(a.whileHeld)reasons.push('按住期间重排');
+        if(a.coveredDots||a.coveredIcons||a.coveredTrials)reasons.push('控件遮挡区出现排布或点位');
+        if(a.edge==='min'||a.edge==='max'){
+          if(!close(a.to,a.stop))reasons.push('越过缩放极限');
+        }else if(a.kind==='drag'){
+          if(Math.abs(dz)>1e-7)reasons.push('拖动改变倍率');
+          const axis=a.travel[0]===0?1:0,along=delta[axis],across=delta[1-axis];
+          if(a.moving==='out'){
+            if(Math.abs(along)>1e-5 || Math.abs(across)>1e-5)reasons.push('向外拖动越过陆域边界');
+          }else if(!(along*a.travel[axis]<0) || Math.abs(across)>1e-5)reasons.push('中心未沿拖动方向的反向平移');
+        }else if(!(dz*a.dir>1e-7)){
+          const match=a.kind==='continuous' && proof.find(v=>v.full===run.full && v.mode===run.mode && v.stop===a.stop &&
+            v.dir===a.dir && v.fromCenter.every((v,i)=>Math.abs(v-a.fromCenter[i])<.00001) && close(v.from,v.to));
+          const limits=a.limits?.length?a.limits:match?.limits;
+          if(close(a.from,a.to) && a.dir===1 && limits?.length){
+            totals.readableLimits++;
+            protectedStops.push({stop:a.stop,fromCenter:a.fromCenter,reason:limits.map(n=>n.reason).join(' / ')});
+          }else reasons.push('缩放方向或倍率错误，未确认触发可读范围保护');
+        }
+        const group=a.edge?4:a.kind==='drag'?1:a.kind==='continuous'?2:3;
+        const count=stats.get(a.stop)[group];count[1]++;report.total.actions++;
+        if(reasons.length)add(layout,run.full,run.mode,a.stop,a.kind,reasons,{edge:a.edge,moving:a.moving,dir:a.dir,travel:a.travel,from:a.from,to:a.to,fromCenter:a.fromCenter,toCenter:a.toCenter,work:a.work});
+        else{count[0]++;report.total.passedActions++}
+        for(const key of data.counterNames)totals[key]+=a.work?.[key]||0;
+        totals.fullPaints+=a.fullPaints||0;totals.previews+=a.previews||0;
+        totals.whileHeld+=a.whileHeld || 0;totals.covered+=(a.coveredDots||0)+(a.coveredIcons||0)+(a.coveredTrials||0);
+      }
+      for(const [scale,counts] of stats){
+        if(counts[0][1]!==2 || counts[1][1]!==4)add(layout,run.full,run.mode,scale,'覆盖',['缺少倍率往返或四向拖动'],{counts});
+      }
+      if(run.actions.filter(a=>a.edge).length!==10)add(layout,run.full,run.mode,null,'边界',['缺少陆域或缩放极限检查'],{});
+      report.total.viewportRequests+=totals.requests;report.total.recalculations+=totals.recalculations;report.total.exactHits+=totals.exactHits;
+      section.groups.push({full:run.full,mode:run.mode,minimum:run.minimum,totals,protectedStops,stops:[...stats].map(([n,counts])=>[n,...counts.map(v=>v.join('/'))])});
+    }
+  }
+  fs.writeFileSync(output,JSON.stringify(report,null,1)+'\n');
+  console.log(JSON.stringify({totals:report.total,issues:report.issues.length}));
+  if(report.issues.length)process.exitCode=1;
+}
+if(require.main===module){
+  if(process.argv[2]==='--round29-report')reportCurrentMatrix(process.argv[3],process.argv[4]);
+  else reportMatrix();
+}
