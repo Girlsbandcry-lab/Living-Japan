@@ -261,7 +261,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   let lastPanLayout=null;
   const viewHistory = [];
   let lastBuildingTap=null;
-  let fanTargets = [], fanFocus = null, fanTicket = 0;
   let capitalMarkers = [], capitalClusters = [], pickLayer = null, pickBackdrop = null, pickState = null, pickToken = 0, breadcrumb = null;
   const facilityGroups = new Map(), facilityGroupReads = new Map();
   let lastPlaceEditRevision;
@@ -733,6 +732,38 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (pointFits(x,y)) visiblePoints.push({...entry,x,y,mapX:world[0],mapY:world[1],role:roleOf(entry.entity)});
     }
     points=visiblePoints;
+    // LJ-R28-MARKED-GROUP: reserve the whole street group before its marked member enters the higher map layer.
+    const markedGroups = new Map(), neutralActive = new Set();
+    if (mode==='ultra' && scale>=72) {
+      const sites = new Map(), marked = [], activeSingles=[];
+      const distance = band>=8 ? (coarse ? 18 : 14) : 0;
+      const key=(p,dx=0,dy=0)=>distance ? (Math.floor(p.x/distance)+dx)+','+(Math.floor(p.y/distance)+dy) : p.mapX+','+p.mapY;
+      const mother=e=>e.kind==='facility' && (isNamedVenue(e) || (countedAnchors[e.id] ?? e.childCount)>1);
+      for (const p of points) {
+        if (p.role==='station' || p.role==='region' || isLivingArea(p.entity) || !capitalMapBaseName(p.entity)) continue;
+        const k=key(p);if (!sites.has(k)) sites.set(k,[]);sites.get(k).push(p);
+        if (favoriteOf(p.entity) || bodyOf(p.entity)) marked.push(p);
+        else if (p.active && !mother(p.entity)) activeSingles.push(p);
+      }
+      marked.sort((a,b)=>compareBuildingMembers(a.entity,b.entity));
+      for (const p of [...marked,...activeSingles]) {
+        if (markedGroups.has(p.entity.id)) continue;
+        const members=[p.entity], span=distance ? 1 : 0;
+        for(let dx=-span;dx<=span;dx++) for(let dy=-span;dy<=span;dy++) for(const other of sites.get(key(p,dx,dy)) || []) {
+          if (other.entity.id===p.entity.id || markedGroups.has(other.entity.id)) continue;
+          const exact=other.mapX===p.mapX && other.mapY===p.mapY;
+          if (!exact && (!distance || mother(p.entity) || mother(other.entity) || Math.hypot(other.x-p.x,other.y-p.y)>distance)) continue;
+          members.push(other.entity);
+        }
+        if (members.length<2) continue;
+        if (favoriteOf(p.entity) || bodyOf(p.entity)) {
+          members.sort(compareBuildingMembers);
+          for(const member of members)markedGroups.set(member.id,members);
+        } else if (members.length>=capitalClusterThreshold(scale) && members.every(e=>!mother(e) && capitalShopTier(e,bodyOf(e),favoriteOf(e))===1)) {
+          neutralActive.add(p.entity.id);
+        }
+      }
+    }
     const textWidth = measureWidth;
     const expand = (rect, padding) => ({ ...rect, left: rect.left - padding, top: rect.top - padding, right: rect.right + padding, bottom: rect.bottom + padding });
     const intersects = (left, right) => left.left < right.right && left.right > right.left && left.top < right.bottom && left.bottom > right.top;
@@ -770,7 +801,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         const shifted={...label,rect,x:label.x+dx,y:label.y+dy};
         const id=icon.entity.id,badge=iconBadge(icon.entity,x,y,icon.radius,false);
         if (badge && !labelFits(badgeBounds(x,y,icon.radius,badge))) continue;
-        const marker={entity:icon.entity,x,y,radius:icon.radius,badge};
+        const marker={entity:icon.entity,x,y,radius:icon.radius,badge,group:markedGroups.get(id)};
         held.set(id,marker);paintedLayers.set(id,layer);
         baseMarkers.push(marker);baseIcons.push({...icon,x,y,badge});baseLabels.push(shifted);
         solid.add({...badgeBounds(x,y,icon.radius,badge),id,kind:'icon'});placed.add(rect);
@@ -803,7 +834,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (w>width || h>viewportHeight) return false;
       const positions = options.center ? ['center'] : options.positions || ['right', 'left', 'bottom', 'top'];
       const margin=entity && !options.selected && !(scale<2 && (entity.anchorRole || entity.mapPriority)==='landmark') ? layoutMargin : 0;
-      let fallback;
+      let fallback, fallbackCost=Infinity;
       for (const position of positions) {
         let left, top;
         if (position === 'center') { left = x - w / 2; top = y - h / 2; }
@@ -811,6 +842,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         else if (position === 'left') { left = x - radius - offset - w; top = y - h / 2; }
         else if (position === 'bottom') { left = x - w / 2; top = y + radius + offset; }
         else { left = x - w / 2; top = y - radius - offset - h; }
+        const badge=options.selected && options.markerBadge;
+        if (badge && position==='left') left=Math.min(left,badge.left-4-w);
+        if (badge && position==='top') top=Math.min(top,badge.top-4-h);
         if (options.attachWidth && (position==='top' || position==='bottom')) {
           left=attachedLeft(x,top,w,h,entity.id);
           if (left===null) continue;
@@ -820,9 +854,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         if (options.markerBadge && intersects(expand(rect, options.selected ? 4 : 2), options.markerBadge)) continue;
         const bounds = options.selected ? { ...rect, left:left-4, top:top-2, right:rect.right+4, bottom:rect.bottom+2 } : rect;
         if (!labelFits(bounds) || heldByOther(bounds,entity?.id)) continue;
-        const blocked = options.avoid?.(bounds) || placed.hits(expand(bounds, gap - 2)) || solid.hits(bounds, other => other.id !== entity?.id && !options.ignore?.(other, bounds));
+        const cost=Number(options.avoid?.(bounds) || 0);
+        const blocked = cost || placed.hits(expand(bounds, gap - 2)) || solid.hits(bounds, other => other.id !== entity?.id && !options.ignore?.(other, bounds));
         if (blocked) {
-          if (options.force && !fallback) fallback = rect;
+          if (options.force && cost<fallbackCost) {fallback=rect;fallbackCost=cost;}
           continue;
         }
         return place(rect);
@@ -851,8 +886,15 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (badge && !options.selected && !labelFits(rect)) return false;
       if (heldByOther(rect,entity.id)) return false;
       const retain = options.selected;
-      if (!retain && (options.avoid?.(rect) || solid.hits(rect, other => other.id !== entity.id && !options.ignore?.(other)) || placed.hits(rect))) return false;
-      const full = options.text || cutMapName(entity.name || entity.n), compact = full.replace(/ ·\d+处$/u, '');
+      if (!retain) {
+        const building=entity.kind==='facility' && (isNamedVenue(entity) || (countedAnchors[entity.id] ?? entity.childCount)>1);
+        const blocks=other=>other.id!==entity.id && !options.ignore?.(other) &&
+          !(building && other.kind==='icon' && activeIds.has(other.id) && !intersects(rect,other));
+        if(options.avoid?.(rect) || solid.hits(rect,blocks) || placed.hits(rect))return false;
+      }
+      const group = markedGroups.get(entity.id), name = options.text || cutMapName(entity.name || entity.n);
+      const full = group ? (options.selected ? name.replace(/ ·\d+处$/u,'') : capitalMapBaseName(entity))+' ·'+group.length+'处' : name;
+      const compact = group ? full : full.replace(/ ·\d+处$/u, '');
       const everyday = mode === 'ultra' && options.survey && !options.selected &&
         entity.kind !== 'facility' && roleOf(entity) === 'ordinary' && capitalShopTier(entity,bodyOf(entity),favoriteOf(entity)) === 1;
       const placement = {fontSize: everyday ? 11 : options.fontSize, weight: everyday ? 400 : options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, color: options.selected ? pal.accent : everyday ? pal.surveyInk : pal.ink, avoid: options.labelAvoid || options.avoid, attachWidth:options.attachWidth};
@@ -860,7 +902,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (options.selected) activeLabelRequests.push(placeLabel);
       else if (!placeLabel()) { if (marker) marker.nameBlocked=true; return false; }
       solid.add(rect); icons.push({ entity, x, y, radius, badge, selected: options.selected, color: options.color });
-      if (marker) { marker.radius = hitRadius; marker.badge = badge; }
+      if (marker) { marker.radius = hitRadius; marker.badge = badge; if(group)marker.group=group; }
       return true;
     }
     // A favorite or body place that stays a plain dot carries its star or ring around the dot, and so does a building
@@ -873,7 +915,16 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       solid.add({ ...badgeBounds(x, y, reach, badge), id: entity?.id || members?.[0]?.id, kind: 'dot' });
       return { entity: members ? null : entity, members, x, y, radius: reach, badge };
     }
+    const nearbyBuildings=rectangleIndex();
+    if(selected || route.some(Boolean)) for(const point of points) {
+      const e=point.entity;
+      if(e.kind==='facility' && (isNamedVenue(e) || (countedAnchors[e.id] ?? e.childCount)>1 || e.mapPriority==='facility' || e.anchorRole==='facility')) {
+        nearbyBuildings.add({...square(point.x,point.y,10),id:e.id,members:Math.max(1,countedAnchors[e.id] || e.childCount || 0)});
+      }
+    }
     function markActive(entity, roles = []) {
+      if (neutralActive.has(entity?.id)) return;
+      entity = markedGroups.get(entity?.id)?.[0] || entity;
       if (!entity || hidden(entity) || activeIds.has(entity.id) || capitalAreaPresentation(entity,bodyOf(entity)) === 'directory') return;
       const point = screenPoint(entity); if (!point) return;
       activeIds.add(entity.id);
@@ -892,7 +943,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         activeLabelRequests.push(() => addLabel(entity, text, x, y, { fontSize: 12, weight: 700, radius: radius + 4, force: true, selected: true, markerBadge: badge }, activeLabels));
       } else {
         const marker = { entity, x: point[0], y: point[1], radius: 15 }; baseMarkers.push(marker);
-        addNamedIcon(entity, point[0], point[1], { radius: (entity.anchorRole || entity.mapPriority) === 'landmark' ? 11 : 10, fontSize: 12, weight: 600, force: true, selected: true, text }, activeIcons, activeLabels, marker);
+        addNamedIcon(entity, point[0], point[1], { radius: (entity.anchorRole || entity.mapPriority) === 'landmark' ? 11 : 10, fontSize: 12, weight: 600, force: true, selected: true, text,
+          labelAvoid:rect=>{
+            let covered=0;nearbyBuildings.forEachOverlap(rect,other=>{if(other.id!==entity.id)covered+=other.members;});return covered;
+          } }, activeIcons, activeLabels, marker);
       }
     }
     const active = new Map();
@@ -984,6 +1038,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const candidateAnchors = new Map();
     function considerAnchor(entity) {
       if (held.has(entity.id)) return;
+      const group=markedGroups.get(entity.id);if(group && group[0].id!==entity.id)return;
       if (tenantBuildings[entity.id]==='venue' && scale<155) return;
       const point=screenPoint(entity);
       if (!point || !pointFits(...point) || hidden(entity) || activeIds.has(entity.id) || isLivingArea(entity) || roleOf(entity)==='station') return;
@@ -1036,7 +1091,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     if (overview) placeTransitLabels();
     if (mode !== 'schem' && scale >= 0.28 && !usesQuota()) {
-      const landmarks = [...candidateAnchors.values()].filter(row=>isCapitalCompassLandmark(row) || scale < 5.2 && capitalPrincipalStage(row))
+      const landmarks = [...candidateAnchors.values()].filter(isCapitalCompassLandmark)
         .sort((a,b)=>Number(capitalPrincipalStage(b))-Number(capitalPrincipalStage(a)) || a.id.localeCompare(b.id));
       const namedStations = new Set(baseLabels.map(label=>label.entity?.id));
       const secondaryRings = new Set(stations.filter(point=>!capitalBroadHub(point.entity) && !namedStations.has(point.entity.id)).map(point=>point.entity.id));
@@ -1171,6 +1226,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const fixedSolid=solid, fixedLabels=placed, filling=[];
       function offer(point) {
         const row=point.entity;
+        const group=markedGroups.get(row.id);if(group && group[0].id!==row.id)return;
         if (!pointFits(point.x,point.y) || activeIds.has(row.id) || anchorMarkers.has(row.id) || point.role==='station' || isLivingArea(row) ||
             !capitalOrdinaryVisible(row,scale) || (quotaActive ? quotaProfile(row)?.layer!==4 : !capitalModeAllows(row,'ultra',scale,bodyOf(row),favoriteOf(row)))) return;
         const key=cell([point.mapX,point.mapY]);
@@ -1315,26 +1371,24 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         if (changed) layoutOrdinary(merged.filter(group => group.members.length > 1), removed);
       }
     }
-    fanTargets=[];
-    const shopFan=visibleShopFan(ordinaryClusters);
     const showLabel=label=>{
       if ((label.entity || 'text' in label) && !readableLabel(label.entity,label.text)) return false;
       const r=label.rect;
       if (layoutMargin && label.entity && (r.left<0 || r.top<0 || r.right>width || r.bottom>viewportHeight || controlRects.some(rect=>intersects(rect,r)))) return false;
-      return !shopFan || !intersects(r,shopFan.bounds);
+      return true;
     };
     capitalMarkers = fixedMarkers.concat(ordinaryMarkers);
     for (const label of areaWatermarks) {
       ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = labelFont(label.weight,label.fontSize,label.serif);
       ctx.fillStyle = label.color; paintSpacedText(label.text, label.x, label.y, label.spacing); ctx.restore();
     }
-    capitalClusters = shopFan ? ordinaryClusters.filter(cluster => !cluster.w || showLabel(cluster)) : ordinaryClusters;
+    capitalClusters = ordinaryClusters;
     const visibleLabels=new Map([...baseLabels,...ordinaryLabels].filter(showLabel).map(label=>[label.entity?.id,label]));
     const visibleNames = new Set(visibleLabels.keys());
     // A mode switch can paint the old anchors while the new stations and places are loading.
     // Only inherit a placement after that viewport has finished.
     const canRecordPan = !visible.streetCheck && readingView===null;
-    if (canRecordPan && !selected && !fanFocus && mode!=='schem' && scale>=.45 && scale<155) {
+    if (canRecordPan && !selected && mode!=='schem' && scale>=.45 && scale<155) {
       const pairs=[];for (const icon of [...baseIcons,...ordinaryIcons]) {
         const label=visibleLabels.get(icon.entity.id);
         if(label && circleFits(icon.x,icon.y,icon.radius) && labelFits(label.rect))pairs.push({icon,label,layer:paintedLayers.get(icon.entity.id)||4});
@@ -1403,87 +1457,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     for (const label of activeLabels) paintLabel(label);
     capitalMarkers=capitalMarkers.filter(m=>m.entity && (visibleNames.has(m.entity.id) || dottedIds.has(m.entity.id) || activeIds.has(m.entity.id)));
     capitalClusters=capitalClusters.filter(c=>c.w || dottedIds.has(c.members[0].id));
-    if (shopFan) paintShopFan(shopFan,pal);
     drawSearchResults();
-    labelHits = [...baseLabels, ...ordinaryLabels, ...activeLabels].filter(label => label.entity && !label.watermark && showLabel(label)).map(label => ({ ...label.rect, entity: label.entity }));
-  }
-  function visibleShopFan(ordinaryClusters) {
-    // LJ-R24-MICRO-FAN: only the selected building or a co-located cluster can fan out.
-    if (scale >= 155 && (mode === 'detail' || mode === 'ultra')) {
-      const groups = [];
-      const add = (parent,members,x,y) => {
-        if (members?.length > 1 && x>=0 && x<=width && y>=0 && y<=viewportHeight) groups.push({parent,members,x,y});
-      };
-      const building = fanFocus?.parent?.id === selected?.id ? fanFocus : facilityGroups.get(selected?.id);
-      if (building) {
-        const p = screenPoint(building.parent);
-        if (p) add(building.parent,building.members,...p);
-      }
-      for (const cluster of ordinaryClusters) {
-        const first = xy(cluster.members?.[0]);
-        if (first && cluster.members.every(row => {
-          const point = xy(row);
-          return point && Math.hypot(point[0]-first[0], point[1]-first[1])*scale < 3;
-        })) add(null,cluster.members,cluster.x,cluster.y);
-      }
-      const distance = g => g.parent?.id && g.parent.id === (fanFocus?.parent?.id || selected?.id) ? -1 : Math.hypot(g.x-width/2,g.y-viewportHeight/2);
-      groups.sort((a,b)=>distance(a)-distance(b));
-      if (groups.length) return layoutShopFan(groups[0]);
-    }
-    return null;
-  }
-  function layoutShopFan(group) {
-    const {parent,members,x,y} = group;
-    const entries = [...members].sort(compareBuildingMembers).slice(0,10);
-    const sideRoom = [x, width-x], sides = sideRoom.every(space => space>=105) ? [-1,1] : [sideRoom[0]>sideRoom[1] ? -1 : 1];
-    const rows = Math.ceil(entries.length / sides.length), rowHeight=24;
-    const start = Math.max(24,Math.min(viewportHeight-32-rows*rowHeight,y-(rows-1)*rowHeight/2));
-    ctx.save(); ctx.font = '11px "LJ Sans", sans-serif'; ctx.textAlign='left'; ctx.textBaseline='alphabetic';
-    const leaves=entries.map((entity,i)=>{
-      const side=sides[i%sides.length], row=Math.floor(i/sides.length), yy=start+row*rowHeight;
-      const xx=Math.max(13,Math.min(width-13,x+side*(25+10*Math.sin(Math.PI*(row+1)/(rows+1)))));
-      const avail=side<0 ? xx-12 : width-xx-12;
-      let name=entity.name || entity.n || '';
-      while(name.length>1 && measureWidth(name)>avail) name=name.slice(0,-2)+'…';
-      const w=measureWidth(name), left=side<0 ? xx-w-7 : xx+7;
-      return {entity,xx,yy,left,name,w};
-    });
-    ctx.restore();
-    const bounds={
-      left:Math.min(x-50,...leaves.map(leaf=>Math.min(leaf.xx-6,leaf.left-4))),
-      right:Math.max(x+50,...leaves.map(leaf=>Math.max(leaf.xx+6,leaf.left+leaf.w+4))),
-      top:Math.min(y-9,start-26),bottom:Math.max(y+9,...leaves.map(leaf=>leaf.yy+9))
-    };
-    return {group,leaves,start,bounds};
-  }
-  function paintShopFan({group,leaves,start},pal) {
-    const {parent,members,x,y}=group;
-    ctx.save(); ctx.font='11px "LJ Sans", sans-serif'; ctx.textAlign='left';ctx.textBaseline='alphabetic';
-    const lineColor = theme === 'night' ? 'rgba(148, 163, 184, 0.60)' : 'rgba(71, 85, 105, 0.55)';
-    for (const {xx,yy} of leaves) {
-      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.strokeStyle=lineColor;ctx.lineWidth=1.1;ctx.stroke();
-    }
-    for (const {entity,xx,yy,left,name,w} of leaves) {
-      ctx.beginPath();ctx.arc(xx,yy,4,0,Math.PI*2);ctx.fillStyle=capitalPointColor(entity,pal,theme);ctx.fill();
-      ctx.lineJoin='round';ctx.lineWidth=3;ctx.strokeStyle=pal.land;ctx.strokeText(name,left,yy+4);
-      ctx.fillStyle=pal.ink;ctx.fillText(name,left,yy+4);
-      fanTargets.push({entity,left:Math.min(left-3,xx-6),right:Math.max(left+w+3,xx+6),top:yy-9,bottom:yy+9});
-    }
-    if (parent || members.length>leaves.length) {
-      const title=(parent?'楼内共 ':'此处共 ')+members.length+' 处 ▾', w=measureWidth(title)+14;
-      const left=Math.max(2,Math.min(width-w-2,x-w/2)),top=Math.max(2,Math.min(viewportHeight-20,start-25));
-      roundedBox(ctx,left,top,left+w,top+18,5);ctx.fillStyle=pal.land;ctx.fill();ctx.strokeStyle=pal.accent;ctx.stroke();
-      ctx.fillStyle=pal.ink;ctx.fillText(title,left+7,top+13);
-      fanTargets.push({fanDrawer:group,left,right:left+w,top,bottom:top+18});
-    }
-    ctx.restore();
-  }
-  async function openBuilding(parent) {
-    if (scale < 155 || (mode !== 'detail' && mode !== 'ultra')) return;
-    const ticket=++fanTicket;
-    const group=await facilityGroup(parent.id,true);
-    if (ticket!==fanTicket || dead || selected?.id!==parent.id || !group || group.members.length < 2) return;
-    fanFocus=group; schedule();
+    for(const marker of capitalMarkers) marker.named=visibleNames.has(marker.entity.id) || activeNames.has(marker.entity.id);
+    labelHits = [...baseLabels, ...ordinaryLabels, ...activeLabels].filter(label => label.entity && !label.watermark && showLabel(label)).map(label => ({ ...label.rect, entity: label.entity, group:markedGroups.get(label.entity.id) }));
   }
   async function openPickEntity(entity,expand,searchResult=false) {
     const token=pickToken;
@@ -1720,8 +1696,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     startCapitalPick({ kind: 'generic', status: 'ready', members, point, stack: [] });
   }
   // LJ-PICK-OPENING-TOUCH: a touch can release on the canvas and send its mouse events to the newly opened list.
-  function captureOpeningTouch(layer, opening, parent) {
-    const x = opening.clientX, y = opening.clientY, began = Date.now();
+  function captureOpeningTouch(layer, opening, parent, began = Date.now()) {
+    const x = opening.clientX, y = opening.clientY;
+    lastTouch = null;
     const listeners = new AbortController(), capture = {capture:true, signal:listeners.signal};
     let pending = true, repeat = false;
     const finish = () => { pending = repeat = false; listeners.abort(); };
@@ -1749,13 +1726,13 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     layer.addEventListener('mousedown', mouseEvent, capture);
     layer.addEventListener('click', mouseEvent, capture);
   }
-  async function showCapitalFacilityList(parent, point, stack = [], restore = null, childCount = 0) {
+  async function showCapitalFacilityList(parent, point, stack = [], restore = null, childCount = 0, knownGroup = null) {
     const token = startCapitalPick({ kind: 'facility', status: 'loading', parent, point, stack, restore, page: restore?.page, filter: restore?.filter });
     if (token === null) return;
     const epoch = viewEpoch;
     try {
       // A shopping street inside a building can own directory children through a different membership relation.
-      let record = parent.kind==='facility' || !childCount ? await facilityGroup(parent.id, true) : null;
+      let record = knownGroup || (parent.kind==='facility' || !childCount ? await facilityGroup(parent.id, true) : null);
       if (!record && childCount>0) {
         const children=await catalog.browsePage(parent.id,{limit:childCount,favoriteIds:[...favoritePlaceIds]});
         record={parent,members:children.items};
@@ -2261,7 +2238,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const pitch=mode==='ultra' && scale>=13 && scale<72 ? capitalOrdinaryWorldPitch(scale) : 0;
     const streetClip=pitch ? bounds().map((n,i)=>Math.floor((n+(i<2?-3:3)/scale)/pitch)) : null;
     const flags=[map,regionEpoch,code,focusRegionCode,detail,scale,width,height,viewportHeight,visibilityKey,facilityMarkRevision,
-      hiddenIds,hiddenData,selected?.id,route[0]?.id,route[1]?.id,fanFocus?.parent.id,outline?.id,livingFocusId,
+      hiddenIds,hiddenData,selected?.id,route[0]?.id,route[1]?.id,outline?.id,livingFocusId,
       theme,readingFilter,searchResults,positionPicking];
     return {rect,flags,mode,streetClip,center:[...center]};
   }
@@ -2391,10 +2368,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     constrainCamera(measuredFrame);
     if (!layoutActive) { refreshOnReturn = true; return; }
     hideCapitalPickList();
-    if (scale < 155 || (mode !== 'detail' && mode !== 'ultra') || selected?.id !== fanFocus?.parent.id) {
-      fanFocus=null; ++fanTicket;
-    }
-    if (!fanFocus && selected?.kind === 'facility') void openBuilding(selected).catch(onError);
     ++viewEpoch; if (map && hasSize) onViewChange(getView(), userNavigated); if (draw) schedule();
     clearRefreshTimer();
     if (readingView !== null) { catalog.cancelViewport?.(viewportScope); readingView = null; }
@@ -2720,8 +2693,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const pin = head || searchHits.findLast(v => hitSearchPin(v,point[0],point[1]));
     if (pin) return {searchVisual:pin};
     if (map?.capitalRailVersion === 1) {
-      const leaf = fanTargets.findLast(t => point[0]>=t.left && point[0]<=t.right && point[1]>=t.top && point[1]<=t.bottom);
-      if (leaf) return leaf.fanDrawer ? {fanDrawer:leaf.fanDrawer} : {fanLeaf:leaf.entity};
       const areaLabel=labelHits.findLast(label=>isLivingArea(label.entity) && point[0]>=label.left && point[0]<=label.right && point[1]>=label.top && point[1]<=label.bottom);
       if (areaLabel) return areaLabel.entity;
       const deferredEntities = new Map();
@@ -2731,13 +2702,24 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         return Math.hypot(x - point[0], y - point[1]) <= Math.max(minimum, radius) ||
           badge && Math.hypot(badge.x - point[0], badge.y - point[1]) <= badge.reach;
       };
+      const directLabel=labelHits.findLast(label=>point[0]>=label.left && point[0]<=label.right && point[1]>=label.top && point[1]<=label.bottom);
+      if(directLabel?.group) return {capitalPickList:directLabel.group,capitalPickPoint:tap};
+      if(directLabel?.entity.kind==='facility') return directLabel.entity;
+      const direct=capitalMarkers.filter(marker=>marker.named && hitsMarker(marker,0)).sort((a,b)=>
+        Math.hypot(a.x-point[0],a.y-point[1])-Math.hypot(b.x-point[0],b.y-point[1]));
+      const primary=direct[0];
+      if (primary?.group) return {capitalPickList:primary.group,capitalPickPoint:tap};
+      if (primary?.entity.kind==='facility' && !capitalClusters.some(c=>c.x===primary.x && c.y===primary.y) && !direct.slice(1).some(m=>m.x===primary.x && m.y===primary.y) &&
+          !capitalMarkers.some(m=>m!==primary && m.x===primary.x && m.y===primary.y)) return primary.entity;
       const active = capitalMarkers.filter(marker => sameMapPoint(marker.entity, selected) || Object.values(route).some(endpoint => sameMapPoint(marker.entity, endpoint)));
       for (const marker of active.reverse()) if (hitsMarker(marker, 12) && !deferFacility(marker.entity)) return marker.entity;
       for (let i = labelHits.length - 1; i >= 0; i--) { const label = labelHits[i]; if ((sameMapPoint(label.entity, selected) || Object.values(route).some(endpoint => sameMapPoint(label.entity, endpoint))) && point[0] >= label.left && point[0] <= label.right && point[1] >= label.top && point[1] <= label.bottom && !deferFacility(label.entity)) return label.entity; }
       for (let i = labelHits.length - 1; i >= 0; i--) { const label = labelHits[i]; if (point[0] >= label.left && point[0] <= label.right && point[1] >= label.top && point[1] <= label.bottom) deferredEntities.set(label.entity.id, label.entity); }
       const found = new Map(), touch = coarseLayout() ? 14 : 8;
       for (const cluster of capitalClusters) if (point[0] >= cluster.rect.left - 3 && point[0] <= cluster.rect.right + 3 && point[1] >= cluster.rect.top - 3 && point[1] <= cluster.rect.bottom + 3) for (const entity of cluster.members) found.set(entity.id, entity);
-      for (const marker of capitalMarkers) if (marker.entity && hitsMarker(marker, touch)) found.set(marker.entity.id, marker.entity);
+      for (const marker of capitalMarkers) if (marker.entity && hitsMarker(marker, touch)) {
+        for (const member of marker.group || [marker.entity]) found.set(member.id, member);
+      }
       for (const [id, entity] of deferredEntities) found.set(id, entity);
       if (found.size === 1) return found.values().next().value;
       if (found.size > 1) {
@@ -2905,22 +2887,32 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       else if(positionPicking){const projection=catalog.projection(),[x,y]=world(localPoint(event));if(geographicView()&&projection?.xScale&&projection?.yScale){pickedPosition={longitude:(x-projection.xOffset)/projection.xScale,latitude:(y-projection.yOffset)/projection.yScale};schedule();onPickPosition({...pickedPosition});}}
       else {const point = localPoint(event), target = hit(point), pin = target?.searchVisual, entity = pin?.entity || target;
-      if (entity?.fanLeaf) { selectLocal(entity.fanLeaf); }
-      else if (entity?.fanDrawer) {
-        const group=entity.fanDrawer;
-        if (!group.parent) showCapitalPickList(group.members,point);
-        else if (!revealFacilityChildren?.(group.parent)) showCapitalFacilityList(group.parent,point);
-      } else if (pin?.kind === 'cluster') showSearchGroup(pin,point);
+      if (pin?.kind === 'cluster') showSearchGroup(pin,point);
       else if (entity?.capitalPickList) {
         showCapitalPickList(entity.capitalPickList, entity.capitalPickPoint);
       } else if (!pin && map?.capitalRailVersion===1 && isLivingArea(entity)) {
         void openPickEntity(entity,true).catch(onError);
       } else if (!pin && map?.capitalRailVersion === 1 && entity?.kind === 'facility') {
-        if (selected?.id!==entity.id) selectLocal(entity);
+        const memberCount = countedAnchors[entity.id] ?? facilityGroups.get(entity.id)?.members.length ?? entity.childCount;
+        const showMembers = scale >= 155 && ['detail','ultra'].includes(mode) && memberCount !== 0;
+        if (selected?.id!==entity.id) selectLocal(entity,false,showMembers);
         const now=Date.now(), second=event.pointerType==='touch' && lastTouch?.id===entity.id && now-lastTouch.time<350;
         lastBuildingTap={entity,point,time:now};
         if (second) { dive(entity,point); lastTouch=null; suppressDoubleClickUntil=now+500; }
-        else { if (event.pointerType==='touch') lastTouch={id:entity.id,time:now}; void openBuilding(entity).catch(onError); }
+        else {
+          if (event.pointerType==='touch') lastTouch={id:entity.id,time:now};
+          if (showMembers && !revealFacilityChildren?.(entity)) {
+            if (memberCount>0) void showCapitalFacilityList(entity,point);
+            else if (memberCount==null) {
+              const token=pickToken;
+              void facilityGroup(entity.id,true).then(group=>{
+                if (dead || token!==pickToken || selected?.id!==entity.id || !group?.members.length) return;
+                void showCapitalFacilityList(entity,point,[],null,group.members.length,group);
+                if (event.pointerType==='touch' && pickLayer) captureOpeningTouch(pickLayer,event,entity,now);
+              }).catch(onError);
+            }
+          }
+        }
       } else if (entity) {
         hideCapitalPickList();
         const now = Date.now(), second = event.pointerType === 'touch' && lastTouch?.id === entity.id && now - lastTouch.time < 350;
@@ -2950,7 +2942,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const point = localPoint(event), target = hit(point), pin = target?.searchVisual, entity = pin?.entity || target;
     if (pin?.kind === 'cluster') showSearchGroup(pin,point);
     else if (entity?.capitalPickList) showCapitalPickList(entity.capitalPickList, entity.capitalPickPoint);
-    else if (dive(entity?.fanLeaf || entity?.fanDrawer?.parent || entity,point)) hideCapitalPickList();
+    else if (dive(entity,point)) hideCapitalPickList();
     else if (entity) { hideCapitalPickList(); selectLocal(entity,Boolean(pin)); onAppend(entity); } });
   const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null; observer?.observe(container);
   if (interactionViewport) observer?.observe(interactionViewport);

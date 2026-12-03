@@ -12,6 +12,10 @@ export const isAdministrativeEndpoint = entity => !entity || entity.isAdministra
   || entity.id?.startsWith('admin:') || entity.source?.namespace === 'administration';
 const coordinate = value => Array.isArray(value) ? { longitude: value[0], latitude: value[1] } : value;
 const validCoordinate = value => value && Number.isFinite(value.longitude) && Number.isFinite(value.latitude);
+export function physicalRouteCoordinates(entity) {
+  const point = coordinate(navigationCoordinates(entity));
+  return validCoordinate(point) ? point : null;
+}
 const identifiers = entity => [...new Set([entity.id, entity.legacyPlaceId, ...(entity.sourceIds || []), ...(entity.allSourceIds || [])].filter(Boolean))];
 // LJ-054: preserve base rows and the first unique supplement row; expose repeated identifiers.
 function mergeSupplement(original, additions, key, duplicates) {
@@ -62,7 +66,8 @@ export function createTransitService({ fields, baseData = {}, supplement = {}, r
     if (entity.transitResolved) return entity;
     const ids = identifiers(entity), place = ids.map(id => placeById.get(id)).find(Boolean);
     const regionId = REGIONS[String(entity.regionCode)] || place?.regionId || entity.regionId || '';
-    const point = coordinate(navigationCoordinates(entity) || place?.coordinates);
+    const ownPoint = physicalRouteCoordinates(entity) || physicalRouteCoordinates(place);
+    const point = ownPoint || physicalRouteCoordinates(entity.routeAnchor);
     const candidates = [];
     const add = id => { const canonical = byAlias.get(id); if (canonical && !candidates.includes(canonical)) candidates.push(canonical); };
     const explicitMapStation=Object.hasOwn(entity,'mapStationId');

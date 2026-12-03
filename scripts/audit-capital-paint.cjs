@@ -24,6 +24,8 @@ const label={schem:'动线',map:'舞台',detail:'选材',ultra:'排摸'};
 const tokyo=[613.5365,457.1977];
 const sha = data => createHash('sha256').update(data).digest('hex');
 function instrument(source) {
+  if(process.argv.includes('--map-members'))return require('./capital-member-picks.cjs').instrument(source);
+  if(process.argv.includes('--view-back'))return require('./capital-view-back.cjs').instrument(source);
   function replace(a,b) {
     if (!source.includes(a)) throw Error('Missing paint marker '+a);
     source=source.replace(a,b);
@@ -47,7 +49,10 @@ function instrument(source) {
     const pick='const was = drag; touches.delete(event.pointerId);';
     replace(pick,'if(window.__quickInputs){const p=localPoint(event);window.__quickInputs.push({point:p,open:drag?.pickOpen,moved:drag?.moved,blit:gestureRaster?.blit ? {x:gestureRaster.blit.x,y:gestureRaster.blit.y,z:gestureRaster.blit.zoom}:null,raw:window.__quickDetails(...p),time:performance.now()});} '+pick);
   }
-  if(process.argv.includes('--panel-proof'))quickControls+=`window.__panelEntity=async id=>{const e=await catalog.resolve(id);return e?{id:e.id,name:e.name,kind:e.kind,xy:xy(e),p:screenPoint(e),childCount:e.childCount}:null;};window.__panelFans=()=>fanTargets.filter(i=>i.fanDrawer).map(i=>({id:i.fanDrawer.parent?.id,members:i.fanDrawer.members.length,x:(i.left+i.right)/2,y:(i.top+i.bottom)/2}));window.__panelPoints=()=>({groups:capitalClusters.map(c=>({x:(c.rect.left+c.rect.right)/2,y:(c.rect.top+c.rect.bottom)/2}))});window.__panelHit=(x,y)=>{const v=hit([x,y]);return {id:v?.id,kind:v?.kind,group:v?.capitalPickList?.length||0};};`;
+  const memberTargets=source.includes('function visibleShopFan(')
+    ? 'fanTargets.filter(i=>i.fanDrawer).map(i=>({id:i.fanDrawer.parent?.id,members:i.fanDrawer.members.length,x:(i.left+i.right)/2,y:(i.top+i.bottom)/2}))'
+    : 'capitalMarkers.filter(m=>m.named && m.entity.kind==="facility").map(m=>({id:m.entity.id,members:facilityGroups.get(m.entity.id)?.members.length ?? countedAnchors[m.entity.id] ?? m.entity.childCount,x:m.x,y:m.y})).filter(m=>m.members>0)';
+  if(process.argv.includes('--panel-proof'))quickControls+=`window.__panelEntity=async id=>{const e=await catalog.resolve(id);return e?{id:e.id,name:e.name,kind:e.kind,xy:xy(e),p:screenPoint(e),childCount:e.childCount}:null;};window.__panelFans=()=>${memberTargets};window.__panelPoints=()=>({groups:capitalClusters.map(c=>({x:(c.rect.left+c.rect.right)/2,y:(c.rect.top+c.rect.bottom)/2}))});window.__panelHit=(x,y)=>{const v=hit([x,y]);return {id:v?.id,kind:v?.kind,group:v?.capitalPickList?.length||0};};`;
   if(process.argv.includes('--panel-touch')){
     replace('function hideCapitalPickList() {','function hideCapitalPickList() { if(pickLayer)window.__sheetTrace?.push({action:"close",t:performance.now(),stack:new Error().stack});');
     replace('function startCapitalPick(state) {','function startCapitalPick(state) {window.__sheetTrace?.push({action:"open",t:performance.now(),kind:state.kind,stack:new Error().stack});');
@@ -103,7 +108,7 @@ function instrument(source) {
   replace(labels,labels+' if(measure){measure.labels++; if(entity && !options.selected && measure.obstructed(x,y))measure.coveredLabels++; if(entity && !options.selected && (x<0||y<0||x>width||y>viewportHeight))measure.outsideLabels++;}');
   const quota='const fixedMarkers = baseMarkers.slice();';
   replace(quota,'if(measure)measure.ordinaryStart=performance.now(); '+quota);
-  const distribution='const shopFan=visibleShopFan(ordinaryClusters);';
+  const distribution=source.includes('const shopFan=visibleShopFan(ordinaryClusters);') ? 'const shopFan=visibleShopFan(ordinaryClusters);' : 'const showLabel=label=>{';
   replace(distribution,'if(measure)measure.paintStart=performance.now(); '+distribution);
   const street='paintCapitalStreets(roads, scale, palette, drawPath);';
   replace(street,'{const t=performance.now();'+street+'if(probe?.current)probe.current.streetMs+=performance.now()-t;}');
@@ -235,6 +240,7 @@ async function run(){
     const differences=execFileSync('git',['diff',baseline,'--name-only','--','src','ui','index.js','style.css'],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
     const tracked=new Set(['src/national-map.js','src/capital-map-quota.js','ui/map.js',...differences.filter(f=>phase==='before' || /^(?:src|ui)\/(?:national-map|capital-map|map-levels|map-controls)/.test(f))].filter(Boolean));
     if(process.argv.includes('--focus') || process.argv.includes('--worker-fields'))tracked.add('src/catalog.js');
+    if(process.argv.includes('--view-back'))tracked.add('ui/runtime.css');
     if(process.argv.includes('--panel-proof'))for(const name of ['ui/runtime.css','ui/reader.css','ui/materials.css','ui/place-editor.css','ui/browse.js','ui/related-panel.js','ui/diagnostics.js','ui/map.js','src/national-map.js'])tracked.add(name);
     if(process.argv.includes('--typeface') || process.argv.includes('--ink-regression'))for(const name of ['src/capital-area-colors.js','src/map-palette.js','ui/controller.js'])tracked.add(name);
     if(process.argv.includes('--focus-bar')){tracked.add('ui/map-splitter.js');tracked.add('src/app.js');}
@@ -252,7 +258,15 @@ async function run(){
         src=await response.body();
         const fixed=process.env.R27_MAP_SHA && JSON.parse(fs.readFileSync(path.join(out,'地图实测-after.json'))).modules;
         const expected=fixed && (name==='src/national-map.js'?process.env.R27_MAP_SHA:fixed[name]);
-        if(expected ? !sha(src).startsWith(expected.toLowerCase()) : !src.equals(fs.readFileSync(path.join(process.env.R27_HOST_ROOT || root,name)))) throw Error('8964 installation differs from measured source '+name);
+        if(expected) {
+          if(!sha(src).startsWith(expected.toLowerCase())) throw Error('8964 installation differs from measured digest '+name);
+        } else {
+          const local=fs.readFileSync(path.join(process.env.R27_HOST_ROOT || root,name));
+          if(!src.equals(local) && (!/\.(?:js|css)$/.test(name)
+              || src.toString('utf8').replace(/\r\n/g,'\n')!==local.toString('utf8').replace(/\r\n/g,'\n'))) {
+            throw Error('8964 installation differs from measured source '+name);
+          }
+        }
       }
       modules[name]=sha(src);
       if(name==='src/capital-map-quota.js' && process.argv.some(arg=>arg.startsWith('--density='))) return r.fulfill({contentType:'text/javascript',body:require('./capital-density.cjs').instrumentQuota(src.toString())});
@@ -319,6 +333,12 @@ async function run(){
     }
     if(matrixLayout && process.argv.some(arg=>arg.startsWith('--mode-commit='))){
       await require('./capital-mode-commit.cjs').measure({out,page,f,aim,setFull,drag,modules});return;
+    }
+    if(matrixLayout && process.argv.includes('--map-members')){
+      await require('./capital-member-picks.cjs').measure({out,page,f,aim,setFull,modules,layout:matrixLayout});return;
+    }
+    if(matrixLayout && process.argv.includes('--view-back')){
+      await require('./capital-view-back.cjs').measure({out,page,f,aim,setFull,modules,layout:matrixLayout});return;
     }
     if(matrixLayout && process.argv.includes('--panel-proof')){
       await require('./capital-panel-typeface.cjs').measure({out,page,f,aim,setFull,modules,layout:matrixLayout,errors,sharp:dependency('sharp')});return;

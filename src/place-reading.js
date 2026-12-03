@@ -1,36 +1,55 @@
 import {materialPackageId,resolveAutoPlaceTypeCategory,autoTypeReplaced} from './material-library.js';
-import {mergePlaceExclusiveEntriesForPlace} from './place-exclusive-entries.js';
+import {exclusiveBodyChars,mergePlaceExclusiveEntriesForPlace} from './place-exclusive-entries.js';
 import {canonicalPlaceContext,placeIdentityIds} from './place-identities.js';
+import {primaryPlacePackage} from './personal-place-data.js';
+import {placeEditSlotId} from './place-edits.js';
 
 const add = (map,id,item) => { if (!map.has(id)) map.set(id,[]); map.get(id).push(item); };
-const textLength = value => typeof value === 'string' && value.trim() ? Array.from(value).length : 0;
+const textLength = value => typeof value === 'string' ? value.trim().length : 0;
 const readingRefreshers = new WeakMap();
 export function refreshPlaceReadingBody(data,id) { readingRefreshers.get(data)?.(id); }
 
 // LJ-R2-PLACE-READING: one projected place index feeds map marks, action counts and the reader.
 export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
   const packages=new Map(), byPlace=new Map(), byCategory=new Map(), bindings=new Map();
-  const bodyIds=new Set(), exclusive=new Map(), chars=new Map(), overrides=store.livingJapanTextOverrides?.records || {};
+  const bodyIds=new Set(), proseIds=new Set(), exclusive=new Map(), exclusiveLengths=new Map();
+  const proseLengths=new Map(), overrides=store.livingJapanTextOverrides?.records || {};
   const library=data.materialLibrary || {}, authored=data.authorPlaceExclusiveEntries || data.placeExclusiveEntries || {};
   for(const p of data.packages || []){
     packages.set(p.id,p);
     if(!p.placeId || p.materialAnchor || p.materialFragmentId) continue;
     add(byPlace,p.placeId,p.id);
-    if(p.activation?.kind?.includes('calendar'))continue;
-    const raw=store.placeBodyOverrides?.[p.placeId]?.main?.body ?? overrides['P/'+p.id]?.body ?? p.body;
-    const n=raw==null ? p.authorBodyRef?.length || 0 : textLength(raw);
-    if(n || raw==null && (p.authorBodyRef?.hasText || p.hasBody)) bodyIds.add(p.placeId);
-    if(n) chars.set(p.placeId,Math.max(chars.get(p.placeId)||0,n));
   }
-  for(const [id,branches] of Object.entries(store.placeBodyOverrides || {})){
-    if(typeof branches?.main?.body!=='string')continue;
-    const n=textLength(branches.main.body);chars.set(id,n);
-    if(n)bodyIds.add(id);else bodyIds.delete(id);
+
+  // LJ-R28-PROSE-LEDGER: count each filled permanent slot once, including unread bodies with declared lengths.
+  function indexProse(placeId) {
+    const permanent=(byPlace.get(placeId)||[]).map(id=>packages.get(id)).filter(p=>!p.activation?.kind?.includes('calendar'));
+    const personal=store.placeBodyOverrides?.[placeId]?.main?.body;
+    const primary=primaryPlacePackage({packages:permanent},placeId)
+      || permanent.find(p=>!p.layer && !p.userSlotId)
+      || permanent.find(p=>!p.layer && p.userSlotId===placeEditSlotId(placeId));
+    let has=false;
+    for (const p of permanent) {
+      const body=(p===primary ? personal : undefined) ?? overrides['P/'+p.id]?.body ?? p.body;
+      const length=body==null ? p.authorBodyRef?.length || 0 : textLength(body);
+      if (length || body==null && (p.hasBody || p.authorBodyRef?.hasText)) {
+        proseLengths.set(p.id,length);
+        has=true;
+      } else proseLengths.delete(p.id);
+    }
+    const personalKey='place:'+placeId;
+    if (!primary && textLength(personal)) {
+      proseLengths.set(personalKey,textLength(personal));
+      has=true;
+    } else proseLengths.delete(personalKey);
+    if (has) proseIds.add(placeId); else proseIds.delete(placeId);
+    if (has || exclusive.get(placeId)?.length) bodyIds.add(placeId); else bodyIds.delete(placeId);
   }
-  const proseIds=new Set(bodyIds);
+  for(const id of new Set([...byPlace.keys(),...Object.keys(store.placeBodyOverrides || {})])) indexProse(id);
   for(const id of new Set([...Object.keys(authored),...Object.keys(store.placeExclusiveEntries || {})])){
     const rows=mergePlaceExclusiveEntriesForPlace(id,authored[id],store.placeExclusiveEntries?.[id]);
     exclusive.set(id,rows);
+    exclusiveLengths.set(id,rows.reduce((sum,item)=>sum+exclusiveBodyChars(item),0));
     if(rows.length)bodyIds.add(id);
   }
   for(const b of Object.values(library.bindings || {})) add(bindings,b.entityId,b);
@@ -43,20 +62,7 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
   }
   readingRefreshers.set(data,packageId=>{
     const placeId=packages.get(packageId)?.placeId;
-    if(!placeId)return;
-    let count=0, has=false;
-    for(const id of byPlace.get(placeId)||[]){
-      const p=packages.get(id);
-      if(p.activation?.kind?.includes('calendar'))continue;
-      const raw=overrides['P/'+id]?.body ?? p.body;
-      const n=raw==null ? p.authorBodyRef?.length || 0 : textLength(raw);
-      count=Math.max(count,n);has ||= Boolean(n || raw==null && (p.authorBodyRef?.hasText || p.hasBody));
-    }
-    const personal=store.placeBodyOverrides?.[placeId]?.main?.body;
-    if(typeof personal==='string'){count=textLength(personal);has=count>0;}
-    chars.set(placeId,count);
-    if(has)proseIds.add(placeId);else proseIds.delete(placeId);
-    if(has || exclusive.get(placeId)?.length)bodyIds.add(placeId);else bodyIds.delete(placeId);
+    if(placeId)indexProse(placeId);
   });
   const identities=e=>[...new Set([e?.id,...placeIdentityIds(e,data)].filter(Boolean))];
   function entries(e){
@@ -80,11 +86,14 @@ export function createPlaceReadingIndex(data,store = {},available = ()=>true) {
       else if(auto && !autoTypeReplaced(auto,linked,library))categories.add(auto);
     }
     const fragments=[...new Map([...categories].flatMap(id=>(byCategory.get(id)||[]).filter(f=>id!==inheritedOwn||f.ownBody)).map(f=>[f.id,f])).values()];
-    const count=Math.max(0,...ids.map(id=>chars.get(id)||0));
     const packageIds=[...new Set([...(e?.packageIds||[]),...ids.flatMap(id=>byPlace.get(id)||[])])].filter(id=>packages.has(id)&&!packages.get(id).materialAnchor);
-    const hasProse=count>0||packageIds.some(id=>{const p=packages.get(id);return !p.materialFragmentId && p.body==null && (p.hasBody||p.authorBodyRef?.hasText) && overrides['P/'+id]==null && store.placeBodyOverrides?.[p.placeId]?.main==null});
+    const lengths=[...packageIds,...ids.map(id=>'place:'+id)].filter(key=>proseLengths.has(key)).map(key=>proseLengths.get(key));
+    const count=Math.max(0,...lengths), proseCount=lengths.length, hasProse=proseCount>0;
+    const proseChars=lengths.reduce((sum,n)=>sum+n,0);
+    const owner=ids.find(id=>exclusiveLengths.has(id));
+    const exclusiveChars=owner ? exclusiveLengths.get(owner) : standalone.reduce((sum,item)=>sum+exclusiveBodyChars(item),0);
     const boundCount=canonical?new Set(linked.map(b=>b.categoryId)).size:linked.length;
-    return {hasProse,chars:count,packageIds,entries:standalone,indepCount:standalone.length,fragments,genCount:fragments.length,boundCount,needsLazyLoad:hasProse&&!count};
+    return {hasProse,chars:count,proseCount,proseChars,proseLengthKnown:lengths.every(n=>n>0),exclusiveChars,packageIds,entries:standalone,indepCount:standalone.length,fragments,genCount:fragments.length,boundCount,needsLazyLoad:hasProse&&!count};
   }
   return {bodyIds,proseIds,hasIndependentContent,stats};
 }

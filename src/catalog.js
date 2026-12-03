@@ -8,6 +8,7 @@ import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf, completePlaceName
 import { createLivingAreaBoundaryReader, livingAreaGeometryParts } from './living-area-map.js';
 import { currentMetroNames } from './metro-names.js';
 import capitalCuratedPlaces from '../data/capital-map-curated.js';
+import { capitalMapLandmarkRoles } from '../data/capital-map-landmark-roles.js';
 import { getIdentityOverride, identityOverrides, sanitizeIdentity } from './place-identity-overrides.js';
 import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayRepresentative, isHiddenAggregateDisplayPoint } from './place-display-representatives.js';
 import { normalizeMapPointVisibility, isMapPointVisible } from './map-point-categories.js';
@@ -424,10 +425,11 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
         coordinates:{x:station.x,y:station.y,longitude:station.longitude,latitude:station.latitude},
       })) : [];
       const mapAnchors = raw.mapAnchors?.map(anchor => {
-        const area = ['largeArea','smallArea'].includes(anchor.mapPriority);
+        const mapPriority = (capitalRail && capitalMapLandmarkRoles[anchor.id]) || anchor.mapPriority;
+        const area = ['largeArea','smallArea'].includes(mapPriority);
         const point = {...coordinatesAt(anchor.x,anchor.y,projection)};
         return {...anchor,canonicalPlace:true,canonicalIndexOnly:true,nameSurfaceVersion:1,
-          mapRole:area?'region':'featured', anchorRole:anchor.mapPriority, ...(area
+          mapRole:area?'region':'featured', mapPriority, anchorRole:mapPriority, ...(area
             ? {livingAreaRole:anchor.mapPriority==='largeArea'?'large':'small',displayAnchorCoordinates:point}
             : {coordinates:point})};
       });

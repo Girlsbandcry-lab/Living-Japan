@@ -4,6 +4,8 @@ import { parseMaterialLeaves } from '../src/material-leaf-import.js';
 import { createTextSearchSession } from '../src/text-search-session.js';
 import { selectMaterialFragments } from '../src/material-library.js';
 import { createTransitService } from '../src/transit-service.js';
+import { prepareInjectionPlace, qualifiedInjectionName, prepareInjectionEndpoints } from '../src/injection-names.js';
+import { resolveRouteEntity } from '../ui/map.js';
 import { administrativePlaceGroupId, placeChannelLayer, placeTextGroupBlockReason, placeTextBlockReason } from '../src/living-area-expansion.js';
 
 const tests = [];
@@ -123,6 +125,55 @@ test('LJ-052 同族选最具体，同族具体款暂停时不回退全国通稿'
   assert.equal(paused.packages.length,0);
   assert.ok(paused.diagnostics.evaluated.some(row=>row.id==='local'&&row.blocker==='package_off'));
   assert.ok(paused.diagnostics.evaluated.some(row=>row.id==='nation'&&row.reason==='alternate_version'));
+});
+
+test('楼内子店借最近的空间坐标，估算与路线名称保留子店本尊', async () => {
+  const region = {id:'00001',kind:'ward',name:'涩谷区'};
+  const area = {id:'00002',kind:'life_area',livingAreaRole:'small',name:'宇田川町一带',displayAnchorCoordinates:{longitude:139.7,latitude:35.66},parentId:'00001'};
+  const building = {id:'00003',kind:'facility',name:'商场',parentId:area.id,coordinates:{longitude:139.698,latitude:35.662}};
+  const floor = {id:'00004',kind:'facility',name:'六楼',parentId:building.id};
+  const child = {id:'00005',kind:'poi',name:'文具店',nameSurfaceVersion:1,adminNodeId:region.id,regionCode:'13',parentId:floor.id};
+  const places = new Map([region,area,building,floor,child].map(x=>[x.id,x]));
+  const catalog = {resolve:async id=>places.get(id),resolveLight:async id=>places.get(id)};
+  const service = createTransitService({fields:{transitTime:{stationAnchors:[],railNetwork:{lines:[],edges:[],transferLinks:[]}}}});
+  const prepared = await resolveRouteEntity(child,catalog);
+  const end = service.resolveEndpoint(prepared);
+  assert.equal(end.id,child.id);
+  assert.equal(end.sourceId,child.id);
+  assert.equal(end.label,'文具店');
+  assert.deepEqual(end.coordinates,building.coordinates);
+  assert.equal(child.coordinates,undefined);
+  const own={...child,coordinates:{longitude:139.71,latitude:35.67}};
+  assert.equal(await resolveRouteEntity(own,catalog),own);
+  assert.deepEqual(service.resolveEndpoint(own).coordinates,own.coordinates);
+  const meta = {adminNodes:[region]};
+  const expect = '涩谷区 宇田川町一带 商场 六楼 文具店';
+  assert.equal(qualifiedInjectionName(await prepareInjectionPlace(child,catalog),meta),expect);
+  const endpoints=await prepareInjectionEndpoints({destination:end},{destination:child},meta,catalog);
+  assert.equal(endpoints.destination.label,expect);
+  assert.equal(endpoints.destination.sourceId,child.id);
+  delete building.coordinates;
+  assert.deepEqual(service.resolveEndpoint(await resolveRouteEntity(child,catalog)).coordinates,area.displayAnchorCoordinates);
+  floor.name=building.name;
+  assert.equal(qualifiedInjectionName(await prepareInjectionPlace(child,catalog),meta),'涩谷区 宇田川町一带 商场 文具店');
+  area.parentId=floor.id;
+  delete area.displayAnchorCoordinates;
+  assert.equal(service.resolveEndpoint(await resolveRouteEntity(child,catalog)),null);
+  child.parentId=region.id;
+  assert.equal(service.resolveEndpoint(await resolveRouteEntity(child,catalog)),null);
+});
+
+test('同级候选按楼内成员关系优先，失效或循环的支路允许下一个有效父级', async () => {
+  const child={id:'A',name:'店',kind:'poi',related:[{id:'C',kind:'within',membershipKind:'district_member'},{id:'B',kind:'within',membershipKind:'facility_member'}]};
+  const building={id:'B',kind:'facility',name:'楼',parentId:child.id,coordinates:{longitude:1,latitude:2}};
+  const district={id:'C',kind:'life_area',name:'片区',livingAreaRole:'small',displayAnchorCoordinates:{longitude:3,latitude:4}};
+  const rows=new Map([child,building,district].map(row=>[row.id,row]));
+  const catalog={resolveLight:async id=>rows.get(id)};
+  assert.equal((await resolveRouteEntity(child,catalog)).routeAnchor.id,building.id);
+  delete building.coordinates;
+  assert.equal((await resolveRouteEntity(child,catalog)).routeAnchor.id,district.id);
+  rows.delete(building.id);
+  assert.equal((await resolveRouteEntity(child,catalog)).routeAnchor.id,district.id);
 });
 
 let failures = 0;

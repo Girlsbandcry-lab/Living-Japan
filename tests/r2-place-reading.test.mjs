@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPlaceReadingIndex,createPlaceReadingLookup,readingAction} from '../src/place-reading.js';
+import {createPlaceReadingIndex,createPlaceReadingLookup,refreshPlaceReadingBody,readingAction} from '../src/place-reading.js';
 import {placeMarkIcon} from '../src/favorite-star.js';
 import {materialPackageId} from '../src/material-library.js';
 
@@ -58,4 +58,32 @@ test('both layouts read the same host index; a new save or a new data source inv
   const edited=lookup();assert.notEqual(edited,desktop);assert.equal(edited.stats(shop).genCount,0);
   assert.equal(lookup(),edited);assert.equal(reads,2);
   session.engine.data={...data};assert.notEqual(lookup(),edited);assert.equal(reads,3);
+});
+
+test('独立常驻按非空正文槽计数，专属词条单计，别名和正文加载不会重复登记',()=>{
+  const place={id:'03YE5',packageIds:['main','second','second','season','generic','blank']};
+  const entry={id:'evening',title:'晚间',body:'闭馆时段',enabled:true};
+  const packages=[
+    {id:'main',placeId:place.id,layer:'EX',authorBodyRef:{hasText:true,length:6}},
+    {id:'second',placeId:place.id,layer:'EX',userSlotId:'second',body:'  第二篇  '},
+    {id:'season',placeId:place.id,activation:{kind:'calendar_variant'},body:'季节稿'},
+    {id:'blank',placeId:place.id,body:'  '},
+    {id:'generic',placeId:place.id,materialFragmentId:'shared',body:'通稿'}
+  ];
+  const data={packages,authorPlaceExclusiveEntries:{[place.id]:[entry]}};
+  function counts(i){const s=i.stats(place);return [s.proseCount,s.proseChars,s.indepCount,s.exclusiveChars]}
+  const i=createPlaceReadingIndex(data);
+  assert.deepEqual(counts(i),[2,9,1,4]);
+  packages[0].body='改了';
+  refreshPlaceReadingBody(data,'main');
+  assert.deepEqual(counts(i),[2,5,1,4]);
+  const edited=createPlaceReadingIndex(data,{placeBodyOverrides:{[place.id]:{main:{body:''}}}});
+  assert.deepEqual(counts(edited),[1,3,1,4]);
+  const own=createPlaceReadingIndex({packages:[]},{placeBodyOverrides:{'local':{main:{body:'自己的正文'}}}});
+  assert.equal(own.stats({id:'local'}).proseCount,1);
+  const mixed={packages:[{id:'extra',placeId:place.id,layer:'OTHER',body:'另存的正文'},
+    {id:'main',placeId:place.id,layer:'EX',body:'主稿'}]};
+  const mixedStats=createPlaceReadingIndex(mixed,{placeBodyOverrides:{[place.id]:{main:{body:''}}}}).stats(place);
+  assert.equal(mixedStats.proseCount,1);
+  assert.equal(mixedStats.proseChars,'另存的正文'.length);
 });

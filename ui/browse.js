@@ -167,11 +167,14 @@ export function mountBrowser(ui) {
     }).map(node => node.label || node.name || node.nameJa || '').filter(Boolean).join(' › ');
   }
 
+  const proseTitle = s => '独立常驻正文 ' + s.proseCount + ' 篇' +
+    (s.proseLengthKnown ? ' · 共' + s.proseChars + '字' : ' · 字数待读取');
+  const exclusiveTitle = s => '专属条件词条 ' + s.indepCount + ' 条 · 共' + s.exclusiveChars + '字';
   function rowBadgesHTML(subject, stats) {
-    const exclusiveCount = listPlaceExclusiveEntries(ui, subject).length;
     return [
       hasDraft(subject) ? '<span class="lj-row-badge is-draft" title="含个人修改">改</span>' : '',
-      exclusiveCount ? `<span class="lj-row-badge is-exclusive" title="专属条件词条 ${exclusiveCount} 条">独${exclusiveCount}</span>` : '',
+      stats?.proseCount ? `<span class="lj-row-badge is-prose" title="${proseTitle(stats)}">独${stats.proseCount}</span>` : '',
+      stats?.indepCount ? `<span class="lj-row-badge is-exclusive" title="${exclusiveTitle(stats)}">专${stats.indepCount}</span>` : '',
       stats?.boundCount ? `<span class="lj-row-badge is-bound" title="关联公共词条 ${stats.boundCount} 条">通${stats.boundCount}</span>` : '',
     ].join('');
   }
@@ -552,6 +555,7 @@ export function mountBrowser(ui) {
 
     const prose = currentProse(e);
     const entries = listPlaceExclusiveEntries(ui, e);
+    const reading = ui.reader.proseStats(e);
     const hasIndependent = Boolean(prose.savedChars || entries.length || ui.bridge.placeReadingIndex?.hasIndependentContent?.(e));
     const autoId = !isAdminNode && !hasIndependent && resolveAutoPlaceTypeCategory(e, ui.engine.data);
     const materialLinks = !isAdminNode && ui.materialEditor.placeInfo(e).bindings || [];
@@ -561,8 +565,8 @@ export function mountBrowser(ui) {
     const coordinate = !board && e.type === '行政区' ? '支持行政边界定位' : areaPart ? '支持片区轮廓定位' : e.coordinates ? '已收录坐标' : navigationCoordinates(e) ? '可定位至片区附近' : '坐标待收录';
     const ledger = [
       `<span>${coordinate}</span>`,
-      prose.savedChars ? `<button type="button" data-ledger-target="lj-inline-prose-card" class="${prose.overrideRec ? 'is-draft' : 'is-prose'}">${prose.overrideRec ? '已改 · ' : ''}常驻 ${prose.savedChars}字</button>` : '',
-      entries.length ? `<button type="button" data-ledger-target="lj-exclusive-card" class="is-exclusive">专属 ${entries.length}条 · 共${entries.reduce((sum, item) => sum + exclusiveBodyChars(item), 0)}字</button>` : '',
+      reading.proseCount ? `<button type="button" data-ledger-target="lj-inline-prose-card" title="${proseTitle(reading)}" class="${prose.overrideRec ? 'is-draft' : 'is-prose'}">${prose.overrideRec ? '已改 · ' : ''}常驻 ${reading.proseCount > 1 ? reading.proseCount+'篇 · ' : ''}${reading.proseLengthKnown ? reading.proseChars+'字' : '字数待读取'}</button>` : '',
+      entries.length ? `<button type="button" data-ledger-target="lj-exclusive-card" title="${exclusiveTitle(reading)}" class="is-exclusive">专属 ${entries.length}条 · 共${entries.reduce((sum, item) => sum + exclusiveBodyChars(item), 0)}字</button>` : '',
       boundCount ? `<button type="button" data-ledger-target="lj-detail-bindings-card" class="is-bound">公共词条 ×${boundCount}</button>` : autoId ? `<button type="button" data-ledger-target="lj-detail-bindings-card" class="is-bound">默认类型词条 · ${autoPaused ? '暂停' : '启用'}</button>` : '',
     ].join('');
     setDesktopLedger(ledger);

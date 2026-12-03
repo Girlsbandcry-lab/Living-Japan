@@ -20,7 +20,7 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
   const oldMedia = globalThis.matchMedia;
   globalThis.matchMedia = query => ({ matches: query.includes('reduced-motion') });
   t.after(() => { if (oldMedia) globalThis.matchMedia = oldMedia; else delete globalThis.matchMedia; });
-  let arcs = [],lines=[];
+  let arcs = [],lines=[],pickSheet;
   const savedAlpha = [];
   const context = new Proxy({
     globalAlpha: 1,
@@ -38,11 +38,13 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
   }, { get: (target, key) => key in target ? target[key] : () => {} });
   const element = tag => ({
     dataset: {}, style: {}, ownerDocument: { createElement: element, fonts },
-    setAttribute() {}, appendChild() {}, replaceChildren() {}, remove() {}, removeEventListener() {},
+    children:[], events:new Map(), setAttribute() {}, appendChild(node) {
+      this.children.push(node);if(node.className?.split(' ').includes('lj-map-pick-list'))pickSheet=node;
+    }, replaceChildren() {this.children=[];}, remove() {if(this===pickSheet)pickSheet=null;}, removeEventListener() {},
     insertAdjacentHTML() {}, querySelector() { return null; }, querySelectorAll() { return []; },
     getContext: () => context,
     getBoundingClientRect: () => ({ left: 0, top: 0, ...surface }),
-    addEventListener(name, handler) { if (tag === 'canvas') listeners.set(name, handler); },
+    addEventListener(name, handler) { this.events.set(name,handler);if (tag === 'canvas') listeners.set(name, handler); },
   });
   const renderer = createRenderer(element(), {
     catalog: {
@@ -59,8 +61,14 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
   function gesture(name, x, y) {
     listeners.get(name)({ type: name, pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: y, preventDefault() {} });
   }
+  function memberButtons(node=pickSheet) {
+    if(!node)return [];
+    return node.dataset.focusKey?.startsWith('entity-') ? [node] : node.children.flatMap(memberButtons);
+  }
   return {
     renderer, drawn, selected, pickLists, gesture, surface, fonts,
+    memberIds:()=>memberButtons().map(node=>node.dataset.focusKey.slice(7)),
+    chooseMember(id) {const button=memberButtons().find(node=>node.dataset.focusKey==='entity-'+id);assert.ok(button,id);button.events.get('click')({stopPropagation(){}});},
     async paint(mode, scale = 9.5, center = [100, 100]) {
       await renderer.setView({ regionCode: 'metro', mode, scale, center });
       drawn.length = 0;
@@ -448,10 +456,10 @@ test('双击连续下潜保留最近五步，切换模式并载入保存视野�
   assert.deepEqual(renderer.getView(), last);
 });
 
-test('选中的设施只在选材和排摸 155 倍以上绘制楼内扇叶，缩回与取消选择均收起', async t => {
+test('选中母楼后从设施清单打开租户，各档位与缩回均不在画布展开扇叶', async t => {
   const parent = {id:'hall',name:'东京交通会馆',kind:'facility',type:'大型商场',coordinates:{x:100,y:100},regionCode:'13'};
   const members = ['红茶屋','面包屋'].map((name,i)=>({...parent,id:'s'+i,name,kind:'poi'}));
-  const {renderer,paint,drawn,click}=scene(t,[parent],{requestFacilityGroup:async()=>({parent,members})});
+  const {renderer,paint,drawn,click,memberIds,chooseMember}=scene(t,[parent],{requestFacilityGroup:async()=>({parent,members})});
   renderer.setPlaceMarks({bodyIds:[parent.id],proseIds:[parent.id]});
   const hasFan=()=>drawn.some(row=>row.text?.includes('楼内共'));
   await paint('detail',1.6); click(400,120);
@@ -459,9 +467,12 @@ test('选中的设施只在选材和排摸 155 倍以上绘制楼内扇叶，缩
   renderer.paintLayout({measure:true}); assert.ok(!hasFan());
   await paint('detail',155); click(400,120);
   await new Promise(resolve=>setTimeout(resolve,0));
-  renderer.paintLayout({measure:true}); assert.ok(hasFan());
-  for (const [mode,scale,expected] of [['detail',154,false],['map',620,false],['ultra',620,true]]) {
-    await paint(mode,scale); assert.equal(hasFan(),expected);
+  renderer.paintLayout({measure:true}); assert.ok(!hasFan());
+  assert.deepEqual(memberIds().sort(),['s0','s1']);chooseMember('s0');
+  assert.equal(renderer.getView().selectedId,'s0');
+  renderer.syncSelection(parent);
+  for (const [mode,scale] of [['detail',154],['map',620],['ultra',620]]) {
+    await paint(mode,scale); assert.ok(!hasFan());
   }
   await paint('ultra',155,[99,100]);
   const pixelX=()=>400+(parent.coordinates.x-renderer.getView().center[0])*renderer.getView().scale;
@@ -499,6 +510,73 @@ test('远景未绘的近邻无单独热区，近景各具名设施均可点，�
   assert.equal(overlap.renderer.getView().selectedId,null);
 });
 
+test('同址三店切换收藏或独立正文后，名称、标记和圆标都能逐一选店，取消后恢复数量牌',async t=>{
+  const rows=['珈琲','古本','洋食'].map((name,i)=>({id:'shop'+i,name,kind:'poi',type:'餐饮店',regionCode:'13',coordinates:{x:100,y:100}}));
+  const h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[]})});
+  await h.paint('ultra',620);
+  const text=()=>h.drawn.map(r=>r.text||'').join('');
+  assert.ok(text().includes('3处'),text());h.click(400,120);assert.deepEqual(h.memberIds().sort(),rows.map(r=>r.id));h.chooseMember('shop1');
+  h.renderer.syncSelection(null);
+  for(const mark of ['favoriteIds','bodyIds']) {
+    h.renderer.setPlaceMarks({[mark]:['shop2']});
+    await h.paint('ultra',620);
+    for(const part of ['名称','标记','图标']) {
+      h.drawn.length=0;h.renderer.paintLayout();
+      assert.ok(text().includes('洋食 ·3处'),text());
+      const label=h.drawn.find(r=>r.text?.startsWith('洋'));assert.ok(label);
+      const coords=part==='名称'?[label.x+8,label.y-4]:part==='标记'?[406,113]:[400,120];
+      h.click(...coords);
+      assert.deepEqual(h.memberIds(),['shop2','shop0','shop1'],part);
+      const target=part==='名称'?'shop2':part==='标记'?'shop1':'shop0';
+      h.chooseMember(target);assert.equal(h.renderer.getView().selectedId,target);
+    }
+    h.renderer.setPlaceMarks({});await h.paint('ultra',620);
+    assert.equal(h.renderer.getView().selectedId,'shop0');
+    assert.ok(text().includes('3处') && !text().includes('洋食 ·3处'),text());
+    h.click(400,120);assert.deepEqual(h.memberIds().sort(),rows.map(r=>r.id));h.chooseMember('shop0');
+  }
+});
+
+test('72倍同址标记的圆和角徽在无焦点平移后仍打开整组',async t=>{
+  const rows=['甲铺','乙铺','丙铺'].map((name,i)=>({id:'p'+i,name,kind:'poi',type:'餐饮店',regionCode:'13',coordinates:{x:100,y:100}}));
+  const h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[]})});
+  h.renderer.setPlaceMarks({favoriteIds:['p0']});await h.paint('ultra',72);
+  h.click(400,120);assert.deepEqual(h.memberIds(),['p0','p1','p2']);h.chooseMember('p0');
+  h.renderer.syncSelection(null);h.renderer.paintLayout({measure:true});
+  h.gesture('pointerdown',230,130);h.gesture('pointermove',270,130);h.gesture('pointerup',270,130);
+  await new Promise(done=>setImmediate(done));h.renderer.paintLayout({measure:true});
+  const x=400+(100-h.renderer.getView().center[0])*72;
+  assert.ok(Math.abs(x-440)<.01);
+  for(const point of [[x,120],[x-7,113]]) {
+    h.click(...point);assert.deepEqual(h.memberIds(),['p0','p1','p2']);
+    h.chooseMember('p2');h.renderer.syncSelection(null);h.renderer.paintLayout({measure:true});
+  }
+});
+
+test('选中或设为路线端点的地名会给旁边母楼留位，点母楼圆标和文字只命中母楼',async t=>{
+  const base={kind:'facility',type:'购物中心',mapPriority:'facility',regionCode:'13'};
+  const hands={...base,id:'hands',name:'ハンズ渋谷店',childCount:8,coordinates:{x:424.4689331781119,y:488.8858667862514}};
+  const parco={...base,id:'parco',name:'涩谷PARCO',childCount:111,coordinates:{x:427.6633983592619,y:488.80641218171513}};
+  const h=scene(t,[hands,parco]);h.renderer.setPlaceMarks({bodyIds:['hands','parco'],favoriteIds:['hands','parco']});
+  for(const role of ['选中','起点','终点']) {
+    h.renderer.syncSelection(role==='选中'?hands:null);
+    h.renderer.setRoute(role==='起点'?hands:null,role==='终点'?hands:null);
+    await h.paint('ultra',18,[hands.coordinates.x,hands.coordinates.y]);
+    const glyphs=h.drawn.filter(r=>r.text), text=glyphs.map(r=>r.text).join('');
+    const active=glyphs.find(r=>r.text.includes('店')),building=glyphs.find(r=>r.text.startsWith('涩'));
+    assert.ok(text.includes(hands.name) && text.includes(parco.name),text);
+    assert.ok(active && building,role+' '+h.drawn.flatMap(r=>r.text||[]).join(' '));
+    assert.ok(active.x+10<447 || Math.abs(active.y-120)>11,role+' 活动标题还遮住东侧母楼');
+    h.click(457.5,118.6);assert.equal(h.renderer.getView().selectedId,'parco');
+    h.renderer.syncSelection(hands);h.renderer.paintLayout();
+    h.click(building.x+8,building.y-5);assert.equal(h.renderer.getView().selectedId,'parco');
+    h.renderer.syncSelection(hands);
+    await h.paint('ultra',9.5,[hands.coordinates.x,hands.coordinates.y]);
+    assert.ok(h.drawn.map(r=>r.text||'').join('').includes(parco.name),'9.5倍已画的两座带徽章母楼有间隙时仍能并存');
+    h.click(430.35,119.25);assert.equal(h.renderer.getView().selectedId,'parco');
+  }
+});
+
 test('具名馆内的店在155倍以前归楼，普通写字楼的独立简介店始终留在选材和排摸', async t=>{
   const spot=(id,name,x,kind,type,extra={})=>({id,name,kind,type,regionCode:'13',coordinates:{x,y:100},...extra});
   const venue=spot('hall','GINZA SIX',92,'facility','购物中心',{mapPriority:'facility',capitalFavoriteContainer:true,capitalContentContainer:true});
@@ -518,7 +596,7 @@ test('具名馆内的店在155倍以前归楼，普通写字楼的独立简介�
   }
 });
 
-test('有楼内稿的银座 Place 即使档案标为杂居楼，在155倍和620倍仍可用母楼打开扇叶', async t=>{
+test('有楼内稿的银座 Place 即使档案标为杂居楼，在155倍和620倍仍可从母楼清单逐一选中租户', async t=>{
   const parent={id:'04DJV',name:'银座 Place',kind:'facility',mapPriority:'facility',type:'杂居楼',capitalContentContainer:true,capitalNotableMemberCount:1,regionCode:'13',coordinates:{x:100,y:100}};
   const tenant={id:'04DJW',name:'NISSAN CROSSING',kind:'poi',type:'展厅',regionCode:'13',coordinates:{x:102,y:100}};
   const h=scene(t,[],{viewport:async()=>({entities:[parent],anchors:[parent],buildingKinds:{'04DJV':'venue'},sourceLayers:{'04DJV':2}}),
@@ -531,7 +609,10 @@ test('有楼内稿的银座 Place 即使档案标为杂居楼，在155倍和620�
     await new Promise(resolve=>setTimeout(resolve,0));
     h.renderer.paintLayout({measure:true});
     assert.equal(h.renderer.getView().selectedId,parent.id);
-    assert.ok(h.drawn.some(row=>row.text?.includes('楼内共')),'点击可展开 '+zoom);
+    assert.ok(!h.drawn.some(row=>row.text?.includes('楼内共')));
+    assert.deepEqual(h.memberIds().sort(),['04DJW','tenant2']);
+    const target=zoom===155?'04DJW':'tenant2';h.chooseMember(target);
+    assert.equal(h.renderer.getView().selectedId,target);
   }
 });
 

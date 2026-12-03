@@ -344,10 +344,8 @@ export function capitalStationAnchors(stations, bounds, mode, scale, railways) {
 
 // LJ-R23-M2: a building is admitted by its own significance or its strongest tenant.
 export function isCapitalCompassLandmark(row) {
-  if (!row || row.kind !== 'facility') return false;
-  const type = formalPlaceType(row);
-  return /\.(?:airport-terminal|palace-villa-heritage)$/.test(type) ||
-    (row.anchorRole || row.mapPriority) === 'landmark' && type.endsWith('.outdoor-tower-monument');
+  if (row?.kind !== 'facility' || (row.anchorRole || row.mapPriority) !== 'landmark') return false;
+  return /\.(?:airport-terminal|palace-villa-heritage|outdoor-tower-monument)$/.test(formalPlaceType(row));
 }
 function formalPlaceType(row) {
   const fields = [row.typeId,row.typePathIds?.at(-1),row.materialTypeId,row.classificationId,row.categoryCode];
@@ -440,6 +438,9 @@ export function capitalCandidateProfile(row,{scale,written=false,favorite=false,
   const regional = /^in\.education\.university-vocational\.|\.general-hospital$/.test(type);
   const importantParent = container && !office && (!mall || childCount >= 50) &&
     (row.capitalFavoriteContainer || row.capitalNotableMemberCount > 0);
+  // LJ-R28-LOCAL-BUILDINGS: a landmark role or independent content distinguishes a destination from a small building.
+  const localBuilding = container && childCount < 50 && (row.categoryCode === '建' || type.endsWith('.palace-villa-heritage'));
+  if (scale < 2.9 && localBuilding && role !== 'landmark' && !hasBody && !hasStar && !importantParent) return null;
   const rank = hasBody ? 600 : hasStar ? 500 : importantParent ? 400 : venue ? 300 : 0;
   if (rank) return {layer:shop ? 3 : 2,rank,childCount};
   if (area) return area === 'large' && scale >= 0.85 || scale >= 5.2 ? {layer:2,rank:15,childCount} : null;

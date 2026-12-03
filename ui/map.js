@@ -12,10 +12,11 @@ import { mountMapBottomSheet } from './map-bottom-sheet.js';
 import { mountMapSplitter } from './map-splitter.js';
 import {mapPagerMarkup,bindMapPager,closeMapPager} from './map-pager.js';
 import { compactTravelLabel, mountNarrowRouteDetails } from './narrow-route-details.js';
-import { isAdministrativeEndpoint, loadTransitService } from '../src/transit-service.js';
+import { isAdministrativeEndpoint, loadTransitService, physicalRouteCoordinates } from '../src/transit-service.js';
 import { canAppendRoute, isSameStationWalk } from '../src/traffic-comment.js';
 import { createSearchResultItem } from '../src/search-result.js';
 import { prepareInjectionEndpoints } from '../src/injection-names.js';
+import { directSpaceParentIds, resolveSpatialParentChain } from '../src/place-surface-names.js';
 import { isLivingArea, navigationCoordinates } from '../src/living-area-map.js';
 import { effectiveFavoritePlaceIds, isFavoritePlace, normalizeFavoritePlaceIds, toggleFavoriteInSettings } from '../src/place-favorites.js';
 import { openRailLineEditor } from './rail-line-editor.js';
@@ -34,11 +35,20 @@ const coordinates = point => Array.isArray(point) ? { longitude: point[0], latit
 
 // LJ-ROUTE-STATION-20261119: resolve a station's network identity when the user selects it for a trip.
 export async function resolveRouteEntity(entity, catalog) {
+  if (isAdministrativeEndpoint(entity)) return entity;
   if (!isRailStation(entity) && entity?.mapRole !== 'station') {
-    if (!entity?.personalParentEdited || !entity.parentId || entity.parentIsNavigation || entity.parentId === entity.adminNodeId) return entity;
-    const parent = await catalog.resolve(entity.parentId);
-    if (!isRailStation(parent)) return entity;
-    return { ...entity, railAccessStation:await resolveRouteEntity(parent, catalog) };
+    let source = entity;
+    if (source.canonicalIndexOnly && !physicalRouteCoordinates(source)) source = await catalog.resolve(entity.id) || entity;
+    if (!physicalRouteCoordinates(source)) {
+      const path = await resolveSpatialParentChain(source, catalog, physicalRouteCoordinates);
+      const anchor = path.at(-1);
+      if (physicalRouteCoordinates(anchor)) source = { ...source, routeAnchor:anchor };
+    }
+    if (source.personalParentEdited && source.parentId && !source.parentIsNavigation && source.parentId !== source.adminNodeId) {
+      const parent = await catalog.resolve(source.parentId);
+      if (isRailStation(parent)) return { ...source, railAccessStation:await resolveRouteEntity(parent, catalog) };
+    }
+    return source;
   }
   const source = entity.canonicalIndexOnly && !entity.officialRail?.sourceGroupCodes?.length
     ? await catalog.resolve(entity.id, { regionCode:entity.regionCode }) || entity : entity;
@@ -71,9 +81,10 @@ export function createRouteRefresh({ state: initialState, getState=()=>initialSt
   let key=null,epoch=0,dead=false,result={estimates:{},selectedEndpoints:null,status:''};
   const input=entity=>{
     if(!entity)return null;
-    const point=coordinates(navigationCoordinates(entity));
+    const point=physicalRouteCoordinates(entity);
     return [entity.id,entity.name||entity.label||'',entity.legacyPlaceId||'',entity.sourceIds||[],entity.allSourceIds||[],
       entity.type||'',entity.kind||'',entity.source?.namespace||'',entity.regionCode||'',entity.regionId||'',
+      !point && directSpaceParentIds(entity),
       Boolean(entity.officialRail),entity.mapStationId,entity.officialRail?.sourceGroupCodes||[],entity.personalParentEdited ? entity.parentId : null,point?.longitude??null,point?.latitude??null];
   };
   const publish=value=>{result=value;onChange(result);};
@@ -125,7 +136,7 @@ function mapControlBlocks(surface, width, height) {
     ? '.search7,.recent7,.fav7,.density7,.zoom7,.lj-route-idle-strip,#ljMapRouteTools,.travel7,.depart7,#mapCompact7,#mapFullSearch7,#mapFullRelated7,.side7'
     : '.search,.search-results,.search-history,.fav,.level,.zoom,.place-dock,#fullMapRelated,.full-route,.routebar';
   const blocks = [];
-  for (const control of page.querySelectorAll(selectors)) {
+  for (const control of page.querySelectorAll(selectors + ',.lj-map-view-back:not([hidden])')) {
     if (control.checkVisibility && !control.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
     const r = control.getBoundingClientRect();
     const left = Math.max(0, (r.left - mapBox.left) * width / mapBox.width);
@@ -577,7 +588,8 @@ export function mountMap(ui, initialState = ui.state) {
     })().catch(error=>{if(railKey===version)transitPromise=null;throw error;});
     return transitPromise;
   }
-  const routeRefresh=createRouteRefresh({getState:()=>state,getLatest:entity=>remember(catalog.get(entity.id)||entity),loadService:transitService,networkVersion:()=>railKey,
+  const routeRefresh=createRouteRefresh({getState:()=>state,getLatest:entity=>remember(catalog.get(entity.id)||entity),loadService:transitService,
+    networkVersion:()=>[railKey,[state.routeOrigin,state.routeDestination].some(entity=>entity && !physicalRouteCoordinates(entity)) ? bridge.viewRevision : null],
     prepareEndpoint:entity=>resolveRouteEntity(entity,catalog),
     onChange(result){estimates=result.estimates;selectedEndpoints=result.selectedEndpoints;routeStatus=result.status;renderRoute();}});
   const refreshRoute=()=>routeRefresh.refresh();
@@ -1417,7 +1429,7 @@ export function mountMap(ui, initialState = ui.state) {
     const [resolved, service] = await Promise.all([resolveRouteEntity(entity, catalog), transitService()]);
     if (dead || request !== endpointRequests[kind]) return;
     if (!service.resolveEndpoint(resolved)) { ui.notify('此地点暂无可用的交通地理锚点'); return; }
-    entity = remember(resolved.railAccessStation ? entity : resolved);
+    entity = remember(resolved.railAccessStation || resolved.routeAnchor ? entity : resolved);
     const next = nextEndpoints(state.routeOrigin, state.routeDestination, kind, entity); state.routeOrigin = next.origin; state.routeDestination = next.destination;
     renderRoute(); await refreshRoute();
   }

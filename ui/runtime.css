@@ -2497,10 +2497,17 @@ body[data-layout="desktop"] .v7 :is(.zoom7,.side-off .zoom7) button{
   padding:0!important;
 }
 
+/* LJ-R28-VIEW-BACK: keep the return action legible over map names in both themes. */
 body[data-layout] :is(#work7 .zoom7,#mapCanvas .zoom,#fullMapCanvas .zoom) > .lj-map-view-back:not([hidden]){
   position:absolute;right:100%;top:0;width:max-content!important;height:29px!important;
-  margin-right:4px;padding:0 8px!important;white-space:nowrap;border:1px solid var(--control-line);
+  margin-right:4px;padding:0 8px!important;white-space:nowrap;
+  background:#fbfcfe!important;border:1.5px solid #5b82ad!important;color:#154880!important;
+  box-shadow:0 3px 10px rgba(15,34,54,.14)!important;
   border-radius:5px;font:600 12px/1 var(--lj-font-ui,sans-serif)!important;
+}
+body[data-layout][data-theme="night"] :is(#work7 .zoom7,#mapCanvas .zoom,#fullMapCanvas .zoom) > .lj-map-view-back:not([hidden]){
+  background:#132438!important;border-color:#5899d6!important;color:#bfe0ff!important;
+  box-shadow:0 3px 10px rgba(0,8,18,.48)!important;
 }
 body[data-layout] :is(#work7 .zoom7,#mapCanvas.map .zoom,#fullMapCanvas.map .zoom):has(.lj-map-view-back:not([hidden])){overflow:visible!important}
 body[data-layout] .lj-map-view-back[hidden]{display:none!important}

@@ -157,3 +157,17 @@ test('普通商业容器在9.5倍前留空，公共目的地按自身正文与�
   assert.equal(capitalModeAllows({...landmark,materialTypeId:'ex.parks-gardens.playground-dog-park',type:'儿童游乐场'},'map',2.5,false,false),false);
   assert.equal(capitalModeAllows(unit,'map',2.5,true,true),true);
 });
+
+test('指南针只认有广域地标角色的设施，历史单壳按层级及独立资料参与',()=>{
+  const base={id:'sample',name:'历史建筑',kind:'facility',mapPriority:'facility',categoryCode:'建',
+    typeId:'ex.historic-sando.castle-heritage.palace-villa-heritage',childCount:1};
+  for (const scale of [.28,.45,.85,1.6]) for (const mode of ['map','detail','ultra'])
+    assert.equal(capitalModeAllows(base,mode,scale,false,false),false,mode+' '+scale);
+  for (const typeId of [base.typeId,'in.transport.bus-air-port.airport-terminal','ex.streets-bridges.deck-tunnel-landmark.outdoor-tower-monument']) {
+    assert.equal(isCapitalCompassLandmark({...base,typeId}),false);
+    assert.equal(isCapitalCompassLandmark({...base,typeId,anchorRole:'landmark'}),true);
+  }
+  assert.equal(capitalModeAllows(base,'map',2.9,false,false),true);
+  for (const source of [{capitalWritten:true},{capitalFavorite:true},{capitalNotableMemberCount:1},{mapPriority:'landmark'}])
+    assert.equal(capitalModeAllows({...base,...source},'map',.85,false,false),true);
+});

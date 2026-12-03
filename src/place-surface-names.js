@@ -1,4 +1,5 @@
 import { cleanNameList, isPlaceholderNone } from './smart-name-folding.js';
+import { isSpatialPlace } from './place-admin-context.js';
 
 // LJ-METRO-SURFACE-NAMES: lean surface names + dual search/activation famous aliases + additive personal fullNames; originalName never searches or activates.
 export const usesSurfaceNames = entity => entity?.nameSurfaceVersion === 1;
@@ -69,6 +70,29 @@ export function directSpaceParentIds(entity) {
     ...edges.map(edge => edge.id), ...(entity.activationParentIds || []),
   ];
   return [...new Set(ids.filter(id => id && !administrative.has(id)))];
+}
+
+// LJ-INDOOR-PLACE-PATH: follow the selected place's real containment links in order, never a navigation directory.
+export async function resolveSpatialParentChain(entity, catalog, accepts) {
+  const seen = new Set([entity.id]);
+  async function visit(child) {
+    let firstPath = [];
+    for (const id of directSpaceParentIds(child)) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const parent = catalog.resolveLight ? await catalog.resolveLight(id) : await catalog.resolve(id);
+      if (!isSpatialPlace(parent) || parent.browseOnly) continue;
+      if (parent.id !== id && seen.has(parent.id)) continue;
+      seen.add(parent.id);
+      if (accepts(parent)) return [parent];
+      const rest = await visit(parent);
+      const path = [parent, ...rest];
+      if (rest.length && accepts(rest.at(-1))) return path;
+      if (!firstPath.length) firstPath = path;
+    }
+    return firstPath;
+  }
+  return visit(entity);
 }
 
 export function compactBrandKey(name) {

@@ -116,14 +116,11 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
     await t.test('触屏桌面母楼的异步清单保持捕获，原位连点下钻、另选和滚屏互不干扰',async()=>{
       globalThis.matchMedia=query=>({matches:query.includes('reduced-motion')});
       await renderer.setView({regionCode:'metro',mode:'detail',scale:155,center:[300,210]});
-      renderer.paintLayout({measure:true});
-      pointer.get('pointerdown')(close);pointer.get('pointerup')({...close,type:'pointerup'});
-      await new Promise(resolve=>setTimeout(resolve,0));
       async function openFacility() {
         records.length=0;renderer.paintLayout();
-        const title=records.find(r=>r.op==='text' && r.s.startsWith('楼内共'));
-        assert.ok(title,'母楼扇面入口已绘出 '+JSON.stringify([renderer.getView(),names()]));
-        const down={...close,clientX:title.x+5,clientY:title.y-2};
+        assert.ok(names().includes(park.name),'母楼所属地名仍可见');
+        assert.ok(!names().includes('楼内共'),'画布没有扇面入口');
+        const down={...close,clientX:400,clientY:120};
         pointer.get('pointerdown')(down);pointer.get('pointerup')({...down,type:'pointerup'});
         assert.equal(sheet.dataset.kind,'facility');assert.equal(sheet.className,'lj-map-pick-list');
         const loading=sheet;

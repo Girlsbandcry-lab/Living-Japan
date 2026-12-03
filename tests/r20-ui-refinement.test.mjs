@@ -263,6 +263,19 @@ test('地区详情从标题可跳三种正文；额外触发去重，专属字�
   }
 });
 
+test('地区目录与检索同列显示改、独立正文、专属条件与通用关联，悬停与详情同源', async () => {
+  const source=await readFile(new URL('../ui/browse.js',import.meta.url),'utf8');
+  const section=source.slice(source.indexOf('  const proseTitle'),source.indexOf('  function cleanSummaryText'));
+  const row=new Function('hasDraft',section+';return rowBadgesHTML')(()=>true);
+  const html=row({}, {proseCount:2,proseChars:13,proseLengthKnown:true,indepCount:3,exclusiveChars:9,boundCount:1});
+  assert.deepEqual([...html.matchAll(/>([^<]+)<\/span>/g)].map(m=>m[1]),['改','独2','专3','通1']);
+  assert.match(html,/is-prose" title="独立常驻正文 2 篇 · 共13字"/);
+  assert.match(html,/is-exclusive" title="专属条件词条 3 条 · 共9字"/);
+  assert.match(source,/data-ledger-target="lj-inline-prose-card" title="\$\{proseTitle\(reading\)\}"/);
+  assert.match(source,/data-ledger-target="lj-exclusive-card" title="\$\{exclusiveTitle\(reading\)\}"/);
+  assert.doesNotMatch(row({},{}),/is-prose|is-exclusive|is-bound/);
+});
+
 test('地区和地图共用有滚轮与翻页键的分类条；流式更新保留横移，清空输入和返回按钮独立', async () => {
   const src=await regionSource('ui/browse.js'),map=await regionSource('ui/map.js');
   for(const f of ['ui/desktop.html','ui/portrait.html']) {

@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {mapPalette,capitalMapPalette} from '../src/map-palette.js';
 import {searchNumber} from '../ui/place-heading.js';
+import {livingAreaFitFrame} from '../ui/map.js';
 
 const css=readFileSync(new URL('../ui/runtime.css',import.meta.url),'utf8');
 const controller=readFileSync(new URL('../ui/controller.js',import.meta.url),'utf8');
@@ -98,5 +99,25 @@ test('窄窗卡片和路线展开时搜索区能读两条完整结果，扩高�
     const {bottom}=measure(900,sky,marker);
     const clearance=Math.min(sky,marker)-bottom;
     assert.ok(clearance>=1 && clearance<=12,'搜索框底边与最近边界之间的距离为 '+clearance);
+  }
+});
+
+test('可见的回上一视野按钮在缩放工具左侧独立参与地图避让，收起后释放矩形', () => {
+  for (const id of ['ljMapPage','mapPage']) {
+    let shown = false;
+    const zoom = {getBoundingClientRect: () => ({left:280,right:300,top:0,bottom:100})};
+    const back = {getBoundingClientRect: () => ({left:200,right:276,top:20,bottom:49})};
+    const page = {id,querySelectorAll(selectors) {
+      return shown && selectors.includes('.lj-map-view-back:not([hidden])') ? [zoom,back] : [zoom];
+    }};
+    const surface = {closest: () => page,getBoundingClientRect: () => ({left:0,top:0,width:300,height:100})};
+    const fit = () => livingAreaFitFrame(surface,300,100,300,100);
+    const free = fit();
+    assert.equal(free.width,280);
+    shown = true;
+    const withAction = fit();
+    assert.ok(withAction.x + withAction.width / 2 <= 200);
+    shown = false;
+    assert.deepEqual(fit(),free);
   }
 });

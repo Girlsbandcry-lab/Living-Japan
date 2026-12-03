@@ -153,7 +153,8 @@ function instruments(source) {
       label.auditId?.startsWith('admin-')?'adminLabel':label.auditId?.startsWith('rail-')?'railLine':'other';
     audit.tags[key]++;if(e && !label.watermark && auditFullText(label.rect) && hasPaintName(label.text))audit.labels.set(e.id,label.text);
   } `);
-  const end='if (shopFan) paintShopFan(shopFan,pal);';
+  const end=source.match(/labelHits = \[\.\.\.baseLabels[^\n]+;/)?.[0];
+  if(!end)throw Error('Missing completed capital place layout');
   insert(end,` window.__auditMarks={body:[...prosePlaceIds],star:[...favoritePlaceIds]};
     const read=window.__auditResolved;
     window.__auditRendered={ready:readingView===null&&pendingRefresh===null&&read?.epoch===viewEpoch&&read.mode===mode&&read.scale===scale&&read.x===center[0]&&read.y===center[1],epoch:viewEpoch,mode,scale,center:[...center],width,height:viewportHeight,
