@@ -29,6 +29,11 @@ function instrument(source) {
     source=source.replace(a,b);
   }
   let quickControls='';
+  if(process.argv.some(a=>a.startsWith('--mode-commit='))){
+    const ready='if (dead || epoch !== viewEpoch || region !== code) return;\n      const nextAreas=';
+    if(!source.includes(ready)) source=source.replaceAll('\r\n','\n');
+    replace(ready,'const gate=window.__switchGate;if(gate&&!gate.started&&gate.mode===sourceMode){gate.started=true;const answer=await gate.promise;if(answer==="fail")throw Error("模拟视口读取失败");} '+ready);
+  }
   if(process.argv.some(arg=>arg.startsWith('--quick-pick='))){
     quickControls=`
     window.__quickDetails=(x,y)=>{const v=hit([x,y]);return {id:v?.id||v?.fanLeaf?.id||v?.searchVisual?.entity?.id||null,ids:v?.capitalPickList?.map(r=>r.id)||[],anchor:v?.capitalPickPoint||null};};
@@ -64,6 +69,15 @@ function instrument(source) {
     replace('await Promise.all(reads);','await Promise.all(reads);'+m('facility-ipc-ready'));
     replace('if (catalog.requestFacilityGroup) group = await catalog.requestFacilityGroup', 'if (catalog.requestFacilityGroup && (!globalThis.__r27Chain || ++globalThis.__r27FacilityCalls)) group = await catalog.requestFacilityGroup');
     around('endDragPreview(true); schedule();','schedule-final');
+  }
+  if(process.argv.includes('--typeface')){
+    replace('const areaWatermarks = [], adminWatermarks = [];', 'const areaWatermarks = [], adminWatermarks = []; if(measure){measure.type = []; window.__r27Project=project;window.__r27Selected=()=>({xy:selected&&screenPoint(selected),obstacles:getPickObstacles(width,height),ranges:selected && labelHits.filter(x=>x.entity.id===selected.id).map(x=>[x.left,x.top,x.right,x.bottom])});window.__r27Large=(visible.anchors||[]).filter(a=>a.livingAreaRole==="large" && bodyOf(a)).map(a=>({id:a.id,xy:xy(a),name:a.name}));}');
+    replace('ctx.fillStyle = label.color; paintSpacedText(label.text', 'if(measure)measure.type.push({group:"watermark",text:label.text,font:ctx.font,alpha:ctx.globalAlpha,color:label.color,spacing:label.spacing});ctx.fillStyle = label.color; paintSpacedText(label.text');
+    replace('ctx.fillStyle = label.selected ? pal.accent : label.color; paintSpacedText', 'if(measure){measure.type.push({id:label.entity?.id,group:isLivingArea(label.entity)?"area":label.outlineWidth?"area":roleOf(label.entity||{}),size:label.entity?.livingAreaRole,text:label.text,font:ctx.font,alpha:ctx.globalAlpha,color:label.color,spacing:label.spacing,outline:label.outlineWidth,rect:label.rect,hit:label.entity ? {x:(label.rect.left+label.rect.right)/2,y:(label.rect.top+label.rect.bottom)/2} : null});}ctx.fillStyle = label.selected ? pal.accent : label.color; paintSpacedText');
+  }
+  if(process.argv.includes('--ink-regression')){
+    const shown='if (!showLabel(label)) return;';
+    replace(shown,shown+" if(measure && label.entity && String(label.text||'').trim() && label.rect.left>=0 && label.rect.top>=0 && label.rect.right<=width && label.rect.bottom<=viewportHeight)(measure.printed ||= []).push(label.entity.id);");
   }
   const scene=source.match(/function paintCapitalScene\(mapData, points, view, visible(?:, controls)?\) \{/)?.[0]; if(!scene)throw Error('Capital scene missing');
   replace(scene,scene+`
@@ -117,6 +131,11 @@ function instrument(source) {
   }
   const done='paintedView = { center: [...center], scale };';
   replace(done,'if(probe?.current)probe.end(); '+done);
+  if (process.argv.some(a=>a.startsWith('--rotation-fonts='))) {
+    if (process.argv.includes('--rotation-fonts=before')) replace('if (!resizeAwaitingView) schedule();','schedule();');
+    replace('const onFontLoaded = () => {','const onFontLoaded = event => { if (window.__rotation) __rotation.fonts.push({at:performance.now()-__rotation.start,faces:Array.from(event?.fontfaces||[],face=>[face.family,face.weight])});');
+    replace(done,'window.__matrix.rotationPaint(canvas,visible.length,resizeAwaitingView); '+done);
+  }
   return process.argv.some(arg=>arg.startsWith('--density=')) ? require('./capital-density.cjs').instrument(source) : source;
 }
 function instrumentWorker(src) {
@@ -196,7 +215,9 @@ function setupProbe(){
   };
 }
 async function run(){
-  const browser=await dependency('playwright').chromium.launch({executablePath:process.env.CHROME_PATH || path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),headless:true});
+  const fixedRaster=process.argv.some(a=>a.startsWith('--rotation-fonts='));
+  const browser=await dependency('playwright').chromium.launch({executablePath:process.env.CHROME_PATH || path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),headless:true,
+    ...(fixedRaster?{args:['--disable-accelerated-2d-canvas']}:{})});
   try{
     const mobile=matrixLayout==='mobile';
     const c=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1360,height:850},isMobile:mobile,hasTouch:mobile,locale:'zh-CN',deviceScaleFactor:1,serviceWorkers:'block'});
@@ -209,12 +230,14 @@ async function run(){
     const differences=execFileSync('git',['diff',baseline,'--name-only','--','src','ui','index.js','style.css'],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
     const tracked=new Set(['src/national-map.js','src/capital-map-quota.js','ui/map.js',...differences.filter(f=>phase==='before' || /^(?:src|ui)\/(?:national-map|capital-map|map-levels|map-controls)/.test(f))].filter(Boolean));
     if(process.argv.includes('--focus') || process.argv.includes('--worker-fields'))tracked.add('src/catalog.js');
+    if(process.argv.includes('--typeface') || process.argv.includes('--ink-regression'))for(const name of ['src/capital-area-colors.js','src/map-palette.js','ui/controller.js'])tracked.add(name);
     if(process.argv.includes('--focus-bar')){tracked.add('ui/map-splitter.js');tracked.add('src/app.js');}
     await c.route('**/Living-Japan/**',async r=>{
       const name=decodeURIComponent(new URL(r.request().url()).pathname.split('/Living-Japan/').at(-1));
       if(!tracked.has(name))return r.continue();
       let src;
-      if(phase==='before' || name==='src/catalog.js' && process.argv.includes('--reference-worker'))src=execFileSync('git',['show',baseline+':'+name],{cwd:root,maxBuffer:8e6});
+      if(name==='src/national-map.js' && process.argv.includes('--mode-commit=P1'))src=execFileSync('git',['show','57eba2f:'+name],{cwd:root,maxBuffer:8e6});
+      else if(phase==='before' || name==='src/catalog.js' && process.argv.includes('--reference-worker'))src=execFileSync('git',['show',baseline+':'+name],{cwd:root,maxBuffer:8e6});
       else {
         const response=await r.fetch({headers:{'cache-control':'no-cache'}});
         if(response.status()!==200)throw Error('Unexpected HTTP '+response.status()+' '+name);
@@ -227,7 +250,9 @@ async function run(){
       if(name==='src/capital-map-quota.js' && process.argv.some(arg=>arg.startsWith('--density='))) return r.fulfill({contentType:'text/javascript',body:require('./capital-density.cjs').instrumentQuota(src.toString())});
       return r.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:name==='src/national-map.js'?instrument(src.toString()):name==='src/catalog.js' && process.argv.includes('--focus')?instrumentWorker(src.toString()):src});
     });
-    const page=await c.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(60000);
+    const page=await c.newPage();
+    if(process.argv.includes('--ink-regression'))page.on('response',r=>{if(r.status()>=500)errors.push('HTTP '+r.status()+' '+new URL(r.url()).pathname);});
+    page.on('pageerror',e=>errors.push(process.argv.includes('--ink-regression') ? e.stack || e.message : e.message));page.setDefaultTimeout(60000);
     await page.goto(host,{waitUntil:'domcontentloaded'});
     await page.locator('#living-japan-open').click({force:true,timeout:90000});
     await page.waitForFunction(()=>window.LivingJapanBridge?.open||document.querySelector('#living-japan-workflow-tour[open]'));
@@ -284,8 +309,17 @@ async function run(){
       fs.writeFileSync(path.join(scratch,phase,'progress.json'),JSON.stringify(scenes));
       console.log(phase,key,'dots',sample.dots,sample.blockedDots,'named',sample.named,'labels',sample.labels,'native',sample.native,'ms',sample.ms.toFixed(1),'drag',dragCounts);
     }
+    if(matrixLayout && process.argv.some(arg=>arg.startsWith('--mode-commit='))){
+      await require('./capital-mode-commit.cjs').measure({out,page,f,aim,setFull,drag,modules});return;
+    }
     if(matrixLayout && process.argv.some(arg=>arg.startsWith('--quick-pick='))){
       await require('./capital-quick-pick.cjs').measure({out,page,f,c,aim,setFull,modules,layout:matrixLayout});return;
+    }
+    if(process.argv.includes('--ink-regression')){
+      await require('./capital-typeface.cjs').regression({out,page,f,c,aim,setFull,modules,errors,mobile});return;
+    }
+    if(process.argv.includes('--typeface')){
+      await require('./capital-typeface.cjs').measure({out,page,f,aim,setFull,modules,errors,sharp:dependency('sharp')});return;
     }
     if(matrixLayout && process.argv.includes('--focus-bar')){
       await require('./capital-focus-bar.cjs').measure({out,page,f,c,aim,setFull,modules,layout:matrixLayout,errors,phase,sharp:dependency('sharp')});return;

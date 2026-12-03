@@ -293,7 +293,7 @@ const secondaryLayout = Boolean(hostFrame?.hidden || hostFrame?.dataset.warmPrep
 const nextLayoutSignal = () => new Promise(resolve=>window.addEventListener('living-japan-layout-active',resolve,{once:true}));
 if (hostFrame?.hidden) {
   // A display:none document does not request its map labels' fonts until it first becomes visible.
-  if (document.fonts) void Promise.allSettled(['400 12px "LJ Sans"','700 12px "LJ Sans"','700 12px "LJ Serif"'].map(font=>document.fonts.load(font)));
+  if (document.fonts) void Promise.allSettled(['400 12px "LJ Sans"','700 12px "LJ Sans"','400 12px "LJ Serif"','700 12px "LJ Serif"'].map(font=>document.fonts.load(font)));
   while (hostFrame.hidden && !hostFrame.dataset.warming) await nextLayoutSignal();
   if (hostFrame.hidden && hostFrame.dataset.warming) {
     const saved = bridge.state;

@@ -29,7 +29,7 @@ export function createCapitalMediumMap(index, placeMetadata, read) {
     Object.values(table || {}).some(row => row?.summary || row?.hasSummary));
   if (!metro?.sha256 || !spatial?.parts || overrides) return null;
 
-  let matchingSource, overviewRequest;
+  let matchingSource, matchingOverview, overviewRequest, positionRequest;
   const tiles = new Map(), districts = new Map(), members = new Map();
   function checkSource() {
     const regions = new Set(metro.regionCodes);
@@ -55,18 +55,27 @@ export function createCapitalMediumMap(index, placeMetadata, read) {
     }
     return (await tiles.get(tile))?.get(part.path);
   }
-  function overviewFacilities() {
-    if (!overviewRequest) {
-      overviewRequest = (async () => {
-        const source = overviewSourceIdentity(index);
-        if (!source || await packSha256(new TextEncoder().encode(source)) !== overviewSourceDigest) return null;
-        const payload = await read('data/capital-map-medium/overview-facilities.json.gz', true);
-        if (payload.sourceDigest !== overviewSourceDigest) return null;
-        return new Map(Object.entries(payload.members));
-      })().catch(() => null);
+  async function overviewTable(name) {
+    if (!matchingOverview) {
+      const source = overviewSourceIdentity(index);
+      matchingOverview = source && packSha256(new TextEncoder().encode(source)).then(hash => hash === overviewSourceDigest);
     }
-    return overviewRequest;
+    if (!await matchingOverview) return null;
+    const payload = await read('data/capital-map-medium/' + name + '.json.gz', true);
+    return payload.sourceDigest === overviewSourceDigest ? payload : null;
   }
-  return { block, districts, members, overviewFacilities, independentPointStream: () => independentPositions && (matchingSource ||= checkSource()),
-    clear() { tiles.clear(); districts.clear(); members.clear(); overviewRequest = undefined; } };
+  const overviewFacilities = () => overviewRequest ||= overviewTable('overview-facilities')
+    .then(data => data && new Map(Object.entries(data.members))).catch(() => null);
+  const overviewMemberPositions = () => positionRequest ||= overviewTable('overview-member-positions').then(data => {
+    // LJ-R27-FACILITY-POSITIONS: only materialize requested coordinates, including their original source metadata.
+    if (!data) return null;
+    return id => {
+      const point = data.positions[id];
+      if (!Array.isArray(point)) return point;
+      const [x,y,longitude,latitude,type] = point;
+      return {x,y,longitude,latitude,...data.coordinateTypes[type]};
+    };
+  }).catch(() => null);
+  return { block, districts, members, overviewFacilities, overviewMemberPositions, independentPointStream: () => independentPositions && (matchingSource ||= checkSource()),
+    clear() { tiles.clear(); districts.clear(); members.clear(); matchingOverview = overviewRequest = positionRequest = undefined; } };
 }

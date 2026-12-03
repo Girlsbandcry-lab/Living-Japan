@@ -6,6 +6,22 @@ const path=require('node:path');
 const {pathToFileURL}=require('node:url');
 function monitor(){
   const m=window.__matrix={inputs:{},previews:0,calls:[]};
+  m.rotationPaint=(canvas,points,awaiting)=>{
+    const record=window.__rotation;
+    if (!record) return;
+    // Reading the live canvas can switch Chromium's raster backend and alter antialiasing.
+    const copy=record.copy ||= document.createElement('canvas');
+    if (copy.width!==canvas.width) copy.width=canvas.width;
+    if (copy.height!==canvas.height) copy.height=canvas.height;
+    const ctx=copy.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(canvas,0,0);
+    const bytes=ctx.getImageData(0,0,copy.width,copy.height).data;
+    const row={at:performance.now()-record.start,width:copy.width,height:copy.height,points,awaiting};
+    record.frames.push(row);
+    record.hashes.push(crypto.subtle.digest('SHA-256',bytes).then(hash=>{
+      row.sha256=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+    }));
+  };
   for(const event of ['wheel','click','pointerup','touchend'])addEventListener(event,e=>{
     if(e.isTrusted)m.inputs[event]=e.timeStamp;
   },{capture:true,passive:true});
@@ -151,6 +167,69 @@ async function measure({root,out,scratch,page,f,c,aim,setFull,modules,layout,err
         .sort((a,b)=>Math.hypot(a.x-r.width*.48,a.y-r.height*.42)-Math.hypot(b.x-r.width*.48,b.y-r.height*.42))[0];
       return pick?{...pick,n:rows.length,width:r.width,height:r.height}:{n:rows.length};
     });
+  }
+  if (process.argv.includes('--rotate-phone')) {
+    const rotations=[];
+    const fonts=process.argv.find(a=>a.startsWith('--rotation-fonts='))?.split('=')[1];
+    const readFrame=()=>f.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    for (const full of [false,true]) {
+      await setFull(full);
+      for (const mode of ['map','detail','ultra']) {
+        console.log('Phone rotation',full?'full':'normal',mode);
+        await aim({mode,scale:2.9,center:[613.5365,457.1977]});
+        for (const [width,height] of [[844,390],[390,844]]) {
+          const previous=await pose(),base=await stats();
+          await f.evaluate(fonts=>{
+            __paintProbe.records=[];
+            if (fonts) window.__rotation={start:performance.now(),fonts:[],frames:[],hashes:[]};
+          },fonts);
+          await page.setViewportSize({width,height});
+          await readFrame();
+          await f.waitForFunction(()=>!__inspectView().busy);
+          await readFrame();
+          const pixels=fonts && await f.evaluate(async()=>{
+            await document.fonts.ready;
+            await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
+            const r=window.__rotation;
+            window.__rotation=null;
+            await Promise.all(r.hashes);
+            return {frames:r.frames,fonts:r.fonts};
+          });
+          const rotated=await pose(),end=await stats();
+          const paints=await f.evaluate(()=>__paintProbe.records.map(row=>({ms:row.ms,names:row.names?.length})));
+          const screen=await hitPoint();
+          const pan=await observe('drag',1,screen,.095,[18,0]);
+          const zoom=await observe('continuous',1,screen,.095);
+          const target=await visibleTarget();
+          const box=await f.locator('.lj-map-surface canvas:visible').first().boundingBox();
+          const pick=target.id?await observe('pick',0,{x:box.x+target.x*box.width/target.width,y:box.y+target.y*box.height/target.height,expected:target.id}):null;
+          rotations.push({full,mode,width,height,previous,rotated,paints,...(pixels?{pixels}:{}),
+            resizeWork:Object.fromEntries(counterNames.map((key,i)=>[key,end[i]-base[i]])),pan,zoom,pick});
+        }
+      }
+    }
+    const filename=fonts?'手机转屏字体-'+fonts+'.json':'手机横竖旋转与点选.json';
+    fs.writeFileSync(path.join(out,filename),JSON.stringify({modules,rotations},null,1)+'\n');
+    if (rotations.length!==12) throw Error('转屏镜头数不符');
+    for (const run of rotations) {
+      const {previous,rotated,pan,zoom,pick}=run;
+      if (previous.mode!==rotated.mode || previous.scale!==rotated.scale || previous.selected!==rotated.selected ||
+          previous.center.some((coord,i)=>coord!==rotated.center[i]) || pan.whileHeld || pan.selectionChanged ||
+          !(zoom.to>zoom.from) || !pick?.expected || pick.selected!==pick.expected)
+        throw Error('旋转后相机、选中、拖动、缩放或点选异常 '+[run.full,run.mode,run.width]);
+    }
+    if (fonts==='after') {
+      const before=JSON.parse(fs.readFileSync(path.join(out,'手机转屏字体-before.json')));
+      if (before.rotations.length!==12) throw Error('转屏对照镜头数不符');
+      for (const [i,row] of rotations.entries()) {
+        const old=before.rotations[i],frames=row.pixels.frames,previous=old.pixels.frames;
+        if (row.mode!==old.mode || row.full!==old.full || row.width!==old.width ||
+            !frames.length || !previous.length || frames[0].sha256!==previous[0].sha256 ||
+            frames.at(-1).sha256!==previous.at(-1).sha256)
+          throw Error('转屏首幅或末幅图像不一致 '+[row.full,row.mode,row.width]);
+      }
+    }
+    return;
   }
   if(process.argv.includes('--worker-fields')){
     await setFull(true);

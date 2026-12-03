@@ -1701,15 +1701,23 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (!['facility','station'].includes(parent?.kind)) return entity;
     return { ...entity, related:entity.related.map(edge=>edge.kind==='within' && edge.id===parent.id ? {...edge,membershipKind:'facility_member'} : edge) };
   }
-  async function requestPeerRows(ids, owner, { includeSummaries = false } = {}, read = run) {
-    const key = JSON.stringify([owner.id, owner.adminNodeId, owner.regionCode, ids, includeSummaries]);
+  async function requestPeerRows(ids, owner, { includeSummaries = false, mapPositions = false } = {}, read = run) {
+    const key = JSON.stringify([owner.id, owner.adminNodeId, owner.regionCode, ids, includeSummaries, mapPositions]);
     let rows = requestPeers.get(key);
     if (!rows) {
       const method = includeSummaries ? 'canonicalResolveLights' : 'canonicalPeerRows';
-      rows = await read(method, ids.filter(id => !withdrawnPlaces.has(id)), { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode });
+      rows = await read(method, ids.filter(id => !withdrawnPlaces.has(id)), { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode, ...(mapPositions ? {mapPositions:true} : {}) });
       requestPeers.set(key, rows);
     }
-    const found = new Map(rows.map(row => [row.id, authorRows.get(row.id)?.row || projectPersonal(row)]));
+    const found = new Map(rows.map(row => {
+      if (row.facilityMemberCoordinates) {
+        const {facilityMemberCoordinates, ...member} = row;
+        // Preserve the complete-record precedence of the original coordinate lookup.
+        const complete = entities.get(row.id);
+        row = {...member, coordinates:complete?.canonicalPlace && !complete.canonicalIndexOnly ? complete.coordinates : facilityMemberCoordinates};
+      }
+      return [row.id, authorRows.get(row.id)?.row || projectPersonal(row)];
+    }));
     const result = await Promise.all(ids.map(id => withdrawnPlaces.has(id) ? withdrawnFallback(id) : authorRows.get(id)?.row || found.get(id) || (editedParents.has(id) ? resolveRequestPlace(id) : null)));
     return result.filter(Boolean);
   }
@@ -1751,7 +1759,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const parent = markContainer(listed ? options.owner : await resolveRequestPlace(id));
     if (parent?.kind !== 'facility' && !(stationOwner && parent?.kind === 'station')) return { parent, members: [], memberIds: [] };
     const ids = listed || [...new Set((parent.related || []).filter(edge => edge.kind === 'contains' && edge.membershipKind === 'facility_member' && edge.id).map(edge => edge.id))];
-    const peers = ids.length ? await requestPeerRows(ids, parent, {includeSummaries:!owner}, read) : [];
+    const peers = ids.length ? await requestPeerRows(ids, parent, {includeSummaries:!owner, mapPositions:Boolean(owner && options.overview)}, read) : [];
     const missing = peers.filter(row => row?.canonicalIndexOnly && !row.coordinates);
     let positioned = peers;
     if (missing.length) {

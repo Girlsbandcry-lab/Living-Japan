@@ -228,6 +228,54 @@ test('layout owners share members, keep their own presentation and respect new f
   assert.deepEqual((await group({ ...owner, adminNodeId: 'elsewhere' }, 'B')).memberIds, ['other']);
 });
 
+test('广域设施沿用完整及个人坐标，仍按正式顺序保留未定位成员，点开读取完整目录', async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis,'Worker'), fallback = [];
+  const ids = ['1SEEN','1MOVE','1NONE','1BASE'];
+  const owner = {id:'1SITE',name:'广域设施',kind:'facility',canonicalIndexOnly:true,adminNodeId:'district',regionCode:'13'};
+  const point = {x:1.125,y:2.875};
+  const member = id => ({id,kind:'poi',name:id,canonicalPlace:true});
+  class Fixture {
+    postMessage({id,method,args}) {
+      let result;
+      if (method==='init') result=true;
+      else if (method==='canonicalFacilityMemberIds') result=ids;
+      else if (method==='canonicalPeerRows') {
+        assert.equal(args[1].mapPositions,true);
+        result=args[0].map(id=>({...member(id),canonicalIndexOnly:true,...(id==='1NONE'?{}:{facilityMemberCoordinates:point})}));
+      } else if (method==='canonicalResolve') {
+        result=args[0]===owner.id?{...owner,canonicalIndexOnly:false,canonicalPlace:true,related:[...ids].reverse().map(id=>({id,kind:'contains',membershipKind:'facility_member'}))}:
+          {...member(args[0]),coordinates:{x:17,y:23}};
+      } else if (method==='canonicalResolveLights') {
+        fallback.push(args[0]);
+        result=args[0].map(id=>({...member(id),canonicalIndexOnly:true,...(id==='1NONE'?{}:{coordinates:point})}));
+      } else throw Error('意外读取 '+method);
+      queueMicrotask(()=>this.onmessage({data:{id,result:structuredClone(result)}}));
+    }
+    terminate() {}
+  }
+  Object.defineProperty(globalThis,'Worker',{configurable:true,value:Fixture});
+  t.after(()=>{if(original)Object.defineProperty(globalThis,'Worker',original);else delete globalThis.Worker;});
+  const catalog=createCatalog({baseUrl,packSnapshot:{},fetcher:async()=>Response.json({
+    runtimeSource:{kind:'overture'},regions:[],canonicalPlaces:{parts:[]}
+  })});
+  t.after(()=>catalog.destroy());
+  await catalog.resolve('1SEEN');
+  const moved={longitude:130,latitude:40};
+  catalog.setPersonalPlaces({placeEdits:{overrides:{'1MOVE':{coordinates:moved}}}});
+  const group=await catalog.requestFacilityGroup(owner.id,{owner,overview:true});
+  assert.deepEqual(group.memberIds,ids);
+  const rows=new Map(group.members.map(row=>[row.id,row]));
+  assert.deepEqual(rows.get('1SEEN').coordinates,{x:17,y:23});
+  assert.equal(rows.get('1MOVE').coordinates.longitude,moved.longitude);
+  assert.equal(rows.get('1MOVE').coordinates.latitude,moved.latitude);
+  assert.equal(rows.get('1NONE').coordinates,undefined);
+  assert.deepEqual(rows.get('1BASE').coordinates,point);
+  assert.ok(group.members.every(row=>!Object.hasOwn(row,'facilityMemberCoordinates')));
+  assert.deepEqual(fallback,[['1NONE']]);
+  assert.deepEqual((await catalog.requestFacilityGroup(owner.id)).memberIds,[...ids].reverse());
+  assert.deepEqual(fallback[1],[...ids].reverse());
+});
+
 test('首都圈普通点按世界格少量发送，独立正文收藏和地点母体保留，72倍再取全量', async () => {
   const points = Array.from({length:30},(_,i)=>({id:'s'+String(i).padStart(2,'0'),name:'商店'+i,kind:'poi',
     materialTypeId:'in.dining.cafe-sweets.boutique-cafe',coordinates:{x:1+i/100,y:2}}));
@@ -295,10 +343,10 @@ function streetCanvas(t,catalog) {
     assert.match(new URL(url).pathname,/\/japan-land-seams\//);
     return Response.json([]);
   });
-  const labels=[],errors=[],events=new Map(),selected=[];
+  const labels=[],errors=[],events=new Map(),selected=[],fonts=new EventTarget();
   const ctx=new Proxy({measureText:text=>({width:String(text).length*7}),fillText(text){labels.push(text);}},
     {get:(target,key)=>target[key]??(()=>{})});
-  const element=tag=>({style:{},dataset:{},ownerDocument:{createElement:element},setAttribute(){},appendChild(){},remove(){},
+  const element=tag=>({style:{},dataset:{},ownerDocument:{createElement:element,fonts},setAttribute(){},appendChild(){},remove(){},
     getContext:()=>ctx,getBoundingClientRect:()=>({left:0,top:0,width:800,height:240}),
     addEventListener(name,callback){if(tag==='canvas')events.set(name,callback);},removeEventListener(){}});
   const map=createNationalMap(element(),{catalog:{
@@ -306,7 +354,7 @@ function streetCanvas(t,catalog) {
   },getPickObstacles:()=>[{left:331,right:398,top:95,bottom:145}],onError:e=>errors.push(e),onSelect:row=>selected.push(row.id)});
   t.after(()=>map.destroy());
   const show=(scale,center=[4,2])=>map.setView({regionCode:'metro',mode:'ultra',scale,center});
-  return {show,selected,hide:ids=>map.setHiddenPlaces(ids,{}),paint(){labels.length=0;map.paintLayout({measure:true});assert.deepEqual(errors,[]);return [...labels];},
+  return {show,selected,fonts,hide:ids=>map.setHiddenPlaces(ids,{}),paint(){labels.length=0;map.paintLayout({measure:true});assert.deepEqual(errors,[]);return [...labels];},
     click(x,y){for(const type of ['pointerdown','pointerup'])events.get(type)({type,pointerId:1,pointerType:'mouse',button:0,clientX:x,clientY:y,preventDefault(){}});}};
 }
 
@@ -337,6 +385,33 @@ test('上一镜头的递补晚到时，不得写回新视野与新点击区域',
   assert.ok(!scene.paint().join('').includes('试验商店'));
   scene.click(420,120);
   assert.deepEqual(scene.selected,[]);
+});
+
+test('读取街道续页期间字体到齐，旧字宽筛出的结果不进入新视口及复用缓存',async t=>{
+  const {worker,points}=streetFixture(),started=deferred(),release=deferred();
+  const old={...points[11],id:'old-font-result',name:'旧字宽选中的店'};
+  const starts=[];
+  let views=0;
+  const scene=streetCanvas(t,{viewport:(...args)=>{views++;return worker.viewport(...args);},streetAlternates:async(...args)=>{
+    starts.push(args[1][0][1]);
+    const page=worker.streetAlternates(...args);
+    if (starts.length===1) {
+      started.resolve();await release.promise;
+      return {...page,rows:[old],next:{}};
+    }
+    return page;
+  }});
+  const view=scene.show(18);
+  await started.promise;
+  scene.fonts.dispatchEvent(new Event('loadingdone'));release.resolve();
+  await view;
+  assert.ok(starts.length>=2 && starts[0]===starts[1],'新字宽从同格首个续页接续');
+  const first=scene.paint().join('');
+  assert.ok(first.includes(points[11].name) && !first.includes(old.name),first);
+  const firstViews=views,firstPages=starts.length;
+  await scene.show(18);
+  assert.equal(views,firstViews);assert.equal(starts.length,firstPages);
+  assert.equal(scene.paint().join(''),first);
 });
 
 test('递补已有下一页时，本页全被地点目录撤下仍能补到后面的店',async t=>{

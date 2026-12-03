@@ -954,7 +954,8 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     const requested = [...new Set(ids)].filter(id => !admin.has(id) && !excludePlaceRow({ id }));
     if (!requested.length) return [];
     if (!districtIndex || !owner.adminNodeId) return resolveLights(requested);
-    const { nodes } = await loadGeographicContext(owner.regionCode, owner.adminNodeId);
+    const [{nodes}, positions] = await Promise.all([loadGeographicContext(owner.regionCode, owner.adminNodeId),
+      owner.mapPositions ? mediumMap?.overviewMemberPositions() : null]);
     const chosen = new Map(), lightRefs = new Map(), remaining = [];
     for (const id of requested) {
       const node = nodes.get(id), peer = node?.peer;
@@ -962,7 +963,8 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       if (peer && (peer.typePathIds?.length || peer.materialTypeId || peer.livingAreaRole)) {
         const { name, regionCode, adminNodeId, nameSurfaceVersion } = node;
         const row = { id, name, regionCode, adminNodeId, nameSurfaceVersion, ...peer, canonicalPlace: true, canonicalIndexOnly: true };
-        chosen.set(id, present(row));
+        const member = present(row), point = !member.coordinates && positions?.(id);
+        chosen.set(id, point ? {...member, facilityMemberCoordinates:point} : member);
       } else if (node?.ref) {
         if (!lightRefs.has(node.ref.path)) lightRefs.set(node.ref.path, []);
         lightRefs.get(node.ref.path).push(node);

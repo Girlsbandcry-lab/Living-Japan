@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import coverageAudit from '../scripts/audit-capital-coverage.cjs';
 import { createNationalMap, paintEntityCircleIcon } from '../src/national-map.js';
-import { capitalAreaColor } from '../src/capital-area-colors.js';
+import { capitalAreaColor, capitalGeographicColor, capitalPrefixColor } from '../src/capital-area-colors.js';
 import { mapPointIconId } from '../src/map-point-icons.js';
 import { capitalQuotaPitch } from '../src/capital-map-quota.js';
 
@@ -16,7 +16,7 @@ function area(id, name, x) {
 
 // Capture the public renderer's actual draw and pointer calls with a deterministic canvas.
 function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createRenderer = createNationalMap) {
-  const width = 800, height = 240, drawn = [], selected = [], pickLists = [], listeners = new Map();
+  const surface={width:800,height:240}, fonts=new EventTarget(), drawn = [], selected = [], pickLists = [], listeners = new Map();
   const oldMedia = globalThis.matchMedia;
   globalThis.matchMedia = query => ({ matches: query.includes('reduced-motion') });
   t.after(() => { if (oldMedia) globalThis.matchMedia = oldMedia; else delete globalThis.matchMedia; });
@@ -37,11 +37,11 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
     fillText(text, x, y) { drawn.push({ text, x, y, color: this.fillStyle }); },
   }, { get: (target, key) => key in target ? target[key] : () => {} });
   const element = tag => ({
-    dataset: {}, style: {}, ownerDocument: { createElement: element },
+    dataset: {}, style: {}, ownerDocument: { createElement: element, fonts },
     setAttribute() {}, appendChild() {}, replaceChildren() {}, remove() {}, removeEventListener() {},
     insertAdjacentHTML() {}, querySelector() { return null; }, querySelectorAll() { return []; },
     getContext: () => context,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width, height }),
+    getBoundingClientRect: () => ({ left: 0, top: 0, ...surface }),
     addEventListener(name, handler) { if (tag === 'canvas') listeners.set(name, handler); },
   });
   const renderer = createRenderer(element(), {
@@ -60,7 +60,7 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
     listeners.get(name)({ type: name, pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: y, preventDefault() {} });
   }
   return {
-    renderer, drawn, selected, pickLists, gesture,
+    renderer, drawn, selected, pickLists, gesture, surface, fonts,
     async paint(mode, scale = 9.5, center = [100, 100]) {
       await renderer.setView({ regionCode: 'metro', mode, scale, center });
       drawn.length = 0;
@@ -69,6 +69,43 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
     click(x, y) { gesture('pointerdown', x, y); gesture('pointerup', x, y); },
   };
 }
+
+test('转屏合并在途字体，失败、最后一指抬起及重新显示时均能画完，独立迟到字体主动补画',async t=>{
+  const frames=new Map(),errors=[]; let seq=0;
+  const original=[globalThis.requestAnimationFrame,globalThis.cancelAnimationFrame];
+  globalThis.requestAnimationFrame=fn=>{frames.set(++seq,fn);return seq;};
+  globalThis.cancelAnimationFrame=id=>frames.delete(id);
+  t.after(()=>{[globalThis.requestAnimationFrame,globalThis.cancelAnimationFrame]=original;});
+  let response;
+  const rows=[area('park','草原',100)],payload={entities:rows,anchors:rows};
+  const h=scene(t,rows,{viewport:()=>response?.promise || Promise.resolve(payload)},{onError:e=>errors.push(e.message)});
+  const fonts=()=>h.fonts.dispatchEvent(new Event('loadingdone'));
+  function flush(){const f=[...frames.values()];frames.clear();f.forEach(fn=>fn(0));}
+  await h.paint('map',2.5);
+  for(const fail of [false,true]) {
+    h.surface.width+=10;
+    h.renderer.paintLayout({measure:true});
+    assert.equal(frames.size,0,'已真实绘制转屏首幅');
+    fonts();assert.equal(frames.size,0,'视口排队时不重复排版');
+    response=Promise.withResolvers();
+    const waiting=h.renderer.activateLayout();
+    fonts();assert.equal(frames.size,0,'视口读取中不重复排版');
+    if(fail)response.reject(Error('测试读取失败'));else response.resolve(payload);
+    await waiting;response=null;
+    assert.equal(frames.size,1,'读完或读取失败都需刷新');flush();
+    fonts();assert.equal(frames.size,1,'视口结束后字体迟到应补画');flush();
+  }
+  assert.equal(errors.filter(message=>message==='测试读取失败').length,1);
+  h.renderer.suspendLayout();fonts();
+  assert.equal(frames.size,0,'隐藏文档不绘制');
+  await h.renderer.activateLayout();
+  assert.equal(frames.size,1,'恢复可见后应重新画字');flush();
+  h.gesture('pointerdown',20,20);h.surface.width+=10;
+  h.renderer.paintLayout({measure:true});fonts();assert.equal(frames.size,0,'未松手时字体等待目标视口');
+  h.gesture('pointerup',20,20);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(frames.size,1,'松手后按当前字宽绘制');flush();
+});
 
 test('广域都心、面板内与窗外候选在试排前裁剪，普通点贴身落败直接退场',async t=>{
   const src=new URL('../src/national-map.js',import.meta.url);
@@ -161,7 +198,7 @@ test('舞台、选材以分类印色居中写片区名，干净地名只作底�
   const watermark = area('watermark', '惠比寿', 122);
   const { renderer, paint, drawn, selected, click } = scene(t, [stage, directory, watermark]);
   renderer.setPlaceMarks({ bodyIds: [stage.id, directory.id], proseIds: [stage.id] });
-  for (const [mode, theme, ink] of [['map', 'day', '#535a82'], ['detail', 'night', '#b5beed']]) {
+  for (const [mode, theme, ink] of [['map', 'day', '#3e5673'], ['detail', 'night', '#b5beed']]) {
     renderer.setTheme(theme);
     await paint(mode);
     const words = drawn.filter(row => row.text).map(row => row.text).join('');
@@ -170,7 +207,8 @@ test('舞台、选材以分类印色居中写片区名，干净地名只作底�
     assert.ok(words.includes(watermark.name), words);
     assert.ok(!words.includes(directory.name), words);
     const firstGlyph=drawn.find(row=>row.color===ink && row.text===stage.name[0]);
-    assert.equal(firstGlyph.x+stage.name.length*5,191);
+    const titleWidth = Math.ceil(stage.name.length*10 + (stage.name.length-1)*15*.14);
+    assert.equal(firstGlyph.x+titleWidth/2,191);
     assert.ok(!drawn.some(row=>row.radius && row.color===ink));
     assert.ok(!drawn.some(row => row.radius && row.y === 120 && [400, 609].includes(row.x)));
   }
@@ -205,17 +243,27 @@ test('明确EX叶、个人改类和混合片区在日夜使用对应色组', asy
   const { renderer, paint, drawn } = scene(t, [waterfront, unknown]);
   renderer.setPlaceMarks({ bodyIds: [waterfront.id, unknown.id], proseIds: [waterfront.id, unknown.id] });
   for (const [theme, green, neutral, amber, bronze, purple] of [
-    ['day', '#276f50', '#576971', '#805900', '#874831', '#933b62'],
+    ['day', '#35684c', '#665e57', '#9a4e1c', '#7a4b3a', '#9e354a'],
     ['night', '#8ed9b2', '#a3b6c1', '#f8cc65', '#e2a68b', '#f3a6cc'],
   ]) {
     renderer.setTheme(theme);
     await paint('ultra', 9.5);
     const painted = (name, ink) => drawn.filter(row => row.color === ink && row.text).map(row => row.text).join('').includes(name);
-    assert.ok(painted(waterfront.name, green));
+    assert.ok(painted(waterfront.name, amber));
+    assert.equal(capitalGeographicColor({typePathIds:waterfront.typePathIds},theme),green);
     assert.ok(painted(unknown.name, neutral));
     assert.equal(capitalAreaColor({ id: '0484Y' }, theme), amber);
-    assert.equal(capitalAreaColor({ ...waterfront, typeId: 'ex.center-work.port-industrial-zone.fishing-port-town' }, theme), bronze);
-    assert.equal(capitalAreaColor({ ...waterfront, typeId: 'ex.nightlife-alley.yokocho-guard.micro-yokocho' }, theme), purple);
+    assert.equal(capitalAreaColor({ ...waterfront, typeId: 'ex.center-work.port-industrial-zone.fishing-port-town' }, theme), amber);
+    assert.equal(capitalGeographicColor({typeId:'ex.center-work.port-industrial-zone.fishing-port-town'},theme),bronze);
+    assert.equal(capitalAreaColor({ ...waterfront, typeId: 'ex.nightlife-alley.yokocho-guard.micro-yokocho' }, theme), amber);
+    assert.equal(capitalGeographicColor({typeId:'ex.nightlife-alley.yokocho-guard.micro-yokocho'},theme),purple);
+    assert.equal(capitalAreaColor({...unknown,typeId:'ex.parks-gardens.urban-forest-park.metro-forest-park'},theme),neutral);
+    assert.equal(capitalGeographicColor({typeId:'ex.streets-bridges.bridge-fumikiri.river-bay-bridge'},theme),neutral);
+    assert.equal(capitalGeographicColor({typeId:'ex.streets-bridges.slope-stair-pass.named-saka'},theme),neutral);
+    assert.equal(capitalGeographicColor({id:'0484Y',typeId:'ex.living-belt.custom'},theme),amber);
+    assert.equal(capitalGeographicColor({id:'new',typeId:'ex.living-belt.custom'},theme),neutral);
+    assert.equal(capitalPrefixColor('街',theme),amber);
+    assert.equal(capitalPrefixColor('桥',theme),neutral);
   }
 });
 
@@ -255,11 +303,29 @@ test('拖停再升档只继承上一档已就绪的图名，不继承使用旧�
   assert.ok(words().includes(park.name));assert.ok(!words().includes(previousShop.name));
   const loaded=h.renderer.setMode('detail');
   h.drawn.length=0;h.renderer.paintLayout({measure:true});
-  assert.ok(words().includes(previousShop.name),'旧锚点在新档位可以出现在等待中的过渡帧');
+  assert.equal(h.drawn.length,0,'切换等待期间保留已经绘制的舞台画面');
+  const {center,scale}=h.renderer.getView();
+  const clickAt=place=>h.click(400+(place.coordinates.x-center[0])*scale,120+(place.coordinates.y-center[1])*scale);
+  clickAt(previousShop);clickAt(currentShop);
+  assert.deepEqual(h.selected,[],'两间尚未画出的店均没有点击区');
+  clickAt(park);assert.equal(h.selected.at(-1),park.id,'原画面上的公园可直接点选');
+  h.renderer.paintLayout();
+  assert.equal(h.drawn.length,0,'过渡中点选也不会重排旧资料');
   resolveDetail({entities:[park,currentShop],anchors:[park,currentShop],sourceLayers:{park:2,'new-shop':3}});
   await loaded;h.drawn.length=0;h.renderer.paintLayout({measure:true});
   assert.ok(words().includes(park.name));assert.ok(words().includes(currentShop.name));
   assert.ok(!words().includes(previousShop.name),'正式新数据不能继承过渡帧新增的店');
+});
+
+test('首张地图还没有画过时切到地理档，加载完成后能显示并继续切换',async t=>{
+  const asked=[],h=scene(t,[],{viewport:async(_code,_bounds,options)=>{
+    asked.push(options.mode);return {entities:[],anchors:[]};
+  }});
+  await h.renderer.setMode('detail');
+  await h.renderer.setRegion('metro');h.renderer.paintLayout();
+  assert.equal(h.renderer.getView().mode,'detail');assert.ok(asked.includes('detail'));
+  await h.renderer.setMode('map');h.renderer.paintLayout();
+  assert.equal(h.renderer.getView().mode,'map');assert.ok(asked.includes('map'));
 });
 
 test('首次读取完整父格，格内平移复用同一份成品，跨界才读取新的完整父格',async t=>{
@@ -535,9 +601,9 @@ test('中景地标与换乘站同坐标时保留完整站名，未获位置的�
 
 test('实物地点使用自身EX叶的日夜图标色，室内文化体育仍走本类', () => {
   const examples = [
-    ['09N23','立石吞兵卫横丁','ex.nightlife-alley.yokocho-guard.micro-yokocho','#933b62','#f3a6cc'],
-    ['05YHN','合羽桥道具街','ex.commercial-street.specialty-ethnic.wholesale-book-street','#805900','#f8cc65'],
-    ['064DS','上野恩赐公园','ex.parks-gardens.urban-forest-park.metro-forest-park','#276f50','#8ed9b2'],
+    ['09N23','立石吞兵卫横丁','ex.nightlife-alley.yokocho-guard.micro-yokocho','#9e354a','#f3a6cc'],
+    ['05YHN','合羽桥道具街','ex.commercial-street.specialty-ethnic.wholesale-book-street','#9a4e1c','#f8cc65'],
+    ['064DS','上野恩赐公园','ex.parks-gardens.urban-forest-park.metro-forest-park','#35684c','#8ed9b2'],
     ['0ANEE','东京体育场','in.culture-leisure.sports-onsen.soccer-stadium','#1e6fa8','#70b8f0'],
   ];
   for (const [id,name,classificationId,day,night] of examples) {

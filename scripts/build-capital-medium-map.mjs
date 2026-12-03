@@ -1,9 +1,11 @@
 // node scripts/build-capital-medium-map.mjs <installed-region-packs.json> [output-directory] [--overview-only]
-// Pass --probe-overview to measure a fresh Node client reading the actual 8964 resource.
+// --positions-only rebuilds tenant coordinates from the existing owner directory. --verify-positions
+// compares every point with the original district lookup. --probe-overview / --probe-positions time real 8964 reads.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { createCanonicalPlaces } from '../src/canonical-places.js';
 import { createCapitalMediumMap, overviewSourceIdentity } from '../src/capital-medium-map.js';
@@ -37,7 +39,7 @@ function read(resourcePath) {
   return JSON.parse(gunzipSync(bytes));
 }
 
-if (process.argv.includes('--probe-overview')) {
+if (process.argv.includes('--probe-overview') || process.argv.includes('--probe-positions')) {
   const base = process.env.LIVING_JAPAN_HOST || 'http://127.0.0.1:8964/';
   const samples = [];
   const directory = createCapitalMediumMap(index, {}, async (resource, bundled) => {
@@ -58,10 +60,11 @@ if (process.argv.includes('--probe-overview')) {
   const calls = [];
   for (let i = 0; i < 4; i++) {
     const begin = performance.now(), before = samples.length;
-    const owners = await directory.overviewFacilities();
+    const positions = process.argv.includes('--probe-positions');
+    const table = await (positions ? directory.overviewMemberPositions() : directory.overviewFacilities());
     const ready = performance.now();
-    if (!owners) throw Error('该资料包与已安装的索引不匹配');
-    calls.push({call:i + 1, owners:owners.size, actualReads:samples.length - before, toUsableMs:ready-begin});
+    if (!table) throw Error('该资料包与已安装的索引不匹配');
+    calls.push({call:i + 1, ...(positions ? {table:'positions'} : {owners:table.size}), actualReads:samples.length - before, toUsableMs:ready-begin});
     if (i === 0) {
       const first = samples[0];
       Object.assign(calls[0], {sourceCheckMs:first.start-begin, responseHeadersMs:first.headers-first.start,
@@ -110,7 +113,80 @@ async function buildOverviewFacilities() {
     empty: Object.values(members).filter(ids => !ids.length).length, memberships: Object.values(members).flat().length,
     overviewBytes: compressed.length, sourceDigest});
 }
-await buildOverviewFacilities();
+// The map uses the real light-row positions of *all* tenants for its median radius.
+// Keep the exact coordinate objects, including genuine missing positions, in a separately loaded resource.
+async function buildOverviewMemberPositions() {
+  const digest = hash(overviewSourceIdentity(index));
+  const directory = JSON.parse(gunzipSync(fs.readFileSync(path.join(outputDir, 'overview-facilities.json.gz'))));
+  if (directory.sourceDigest !== digest) throw Error('成员目录与正式资料包版本不一致');
+  const ids = new Set(Object.values(directory.members).flat());
+  const canonical = createCanonicalPlaces({index, read: async source => read(source),
+    chunkFor: source => manifest.files['data/national/' + source]?.chunkId});
+  const positions = {}, coordinateTypes = [], typeIds = new Map();
+  for (const row of await canonical.resolveLights([...ids])) {
+    if (ids.has(row.id) && !isSecondaryDisplayPoint(row) && !isHiddenAggregateDisplayPoint(row) && !isRetiredLivingArea(row)) {
+      const point = row.coordinates;
+      if (!point || ![point.x, point.y, point.longitude, point.latitude].every(Number.isFinite)) {
+        positions[row.id] = point || null;
+        continue;
+      }
+      const {x,y,longitude,latitude,...properties} = point;
+      const key = JSON.stringify(properties);
+      if (!typeIds.has(key)) {
+        typeIds.set(key, coordinateTypes.length);
+        coordinateTypes.push(properties);
+      }
+      positions[row.id] = [x,y,longitude,latitude,typeIds.get(key)];
+    }
+  }
+  const compressed = gzipSync(JSON.stringify({sourceDigest:digest, coordinateTypes, positions}), {level:9});
+  fs.writeFileSync(path.join(outputDir, 'overview-member-positions.json.gz'),compressed);
+  console.log({overviewPositionIds:ids.size, indexedPositionIds:Object.keys(positions).length,
+    noPosition:Object.values(positions).filter(point => !point).length, positionBytes:compressed.length});
+}
+if (process.argv.includes('--verify-positions')) {
+  let reads = 0;
+  const resource = async name => {
+    reads++;
+    return JSON.parse(gunzipSync(fs.readFileSync(path.join(outputDir,path.basename(name)))));
+  };
+  const lookup = createCapitalMediumMap(index,{},resource);
+  const point = await lookup.overviewMemberPositions();
+  assert.equal(await lookup.overviewMemberPositions(), point);
+  assert.equal(reads,1);
+  const members = await lookup.overviewFacilities();
+  const canonical = createCanonicalPlaces({index, read:async name=>read(name), chunkFor:name=>manifest.files['data/national/'+name]?.chunkId});
+  const owners = new Map([...map.mapAnchors,...map.transport.railStations].map(row => [row.id,row]));
+  for (const row of await canonical.resolveLights([...members.keys()])) owners.set(row.id,row);
+  const byDistrict = new Map();
+  for (const id of members.keys()) {
+    const owner = owners.get(id) || {};
+    const key = JSON.stringify([owner.regionCode,owner.adminNodeId]);
+    if (!byDistrict.has(key)) byDistrict.set(key,{owner,ids:new Set()});
+    for (const child of members.get(id)) byDistrict.get(key).ids.add(child);
+  }
+  const checked = new Set();
+  for (const {owner,ids} of byDistrict.values()) {
+    for (const row of ids.size ? await canonical.resolveLights([...ids],owner) : []) {
+      assert.deepEqual(point(row.id),row.coordinates || null,row.id);
+      checked.add(row.id);
+    }
+  }
+  assert.deepEqual(checked,new Set([...members.values()].flat()));
+  lookup.clear();
+  assert.deepEqual((await lookup.overviewMemberPositions())([...checked][0]),point([...checked][0]));
+  assert.equal(reads,3);
+  const changed = structuredClone(index);
+  changed.views.find(view=>view.code==='metro').sha256='changed';
+  assert.equal(await createCapitalMediumMap(changed,{},resource).overviewMemberPositions(),null);
+  assert.equal(reads,3);
+  assert.equal(await createCapitalMediumMap(index,{},async()=>({sourceDigest:'different'})).overviewMemberPositions(),null);
+  console.log({verified:checked.size,ownerDistricts:byDistrict.size,coldReads:1,warmReads:0,clearReload:true,sourceChangeMiss:true,digestMismatchMiss:true});
+  process.exit(0);
+}
+if (!process.argv.includes('--positions-only')) await buildOverviewFacilities();
+await buildOverviewMemberPositions();
+if (process.argv.includes('--positions-only')) process.exit(0);
 if (process.argv.includes('--overview-only')) process.exit(0);
 
 const priority = new Set([...map.transport.railStations, ...map.mapAnchors, ...index.adminNodes].map(row => row.id));

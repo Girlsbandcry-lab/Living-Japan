@@ -7,7 +7,7 @@ import { personalMapRailways } from './rail-line-edits.js';
 import { normalizeMapPointVisibility, isMapPointVisible, mapPointCategoryIds, MAP_POINT_CATEGORIES, MAP_POINT_GROUPS } from './map-point-categories.js';
 import { metroMapPointAppearance } from './metro-point-categories.js';
 import { mapPointIconId, drawMapPointIcon } from './map-point-icons.js';
-import { capitalAreaColor, capitalGeographicColor } from './capital-area-colors.js';
+import { capitalAreaColor, capitalGeographicColor, capitalPrefixColor } from './capital-area-colors.js';
 import { paintCapitalStreets } from './capital-road-paint.js';
 import { mapPalette, capitalMapPalette, schematicLineColor, capitalCategoryColor, legibleLineText, plateTextColor } from './map-palette.js';
 import { createJapanLandSeamPainter } from './japan-land-seams.js';
@@ -145,12 +145,23 @@ function drawCircleIcon(ctx,entity,x,y,radius,pal,color){
   ctx.fillStyle=pal.land;ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=radius>=11?1.65:1.45;ctx.stroke();
   drawMapPointIcon(ctx,mapPointIconId(entity),x,y,radius*2,color);
 }
-function capitalGroup(entity) {
-  const category = metroMapPointAppearance(entity)?.category || mapPointCategoryIds(entity)[0];
+const mapSans = '"LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+const mapSerif = '"LJ Serif", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", Georgia, serif';
+const labelFont = (weight, size, serif) => weight + ' ' + size + 'px ' + (serif ? mapSerif : mapSans);
+function livingAreaType(area, selected = false) {
+  const large = area.livingAreaRole === 'large' || (area.anchorRole || area.mapPriority) === 'largeArea';
+  const fontSize = large ? 15 : 12.5;
+  return {serif:true,outlineWidth:large ? 2.6 : 2.2,fontSize,weight:selected ? 700 : 500,spacing:fontSize*(large ? .14 : .08),alpha:selected ? 1 : .94};
+}
+const capitalCategory = entity => metroMapPointAppearance(entity)?.category || mapPointCategoryIds(entity)[0];
+function capitalGroup(entity,category = capitalCategory(entity)) {
   return MAP_POINT_GROUPS.find(group => group.categoryIds.includes(category))?.id || 'other';
 }
 function capitalPointColor(entity, pal, theme) {
-  return capitalGeographicColor(entity,theme,isLivingArea(entity)) || capitalCategoryColor(capitalGroup(entity),pal);
+  const geographic = capitalGeographicColor(entity,theme,isLivingArea(entity));
+  if (geographic) return geographic;
+  const category = capitalCategory(entity);
+  return capitalPrefixColor(category,theme) || capitalCategoryColor(capitalGroup(entity,category),pal);
 }
 
 export function paintEntityCircleIcon(canvas,entity,theme='day') {
@@ -175,6 +186,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const ctx = canvas.getContext('2d'), handlers = [], paths = new Map(), overlayPaths = new Map(), touches = new Map();
   // LJ-R27-TEXT-WIDTH: layout, outline and fill share advances until the font changes.
   const textWidths = new Map();
+  let fontVersion = 0, fontDirty = false, resizeAwaitingView = false;
   function measureWidth(text, spacing = 0) {
     const key = ctx.font + '\u0000' + spacing + '\u0000' + text;
     if (textWidths.has(key)) return textWidths.get(key);
@@ -213,7 +225,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const pairOf = entity => anchorPairs.get(entity?.id) || anchorPairs.get(entity?.legacyPlaceId);
   const displayEntity = entity => { if (isLivingArea(entity)) return entity; const pair = pairOf(entity); return pair ? mapLevelPolicy(mode, scale).regionAnchor ? pair.anchor : pair.region : entity; };
   const anchorOf = entity => pairOf(entity) ? displayEntity(entity) : presentationAnchors.get(entity?.id) || presentationAnchors.get(entity?.legacyPlaceId);
-  const roleOf = entity => { if (entity?.livingAreaRole === 'large' || map?.capitalRailVersion === 1 && entity?.livingAreaRole === 'small') return 'region'; const role = mapPointRole(anchorOf(entity) || entity); return pairOf(entity) && mapLevelPolicy(mode, scale).regionAnchor && role === 'ordinary' ? 'featured' : role; };
+  const roleOf = (entity, displayMode = mode) => { if (entity?.livingAreaRole === 'large' || map?.capitalRailVersion === 1 && entity?.livingAreaRole === 'small') return 'region'; const role = mapPointRole(anchorOf(entity) || entity); return pairOf(entity) && mapLevelPolicy(displayMode, scale).regionAnchor && role === 'ordinary' ? 'featured' : role; };
   const stripAreaSuffix = name => { const s = String(name || '').replace(CAPITAL_AREA_SUFFIX, ''); return s.length >= 2 && !/[站駅]$/.test(s) ? s : name; };
   const displayName = entity => { const row = anchorOf(entity) || entity; return roleOf(entity) === 'region' ? mapLevelPolicy(mode, scale).near ? row.name : row.shortName || stripAreaSuffix(row.name) : entity.name; };
   let drag = null, lastTouch = null, pinch = null, suppressDoubleClickUntil = 0, pendingDeselect = null, refreshDeferred = false, readingView = null, labelHits = [];
@@ -306,6 +318,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const maxScale = () => map?.capitalRailVersion === 1 ? CAPITAL_MAX_SCALE : 120;
   const coarseLayout = () => globalThis.matchMedia?.('(pointer: coarse)')?.matches || width < 560;
   let paintedView = null, dragPreview = null, gestureRaster = null, settledPan = false;
+  let restoreModeFrame = null;
   let splitResize = null;
   const frameRequest = globalThis.requestAnimationFrame || (fn => setTimeout(fn, 16));
   const frameCancel = globalThis.cancelAnimationFrame || clearTimeout;
@@ -785,7 +798,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     function addLabel(entity, text, x, y, options = {}, target = baseLabels) {
       if (!readableLabel(entity,text)) return false;
       const fs = options.fontSize || 11, weight = options.weight || 400, spacing = options.spacing || 0, radius = options.radius || 0;
-      ctx.font = weight + ' ' + fs + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+      ctx.font = labelFont(weight,fs,options.serif);
       const w = Math.ceil(textWidth(text, spacing)), h = Math.ceil(fs + 4), offset = options.offset ?? 3;
       if (w>width || h>viewportHeight) return false;
       const positions = options.center ? ['center'] : options.positions || ['right', 'left', 'bottom', 'top'];
@@ -817,7 +830,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       return fallback ? place(fallback) : false;
       function place(rect) {
         const {left,top} = rect;
-        const command = { entity, text, x: left, y: top + h / 2 + fs * 0.35, rect, fontSize: fs, weight, spacing, color: options.color || pal.ink, selected: !!options.selected, watermark: !!options.watermark, alpha: options.alpha ?? 1, badge: options.badge };
+        const command = { entity, text, x: left, y: top + h / 2 + fs * 0.35, rect, fontSize: fs, weight, spacing, serif:options.serif, outlineWidth:options.outlineWidth, color: options.color || pal.ink, selected: !!options.selected, watermark: !!options.watermark, alpha: options.alpha ?? 1, badge: options.badge };
         target.push(command); placed.add(options.selected ? expand(rect,4) : rect); return true;
       }
     }
@@ -840,7 +853,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const retain = options.selected;
       if (!retain && (options.avoid?.(rect) || solid.hits(rect, other => other.id !== entity.id && !options.ignore?.(other)) || placed.hits(rect))) return false;
       const full = options.text || cutMapName(entity.name || entity.n), compact = full.replace(/ ·\d+处$/u, '');
-      const placement = {fontSize: options.fontSize, weight: options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, color: options.selected ? pal.accent : pal.ink, avoid: options.labelAvoid || options.avoid, attachWidth:options.attachWidth};
+      const everyday = mode === 'ultra' && options.survey && !options.selected &&
+        entity.kind !== 'facility' && roleOf(entity) === 'ordinary' && capitalShopTier(entity,bodyOf(entity),favoriteOf(entity)) === 1;
+      const placement = {fontSize: everyday ? 11 : options.fontSize, weight: everyday ? 400 : options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, color: options.selected ? pal.accent : everyday ? pal.surveyInk : pal.ink, avoid: options.labelAvoid || options.avoid, attachWidth:options.attachWidth};
       const placeLabel = () => addLabel(entity, full, x, y, placement, labels) || compact !== full && addLabel(entity, compact, x, y, placement, labels);
       if (options.selected) activeLabelRequests.push(placeLabel);
       else if (!placeLabel()) { if (marker) marker.nameBlocked=true; return false; }
@@ -864,7 +879,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       activeIds.add(entity.id);
       const text = (roles.length ? roles.join(' / ') + ' · ' : '') + (entity.name || entity.n) + facilityLabelSuffix(entity);
       if (isLivingArea(entity)) {
-        activeLabelRequests.push(()=>addLabel(entity,text,...point,{center:true,fontSize:15,weight:700,force:true,color:capitalAreaColor(entity,theme)},activeLabels));
+        activeLabelRequests.push(()=>addLabel(entity,text,...point,{center:true,...livingAreaType(entity,true),force:true,color:capitalAreaColor(entity,theme)},activeLabels));
         return;
       }
       const station = mapPointRole(entity) === 'station', count = capitalStationLineCount(entity);
@@ -1013,10 +1028,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         if (!addLabel(null,label.n,...point,{...style,center:true,avoid}) && coversLandmark)
           addLabel(null,label.n,...point,{...style,radius:10,avoid});
       } else {
-        const fontSize = 12.5, spacing = fontSize * 0.3; ctx.font = '500 ' + fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+        const fontSize = 12.5, spacing = fontSize * 0.3; ctx.font = labelFont(500,fontSize,true);
         const w = Math.ceil(textWidth(label.n, spacing));
         if (point[0] - w / 2 < 2 || point[0] + w / 2 > width - 2) continue;
-        adminWatermarks.push({ text: label.n, x: point[0] - w / 2, y: point[1] + fontSize * 0.35, w, fontSize, weight: 500, spacing, alpha: 0.75, color: pal.subtle });
+        adminWatermarks.push({ text: label.n, x: point[0] - w / 2, y: point[1] + fontSize * 0.35, w, fontSize, weight: 500, serif:true, spacing, alpha: 0.75, color: pal.subtle });
       }
     }
     if (overview) placeTransitLabels();
@@ -1065,17 +1080,17 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const watermark = presentation === 'watermark';
       const areaPoint = screenPoint(area);
       if (watermark && areaPoint && stations.some(s => s.entity.name?.replace(/[站駅]$/u,'') === area.name && Math.hypot(s.x-areaPoint[0],s.y-areaPoint[1]) < 65)) continue;
-      const fontSize = watermark ? 12.5 : fullWidth < 120 ? 13 : fullWidth < 300 ? 15 : 18;
+      const type = livingAreaType(area), {fontSize} = type;
       if (!watermark && (!areaPoint || areaPoint[0]<-layoutMargin || areaPoint[0]>width+layoutMargin || areaPoint[1]<-layoutMargin || areaPoint[1]>viewportHeight+layoutMargin)) continue;
       const worldAnchor=xy(area)||[(b[0]+b[2])/2,(b[1]+b[3])/2];
       const cell=areaCell(worldAnchor);
       if (namedAreaCells.has(cell)) continue;
       const [x,y]=areaPoint || screen(worldAnchor);
       if (!pointFits(x,y)) continue;
-      const options = { center: true, fontSize, weight: watermark ? 500 : fullWidth >= 120 ? 700 : 600, spacing: watermark ? fontSize * 0.3 : 0, watermark, alpha: watermark ? 0.30 : 1, color: watermark ? pal.subtle : pal.ink };
+      const options = { center: true, ...type, watermark, alpha: watermark ? 0.30 : type.alpha, color: watermark ? pal.subtle : pal.ink };
       const name = capitalAreaName(area, band >= 5 || watermark);
       if (watermark) {
-        ctx.font = options.weight + ' ' + fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+        ctx.font = labelFont(options.weight,fontSize,options.serif);
         const w = Math.ceil(textWidth(name, options.spacing));
         const mark={text:name,x:x-w/2,y:y+fontSize*.35,w,...options},rect=watermarkRect(mark);
         if (!labelFits(rect) || watermarkIndex.hits(rect) || placed.hits(rect) || solid.hits(rect)) continue;
@@ -1122,7 +1137,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         const text=cutMapName(candidate.name,radius>=10 ? 16 : 14)+facilityLabelSuffix(entity,true);
         const labelAvoid=layer===2 ? rect=>nextMarks.hits(rect,other=>other.rank>rank) : undefined;
         const ignore=layer===2 && scale<2.9 ? other=>other.kind==='station' && !namedStationIds.has(other.id) : undefined;
-        if (!addNamedIcon(entity,...point,{...style,text,ignore,labelAvoid,attachWidth:layer>=3 && scale<5.2},baseIcons,baseLabels,marker)) {
+        if (!addNamedIcon(entity,...point,{...style,text,ignore,labelAvoid,survey:layer===4,attachWidth:layer>=3 && scale<5.2},baseIcons,baseLabels,marker)) {
           if (scale>=18) {
             const key=Math.floor(candidate.x/dotPitch)+':'+Math.floor(candidate.y/dotPitch);
             if (!nearMisses.has(key)) nearMisses.set(key,candidate);
@@ -1188,7 +1203,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
           }
           if (occupied.has(key) || misses.get(key)>=3) continue;
           const marker={entity:point.entity,x:point.x,y:point.y,radius:4};
-          const named=addNamedIcon(point.entity,point.x,point.y,{radius:9,fontSize:11,weight:400,
+          const named=addNamedIcon(point.entity,point.x,point.y,{radius:9,fontSize:11,weight:400,survey:true,
             text:cutMapName(point.entity.name || point.entity.n,12)+facilityLabelSuffix(point.entity)},ordinaryIcons,ordinaryLabels,marker);
           if (named) {
             occupied.set(key,sample); ordinaryMarkers.push(marker);
@@ -1279,7 +1294,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       singles.sort((a, b) => Number(emphasizedOf(b.point.entity)) - Number(emphasizedOf(a.point.entity)) || pointPriority(b.point.entity,'ultra')-pointPriority(a.point.entity,'ultra') || String(a.point.entity.id).localeCompare(String(b.point.entity.id)));
       for (const { point, marker } of singles) {
-        const named = addNamedIcon(point.entity, point.x, point.y, { radius: band >= 8 ? 11 : 9, fontSize: 11, weight: 400, text: cutMapName(point.entity.name || point.entity.n, 10) + facilityLabelSuffix(point.entity) }, ordinaryIcons, ordinaryLabels, marker);
+        const named = addNamedIcon(point.entity, point.x, point.y, { radius: band >= 8 ? 11 : 9, fontSize: 11, weight: 400, survey: true, text: cutMapName(point.entity.name || point.entity.n, 10) + facilityLabelSuffix(point.entity) }, ordinaryIcons, ordinaryLabels, marker);
         if (!named) leftovers.push({ members: [point.entity], x: point.x, y: point.y });
       }
       placed = oldPlaced; solid = oldSolid; layoutOrdinary.leftovers = leftovers;
@@ -1310,7 +1325,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     };
     capitalMarkers = fixedMarkers.concat(ordinaryMarkers);
     for (const label of areaWatermarks) {
-      ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = label.weight + ' ' + label.fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+      ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = labelFont(label.weight,label.fontSize,label.serif);
       ctx.fillStyle = label.color; paintSpacedText(label.text, label.x, label.y, label.spacing); ctx.restore();
     }
     capitalClusters = shopFan ? ordinaryClusters.filter(cluster => !cluster.w || showLabel(cluster)) : ordinaryClusters;
@@ -1374,10 +1389,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     };
     const paintLabel = label => {
       if (!showLabel(label)) return;
-      ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = label.weight + ' ' + label.fontSize + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = labelFont(label.weight,label.fontSize,label.serif); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       if (label.badge) { roundedBox(ctx, label.rect.left - 4, label.rect.top - 1, label.rect.right + 4, label.rect.bottom + 1, 4); ctx.fillStyle = label.badge; ctx.fill(); }
       else if (label.selected) { roundedBox(ctx, label.rect.left - 4, label.rect.top - 2, label.rect.right + 4, label.rect.bottom + 2, 4); ctx.fillStyle = pal.land; ctx.fill(); ctx.strokeStyle = pal.accent; ctx.lineWidth = 1.5; ctx.stroke(); }
-      else if (!label.watermark) { ctx.strokeStyle = pal.land; ctx.lineWidth = 3; ctx.lineJoin = 'round'; paintSpacedText(label.text, label.x, label.y, label.spacing, 'left', true); }
+      else if (!label.watermark) { ctx.strokeStyle = pal.land; ctx.lineWidth = label.outlineWidth || 3; ctx.lineJoin = 'round'; paintSpacedText(label.text, label.x, label.y, label.spacing, 'left', true); }
       ctx.fillStyle = label.selected ? pal.accent : label.color; paintSpacedText(label.text, label.x, label.y, label.spacing); ctx.restore();
     };
     for (const icon of [...baseIcons, ...ordinaryIcons]) if (visibleNames.has(icon.entity.id)) paintIcon(icon);
@@ -1949,6 +1964,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       if (dragPreview || splitResize) return;
     }
+    if (restoreModeFrame && paintedView) return;
     gestureRaster=null;
     labelHits = []; labelCandidates = []; markerRects = []; searchHits = []; canvas.dataset.searchMarkerCount = canvas.dataset.searchVisualCount = '0'; renderedRegionIds.clear();
     if (!map || !searchResults.length) clearSearchMarkerTop();
@@ -2079,6 +2095,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     if(positionPicking&&pickedPosition){const p=project(pickedPosition);if(p){const [x,y]=screen(p);ctx.beginPath();ctx.arc(x,y,10,0,Math.PI*2);ctx.fillStyle=palette.selected;ctx.fill();ctx.strokeStyle=palette.halo;ctx.lineWidth=3;ctx.stroke();ctx.beginPath();ctx.moveTo(x-17,y);ctx.lineTo(x+17,y);ctx.moveTo(x,y-17);ctx.lineTo(x,y+17);ctx.strokeStyle=palette.selected;ctx.lineWidth=2;ctx.stroke();}}
     paintedView = { center: [...center], scale };
+    paintedView.mode=mode;
+    if (map.capitalRailVersion!==1) paintedView.points=displayed;
+    fontDirty = false;
     settledPan = false;
     if (verifyWheelView) verifyWheelReference();
   }
@@ -2120,7 +2139,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const readingRegion = regionEpoch, readRevision = facilityMarkRevision;
     const reading = (async () => {
       let group;
-      if (catalog.requestFacilityGroup) group = await catalog.requestFacilityGroup(id, { favoriteIds: [...favoritePlaceIds], bodyIds:[...bodyPlaceIds], ...(complete ? {} : { owner }) });
+      if (catalog.requestFacilityGroup) group = await catalog.requestFacilityGroup(id, { favoriteIds: [...favoritePlaceIds], bodyIds:[...bodyPlaceIds], ...(complete ? {} : { owner, overview:scale < 5.2 }) });
       else {
         const parent = await catalog.resolveRequestPlace(id);
         const ids = parent?.kind === 'facility' || (stationMemberGroup(owner) && parent?.kind === 'station') ? [...new Set((parent.related || []).filter(edge => edge.kind === 'contains' && edge.membershipKind === 'facility_member').map(edge => edge.id))] : [];
@@ -2178,7 +2197,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   }
 
   // Check unresolved ordinary cells against the same collisions used by the final canvas. Only surplus candidates in those cells cross the worker boundary.
-  async function completeStreetSample(sample,epoch) {
+  async function completeStreetSample(sample,epoch,sampledFont) {
     const cursors=new Map(sample.cells);
     frameProfiles=new WeakMap();
     const controls=getPickObstacles(width,height) || [];
@@ -2191,7 +2210,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (!check.requests.length) break;
       check.frame.metrics=[...metrics];
       const more=await catalog.streetAlternates(sample.id,check.requests,check.frame);
-      if (epoch!==viewEpoch || dead) return;
+      if (epoch!==viewEpoch || dead || sampledFont!==fontVersion) return;
       for (const [key] of check.requests) {
         if (key in more.next) cursors.set(key,more.next[key]);
         else cursors.delete(key);
@@ -2272,7 +2291,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         const presentation = map.presentation || {}, landmarkIds = new Set(presentation.schematicLandmarkIds || []);
         const anchors = [...(presentation.regions || []), ...(presentation.featured || []).filter(row => landmarkIds.has(row.id))].map(row => ({ ...(row.mapRole === 'region' ? catalog.schematicEntity?.(row.id, row) || row : catalog.get?.(row.id) || row), mapRole: row.mapRole, canonicalIndexOnly: row.mapRole !== 'region' }));
         endDragPreview();
-        visible = [...anchors, ...map.schematic.stations.map(s => { const fallback = { id: s.id, legacyPlaceId: s.id, name: s.name, type: '车站', coordinates: { x: s.x, y: s.y } }; return catalog.schematicEntity?.(s.id, fallback) || fallback; })]; roads = [];wheelActive=false;schedule();return;
+        visible = [...anchors, ...map.schematic.stations.map(s => { const fallback = { id: s.id, legacyPlaceId: s.id, name: s.name, type: '车站', coordinates: { x: s.x, y: s.y } }; return catalog.schematicEntity?.(s.id, fallback) || fallback; })]; roads = [];wheelActive=false;resizeAwaitingView=false;schedule();return;
       }
       const capital = map.capitalRailVersion === 1, limit = capital ? capitalZoomBand(scale) >= 5 ? 4000 : 1200 : detail === 'detailed' ? 1000 : detail === 'fine' ? 700 : 350;
       const sourceMode = mode;
@@ -2300,8 +2319,17 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (!overlays?.cacheKey || overlays.cacheKey !== result.overlays?.cacheKey) overlayPaths.clear();
       overlays = result.overlays || null;
       if (!cached && result.streetSample && catalog.streetAlternates) {
-        await completeStreetSample(result.streetSample,epoch);
-        if (epoch!==viewEpoch || dead) return;
+        const originalCount = visible.length;
+        for (;;) {
+          const sampledFont = fontVersion;
+          await completeStreetSample(result.streetSample,epoch,sampledFont);
+          if (epoch!==viewEpoch || dead) return;
+          if (sampledFont===fontVersion) break;
+          for (const row of visible.splice(originalCount)) {
+            delete sourceLayers[row.id];
+            delete tenantBuildings[row.id];
+          }
+        }
       }
       if(request && !cached && [...groupsWanted].every(id=>facilityGroups.has(id))) {
         const records=new Map([...groupsWanted].map(id=>[id,facilityGroups.get(id)]));
@@ -2312,10 +2340,18 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       verifyWheelView=Boolean(wheelReference && (scale>=155 || wheelReference.rolledBack));
       if (!verifyWheelView) wheelReference=null;
       if (wheelFrame===null) wheelActive=false;
+      restoreModeFrame=null;
+      resizeAwaitingView=false;
       endDragPreview(true); schedule();
     } catch (error) {
       if (!dead && epoch === viewEpoch) {
+        if (restoreModeFrame) {
+          restoreModeFrame();
+          restoreModeFrame=null;
+          onViewChange(getView());
+        }
         refreshOnReturn = true;
+        resizeAwaitingView=false;
         endDragPreview();
         if (wheelFrame===null) wheelActive=false;
         schedule();
@@ -2393,6 +2429,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    if (!splitResize?.held && map) resizeAwaitingView=true;
     if (splitResize?.held) schedule();
     else if (pendingFit) { const area = pendingFit; pendingFit = null; fit(area, 100, pendingFitAvoidControls); } else changed();
   }
@@ -2614,7 +2651,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const ticket=++locateEpoch;
     clearRefreshTimer(); hideCapitalPickList();
     const epoch=++viewEpoch;
-    center=[...target.center]; scale=target.scale; mode=target.mode;
+    center=[...target.center]; scale=target.scale;
+    if (mode!==target.mode) restoreModeFrame=null;
+    mode=target.mode;
     constrainCamera();
     const current=()=>!dead && ticket===locateEpoch && epoch===viewEpoch;
     const finish=()=>{if(current())changed(true,0,performance.now(),true);};
@@ -2696,13 +2735,16 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       return null;
     }
-    const displayed = displayPoints().filter(entry => entry.active || roleOf(entry.entity) !== 'region' || renderedRegionIds.has(entry.entity.id)).reverse();
+    const hitMode=restoreModeFrame && paintedView ? paintedView.mode : mode;
+    const policy=mapLevelPolicy(hitMode,blit ? raster.view.scale : scale);
+    const hitRole=entity=>roleOf(entity,hitMode);
+    const displayed=(restoreModeFrame && paintedView?.points || displayPoints()).filter(entry => entry.active || hitRole(entry.entity) !== 'region' || renderedRegionIds.has(entry.entity.id)).reverse();
     for (const { entity: e, active } of displayed) {
       if (!active) continue;
       const label = labelHits.findLast(item => item.entity.id === e.id);
       if (label && point[0] >= label.left && point[0] <= label.right && point[1] >= label.top && point[1] <= label.bottom) return e;
-      const p = xy(e); if (!p || roleOf(e) === 'region') continue;
-      const s = drawnScreen(p), radius = markerRadius(roleOf(e), true, mapLevelPolicy(mode, blit ? raster.view.scale : scale));
+      const p = xy(e); if (!p || hitRole(e) === 'region') continue;
+      const s = drawnScreen(p), radius = markerRadius(hitRole(e), true, policy);
       if (Math.hypot(s[0] - point[0], s[1] - point[1]) <= radius) return e;
     }
     if(map.capitalRailVersion===1){
@@ -2710,22 +2752,22 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       for(const {entity} of displayed){
         const box=labels.get(entity.id);
         if(box && point[0]>=box.left && point[0]<=box.right && point[1]>=box.top && point[1]<=box.bottom)return entity;
-        const role=roleOf(entity),p=xy(entity);
+        const role=hitRole(entity),p=xy(entity);
         if(!p || role==='region')continue;
-        const s=drawnScreen(p),radius=markerRadius(role,false,mapLevelPolicy(mode, blit ? raster.view.scale : scale))+(entity.interchange?1.5:0);
+        const s=drawnScreen(p),radius=markerRadius(role,false,policy)+(entity.interchange?1.5:0);
         if(Math.hypot(s[0]-point[0],s[1]-point[1])<=radius)return entity;
       }
     }
     for (let i = labelHits.length - 1; i >= 0; i--) {
       const label = labelHits[i];
-      if (roleOf(label.entity) !== 'region') continue;
+      if (hitRole(label.entity) !== 'region') continue;
       const entry = displayed.find(item => item.entity.id === label.entity.id);
       if (entry && point[0] >= label.left && point[0] <= label.right && point[1] >= label.top && point[1] <= label.bottom) return entry.entity;
     }
     for (const { entity: e, active } of displayed) {
-      if (roleOf(e) === 'region') continue;
+      if (hitRole(e) === 'region') continue;
       const p = xy(e); if (!p) continue;
-      const s = drawnScreen(p), role = roleOf(e), radius = Math.max(markerRadius(role, active, mapLevelPolicy(mode, blit ? raster.view.scale : scale)), role === 'featured' ? 7 : 0);
+      const s = drawnScreen(p), role = hitRole(e), radius = Math.max(markerRadius(role, active, policy), role === 'featured' ? 7 : 0);
       if (Math.hypot(s[0] - point[0], s[1] - point[1]) <= radius) return e;
     }
     for (let i = labelHits.length - 1; i >= 0; i--) {
@@ -2734,7 +2776,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (point[0] >= label.left && point[0] <= label.right && point[1] >= label.top && point[1] <= label.bottom) return entry.entity;
     }
     let closest = null, distance = 18;
-    for (const { entity: e } of displayed) { if (roleOf(e) === 'region') continue; const p = xy(e); if (!p) continue; const s = drawnScreen(p), d = Math.hypot(s[0] - point[0], s[1] - point[1]); if (d < distance) { closest = e; distance = d; } }
+    for (const { entity: e } of displayed) { if (hitRole(e) === 'region') continue; const p = xy(e); if (!p) continue; const s = drawnScreen(p), d = Math.hypot(s[0] - point[0], s[1] - point[1]); if (d < distance) { closest = e; distance = d; } }
     return closest;
   }
   function syncSelection(entity) { selected = entity; schedule(); }
@@ -2885,12 +2927,18 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   if (interactionViewport) observer?.observe(interactionViewport);
   resize();
   const fontSet = container.ownerDocument?.fonts;
-  const onFontLoaded = () => { textWidths.clear(); preparedViews.length=0; if (!dead) schedule(); };
+  // LJ-R27-ROTATE-FONTS: a resized viewport paints the current type once its data arrives.
+  const onFontLoaded = () => {
+    fontVersion++; fontDirty=true;
+    textWidths.clear(); preparedViews.length=0;
+    if (!resizeAwaitingView) schedule();
+  };
   if (fontSet) {
     fontSet.ready?.then?.(onFontLoaded);
     fontSet.addEventListener?.('loadingdone', onFontLoaded);
   }
   async function setRegion(nextCode, locateTicket = null, deferRefresh = false) {
+    restoreModeFrame=null;
     cancelWheel(); cameraPlace=null;
     expandedSearch = null;
     endDragPreview(); paintedView = null;
@@ -2930,9 +2978,20 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (value === 'schem' && map?.capitalRailVersion !== 1) releaseLivingFocus();
     endDragPreview();
     // LJ-MAP-MODE-VIEW-20261031: same-projection modes keep their viewport; schematic only retains its original line and point layers.
-    const coordinateChange = (mode === 'schem') !== (value === 'schem') && map?.schematic && map.schematic.coordinateSystem !== 'national-projection'; mode = value; ++viewEpoch; roads = []; overlays = null; overlayPaths.clear();
-    if (map?.capitalRailVersion === 1) visible = [];
-    if (!deferView) { if (coordinateChange) fit(undefined, null); else changed(true, null); return refresh(); }
+    const coordinateChange = (mode === 'schem') !== (value === 'schem') && map?.schematic && map.schematic.coordinateSystem !== 'national-projection';
+    // LJ-R27-MODE-FRAME: the old map and its hit regions stay together until the requested mode is ready.
+    const hold=!deferView && paintedView && paintedView.mode!=='schem' && value!=='schem' && mode!=='schem';
+    if (hold && !restoreModeFrame) {
+      const prior={mode:paintedView.mode,visible,viewportAnchors,priorityRoles,contextAreas,roads,countedAnchors,sourceLayers,
+        tenantBuildings,buildingKinds,overlays,facilityGroupsShown};
+      restoreModeFrame=()=>{({mode,visible,viewportAnchors,priorityRoles,contextAreas,roads,countedAnchors,sourceLayers,
+        tenantBuildings,buildingKinds,overlays,facilityGroupsShown}=prior);overlayPaths.clear();};
+    } else if (!hold) {
+      restoreModeFrame=null;roads=[];overlays=null;overlayPaths.clear();
+      if (map?.capitalRailVersion===1) visible=[];
+    }
+    mode=value; ++viewEpoch;
+    if (!deferView) { if (coordinateChange) fit(undefined,null); else changed(!hold,null); return refresh(); }
   }
   async function setPointVisibility(value) {
     const next = normalizeMapPointVisibility(value), key = JSON.stringify(next);
@@ -3068,7 +3127,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       clearSearchMarkerTop();
       hoveredSearchId = expandedSearch = null;
       layoutActive = false;
-      refreshOnReturn ||= readingView !== null || pendingRefresh !== null;
+      refreshOnReturn ||= readingView !== null || pendingRefresh !== null || resizeAwaitingView;
       ++viewEpoch; clearRefreshTimer(); cancelDeselect();
       if (readingView !== null) { catalog.cancelViewport?.(viewportScope); readingView = null; }
       if (frame !== null) { frameCancel(frame); frame = null; }
@@ -3078,6 +3137,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       layoutActive = true;
       observer?.observe(container); if (interactionViewport) observer?.observe(interactionViewport);
       resize();
+      if (fontDirty && !resizeAwaitingView) schedule();
       if (selected && searchResults.length && container.parentElement?.id === 'fullMapCanvas') schedule();
       if (refreshOnReturn || pendingRefresh !== null) { refreshOnReturn = false; return refresh(); }
     },
@@ -3091,6 +3151,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       render();
     },
     async setView(value) {
+      restoreModeFrame=null;
       cancelWheel(); cameraPlace=null;
       endDragPreview(); releaseLivingFocus();
       const ticket = ++locateEpoch;
