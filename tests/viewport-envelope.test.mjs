@@ -280,6 +280,9 @@ test('同格前八被强标记遮住，后台跳过已占圆和字，分页保�
   assert.equal(first.next[cell].id,'shop-19');
   const later=worker.streetAlternates(id,[[cell,first.next[cell].offset,false]],frame);
   assert.deepEqual(later.rows.map(r=>r.id),points.slice(19,27).map(r=>r.id));
+  const expanded=worker.streetAlternates(id,[[cell,first.next[cell].offset,false,64]],frame);
+  assert.deepEqual(expanded.rows.map(r=>r.id),points.slice(19).map(r=>r.id),'画布主动请求加长的续页仍保留原排名');
+  assert.deepEqual(expanded.next,{});
   const last=worker.streetAlternates(id,[[cell,later.next[cell].offset,false]],frame);
   assert.deepEqual(last.rows.map(r=>r.id),points.slice(27).map(r=>r.id));
   assert.deepEqual(last.next,{});
@@ -337,13 +340,16 @@ test('上一镜头的递补晚到时，不得写回新视野与新点击区域',
 });
 
 test('递补已有下一页时，本页全被地点目录撤下仍能补到后面的店',async t=>{
-  const {worker}=streetFixture(),pages=[];
+  const {worker}=streetFixture(),pages=[],requests=[];
   const scene=streetCanvas(t,{viewport:worker.viewport,streetAlternates:async(...args)=>{
+    requests.push(args[1]);
     const page=worker.streetAlternates(...args);pages.push(page);
     return pages.length===1 ? {...page,rows:[]} : page;
   }});
   await scene.show(18);
   assert.ok(pages.length>=2,'空页带有已前进的游标，仍会继续读');
+  assert.equal(requests[0][0][3] ?? 8,8,'一个格的首次补读仍取八个');
+  assert.equal(requests[1][0][3],64,'同一格需要再读时，画布明确请求较长的续页');
   assert.ok(scene.paint().join('').includes(pages[1].rows[0].name));
 });
 

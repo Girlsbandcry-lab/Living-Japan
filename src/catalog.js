@@ -889,11 +889,11 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
         l>=0 && t>=0 && l+w<=width && t+15<=height &&
         !controls.some(b=>l+w>b[0] && l<b[2] && t+15>b[1] && t<b[3]) && !collides(l,t,l+w,t+15,true));
     }
-    for (const [key,start,needsDot] of requests) {
+    for (const [key,start,needsDot,pageSize=8] of requests) {
       const cell=overflow.get(key);
       if (!cell) continue;
       let i=start, sent=0;
-      for (;i<cell.length && sent<8;i++) {
+      for (;i<cell.length && sent<pageSize;i++) {
         const item=cell[i], x=(item.x-center[0])*scale+width/2, y=(item.y-center[1])*scale+height/2;
         // Only fixed stronger layers may rule out a circle. A later ordinary name can move on the next placement pass.
         if (!(needsDot && !sent) && (x<9 || y<9 || x+9>width || y+9>height ||

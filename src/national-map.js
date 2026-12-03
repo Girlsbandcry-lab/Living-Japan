@@ -1178,7 +1178,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
             if (winner===true || winner && compareCapitalStreetPoints(winner,next)<=0) continue;
             const [col,row]=key.split(':').map(Number), a=screen([col*worldPitch,row*worldPitch]), b=screen([(col+1)*worldPitch,(row+1)*worldPitch]);
             if (b[0]<0 || b[1]<0 || a[0]>width || a[1]>viewportHeight) continue;
-            requests.push([key,next.offset,!winner && !unnamedByCell.has(key)]);
+            requests.push([key,next.offset,!winner && !unnamedByCell.has(key),next.offset>0 ? 64 : 8]);
             if (!first || compareCapitalStreetPoints(next,first)<0) first=next;
           }
           const boundsOf=(r,label=0)=>[r.left,r.top,r.right,r.bottom,label];
