@@ -116,7 +116,7 @@ function classifyPaint(raw) {
 }
 function instruments(source) {
   function insert(needle,extra) {if(!source.includes(needle))throw Error('Missing official renderer marker '+needle);source=source.replace(needle,needle+extra);}
-  insert('function paintCapitalScene(mapData, points, view, visible) {',
+  insert(source.match(/function paintCapitalScene\(mapData, points, view, visible(?:, controls)?\) \{/)?.[0],
     " window.__auditQuota=null; const audit={icons:new Map(),rings:new Set(),labels:new Map(),nameCount:0,watermarks:0,tags:{adminWatermark:0,areaWatermark:0,adminLabel:0,railLine:0,stationName:0,areaTitle:0,destinationName:0,other:0}}; const auditInside=p=>p.x-p.radius>=0&&p.x+p.radius<=width&&p.y-p.radius>=0&&p.y+p.radius<=viewportHeight; const auditText=r=>r.right>0&&r.left<width&&r.bottom>0&&r.top<viewportHeight; const auditFullText=r=>r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=viewportHeight; ");
   insert('drawCircleIcon(ctx,icon.entity,icon.x,icon.y,icon.radius,pal,color);',
     " if (auditInside(icon)) audit.icons.set(icon.entity.id,[icon.entity.name||icon.entity.n||'',icon.entity.kind||'',icon.entity.mapRole||'',icon.entity.mapPriority||icon.entity.anchorRole||'',!!icon.entity.livingAreaRole,!!icon.entity.railTier]); "+
@@ -128,7 +128,8 @@ function instruments(source) {
     const auditLocation=e=>audit.locations[e.id] ||= {name:e.name||e.n||'',icon:mapPointIconId(e)};
     const auditDestination=e=>e && !isLivingArea(e) && roleOf(e)!=='station' && !e.railTier &&
       !['largeArea','smallArea','station'].includes(e.anchorRole || e.mapPriority) && !['administration','map-region','living_area','life_area','station'].includes(e.kind);`);
-  const actualText='ctx.fillStyle = label.selected ? pal.accent : label.color; paintSpacedText(ctx, label.text, label.x, label.y, label.spacing);';
+  const actualText=source.match(/ctx\.fillStyle = label\.selected \? pal\.accent : label\.color; paintSpacedText\((?:ctx, )?label\.text, label\.x, label\.y, label\.spacing\);/)?.[0];
+  if (!actualText) throw Error('Missing actual canvas text paint');
   insert(actualText,` if(auditFullText(label.rect) && !auditControls().some(r=>label.rect.left<r.right && label.rect.right>r.left && label.rect.top<r.bottom && label.rect.bottom>r.top)
     && !label.watermark && auditDestination(label.entity)){
     (hasPaintName(label.text)?audit.placeNames:audit.invalidNames).add(label.entity.id);
@@ -173,7 +174,9 @@ function observeQuota(source) {
     .replace('if (used >= quotas[layer] || parentUsed >= 2 * quotas[layer]) {',
       "if (used >= quotas[layer] || parentUsed >= 2 * quotas[layer]) { auditRejected.set(row.id,used>=quotas[layer]?'child-quota':'parent-quota');")
     .replace('selectedParents.has(parent)) {',"selectedParents.has(parent)) { auditRejected.set(row.id,'local-selection-filled');")
+    .replace('if (misses.get(key) >= 3) {', "if (misses.get(key) >= 3) { auditRejected.set(row.id,'saturated');")
     .replace('if (!place(row,layer)) {',"if (!place(row,layer)) { auditRejected.set(row.id,'placement');")
+    .replace('if (result!==true) {',"if (result!==true) { auditRejected.set(row.id,result==='reserved'?'reservation':'placement');")
     .replace('if (!place(row,layer)) continue;', "if (!place(row,layer)) {auditRejected.set(row.id,'placement');continue;}");
   return source.replace(marker,`
     const auditRows = new Map([...occupied,...candidates].map(row=>[row.id,row]));
@@ -286,6 +289,8 @@ async function measure(phase,pack) {
     await p.waitForFunction(()=>window.LivingJapanBridge?.open||document.querySelector('#living-japan-workflow-tour[open]'),null,{timeout:90000});
     const exit=p.locator('#living-japan-workflow-tour[open] [data-workflow-role-exit]');if(await exit.isVisible())await exit.click();
     await p.evaluate(async()=>{const b=await LivingJapanReady;await b.open({offerTour:false});await b.setLayout('desktop')});
+    // The normal resize handle restores the fitted desktop size after a user's smaller saved window.
+    await p.locator('#living-japan-viewport [data-resize-edge="corner"]').press('Home');
     await p.waitForFunction(()=>[...document.querySelectorAll('#living-japan-viewport iframe')].some(fr=>fr.offsetWidth&&fr.contentWindow?.LivingJapanView));
     const f=await(await p.locator('#living-japan-viewport iframe:visible').first().elementHandle()).contentFrame();
     await f.evaluate(async()=>{const {ui,modules}=LivingJapanView;await ui.showPage('map');await modules.map.setFullMap(true)});
@@ -375,7 +380,7 @@ function report(current,old){
       percentage:Math.round((p.allNamed-q.allNamed)*1000/q.allNamed)/10,wasDest:q.destinations,nowDest:p.destinations});
     if(p.allNamed>cap)fails.push({type:'city-density',zone:p.zone,scale:p.scale,mode:p.mode,was:q.allNamed,now:p.allNamed,cap});
   }
-  const full={schema:3,viewport:[1360,850],catalog:current.source,oldSource:BASE,currentModules:current.modules,readRows:current.readRows,introRows:current.introRows,marks:current.marks,centers:current.centers,
+  const full={schema:3,viewport:[1360,850],catalog:current.source,oldSource:old?.sourceRef || BASE,currentModules:current.modules,readRows:current.readRows,introRows:current.introRows,marks:current.marks,centers:current.centers,
     panes:current.panes,extraPanes:current.extraPanes??null,city,cityOld:old?.panes,inheritance,ids:{...old?.names,...current.names},failures:fails};
   fs.writeFileSync(path.join(OUT,'全域郊县盲测.json'),JSON.stringify(full));
   const text=['# 首都圈郊县目的地盲测','','浏览器窗口 1360 × 850，首都圈地图展开。每个镜头的中心取正式站点投影，两个站点的镜头取两站坐标中点。各方向使用相同的 1.6 和 2.9 倍、舞台与选材两档。','',
@@ -426,7 +431,7 @@ if(require.main===module)(async()=>{
   if(args.recheck){
     const saved=JSON.parse(fs.readFileSync(args.recheck,'utf8'));
     const current={...saved,source:saved.catalog,modules:saved.currentModules,names:saved.ids};
-    const failures=report(current,{panes:saved.cityOld||[],names:saved.ids});
+    const failures=report(current,{panes:saved.cityOld||[],names:saved.ids,sourceRef:saved.oldSource});
     if(failures.length){console.error(JSON.stringify(failures));process.exitCode=1;}
     return;
   }
@@ -434,7 +439,10 @@ if(require.main===module)(async()=>{
   pack.canonicalType=(await import(pathToFileURL(path.join(ROOT,'src/place-taxonomy-v3.js')).href)).resolveCanonicalTypeId;
   if(args.phase!=='current'){old=await measure('old',pack);if(args.phase==='old'){fs.writeFileSync(path.join(OUT,'old.json'),JSON.stringify(old));return;}}
   if(args.phase!=='old')current=await measure('current',pack);
-  if(args.baseline)old=JSON.parse(fs.readFileSync(args.baseline,'utf8'));
+  if(args.baseline){
+    const saved=JSON.parse(fs.readFileSync(args.baseline,'utf8'));
+    old={panes:saved.panes.filter(row=>zones.find(z=>z.key===row.zone)?.city),names:saved.ids || saved.names,sourceRef:args['baseline-ref'] || BASE};
+  }
   const failures=report(current,old);
   if(failures.length){console.error(JSON.stringify(failures));process.exitCode=1;}
 })().catch(e=>{console.error(e);process.exitCode=2});

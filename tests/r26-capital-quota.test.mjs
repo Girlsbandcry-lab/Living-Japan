@@ -5,6 +5,43 @@ import {capitalQuotaPitch, fillCapitalMapQuota} from '../src/capital-map-quota.j
 const candidate = (id, rank, x=12, y=16, layer=2, childCount=0) => ({id, name:id, x, y, layer, rank, childCount});
 const always = () => true;
 
+test('overview uses one, two and three slots until the 0.85 step restores the regional capacity', () => {
+  const rows = [2,3,4].flatMap(layer =>
+    Array.from({length:8}, (_,i) => candidate(layer+'-'+i, 10-i, 12, 16, layer)));
+  for (const [scale, counts] of [[.45,[1,2,3]],[.84,[1,2,3]],[.85,[2,4,6]]]) {
+    let previous = [];
+    for (const layer of [2,3,4]) {
+      const placed = [...fillCapitalMapQuota(rows,scale,layer,always).keys()];
+      assert.equal(placed.length,counts[layer-2]);
+      assert.deepEqual(placed.slice(0,previous.length),previous);
+      previous=placed;
+    }
+  }
+});
+
+test('three consecutive collisions saturate only the current world cell and layer', () => {
+  const rows = Array.from({length:500},(_,i)=>candidate('blocked-'+i,500-i));
+  rows.push(candidate('far',1,1000,16), candidate('local-shop',990,12,16,3));
+  const tried = [];
+  const placed = fillCapitalMapQuota(rows,1.6,3,(row, layer)=>{
+    tried.push([row.id,layer]);
+    return !row.id.startsWith('blocked-');
+  });
+  assert.equal(tried.filter(([id,layer])=>id.startsWith('blocked-') && layer===2).length,3);
+  assert.ok(placed.has('far') && placed.has('local-shop'));
+});
+
+test('a finer layer tries untested neighbours after the earlier layer exhausted its collision budget', () => {
+  const rows=Array.from({length:7},(_,i)=>candidate('site'+i,10-i));
+  const trials=[];
+  const placed=fillCapitalMapQuota(rows,2.9,3,(row,layer)=>{
+    trials.push([row.id,layer]);
+    return row.id==='site3';
+  });
+  assert.equal(placed.get('site3'),3);
+  for(const id of ['site0','site1','site2']) assert.deepEqual(trials.filter(([n])=>n===id),[[id,2]]);
+});
+
 test('geographic cells subdivide on powers of two on both sides of the world origin', () => {
   const scales = [0.45, 0.85, 1.6, 2.5, 2.9, 4, 5.2, 9.5, 18, 35, 45, 72, 155, 320, 620];
   const coords = [-395.25, -127, -0.5, 0, 18, 496.3];
@@ -99,7 +136,7 @@ test('中远景排摸只在原有名额之外递补未获位置的舞台、选�
     const stage=show(2),detail=show(3),ultra=show(4);
     assert.deepEqual(ultra.slice(0,detail.length),detail);
     assert.deepEqual(detail.slice(0,stage.length),stage);
-    assert.deepEqual(ultra.slice(detail.length),[['选材余项',4],['舞台余项',4],['空格里的公共设施',4]]);
+    assert.deepEqual(ultra.slice(detail.length),scale<.85 ? [['舞台乙',4],['空格里的公共设施',4]] : [['选材余项',4],['舞台余项',4],['空格里的公共设施',4]]);
   }
   assert.deepEqual([...fillCapitalMapQuota(rows,5.2,4,always)],[...fillCapitalMapQuota(rows,5.2,3,always)]);
 });

@@ -1623,6 +1623,7 @@ export function mountMap(ui, initialState = ui.state) {
         if (svg) btn.replaceChildren(svg, document.createTextNode(local.full ? '退出全图' : '全地图'));
       });
     } else {
+      if (local.full) splitter?.finishDrag?.();
       $('[data-page-root="map"]').hidden = local.full; $('[data-page-root="fullmap"]').hidden = !local.full; (local.full ? hosts[1] : normalSurfaceHost).prepend(surface); $('#device').classList.toggle('fullmap', local.full);
     }
     if (!desktop && local.full) bottomSheet?.refresh();
@@ -1948,13 +1949,8 @@ export function mountMap(ui, initialState = ui.state) {
     const saved = bridge.store.read().livingJapanUIPreferences?.mapSplitHeights || {};
     for (const mode of ['portrait', 'mobile']) if (!Number.isFinite(local.splitHeights[mode]) && Number.isFinite(saved[mode]) && saved[mode] >= 104 && saved[mode] <= 700) local.splitHeights[mode] = saved[mode];
     splitter = mountMapSplitter({ page: $('[data-page-root="map"]'), map: $('#mapCanvas'), feed: $('#mapFeed'), related: $('#mapRelated'), route: $('#mapFeed>.routebar') || $('[data-page-root="map"]>.routebar'), state: local.splitHeights, layout: ui.layout,
-      onCommit: height => bridge.store.update(data => {
-        const preferences = data.livingJapanUIPreferences || {};
-        const nextHeights = { ...preferences.mapSplitHeights };
-        if (Number.isFinite(height)) nextHeights[ui.layout] = height;
-        else delete nextHeights[ui.layout];
-        data.livingJapanUIPreferences = { ...preferences, mapSplitHeights: nextHeights };
-      }).catch(error => ui.notify(error.message, 'error')),
+      onResizeGesture: (active, commitView) => map?.setSplitResizing(active, commitView),
+      onCommit: height => bridge.saveMapSplitHeight(ui.layout, height).catch(error => ui.notify(error.message, 'error')),
     });
   }
   document.addEventListener('click', handleClick); document.addEventListener('dblclick', doubleClick);
@@ -1983,6 +1979,7 @@ export function mountMap(ui, initialState = ui.state) {
     await refreshRoute();
   }
   function suspendLayout() {
+    splitter?.finishDrag?.();
     ensureSearchCleared();
     if (!layoutActive) return;
     if (mapReady) state.mapView = map.getView();

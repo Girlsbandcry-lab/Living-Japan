@@ -1,12 +1,13 @@
 import {createPlaceRank} from './place-ranking.js';
 import {createPagedPlaceOrder} from './paged-place-order.js';
+import {createCompletedSearchCache} from './request-cache.js';
 const normalize = value => String(value || '').normalize('NFKC').toLocaleLowerCase().trim();
 const inBounds = (point, bounds) => point && (!bounds || point.x >= bounds[0] && point.x <= bounds[2] && point.y >= bounds[1] && point.y <= bounds[3]);
 
 // LJ-MAP-SEARCH-SESSION-20261101: one scan fills all cached pages for a search.
 export function createMapSearchSession({ scan, formatItem = item => item, positionOf = item => ({ point: item.coordinates, kind: item.coordinates ? 'point' : 'unlocated' }), onUpdate = () => {} }) {
   let sequence = 0;
-  const jobs = new Map(), current = new Map(), completed = new Map();
+  const jobs = new Map(), current = new Map(), completed = createCompletedSearchCache(result => result.items.length);
   const counts = { scanStarts: 0, scanCompleted: 0, activeCancels: 0, cacheReuses: 0, pageRequests: 0, firstBatches: 0, rowsScanned: 0 };
   function indexPosition(job, index) {
     const point = job.positions[index].point, bounds = job.priorityBounds;
@@ -120,25 +121,33 @@ export function createMapSearchSession({ scan, formatItem = item => item, positi
     cancel(requestScope);
     const previous = current.get(requestScope); if (previous) jobs.delete(previous.queryId);
     const allowedIds = Array.isArray(entityIds) ? [...new Set(entityIds)].sort() : undefined;
-    const key = JSON.stringify([rankContext?.version, categoryId, normalize(query), regionCode, supplementalSignature, allowedIds, excludedIds]), cached = completed.get(requestScope);
+    const term = String(query).trim();
+    const key = JSON.stringify([rankContext?.version, categoryId, term, regionCode, supplementalSignature || supplemental, allowedIds, excludedIds]);
+    const cached = completed.get(requestScope, key);
     const job = { queryId: `map-search:${++sequence}`, requestScope, requestVersion, query: String(query).trim(), regionCode, entityIds: allowedIds, priorityBounds: priorityBounds ? [...priorityBounds] : null,
       pageSize, controller: new AbortController(), complete: false, phase: 'priority', items: [], positions: [], ids: new Map(), entries: [], leading: [], previewOrder: [], exact: new Map(), published: new Map(), publishedPreviewCount: 0, lastPreviewAt: 0, sentFirst: false,
       near: 0, located: 0, unlocated: 0, boundaryCount: 0, displayAnchorCount: 0, regionCounts: {}, sourceCounts: {}, scanned: 0, scanMs: null, firstResultMs: null, priorityMs: null, started: performance.now() };
-    job.ranker = cached?.key === key ? cached.ranker : createPlaceRank(rankContext,query,categoryId);
+    job.ranker = cached?.ranker || createPlaceRank(rankContext,query,categoryId);
     job.liveRank = Boolean(rankContext);
     job.viewCenter = priorityBounds && [(priorityBounds[0]+priorityBounds[2])/2,(priorityBounds[1]+priorityBounds[3])/2];
     const ranker = job.ranker;
     const venueFirst=rankContext?.queryIntent?.venueFirst;
     job.order = createPagedPlaceOrder((a,b) => (venueFirst && a.rank.direct-b.rank.direct) || a.band-b.band || ranker.compare(a.rank,b.rank) || a.distance-b.distance || ranker.natural(a.rank,b.rank));
     jobs.set(job.queryId, job); current.set(requestScope, job);
-    if (cached?.key === key) {
+    function rememberComplete() {
+      const { items, positions, located, unlocated, boundaryCount, displayAnchorCount, regionCounts, sourceCounts,
+        scanned, scanMs, ranker, priorityBounds, pageSize, order, leading, near } = job;
+      completed.put(requestScope, key, { items, positions, located, unlocated, boundaryCount,
+        displayAnchorCount, regionCounts, sourceCounts, scanned, scanMs, ranker, priorityBounds, pageSize, order, leading, near });
+    }
+    if (cached) {
       Object.assign(job, { items: cached.items, positions: cached.positions, located: cached.located, unlocated: cached.unlocated, boundaryCount: cached.boundaryCount, displayAnchorCount: cached.displayAnchorCount,
         regionCounts: cached.regionCounts, sourceCounts: cached.sourceCounts, scanned: cached.scanned, scanMs: cached.scanMs, complete: true, phase: 'complete', reusedCache: true });
       const sameView = job.pageSize === cached.pageSize && JSON.stringify(job.priorityBounds) === JSON.stringify(cached.priorityBounds);
       counts.cacheReuses++;
       const publish = () => {
         if (job.controller.signal.aborted || current.get(requestScope) !== job) return;
-        job.entries = []; job.complete = true; completed.set(requestScope,{...job,key}); emit(job,'complete',snapshot(job));
+        job.entries = []; job.complete = true; rememberComplete(); emit(job,'complete',snapshot(job));
       };
       if (sameView) {
         job.order = cached.order; job.leading = cached.leading; job.near = cached.near;
@@ -154,11 +163,13 @@ export function createMapSearchSession({ scan, formatItem = item => item, positi
     const started = performance.now(); job.started = started; publishPreview(job);
     previewExact(job, supplemental.filter(item => normalize(item.name) === normalize(job.query)));
     Promise.resolve().then(async () => {
+      if (job.controller.signal.aborted) return;
       let lastScanned = 0;
       const recordScanned = scanned => { job.scanned = scanned; counts.rowsScanned += scanned - lastScanned; lastScanned = scanned; };
       try {
         const result = await scan(job.query, { ...(categoryId ? {categoryId} : {}), regionCode, entityIds: job.entityIds, ...(excludedIds.length ? { excludedIds } : {}), priorityBounds: job.priorityBounds, signal: job.controller.signal,
           onBatch(batch, progress) {
+            if (job.controller.signal.aborted) return;
             if (progress?.phase === 'exact-preview') { previewExact(job, batch); return; }
             if (progress) recordScanned(progress.scanned);
             for (const item of batch) add(job, item);
@@ -166,11 +177,12 @@ export function createMapSearchSession({ scan, formatItem = item => item, positi
             else publishPreview(job);
           },
           onProgress(progress) {
+            if (job.controller.signal.aborted) return;
             recordScanned(progress.scanned); publishPreview(job);
             emit(job, 'progress', { scanned: job.scanned, ...visibleCounts(job), phase: job.phase, complete: false, total: null });
           },
           onPhase(phase) {
-            if (phase.phase !== 'priority') return;
+            if (job.controller.signal.aborted || phase.phase !== 'priority') return;
             recordScanned(phase.scanned); job.priorityMs = performance.now() - started; job.phase = 'remainder';
             if (!publishPreview(job, true)) emit(job, 'first', snapshot(job));
           },
@@ -185,14 +197,14 @@ export function createMapSearchSession({ scan, formatItem = item => item, positi
           }
         }
         job.entries = []; job.ids.clear(); job.exact.clear(); job.published.clear(); counts.scanCompleted++;
-        completed.set(requestScope, { ...job, key }); emit(job, 'complete', snapshot(job));
+        rememberComplete(); emit(job, 'complete', snapshot(job));
       } catch (error) { job.phase = error.name === 'AbortError' ? 'cancelled' : 'error'; emit(job, error.name === 'AbortError' ? 'aborted' : 'error', { message: error.name === 'AbortError' ? '旧查询已停止' : error.message }); }
     });
     return { queryId: job.queryId, requestVersion };
   }
   return { start, cancel,
     page(queryId, options = {}) { const job = jobs.get(queryId); if (!job) throw new Error('此查询已被新的搜索替换'); counts.pageRequests++; return snapshot(job, options.page, options.pageSize); },
-    stats: () => ({ ...counts }),
+    stats: () => ({ ...counts, ...completed.stats() }),
     clear() { for (const scope of current.keys()) cancel(scope); jobs.clear(); current.clear(); completed.clear(); },
   };
 }

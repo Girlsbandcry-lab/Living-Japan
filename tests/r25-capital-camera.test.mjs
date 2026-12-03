@@ -396,3 +396,63 @@ test('微距只剩一条无名道路时退回鼠标原处附近可辨路口，�
   await zoomStreet(h,400+3.85*limited.scale,250);
   assert.equal(h.renderer.getView().scale,620);
 });
+
+test('长拖及拖中已排队的界面更新只移动成图，等目标数据返回后只画一次',async t=>{
+  const paints=[], reads=[];
+  let waiting, hold=false;
+  const h=camera(t,[],[],undefined,{paint:{drawImage(){paints.push('preview');},clearRect(){paints.push('full');}},
+    viewport:async(_code,rect)=>{
+      reads.push(rect);
+      if (hold) await new Promise(resolve=>{waiting=resolve;});
+      return {entities:[],anchors:[],roads:[]};
+    }});
+  await h.restore([500,500],2.5);h.render();paints.length=0;reads.length=0;hold=true;
+  h.fire('pointerdown',360,220);
+  for (const x of [395,610,745,790]) {
+    h.fire('pointermove',x,245);
+    h.renderer.paintLayout();h.render();
+  }
+  assert.ok(paints.includes('preview'));
+  assert.equal(paints.includes('full'),false);
+  assert.equal(reads.length,0);
+  h.fire('pointerup',790,245);
+  assert.equal(reads.length,1);
+  h.renderer.paintLayout();h.render();
+  assert.equal(paints.includes('full'),false);
+  waiting();
+  await new Promise(done=>setImmediate(done));h.render();h.render();
+  assert.equal(paints.filter(p=>p==='full').length,1);
+});
+
+test('连续按两档缩放时，立即读取目标，只为最后一次落点完整画图',async t=>{
+  const paints=[], pending=[];
+  let hold=false;
+  const h=camera(t,[],[],undefined,{paint:{drawImage(){paints.push('preview');},clearRect(){paints.push('full');}},
+    viewport:async()=>{
+      if (hold) await new Promise(done=>pending.push(done));
+      return {entities:[],anchors:[],roads:[]};
+    }});
+  await h.restore([500,500],2.5);h.render();paints.length=0;hold=true;
+  h.renderer.zoom(1);h.render();h.renderer.zoom(1);h.render();
+  assert.equal(pending.length,2);
+  assert.ok(paints.includes('preview'));
+  assert.equal(paints.includes('full'),false);
+  pending[0]();await new Promise(done=>setImmediate(done));h.render();
+  assert.equal(paints.includes('full'),false);
+  pending[1]();await new Promise(done=>setImmediate(done));h.render();
+  assert.equal(paints.filter(p=>p==='full').length,1);
+});
+
+test('手机两次短拖后的浏览器双击不放大，随后两次真正点按仍能下潜',async t=>{
+  const h=camera(t), touch={pointerType:'touch'};
+  await h.restore([500,500],.45);h.render();
+  for (const dx of [12,-12]) {
+    h.fire('pointerdown',400,250,touch);h.fire('pointermove',400+dx,250,touch);
+    h.fire('pointerup',400+dx,250,touch);
+  }
+  h.fire('dblclick',388,250,{detail:2});h.render();
+  assert.equal(h.renderer.getView().scale,.45);
+  for (let i=0;i<2;i++) {h.fire('pointerdown',400,250,touch);h.fire('pointerup',400,250,touch);}
+  h.fire('dblclick',400,250,{detail:2});h.render();
+  assert.ok(h.renderer.getView().scale>.45);
+});

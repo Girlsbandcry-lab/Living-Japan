@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {capitalCandidateProfile} from '../src/map-levels.js';
+import {canonicalAliasBucket} from '../src/canonical-places.js';
 import {createCatalog,createRegionService} from '../src/catalog.js';
 
 test('地图候选池保留全部真实锚点、正文和两类收藏，纯单店在选材层参与配额', async t => {
@@ -57,6 +58,29 @@ test('远景显示设施自己的具名成员数与零成员，不为显示数�
   const viewport=await catalog.viewport('13',[0,0,10,10],{mode:'map',scale:2.5});
   assert.deepEqual(viewport.mapMemberCounts,{building:17,empty:0});
   assert.deepEqual(reads,['/data/national/map.json']);
+});
+
+test('鸟瞰遇到新资料包时用正式目录恢复设施数量和租户归属',async()=>{
+  const facility = (id,type,x) => ({id,name:id,kind:'facility',typeId:type,mapPriority:'facility',childCount:18,x,y:4});
+  const terminal=facility('terminal','in.transport.bus-air-port.airport-terminal',3);
+  const mall=facility('mall','in.retail.mall-department',4);
+  const map={mapAnchors:[terminal,mall],transport:{capitalRailVersion:1,railStations:[],railways:[]}};
+  const ids=map.mapAnchors.map(row=>row.id);
+  const aliasParts=[...new Set(ids.map(canonicalAliasBucket))].map(bucket=>({bucket,path:'aliases-'+bucket}));
+  const index={runtimeSource:{kind:'overture'},views:[{code:'metro',regionCodes:['13'],mapPath:'map.json'}],
+    canonicalPlaces:{parts:[],aliasParts,spatialIndex:{parts:[],stationParts:[]}}};
+  const aliases=Object.fromEntries(ids.map(id=>[id,{id,path:id+'.json'}]));
+  const fetches=[];
+  const catalog=createRegionService({index,baseUrl:'https://map.test/',fetcher:async url=>{
+    const file=new URL(url).pathname.split('/').at(-1);fetches.push(file);
+    if(file==='map.json')return Response.json(map);
+    if(file.startsWith('aliases-'))return Response.json({aliases});
+    return Response.json({rows:file==='mall.json'?[{...mall,related:[{kind:'contains',membershipKind:'facility_member',id:terminal.id}]}]:[terminal]});
+  }});
+  const view=await catalog.viewport('metro',[0,0,10,10],{mode:'map',scale:.409,editedIds:ids});
+  assert.ok(fetches.includes('mall.json'));
+  assert.deepEqual(view.mapMemberCounts,{terminal:0,mall:1});
+  assert.ok(view.tenantBuildings.terminal);
 });
 
 test('公共地图锚点只提供正式父类时与同类地点细目获得相同舞台资格，明确的附属设施仍独立判断',() => {

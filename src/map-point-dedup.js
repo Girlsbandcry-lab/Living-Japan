@@ -95,11 +95,17 @@ export function sameMapPoint(a, b) {
   return Boolean(meters <= 60 && keysA.some(k => keysB.has(k)));
 }
 
-export function deduplicateMapPoints(points) {
+export function deduplicateMapPoints(points, nameCache) {
   const kept = [], identities = new Set(), cores = new Map();
   for (const point of points || []) {
     if (!point) continue;
-    const pKeys = [...new Set([heterographCoreKey(point.name), heterographCoreKey(point.originalName), normalize(point.name)].filter(Boolean))];
+    let cached = nameCache?.get(point);
+    if (!cached || cached.name !== point.name || cached.originalName !== point.originalName) {
+      const keys = [...new Set([heterographCoreKey(point.name), heterographCoreKey(point.originalName), normalize(point.name)].filter(Boolean))];
+      cached = {name:point.name, originalName:point.originalName, keys};
+      nameCache?.set(point,cached);
+    }
+    const pKeys = cached.keys;
     if (identities.has(point.id) || (point.legacyPlaceId && identities.has(point.legacyPlaceId)) || pKeys.some(k => (cores.get(k) || []).some(other => sameMapPoint(point, other)))) continue;
     kept.push(point);
     if (point.id) identities.add(point.id);

@@ -32,11 +32,12 @@ const frames = new Map();
 let frameId = 0;
 globalThis.requestAnimationFrame = callback => { frames.set(++frameId, callback); return frameId; };
 globalThis.cancelAnimationFrame = id => frames.delete(id);
+const fonts=new EventTarget();
 const createElement = () => ({
   style: {}, dataset: {}, getContext: () => ctx, setAttribute() {}, appendChild() {}, remove() {},
   addEventListener() {}, removeEventListener() {},
   getBoundingClientRect: () => ({ width: 800, height: 500, left: 0, top: 0 }),
-  ownerDocument: { createElement },
+  ownerDocument: { createElement,fonts },
 });
 const garden = { id: '04EH3', name: '滨离宫恩赐庭园', kind: 'facility', type: '公园', materialTypeId:'ex.parks-gardens.urban-forest-park.metro-forest-park', coordinates: { x: 340, y: 320 }, anchorRole: 'landmark', regionCode: '13' };
 const station = { id: '03YE5', name: '东京站', kind: 'station', type: '车站', coordinates: { x: 890, y: 650 }, regionCode: '13', railLineCount: 8 };
@@ -121,7 +122,7 @@ try {
   function verifyUnnamedDot(entity) {
     const v = renderer.getView(), x=(entity.coordinates.x-v.center[0])*v.scale+400, y=(entity.coordinates.y-v.center[1])*v.scale+250;
     const at = m=>m.path?.length===1 && Math.hypot(m.path[0].x-x,m.path[0].y-y)<.01;
-    assert.ok(commands.some(m=>m.action==='fill' && at(m) && m.path[0].radius===2.75),entity.name+'无字时只留微圆点');
+    assert.equal(commands.some(m=>m.action==='fill' && at(m) && m.path[0].radius===1.4),entity.kind==='station',entity.name+'无名车站留轻点，广域落败地点退场');
     assert.ok(!commands.some(m=>m.action==='stroke' && at(m) && m.path[0].radius>3),entity.name+'无字时不画大圈');
   }
   verifyUnnamedDot(garden); verifyUnnamedDot(station);
@@ -130,10 +131,10 @@ try {
   commands = paint();
   verifyUnnamedDot(garden); verifyUnnamedDot(station);
   assert.ok(!commands.some(m=>m.action==='fill' && [capitalMapPalette('day').bookFill,capitalMapPalette('day').favoriteFill].includes(m.color)),'无名微圆点不再叠盖勋章');
-  wideLabels = false;
+  wideLabels = false; fonts.dispatchEvent(new Event('loadingdone'));
   await renderer.setView(view);
   const large = verifyFoot(paint(), 'day', garden, 11, 'stroke', '日间有稿大标保留原圆');
-  assert.ok(large / 2.75 >= 1.35, '大小标记仍应有明显尺寸分档');
+  assert.ok(large / 1.4 >= 1.35, '大小标记仍应有明显尺寸分档');
   renderer.syncSelection(garden);
   commands = paint();
   verifyFoot(commands, 'day', garden, 13, 'stroke', '日间选中大标保留选择圈');

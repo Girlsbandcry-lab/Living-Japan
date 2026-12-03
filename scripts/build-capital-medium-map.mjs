@@ -1,17 +1,19 @@
-// node scripts/build-capital-medium-map.mjs <installed-region-packs.json> [output-directory]
+// node scripts/build-capital-medium-map.mjs <installed-region-packs.json> [output-directory] [--overview-only]
+// Pass --probe-overview to measure a fresh Node client reading the actual 8964 resource.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { createCanonicalPlaces } from '../src/canonical-places.js';
+import { createCapitalMediumMap, overviewSourceIdentity } from '../src/capital-medium-map.js';
 import { capitalShopTier } from '../src/map-levels.js';
 import { isRetiredLivingArea } from '../src/living-area-retirement.js';
 import { isSecondaryDisplayPoint, isHiddenAggregateDisplayPoint } from '../src/place-display-representatives.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const statePath = process.argv[2];
-const outputDir = process.argv[3] || path.join(repo, 'data/capital-map-medium');
+const outputDir = process.argv.slice(3).find(arg => !arg.startsWith('--')) || path.join(repo, 'data/capital-map-medium');
 const manifest = JSON.parse(fs.readFileSync(statePath)).packages.metro.installed.manifest;
 const index = manifest.nationalManifestFragment;
 const spatial = index.canonicalPlaces.spatialIndex;
@@ -35,7 +37,82 @@ function read(resourcePath) {
   return JSON.parse(gunzipSync(bytes));
 }
 
+if (process.argv.includes('--probe-overview')) {
+  const base = process.env.LIVING_JAPAN_HOST || 'http://127.0.0.1:8964/';
+  const samples = [];
+  const directory = createCapitalMediumMap(index, {}, async (resource, bundled) => {
+    if (!bundled) throw Error('预期独立的扩展索引资源');
+    const url = new URL('scripts/extensions/third-party/Living-Japan/' + resource, base);
+    const sample = {start: performance.now()};
+    samples.push(sample);
+    const response = await fetch(url, {cache:'no-store'});
+    if (!response.ok) throw Error('索引 HTTP ' + response.status);
+    sample.headers = performance.now();
+    sample.contentBytes = Number(response.headers.get('content-length'));
+    const stream = response.headers.get('content-encoding')?.includes('gzip')
+      ? response.body : response.body.pipeThrough(new DecompressionStream('gzip'));
+    const payload = await new Response(stream).json();
+    sample.parsed = performance.now();
+    return payload;
+  });
+  const calls = [];
+  for (let i = 0; i < 4; i++) {
+    const begin = performance.now(), before = samples.length;
+    const owners = await directory.overviewFacilities();
+    const ready = performance.now();
+    if (!owners) throw Error('该资料包与已安装的索引不匹配');
+    calls.push({call:i + 1, owners:owners.size, actualReads:samples.length - before, toUsableMs:ready-begin});
+    if (i === 0) {
+      const first = samples[0];
+      Object.assign(calls[0], {sourceCheckMs:first.start-begin, responseHeadersMs:first.headers-first.start,
+        bodyInflateAndJsonMs:first.parsed-first.headers, buildMapMs:ready-first.parsed,
+        fetchToUsableMs:ready-first.start, bytes:first.contentBytes});
+    }
+  }
+  console.log(JSON.stringify({environment:'fresh Node client, real 8964 HTTP, streaming gzip and JSON', calls}));
+} else {
 const map = read(mapSpec.mapPath);
+async function buildOverviewFacilities() {
+  const isOwner = row => row.kind === 'facility' || ['facility', 'landmark'].includes(row.anchorRole || row.mapPriority);
+  const raw = new Map([...map.transport.railStations, ...map.mapAnchors].map(row => [row.id, row]));
+  const owners = new Map([...raw].filter(([, row]) => isOwner(row)));
+  const canonical = createCanonicalPlaces({ index, read: async source => read(source),
+    chunkFor: source => manifest.files['data/national/' + source]?.chunkId });
+  // Rail markers do not carry a kind. Use canonical identity, exactly as countFacilityAnchors does.
+  const unresolved = new Set([...owners.values()].filter(row => !row.adminNodeId).map(row => row.id));
+  for (const row of map.transport.railStations) unresolved.add(row.id);
+  for (const row of await canonical.resolveLights([...unresolved])) {
+    if (raw.has(row.id) && (owners.has(row.id) || isOwner(row))) owners.set(row.id, row);
+  }
+  const ordered = [...owners.values()].sort((a, b) => String(a.adminNodeId).localeCompare(String(b.adminNodeId)) || a.id.localeCompare(b.id));
+  const members = {};
+  let fallbackCount = 0;
+  for (const owner of ordered) {
+    let ids = await canonical.facilityMemberIds(owner.id, owner);
+    if (!ids) {
+      const full = await canonical.resolve(owner.id);
+      ids = [...new Set((full?.related || []).filter(edge =>
+        edge.kind === 'contains' && edge.membershipKind === 'facility_member').map(edge => edge.id))];
+      fallbackCount++;
+    }
+    members[owner.id] = ids;
+  }
+  const identity = overviewSourceIdentity(index);
+  if (!identity) throw Error('正式首都圈地图和目录分片缺少来源摘要');
+  const sourceDigest = hash(identity);
+  const compressed = gzipSync(JSON.stringify({sourceDigest, members}), {level: 9});
+  fs.mkdirSync(outputDir, {recursive: true});
+  fs.writeFileSync(path.join(outputDir, 'overview-facilities.json.gz'), compressed);
+  fs.writeFileSync(path.join(outputDir, 'overview-source.js'),
+    '// Generated by scripts/build-capital-medium-map.mjs from canonical owner memberships.\n' +
+    'export const overviewSourceDigest = ' + JSON.stringify(sourceDigest) + ';\n');
+  console.log({overviewOwners: ordered.length, directoryOwners: ordered.length - fallbackCount, fallbackCount,
+    empty: Object.values(members).filter(ids => !ids.length).length, memberships: Object.values(members).flat().length,
+    overviewBytes: compressed.length, sourceDigest});
+}
+await buildOverviewFacilities();
+if (process.argv.includes('--overview-only')) process.exit(0);
+
 const priority = new Set([...map.transport.railStations, ...map.mapAnchors, ...index.adminNodes].map(row => row.id));
 const facilities = map.mapAnchors.filter(row => row.kind === 'facility' || row.mapPriority === 'facility');
 const facilityIds = new Set(facilities.map(row => row.id));
@@ -128,3 +205,4 @@ fs.writeFileSync(path.join(outputDir, 'index.js'), [
   '',
 ].join('\n'));
 console.log({ tiles: dense.size, rows, bytes, sourceDigest });
+}

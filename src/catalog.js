@@ -2,6 +2,8 @@ const independentPackage = pkg => Boolean(pkg && !pkg.materialFragmentId && !pkg
 import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
 import { suggestPlaceCategories, placeCategoryPath } from './place-category-search.js';
 import { isPlaceNumber } from './place-numbers.js';
+import {requestCache} from './request-cache.js';
+import { hiddenPlaceId, normalizeHiddenPlaceIds } from './place-hidden.js';
 import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf, completePlaceNames } from './place-surface-names.js';
 import { createLivingAreaBoundaryReader, livingAreaGeometryParts } from './living-area-map.js';
 import { currentMetroNames } from './metro-names.js';
@@ -801,6 +803,14 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
           }
         }
       }
+      if (region.railStations && scale < 5.2 && owners.size) {
+        // The overview uses the same registered members as a detailed view. Read their small shared index once.
+        const indexed = await mediumMap?.overviewFacilities();
+        checkViewport(signal);
+        if (indexed) for (const id of owners.keys()) {
+          if (!facilityMembers.has(id) && indexed.has(id)) facilityMembers.set(id,indexed.get(id));
+        }
+      }
       await countFacilityAnchors([...owners.values()], signal);
       checkViewport(signal);
       const membersInView=new Set([...entities.map(row=>row.id),...(editedIds || [])]);
@@ -1022,37 +1032,6 @@ function workerClient(index, baseUrl, names, packSnapshot, onSearchUpdate, onChu
   };
 }
 
-// LJ-MACRO-PEER-20261119: bounded raw request records are projected against the current save, never retained in the editing graph.
-function requestCache(entryLimit, rowLimit, countRows) {
-  const entries = new Map();
-  let rows = 0;
-  return {
-    peek: key => entries.get(key),
-    get(key) {
-      const value = entries.get(key);
-      if (value === undefined) return undefined;
-      entries.delete(key);
-      entries.set(key, value);
-      return value;
-    },
-    set(key, value) {
-      const weight = countRows(value);
-      if (weight > rowLimit) return;
-      if (entries.has(key)) rows -= countRows(entries.get(key));
-      entries.delete(key);
-      entries.set(key, value);
-      rows += weight;
-      while (entries.size > entryLimit || rows > rowLimit) {
-        const oldest = entries.keys().next().value;
-        rows -= countRows(entries.get(oldest));
-        entries.delete(oldest);
-      }
-    },
-    clear() { entries.clear(); rows = 0; },
-    stats: () => ({ entries: entries.size, rows }),
-  };
-}
-
 // Count original tenants through internal floors. A station represents its own contents independently.
 export function notableTenantCounts(markedIds, memberParents, favoriteParents, writtenParents) {
   const counts = new Map();
@@ -1230,7 +1209,14 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   function personalParent(entity) {
     return [entity.adminNodeId, ...(entity.adminPath || []).slice().reverse()].find(id => admin?.nodes.has(id)) || unassignedId;
   }
+  let searchHiddenIds = new Set(), hiddenSignature = '[]';
   function setPersonalPlaces(container = {}) {
+    const hidden = normalizeHiddenPlaceIds(container.livingJapanSettings?.hiddenPlaceIds).sort();
+    const visibility = JSON.stringify(hidden);
+    if (hiddenSignature !== visibility) {
+      searchHiddenIds = new Set(hidden.flatMap(id => [id, hiddenPlaceId(id, baseData)]));
+      hiddenSignature = visibility;
+    }
     const nextFavorites = effectiveFavoritePlaceIds(container.livingJapanSettings, baseData).sort(), nextFavoriteSignature = JSON.stringify(nextFavorites);
     if (nextFavoriteSignature !== favoriteSignature) { favoriteIds = nextFavorites; favoriteSignature = nextFavoriteSignature; favoriteRevision++; }
     const nextEdits = normalizePlaceEdits(container.placeEdits), nextSignature = JSON.stringify(nextEdits);
@@ -1608,12 +1594,14 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         entityIds = entityIds.filter(id => scope.has(id));
       } else entityIds = descendants;
     }
-    const supplemental = await searchSupplements(String(query || '').trim(), { regionCode, categoryId:options.categoryId, entityIds, isCurrent });
+    let supplemental = await searchSupplements(String(query || '').trim(), { regionCode, categoryId:options.categoryId, entityIds, isCurrent });
     if (!isCurrent()) return { cancelled: true, requestVersion };
+    if (searchHiddenIds.size) supplemental = supplemental.filter(row => !searchHiddenIds.has(row.id));
     const supplementalSignature = JSON.stringify(supplemental.slice().sort((a, b) => a.id.localeCompare(b.id)));
     const rankContext={...await rankingContext(),placePicker:Boolean(options.placePicker),queryIntent:options.categoryId ? null : placeQueryIntent(query,adminSearchTerms,categoryNames)};
     if (!isCurrent()) return {cancelled:true,requestVersion};
-    return run(method, query, { ...options, regionCode, requestScope, requestVersion, pageSize, supplemental, supplementalSignature, entityIds, excludedIds: excludedPublicPlaces(),rankContext });
+    const excludedIds = [...excludedPublicPlaces(), ...searchHiddenIds];
+    return run(method, query, { ...options, regionCode, requestScope, requestVersion, pageSize, supplemental, supplementalSignature, entityIds, excludedIds,rankContext });
   }
   const startMapSearch = (query, { regionCode = activeCode, priorityBounds = null, requestScope = 'map-search', pageSize = 40, categoryId, entityIds, onUpdate } = {}) =>
     startSearchSession('startMapSearch', query, { regionCode, priorityBounds, requestScope, pageSize, categoryId, entityIds, onUpdate });
@@ -1691,6 +1679,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         Object.hasOwn(personalState.placeEdits.created, id)) return resolveEntity(id);
     return remember(await run('canonicalResolveLight', id));
   }
+  // LJ-MACRO-PEER-20261119: bounded raw request records are projected against the current save, never retained in the editing graph.
   const requestDetails = requestCache(64, 8000, row => 1 + (row.related?.length || 0));
   const requestPeers = requestCache(32, 6000, rows => rows.length);
   const viewportFacilityGroups = requestCache(128, 8000, record => 1 + record.group.members.length);
@@ -1970,11 +1959,11 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   let rankSource, rankSourceVersion, rankSnapshot, rankSignature, rankVersion=0,rankPending;
   function refreshRank(){
     const version=rankSource?.version() ?? 0;
-    const stamp=[version,supplementVersion,favoriteRevision].join('/');
+    const stamp=[version,supplementVersion,favoriteRevision,hiddenSignature].join('/');
     if(rankSourceVersion===stamp)return;
     rankSourceVersion=stamp;
     const snapshot=rankSource?.read() || {favorites:favoriteIds};
-    const signature=JSON.stringify([supplementVersion,snapshot]);
+    const signature=JSON.stringify([supplementVersion,hiddenSignature,snapshot]);
     if(signature!==rankSignature){
       rankSignature=signature;rankSnapshot=snapshot;rankVersion++;rankPending=null;
     }

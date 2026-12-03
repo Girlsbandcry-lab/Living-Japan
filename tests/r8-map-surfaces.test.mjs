@@ -114,16 +114,16 @@ test('the recorded search medals retain their archived Round 8 position and ride
 
 test('a compact map leaves room for the expanded tools and restores the chosen height when they close',()=>{
   let resized;
-  const handlers=new Map(),attrs=new Map(),observed=new Set();
-  const view={addEventListener(){},removeEventListener(){},ResizeObserver:class{
+  const handlers=new Map(),attrs=new Map(),observed=new Set(),windowEvents=new Map(),gestures=[];
+  const view={addEventListener:(key,fn)=>windowEvents.set(key,fn),removeEventListener:key=>windowEvents.delete(key),ResizeObserver:class{
     constructor(fn){resized=fn} observe(node){observed.add(node)} disconnect(){}
   }};
-  const handle={style:{},setAttribute:(k,v)=>attrs.set(k,v),addEventListener:(k,v)=>handlers.set(k,v),removeEventListener(){},remove(){}};
-  const page={ownerDocument:{defaultView:view,createElement:()=>handle},appendChild(){},clientHeight:820,
+  const handle={style:{},setAttribute:(k,v)=>attrs.set(k,v),addEventListener:(k,v)=>handlers.set(k,v),removeEventListener(){},remove(){},focus(){}};
+  const page={ownerDocument:{defaultView:view,createElement:()=>handle},appendChild(){},clientHeight:820,classList:{add(){},remove(){}},
     getBoundingClientRect:()=>({height:820}),style:{gridTemplateRows:'',setProperty(){},removeProperty(){}}};
   const level={offsetTop:0,offsetHeight:35},zoom={offsetHeight:129};
   const map={querySelector:s=>s==='.zoom'?zoom:level,getBoundingClientRect:()=>({height:parseFloat(page.style.gridTemplateRows)||319})};
-  const state={mobile:180},split=mountMapSplitter({page,map,feed:{classList:{contains:()=>false}},state,layout:'mobile'});
+  const state={mobile:180},split=mountMapSplitter({page,map,feed:{classList:{contains:()=>false}},state,layout:'mobile',onResizeGesture:(active,commit=true)=>gestures.push([active,commit])});
   assert.equal(parseFloat(page.style.gridTemplateRows),180);
   assert.ok(observed.has(level));
   level.offsetHeight=137;resized();
@@ -134,5 +134,18 @@ test('a compact map leaves room for the expanded tools and restores the chosen h
   assert.equal(parseFloat(page.style.gridTemplateRows),180);
   handlers.get('keydown')({key:'Home',preventDefault(){},stopPropagation(){}});
   assert.equal(state.mobile,169);
+  assert.deepEqual(gestures,[]);
+  const down=()=>handlers.get('pointerdown')({button:0,pointerId:4,clientY:170,stopPropagation(){}});
+  down();
+  windowEvents.get('pointermove')({pointerId:4,clientY:195});
+  windowEvents.get('pointermove')({pointerId:4,clientY:201});
+  windowEvents.get('pointerup')({pointerId:88});
+  assert.deepEqual(gestures,[[true,true]]);
+  windowEvents.get('pointercancel')({pointerId:4});
+  assert.equal(state.mobile,200);
+  down();windowEvents.get('blur')();
+  down();split.finishDrag();
+  assert.deepEqual(gestures,[[true,true],[false,true],[true,true],[false,true],[true,true],[false,false]]);
+  assert.equal(windowEvents.has('pointermove'),false);
   split.destroy();
 });
