@@ -62,7 +62,7 @@ function instrument(source) {
     replace('if (breadcrumbReady) await breadcrumbReady;','if (breadcrumbReady) await breadcrumbReady;'+m('breadcrumb-ready'));
     around('await Promise.all(reads);','facility-ipc-wait','[owners.size,reads.length,facilityGroups.size]');
     replace('await Promise.all(reads);','await Promise.all(reads);'+m('facility-ipc-ready'));
-    replace('if (catalog.requestFacilityGroup) group = await catalog.requestFacilityGroup', 'if (catalog.requestFacilityGroup) group = await (globalThis.__r27Chain && (globalThis.__r27FacilityCalls=(globalThis.__r27FacilityCalls||0)+1),catalog.requestFacilityGroup)');
+    replace('if (catalog.requestFacilityGroup) group = await catalog.requestFacilityGroup', 'if (catalog.requestFacilityGroup && (!globalThis.__r27Chain || ++globalThis.__r27FacilityCalls)) group = await catalog.requestFacilityGroup');
     around('endDragPreview(true); schedule();','schedule-final');
   }
   const scene=source.match(/function paintCapitalScene\(mapData, points, view, visible(?:, controls)?\) \{/)?.[0]; if(!scene)throw Error('Capital scene missing');

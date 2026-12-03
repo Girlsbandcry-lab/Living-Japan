@@ -415,6 +415,21 @@ function reportMatrix() {
     }
     texts.push('','['+names[layout]+'五次慢项复访](单窗慢项复核-'+layout+'.json)','');
   }
+  const chain=read('竖版首访分段').samples;
+  const first=chain[0], phases=Object.fromEntries(first.chain.parts.map(p=>[p[0],p]));
+  const ms=(a,b)=>(phases[b][1]-phases[a][1]).toFixed(1);
+  const methods=first.chain.methods.reduce((out,context)=>{for(const [name,n] of Object.entries(context))out[name]=(out[name]||0)+n;return out;},{});
+  texts.push('','## 电脑竖版首次进 0.45 倍的逐段等待','',
+    '从选材档 '+first.from.toFixed(3)+' 倍点击加号到 '+first.to+' 倍。一并记录同一浏览器内目录客户端、地图、设施成员及 Worker 三处时间。以下为一次冷访问及相同镜头再次点击时的计数。','',
+    '| 真正工作 | 冷访问 ms | 数量 |','|---|---:|---|',
+    '| 后台视口往返 | '+first.calls[0].roundTrip.toFixed(1)+' | '+first.calls[0].points+' 条记录 |',
+    '| 收到结果至完成目录整合 | '+ms('worker-received','catalog-return')+' | '+phases['catalog-return'][2][0]+' 个当前地点；其中逐地点整理 '+ms('geometry-ready','rows-hydrated')+' ms |',
+    '| 探查设施组及启动成员读取 | '+ms('groups-enter','facility-ipc-wait')+' | '+phases['facility-ipc-wait'][2][0]+' 个母体，启动 '+phases['facility-ipc-wait'][2][1]+' 个读取任务 |',
+    '| 等待设施分组返回 | '+ms('facility-ipc-wait','facility-ipc-ready')+' | 其中实际请求设施组 '+first.chain.facility+' 次，读同组成员 '+(methods.canonicalPeerRows||0)+' 次，后台批取简版实体 '+(methods.canonicalResolveLights||0)+' 次 |',
+    '| 等待地理层级标签 | '+ms('groups-ready','breadcrumb-ready')+' | '+(phases['groups-ready'][2][1]?'已启动':'此倍率没有启动')+' |',
+    '| 最后一次输入至开画／完整绘制 | '+first.postInputWait.toFixed(1)+'／'+first.finalPaint.toFixed(1)+' | '+first.fullPaints+' 次完整绘制 |','',
+    '同相机再次点击的两次开画前等待分别为 '+chain.slice(1).map(a=>a.postInputWait.toFixed(1)).join('、')+' ms，均直接使用备好的视口和成员组。冷访问耗时集中在少量带标记的设施展开读取后，多批实际实体查询的等待。若继续优化，可单独比较按当前可见候选读取与合并后台成员查询，同时复核绘出的成员标记与抽屉。','',
+    '[独占复测的真实阶段、请求种类和数量](竖版首访分段.json)');
   const oldFields=read('远景实绘设施字段-旧'),newFields=read('远景实绘设施字段-新');
   texts.push('','## 远景重算对实绘场馆的影响','',
     '东京和南侧两个视口在约 0.409 与 0.45 倍分别跑舞台、选材、排摸。每次真正画分类圆标时读取实体编号、名称、静态下级数、后台成员数、所属楼宇类型及收藏和正文标记。','',
@@ -426,6 +441,7 @@ function reportMatrix() {
     texts.push('| '+[a.site,modes[a.mode],a.scale.toFixed(3),a.painted.length+'／'+b.painted.length,mismatch.length].join(' | ')+' |');
   }
   texts.push('','[旧后台实绘设施明细](远景实绘设施字段-旧.json) · [当前后台实绘设施明细](远景实绘设施字段-新.json)');
+  texts.push('','复测入口为 `scripts/audit-capital-paint.cjs`，以 `after`、上述报告目录、`--matrix=desktop|portrait|mobile` 运行逐档动作。对同一入口加 `--navigation` 复现逐档点选和书签，加 `--focus` 复现独立的冷热访问；在电脑竖版 `--focus` 后加 `--timing-chain` 可复现设施成员分段。最终按实际 JSON 用 `scripts/capital-interaction-matrix.cjs` 汇总。');
   if(issues.length)texts.push('','## 待复核的实际差异','',...issues.map(i=>'- '+i));
   fs.writeFileSync(path.join(out,'三端缩放拖动与后台重算.md'),texts.join('\n')+'\n');
   console.log('Checked '+all.length+' trusted actions; '+issues.length+' issues');
