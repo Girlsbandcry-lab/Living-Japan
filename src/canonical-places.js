@@ -33,7 +33,7 @@ export function placeDistanceMeters(left, right) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
 }
 
-export function createCanonicalPlaces({ index, read, chunkFor, project, present = entity => entity, searchPresentation }) {
+export function createCanonicalPlaces({ index, read, chunkFor, project, present = entity => entity, searchPresentation, mediumMap }) {
   const overture = index.runtimeSource?.kind === 'overture';
   const unassignedId = index.identityScheme?.unassignedId || 'browse:unassigned';
   const legacyOverrides = overture ? [] : identityOverrides;
@@ -84,9 +84,10 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       deadline = performance.now() + 10;
     };
   };
-  async function block(path) {
+  async function block(path,onFileRead) {
     const target = lightPaths.has(path) ? lightCache : spatialPaths.has(path) ? spatialCache : stationPaths.has(path) ? stationCache : areaPaths.has(path) ? areaCache : cache;
     if (target.has(path)) { const entry = target.get(path); target.delete(path); target.set(path, entry); return entry.value; }
+    if (!pending.has(path)) onFileRead?.('spatial');
     if (!pending.has(path)) pending.set(path, read(path).then(value => {
       const bytes = (lightPaths.get(path) || spatialPaths.get(path) || stationPaths.get(path) || areaPaths.get(path))?.jsonBytes || 0;
       target.set(path, { value, bytes });
@@ -376,7 +377,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     const yieldScan = scanYield(options.signal), seen = new Set();
     for (const part of selected || orderedSpatialParts(options, stationsOnly)) {
       check(options.signal); let scanned = 0;
-      for (const row of (await block(part.path)).rows || []) {
+      for (const row of (await block(part.path,options.onFileRead)).rows || []) {
         check(options.signal);
         if (++scanned % 512 === 0) await yieldScan();
         const resolved = overrideFor(row.id) || row;
@@ -1053,9 +1054,88 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     summaries.set(key, value); while (summaries.size > 24) summaries.delete(summaries.keys().next().value);
     return value;
   }
-  async function viewport(regionCode, bounds, { mode, visible, consider, signal } = {}) {
+  // A sample belongs to the actual decoded spatial block of one pack; eviction or a new pack drops it.
+  let projectedBlocks = new WeakMap();
+  function pointsInWorldCells(block, bounds) {
+    const [west,north,east,south] = bounds.map(value => Math.floor(value/16));
+    if (!block.cells) {
+      block.cells = new Map();
+      for (const sample of block.samples) {
+        if (!sample.xy) continue;
+        const key = Math.floor(sample.xy[0]/16) + ':' + Math.floor(sample.xy[1]/16);
+        if (!block.cells.has(key)) block.cells.set(key,[]);
+        block.cells.get(key).push(sample);
+      }
+    }
+    if ((east-west+1)*(south-north+1) >= block.cells.size) return block.samples;
+    const found = [];
+    for (let x=west;x<=east;x++) for (let y=north;y<=south;y++) {
+      const group = block.cells.get(x+':'+y);
+      if (group) found.push(...group);
+    }
+    return found.sort((left,right) => left.order-right.order);
+  }
+  // Keep the centre shards already decoded at the beginning of an outward zoom, even
+  // when reading the new outer ring evicts their ordinary cache entries.
+  async function* viewportBlocks(parts, stored, signal, medium, onFileRead) {
+    const ready = parts.map(part => ({part, data:stored.get(part.path)?.value}));
+    for (let start = 0; start < ready.length; start += 4) {
+      check(signal);
+      const batch = ready.slice(start,start+4);
+      const blocks = await Promise.all(batch.map(async ({part,data}) => {
+        const sample = medium && await mediumMap?.block(part,onFileRead);
+        if (sample || data) return sample || data;
+        return block(part.path,onFileRead);
+      }));
+      for (const data of blocks) {
+        check(signal);
+        yield data;
+      }
+    }
+  }
+  async function viewport(regionCode, bounds, { mode, visible, consider, signal, medium, onFileRead } = {}) {
     const seen = new Set();
-    for (const stationsOnly of mode === 'ultra' ? [true, false] : [true]) for await (const row of spatialRows({ regionCode, bounds, signal }, stationsOnly)) {
+    if (regionCode === 'metro' && mode === 'ultra' && spatial && overture) {
+      const options = {regionCode,bounds,signal}, yieldScan = scanYield(signal);
+      // Omitting an off-screen duplicate or redirected source could change a later winner.
+      // The package generator verifies both properties before enabling this shortcut.
+      const narrow = !medium && (bounds[2]-bounds[0])*(bounds[3]-bounds[1])<=8192;
+      const indexed = narrow && await mediumMap?.independentPointStream?.();
+      for (const stationsOnly of [true,false]) {
+        const passed = new Set();
+        const parts = orderedSpatialParts(options,stationsOnly);
+        for await (const data of viewportBlocks(parts,stationsOnly ? stationCache : spatialCache,signal,medium && !stationsOnly,onFileRead)) {
+          let block = projectedBlocks.get(data);
+          if (!block) {
+            const samples = [];
+            for (const raw of data.rows || []) {
+              if (excludePlaceRow(raw)) continue;
+              samples.push({row:raw,xy:project(raw.coordinates),station:rail(raw),order:samples.length});
+            }
+            block = {samples};
+            projectedBlocks.set(data,block);
+          }
+          const samples = indexed && !stationsOnly && block.samples.length>=256 ? pointsInWorldCells(block,bounds) : block.samples;
+          for (const sample of samples) {
+            const row=sample.row;
+            if (passed.has(row.id) || stationsOnly && !sample.station) continue;
+            passed.add(row.id);
+            const redirect = row.writingRepresentativeId && row.writingRepresentativeId !== row.id;
+            if (redirect && !sample.writingPlace) sample.writingPlace=await resolve(row.writingRepresentativeId);
+            const point=redirect ? sample.writingPlace : row;
+            if (!point || seen.has(point.id) || !visible(point)) continue;
+            seen.add(point.id);
+            const xy=redirect ? project(point.coordinates) : sample.xy;
+            if (xy && xy[0] >= bounds[0] && xy[0] <= bounds[2] && xy[1] >= bounds[1] && xy[1] <= bounds[3]) {
+              consider(...xy,()=>redirect ? point : (sample.hydrated ||= hydrate(row,true)),point);
+            }
+          }
+          await yieldScan();
+        }
+      }
+      return;
+    }
+    for (const stationsOnly of mode === 'ultra' ? [true, false] : [true]) for await (const row of spatialRows({ regionCode, bounds, signal, onFileRead }, stationsOnly)) {
       const redirected = row.writingRepresentativeId && row.writingRepresentativeId !== row.id;
       const representative = redirected ? await resolve(row.writingRepresentativeId) : row;
       if (!representative || seen.has(representative.id) || mode !== 'ultra' && !rail(row) || !visible(representative)) continue;
@@ -1083,5 +1163,5 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     }
     return found.sort((a, b) => a.distanceMeters - b.distanceMeters || a.id.localeCompare(b.id)).slice(0, limit);
   }
-return { resolve, resolveLight, resolveLights, peerDetails, peerRows, facilityMemberIds, peerAreaRows, resolveReference, geographicNodes, activationCandidates, livingAreas, search, scanSearch, searchResultItem, searchSpatialContext, adminMemberBounds, searchIndexFields, summary, children, position, viewport, viewportSources, nearby, clear() { cache.clear(); lightCache.clear(); spatialCache.clear(); stationCache.clear(); areaCache.clear(); activationCache.clear(); summaries.clear(); geographicLoads.clear(); parentNames.clear(); geographicContexts.clear(); districtContainers.clear(); administrativeNames.clear(); lookupCandidates?.clear?.(); searchDocuments = new WeakMap(); } };
+return { resolve, resolveLight, resolveLights, peerDetails, peerRows, facilityMemberIds, peerAreaRows, resolveReference, geographicNodes, activationCandidates, livingAreas, search, scanSearch, searchResultItem, searchSpatialContext, adminMemberBounds, searchIndexFields, summary, children, position, viewport, viewportSources, nearby, clear() { mediumMap?.clear(); projectedBlocks = new WeakMap(); cache.clear(); lightCache.clear(); spatialCache.clear(); stationCache.clear(); areaCache.clear(); activationCache.clear(); summaries.clear(); geographicLoads.clear(); parentNames.clear(); geographicContexts.clear(); districtContainers.clear(); administrativeNames.clear(); lookupCandidates?.clear?.(); searchDocuments = new WeakMap(); } };
 }
