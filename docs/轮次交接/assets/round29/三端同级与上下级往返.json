@@ -408,5 +408,291 @@
         ]
       }
     ]
+  },
+  "nestedDirectory": {
+    "method": "正常点选已安装正式资料里的 A。用 A 的同级清单找到 B，点其下级数量，翻页至需要核对的一行。读取可见文字、实际按钮编号与 aria-current，验勾完整落在该行，最后按返回并复核主体及两处标题。横版大图有独立上标题，其余界面记录下标题。",
+    "probe": "scripts/capital-round29-directory.cjs <layout> <暂存目录> --nested --full / --normal",
+    "hashes": {
+      "relatedPanel": "6d6aa5e00b77c758d7aca47bb9f56b66865a800b92cecbee8f9525758503296c",
+      "map": "9465b269f883a629cdb754218be4d6b645ad0e8fdb9a84a2037214eec7cc3891"
+    },
+    "before": [
+      [
+        "西原站 · 目录"
+      ],
+      [
+        "西原站 · 目录"
+      ],
+      [
+        "旧古河庭园的下级地点 · 2"
+      ]
+    ],
+    "examples": {
+      "positive": "024KW 千叶港站西口属于024JK 千叶港站，也是同一地区目录的直接成员。从西口的同级清单可进入车站，站内3个下级中确实含西口本尊。",
+      "negative": "0CP8E 武居商店与 0CP5M 横滨南部市场是同级。市场内 0CP67 也叫武居商店，两条确系不同编号。"
+    },
+    "scenarios": 12,
+    "rowsMatching": 6,
+    "differentIDNotMarked": 6,
+    "cases": [
+      {
+        "layout": "desktop",
+        "view": "全图",
+        "selected": "024KW",
+        "drill": "024JK",
+        "visibleRow": "024KW",
+        "mark": [
+          [
+            "024KW",
+            "✓ 当前"
+          ]
+        ],
+        "markWhollyInsideRow": true,
+        "upper": [
+          "千叶港站西口 · 目录",
+          "当前 · 千叶港站西口",
+          "千叶港站西口 · 目录"
+        ],
+        "lower": [
+          "同级地点 · 43",
+          "千叶港站的下级地点 · 3",
+          "同级地点 · 43"
+        ]
+      },
+      {
+        "layout": "desktop",
+        "view": "全图",
+        "selected": "0CP8E",
+        "drill": "0CP5M",
+        "visibleRow": "0CP67",
+        "mark": [],
+        "markWhollyInsideRow": null,
+        "upper": [
+          "武居商店 · 目录",
+          "当前 · 武居商店",
+          "武居商店 · 目录"
+        ],
+        "lower": [
+          "同级地点 · 31",
+          "横滨南部市场的下级地点 · 31",
+          "同级地点 · 31"
+        ]
+      },
+      {
+        "layout": "desktop",
+        "view": "普通",
+        "selected": "024KW",
+        "drill": "024JK",
+        "visibleRow": "024KW",
+        "mark": [
+          [
+            "024KW",
+            "✓ 当前"
+          ]
+        ],
+        "markWhollyInsideRow": true,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 43",
+          "千叶港站的下级地点 · 3",
+          "同级地点 · 43"
+        ]
+      },
+      {
+        "layout": "desktop",
+        "view": "普通",
+        "selected": "0CP8E",
+        "drill": "0CP5M",
+        "visibleRow": "0CP67",
+        "mark": [],
+        "markWhollyInsideRow": null,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 31",
+          "横滨南部市场的下级地点 · 31",
+          "同级地点 · 31"
+        ]
+      },
+      {
+        "layout": "portrait",
+        "view": "全图",
+        "selected": "024KW",
+        "drill": "024JK",
+        "visibleRow": "024KW",
+        "mark": [
+          [
+            "024KW",
+            "✓ 当前"
+          ]
+        ],
+        "markWhollyInsideRow": true,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 43",
+          "千叶港站的下级地点 · 3",
+          "同级地点 · 43"
+        ]
+      },
+      {
+        "layout": "portrait",
+        "view": "全图",
+        "selected": "0CP8E",
+        "drill": "0CP5M",
+        "visibleRow": "0CP67",
+        "mark": [],
+        "markWhollyInsideRow": null,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 31",
+          "横滨南部市场的下级地点 · 31",
+          "同级地点 · 31"
+        ]
+      },
+      {
+        "layout": "portrait",
+        "view": "普通",
+        "selected": "024KW",
+        "drill": "024JK",
+        "visibleRow": "024KW",
+        "mark": [
+          [
+            "024KW",
+            "✓ 当前"
+          ]
+        ],
+        "markWhollyInsideRow": true,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 43",
+          "千叶港站的下级地点 · 3",
+          "同级地点 · 43"
+        ]
+      },
+      {
+        "layout": "portrait",
+        "view": "普通",
+        "selected": "0CP8E",
+        "drill": "0CP5M",
+        "visibleRow": "0CP67",
+        "mark": [],
+        "markWhollyInsideRow": null,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 31",
+          "横滨南部市场的下级地点 · 31",
+          "同级地点 · 31"
+        ]
+      },
+      {
+        "layout": "mobile",
+        "view": "全图",
+        "selected": "024KW",
+        "drill": "024JK",
+        "visibleRow": "024KW",
+        "mark": [
+          [
+            "024KW",
+            "✓ 当前"
+          ]
+        ],
+        "markWhollyInsideRow": true,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 43",
+          "千叶港站的下级地点 · 3",
+          "同级地点 · 43"
+        ]
+      },
+      {
+        "layout": "mobile",
+        "view": "全图",
+        "selected": "0CP8E",
+        "drill": "0CP5M",
+        "visibleRow": "0CP67",
+        "mark": [],
+        "markWhollyInsideRow": null,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 31",
+          "横滨南部市场的下级地点 · 31",
+          "同级地点 · 31"
+        ]
+      },
+      {
+        "layout": "mobile",
+        "view": "普通",
+        "selected": "024KW",
+        "drill": "024JK",
+        "visibleRow": "024KW",
+        "mark": [
+          [
+            "024KW",
+            "✓ 当前"
+          ]
+        ],
+        "markWhollyInsideRow": true,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 43",
+          "千叶港站的下级地点 · 3",
+          "同级地点 · 43"
+        ]
+      },
+      {
+        "layout": "mobile",
+        "view": "普通",
+        "selected": "0CP8E",
+        "drill": "0CP5M",
+        "visibleRow": "0CP67",
+        "mark": [],
+        "markWhollyInsideRow": null,
+        "upper": [
+          null,
+          null,
+          null
+        ],
+        "lower": [
+          "同级地点 · 31",
+          "横滨南部市场的下级地点 · 31",
+          "同级地点 · 31"
+        ]
+      }
+    ]
   }
 }

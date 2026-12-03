@@ -81,7 +81,63 @@ async function inspectBuildingClick({page,f,aim,setFull,modules}){
   if(cases.some(v=>!v.pass))process.exitCode=1;
 }
 
+async function inspectNestedDirectory({page,f,setFull,modules}){
+  const checks=[],desktop=layout==='desktop', mobile=layout==='mobile';
+  const click=n=>n[mobile?'tap':'click']({timeout:6000});
+  const input=f.locator('[data-map-query]:visible').first();
+  const full=options.includes('--full') || (desktop&&!options.includes('--normal'));
+  await setFull(full);
+  const drawer=f.locator(full?(desktop?'#mapFullRelated7 [data-drawer-list]':'#fullMapRelated'):(desktop?'.related-list7':'#mapRelated'));
+  const upper=f.locator('#mapFullRelated7 .map-compact-title');
+  const title=async()=>desktop&&full?(await upper.innerText()).trim():null;
+  const capture=async()=>({upper:await title(),lower:(await drawer.locator('.lj-related-toolbar b').innerText()).trim(),
+    selected:await f.evaluate(()=>LivingJapanView.ui.state.selectedId),marks:await drawer.locator('[data-related-action="choose"][aria-current="true"]').evaluateAll(nodes=>nodes.map(n=>[n.dataset.relatedId,n.querySelector('.lj-map-pick-current')?.textContent]))});
+  async function findOnPages(selector){
+    for(let i=0;i<12;i++){const target=drawer.locator(selector);if(await target.isVisible())return target;
+      const next=drawer.locator('[data-page-step="1"]');if(!await next.isVisible()||await next.isDisabled())break;
+      const previous=await drawer.locator('[data-page-menu]').innerText();await click(next);
+      await drawer.locator('[data-page-menu]').filter({hasNotText:previous}).waitFor({timeout:3000});}
+    throw Error('目录里没有 '+selector);
+  }
+  for(const row of [{id:'024KW',name:'千叶港站西口',parent:'024JK',test:'024KW',parentName:'千叶港站',mark:true},
+                    {id:'0CP8E',name:'武居商店',parent:'0CP5M',test:'0CP67',parentName:'横滨南部市场',mark:false}]){
+    const sample={...row};checks.push(sample);
+    try{
+      const dismiss=f.locator('[data-lj-map="close-related"]:visible').first();if(await dismiss.isVisible())await click(dismiss);
+      await input.fill(row.name);await click(f.locator('[data-lj-map="search-choose"][data-map-entity="'+row.id+'"]:visible').first());
+      await f.waitForFunction(id=>LivingJapanView.ui.state.selectedId===id,row.id);await click(f.locator('[data-lj-map="exit-search"]:visible').first());
+      if(full&&!await drawer.isVisible()){
+        const open=f.locator(desktop?'#mapCompact7 [data-lj-map="details"]:visible':'#placeDock [data-lj-map="details"]:visible').first();
+        if(!await open.isVisible())await click(f.locator(desktop?'[data-lj-map="collapse-card"]:visible':'#dockToggle:visible').first());
+        await click(open);
+      }
+      const drill=await findOnPages('[data-related-action="children"][data-related-id="'+row.parent+'"]');
+      sample.before=await capture();await click(drill);await drawer.locator('.lj-related-toolbar .lj-directory-owner-name').waitFor({timeout:5000});
+      const item=await findOnPages('[data-related-action="choose"][data-related-id="'+row.test+'"]');
+      await item.scrollIntoViewIfNeeded();
+      sample.nested=await capture();sample.rowName=await item.locator('.lj-map-pick-name').innerText();
+      const marked=sample.nested.marks;
+      assert.equal(sample.nested.selected,row.id);assert.equal(sample.rowName,row.name);
+      assert.ok(sample.nested.lower.includes(row.parentName+'的下级地点'));assert.deepEqual(marked,row.mark?[[row.id,'✓ 当前']]:[]);
+      assert.equal(await item.getAttribute('aria-current'),row.mark?'true':null);
+      if(row.mark){
+        sample.markVisiblyInsideRow=await item.evaluate(button=>{
+          const mark=button.querySelector('.lj-map-pick-current'), bounds=mark.getBoundingClientRect(), row=button.getBoundingClientRect();
+          return mark.checkVisibility({visibilityProperty:true}) && bounds.width>0 && bounds.height>0 && bounds.left>=row.left && bounds.right<=row.right && bounds.top>=row.top && bounds.bottom<=row.bottom;
+        });
+        assert.ok(sample.markVisiblyInsideRow,'当前标记超出实际行边缘');
+      }
+      if(desktop&&full){assert.equal(sample.before.upper,row.name+' · 目录');assert.equal(sample.nested.upper,'当前 · '+row.name);}
+      await click(drawer.locator('[data-related-action="back"]'));await drawer.locator('.lj-related-toolbar .lj-directory-owner-name').waitFor({state:'hidden',timeout:5000});
+      sample.back=await capture();assert.deepEqual(sample.back,sample.before);sample.pass=true;
+    }catch(e){sample.error=e.message.slice(0,450);}
+    fs.writeFileSync(path.join(out,'嵌套目录-'+layout+'-'+(full?'全图':'普通')+'.json'),JSON.stringify({layout,full,modules,checks},null,2));
+    console.log('嵌套目录',layout,row.id,sample.pass||sample.error);
+  }
+  if(checks.some(v=>!v.pass))process.exitCode=1;
+}
 probe.measure = async({page,f,aim,setFull,modules}) => {
+  if(options.includes('--nested'))return inspectNestedDirectory({page,f,setFull,modules});
   if(options.includes('--building-search'))return inspectBuildingClick({page,f,aim,setFull,modules});
   const mobile=layout==='mobile', desktop=layout==='desktop';
   const report={layout,viewport:page.viewportSize(),modules,cases:[]};

@@ -2993,5 +2993,621 @@
    "afterSecond": "04H1C"
   }
  ],
- "otherFiveStates": "同址清单五时刻与焦点栏.json"
+ "otherFiveStates": "同址清单五时刻与焦点栏.json",
+ "readingOrder": "direct、fixedDirectory、embeddedFacilityPopup、ordinaryGroup 记录首次提交母楼焦点修正时的交互。楼目录标题与「本楼」文字随后更新，最终手机原窗及实际文字见 finalNarrowFacilityHeader。",
+ "finalNarrowFacilityHeader": {
+  "map": "f37ae93100bf5054e6a49df7ccd372a365bb98b39826e7f17f02dca3e313403c",
+  "ui": "9465b269f883a629cdb754218be4d6b645ad0e8fdb9a84a2037214eec7cc3891",
+  "viewport": [
+   390,
+   844
+  ],
+  "iframe": [
+   388,
+   804
+  ],
+  "canvas": {
+   "scale": 155,
+   "center": [
+    692.775397595833,
+    513.4786395683768
+   ]
+  },
+  "png": [
+   {
+    "name": "手机大图-直接点母楼已是当前.png",
+    "width": 390,
+    "height": 844
+   },
+   {
+    "name": "手机大图-浏览丰洲3尚未选中.png",
+    "width": 390,
+    "height": 844
+   }
+  ],
+  "direct": {
+   "selected": "06HNE",
+   "outer": [
+    "丰洲Bayside Cross"
+   ],
+   "title": "丰洲Bayside Cross· 下辖 2 处✓ 当前",
+   "actualCheck": [
+    [
+     "✓ 当前",
+     "title"
+    ]
+   ],
+   "selfButton": null,
+   "firstChoice": {
+    "name": "丰洲Bayside Cross Tower",
+    "id": "entity-06HNF",
+    "ariaCurrent": null,
+    "focusVisible": false,
+    "outline": "rgb(27, 44, 61) none 3px"
+   },
+   "firstChoiceWithKeyboard": {
+    "name": "丰洲Bayside Cross Tower",
+    "id": "entity-06HNF",
+    "ariaCurrent": null,
+    "focusVisible": true,
+    "outline": "rgb(27, 92, 158) solid 2px"
+   },
+   "keyboardFocusedElement": "entity-06HNF",
+   "markAfterKeyboard": [
+    [
+     "✓ 当前",
+     "title"
+    ]
+   ],
+   "popup": {
+    "x": 40,
+    "y": 119,
+    "w": 298,
+    "h": 189.21875,
+    "right": 338,
+    "bottom": 308.21875
+   },
+   "headerWidth": 201.5,
+   "visibleNameLines": [
+    {
+     "x": 48,
+     "y": 122,
+     "w": 126.421875,
+     "h": 20
+    }
+   ],
+   "allNameTextFits": true
+  },
+  "browsing": {
+   "selected": "06HNE",
+   "outer": [
+    "丰洲Bayside Cross"
+   ],
+   "title": "Urban Dock LaLaport丰洲3· 下辖 27 处",
+   "actualCheck": [],
+   "selfButton": "选本楼",
+   "appendAction": "追加Urban Dock LaLaport丰洲3到输入框",
+   "firstChoice": {
+    "name": "有隣堂 ららぽーと豊洲店",
+    "id": "entity-06HNJ",
+    "ariaCurrent": null,
+    "focusVisible": false,
+    "outline": "rgb(27, 44, 61) none 3px"
+   },
+   "popup": {
+    "x": 40,
+    "y": 119,
+    "w": 298,
+    "h": 607,
+    "right": 338,
+    "bottom": 726
+   },
+   "headerWidth": 99.65625,
+   "visibleNameLines": [
+    {
+     "x": 96.34375,
+     "y": 122,
+     "w": 84.9375,
+     "h": 20
+    },
+    {
+     "x": 96.34375,
+     "y": 140.625,
+     "w": 93.28125,
+     "h": 20
+    },
+    {
+     "x": 96.34375,
+     "y": 159.25,
+     "w": 8.125,
+     "h": 20
+    }
+   ],
+   "allNameTextFits": true,
+   "confirmedAfterTap": "06HNI"
+  },
+  "confirmedMember": {
+   "id": "04H1C",
+   "heading": "此处可选\n· 2处",
+   "active": "entity-04H1C",
+   "rows": [
+    {
+     "id": "04DV7",
+     "name": "和酒バー庫裏 銀座店",
+     "ariaCurrent": null,
+     "mark": null,
+     "focusVisible": false,
+     "style": {
+      "outline": "rgb(27, 44, 61) none 3px",
+      "color": "rgb(27, 44, 61)"
+     }
+    },
+    {
+     "id": "04H1C",
+     "name": "ISE-UDON BAR 伊勢物語",
+     "ariaCurrent": "true",
+     "mark": "✓ 当前",
+     "focusVisible": false,
+     "style": {
+      "outline": "rgb(27, 44, 61) none 3px",
+      "color": "rgb(27, 92, 158)"
+     }
+    }
+   ]
+  },
+  "observation": "手机模拟触屏实点并逐张查看原窗。同一个全图视野从直接选母楼到按下 27› 浏览丰洲3，地图中心和155倍均相同。首张图的蓝框是实际键盘焦点，点名只在母楼标题旁打勾。第二张图浏览丰洲3时标题完整折成三行、未打勾，外层仍是丰洲Bayside Cross，按「选本楼」才会切换。另在同一模拟窗重走这两步后选一组的第二家并再次打开，只有已选第二行显示「✓ 当前」，当时两行都没有键盘焦点框。",
+  "css": "5c7ed5936ac0b2533a30c0fe4baacb73d0463b78fd3d179d7ae6633945c0db80",
+  "finalCandidateRows": [
+   {
+    "id": "06HNF",
+    "name": "丰洲Bayside Cross Tower",
+    "visualLineCount": 2,
+    "actualVisibleSuffix": "Tower",
+    "suffixInsideAllContainers": true,
+    "domAtSuffixMatchesRow": true,
+    "linePositions": [
+     [
+      82,
+      191.25,
+      126.421875,
+      20
+     ],
+     [
+      82,
+      209.421875,
+      43.796875,
+      20
+     ]
+    ],
+    "rowHeight": 58.984375,
+    "suffixPositions": [
+     [
+      82,
+      209.421875,
+      43.796875,
+      20
+     ]
+    ]
+   },
+   {
+    "id": "06HNI",
+    "name": "Urban Dock LaLaport丰洲3",
+    "visualLineCount": 2,
+    "actualVisibleSuffix": "3",
+    "suffixInsideAllContainers": true,
+    "domAtSuffixMatchesRow": true,
+    "linePositions": [
+     [
+      82,
+      250.234375,
+      84.9375,
+      20
+     ],
+     [
+      82,
+      268.40625,
+      101.40625,
+      20
+     ]
+    ],
+    "rowHeight": 58.984375,
+    "suffixPositions": [
+     [
+      175.265625,
+      268.40625,
+      8.140625,
+      20
+     ]
+    ]
+   }
+  ],
+  "memberButtons": [
+   {
+    "number": "2›",
+    "name": "查看下级（2 处）",
+    "opened": "丰洲Bayside Cross Tower",
+    "ownerCurrent": "06HNE"
+   },
+   {
+    "number": "27›",
+    "name": "查看下级（27 处）",
+    "opened": "Urban Dock LaLaport丰洲3",
+    "ownerCurrent": "06HNE"
+   }
+  ],
+  "nestedListScroll": {
+   "originalCapture": {
+    "start": {
+     "top": 0,
+     "scrollHeight": 1355,
+     "clientHeight": 515,
+     "center": [
+      692.775397595833,
+      513.4786395683768
+     ],
+     "scale": 155,
+     "owner": "06HNI"
+    },
+    "after": {
+     "top": 439,
+     "scrollHeight": 1355,
+     "clientHeight": 515,
+     "center": [
+      692.775397595833,
+      513.4786395683768
+     ],
+     "scale": 155,
+     "owner": "06HNI"
+    }
+   },
+   "secondRun": {
+    "start": {
+     "top": 0,
+     "scrollHeight": 1355,
+     "clientHeight": 515,
+     "center": [
+      692.775397595833,
+      513.4786395683768
+     ],
+     "scale": 155,
+     "owner": "06HNI"
+    },
+    "after": {
+     "top": 243,
+     "scrollHeight": 1355,
+     "clientHeight": 515,
+     "center": [
+      692.775397595833,
+      513.4786395683768
+     ],
+     "scale": 155,
+     "owner": "06HNI"
+    }
+   },
+   "deliberateFastSwipe": {
+    "start": {
+     "top": 0,
+     "scrollHeight": 1355,
+     "clientHeight": 515,
+     "center": [
+      692.775397595833,
+      513.4786395683768
+     ],
+     "scale": 155,
+     "owner": "06HNI"
+    },
+    "after": {
+     "top": 350,
+     "scrollHeight": 1355,
+     "clientHeight": 515,
+     "center": [
+      692.775397595833,
+      513.4786395683768
+     ],
+     "scale": 155,
+     "owner": "06HNI"
+    }
+   },
+   "normalFollowUp": {
+    "start": {
+     "events": [],
+     "current": "06HNE",
+     "open": "facility",
+     "scrollTop": 243,
+     "hit": "self"
+    },
+    "first": {
+     "events": [
+      [
+       "pointerdown",
+       "self",
+       12207
+      ],
+      [
+       "touchstart",
+       "self",
+       12207
+      ],
+      [
+       "pointerup",
+       "self",
+       12207
+      ],
+      [
+       "touchend",
+       "self",
+       12207
+      ],
+      [
+       "click",
+       "self",
+       12207
+      ]
+     ],
+     "current": "06HNI",
+     "open": null
+    },
+    "confirmed": "06HNI"
+   },
+   "fastFollowUp": {
+    "previousScrollTop": 350,
+    "start": {
+     "events": [],
+     "current": "06HNE",
+     "open": "facility",
+     "scrollTop": 411,
+     "hit": "self"
+    },
+    "first": {
+     "events": [
+      [
+       "pointerdown",
+       "self",
+       12196
+      ],
+      [
+       "touchstart",
+       "self",
+       12196
+      ],
+      [
+       "pointerup",
+       "self",
+       12196
+      ],
+      [
+       "touchend",
+       "self",
+       12196
+      ]
+     ],
+     "current": "06HNE",
+     "open": "facility",
+     "scrollTop": 438,
+     "hit": "self"
+    },
+    "retry": {
+     "events": [
+      [
+       "pointerdown",
+       "self",
+       12196
+      ],
+      [
+       "touchstart",
+       "self",
+       12196
+      ],
+      [
+       "pointerup",
+       "self",
+       12196
+      ],
+      [
+       "touchend",
+       "self",
+       12196
+      ],
+      [
+       "pointerdown",
+       "self",
+       13243
+      ],
+      [
+       "touchstart",
+       "self",
+       13243
+      ],
+      [
+       "pointerup",
+       "self",
+       13243
+      ],
+      [
+       "touchend",
+       "self",
+       13243
+      ],
+      [
+       "click",
+       "self",
+       13243
+      ]
+     ],
+     "current": "06HNI",
+     "open": null
+    },
+    "confirmed": "06HNI"
+   },
+   "firstAttempt": "截图场次滑动后等待330ms，再点「选本楼」，在60秒内未观察到选中改变。本次没有记录指针事件。随后两次在同窗实测同时捕获浏览器原生触摸和 click。",
+   "conclusion": "快甩后40ms内卷动位置350→411px。实际触点仍落在选本楼，但首触只有pointerdown/touchstart/pointerup/touchend，未生成click，列表停在438px。下次触摸由浏览器产生click并选中丰洲3。慢滑后位置已稳时，首触便能选中。"
+  },
+  "finalVisual": "重新逐张打开两张390×844原窗。第一张两行的最后一个词 Tower 和馆号 3 均完整出现在对应行。两个进入按钮保留数字，右方另有起点、终点和追加。第二张长楼名在标题区自然折成三行。滑动列表期间中心和倍率保持。"
+ },
+ "hostChatAppendFromNestedList": {
+  "host": "8964 主页真实酒馆输入框，隔离浏览器会话；未发送聊天消息。",
+  "sequence": "选丰洲Bayside Cross，点击丰洲3行的27›，保留当前选择，然后先点名单标题的＋追加，再点有隣堂行的＋。每次从主页面的聊天输入框读取新增字串与其原生input事件。",
+  "cases": [
+   {
+    "layout": "desktop",
+    "viewport": [
+     1360,
+     850
+    ],
+    "physicalInput": "鼠标",
+    "appMap": "f37ae93100bf5054e6a49df7ccd372a365bb98b39826e7f17f02dca3e313403c",
+    "appUI": "9465b269f883a629cdb754218be4d6b645ad0e8fdb9a84a2037214eec7cc3891",
+    "hostInput": "#send_textarea",
+    "initialLength": 0,
+    "selected": "06HNE",
+    "browsing": "06HNI",
+    "title": [
+     "Urban Dock LaLaport丰洲3 · 下辖 27 处"
+    ],
+    "initialVisibleSelection": [
+     "丰洲Bayside Cross"
+    ],
+    "buildingAction": {
+     "target": "06HNI",
+     "display": "Urban Dock LaLaport丰洲3",
+     "title": "追加Urban Dock LaLaport丰洲3到输入框",
+     "text": "＋追加",
+     "physical": {
+      "x": 1042.75,
+      "y": 84.9375,
+      "hit": "head-append"
+     },
+     "delta": "东京都 江东区 丰洲站·LaLaport周边 丰洲Bayside Cross Urban Dock LaLaport丰洲3",
+     "completeDisplayIncluded": true,
+     "afterAppend": {
+      "persisted": "06HNE",
+      "layerOwner": "06HNI",
+      "outer": [
+       "丰洲Bayside Cross"
+      ],
+      "heading": [
+       "Urban Dock LaLaport丰洲3 · 下辖 27 处"
+      ],
+      "hasSelfButton": [
+       "选本楼"
+      ]
+     },
+     "realInputEvents": [
+      61
+     ]
+    },
+    "memberAction": {
+     "target": "06HNJ",
+     "display": "有隣堂 ららぽーと豊洲店",
+     "title": "追加「有隣堂 ららぽーと豊洲店」到聊天输入框",
+     "text": "＋",
+     "physical": {
+      "x": 1083,
+      "y": 172.859375,
+      "hit": "append-06HNJ"
+     },
+     "delta": "东京都 江东区 丰洲站·LaLaport周边 丰洲Bayside Cross Urban Dock LaLaport丰洲3 有隣堂 ららぽーと豊洲店",
+     "completeDisplayIncluded": true,
+     "afterAppend": {
+      "persisted": "06HNE",
+      "layerOwner": "06HNI",
+      "outer": [
+       "丰洲Bayside Cross"
+      ],
+      "heading": [
+       "Urban Dock LaLaport丰洲3 · 下辖 27 处"
+      ],
+      "hasSelfButton": [
+       "选本楼"
+      ]
+     },
+     "realInputEvents": [
+      61,
+      135
+     ]
+    },
+    "finalAdded": "东京都 江东区 丰洲站·LaLaport周边 丰洲Bayside Cross Urban Dock LaLaport丰洲3东京都 江东区 丰洲站·LaLaport周边 丰洲Bayside Cross Urban Dock LaLaport丰洲3 有隣堂 ららぽーと豊洲店"
+   },
+   {
+    "layout": "mobile",
+    "viewport": [
+     390,
+     844
+    ],
+    "physicalInput": "触屏",
+    "appMap": "f37ae93100bf5054e6a49df7ccd372a365bb98b39826e7f17f02dca3e313403c",
+    "appUI": "9465b269f883a629cdb754218be4d6b645ad0e8fdb9a84a2037214eec7cc3891",
+    "hostInput": "#send_textarea",
+    "initialLength": 0,
+    "selected": "06HNE",
+    "browsing": "06HNI",
+    "title": [
+     "Urban Dock LaLaport丰洲3 · 下辖 27 处"
+    ],
+    "initialVisibleSelection": [
+     "丰洲Bayside Cross"
+    ],
+    "buildingAction": {
+     "target": "06HNI",
+     "display": "Urban Dock LaLaport丰洲3",
+     "title": "追加Urban Dock LaLaport丰洲3到输入框",
+     "text": "＋追加",
+     "physical": {
+      "x": 277.75,
+      "y": 150.9375,
+      "hit": "head-append"
+     },
+     "delta": "东京都 江东区 丰洲站·LaLaport周边 丰洲Bayside Cross Urban Dock LaLaport丰洲3",
+     "completeDisplayIncluded": true,
+     "afterAppend": {
+      "persisted": "06HNE",
+      "layerOwner": "06HNI",
+      "outer": [
+       "丰洲Bayside Cross"
+      ],
+      "heading": [
+       "Urban Dock LaLaport丰洲3 · 下辖 27 处"
+      ],
+      "hasSelfButton": [
+       "选本楼"
+      ]
+     },
+     "realInputEvents": [
+      61
+     ]
+    },
+    "memberAction": {
+     "target": "06HNJ",
+     "display": "有隣堂 ららぽーと豊洲店",
+     "title": "追加「有隣堂 ららぽーと豊洲店」到聊天输入框",
+     "text": "＋",
+     "physical": {
+      "x": 319,
+      "y": 231.375,
+      "hit": "append-06HNJ"
+     },
+     "delta": "东京都 江东区 丰洲站·LaLaport周边 丰洲Bayside Cross Urban Dock LaLaport丰洲3 有隣堂 ららぽーと豊洲店",
+     "completeDisplayIncluded": true,
+     "afterAppend": {
+      "persisted": "06HNE",
+      "layerOwner": "06HNI",
+      "outer": [
+       "丰洲Bayside Cross"
+      ],
+      "heading": [
+       "Urban Dock LaLaport丰洲3 · 下辖 27 处"
+      ],
+      "hasSelfButton": [
+       "选本楼"
+      ]
+     },
+     "realInputEvents": [
+      61,
+      135
+     ]
+    },
+    "finalAdded": "东京都 江东区 丰洲站·LaLaport周边 丰洲Bayside Cross Urban Dock LaLaport丰洲3东京都 江东区 丰洲站·LaLaport周边 丰洲Bayside Cross Urban Dock LaLaport丰洲3 有隣堂 ららぽーと豊洲店"
+   }
+  ]
+ }
 }

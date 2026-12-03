@@ -41,7 +41,7 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
   }, { get: (target, key) => key in target ? target[key] : () => {} });
   const element = tag => ({
     dataset: {}, style: {}, ownerDocument: { createElement: element, fonts },
-    children:[], events:new Map(), setAttribute() {}, focus() {}, appendChild(node) {
+    children:[], events:new Map(), attributes:{}, setAttribute(k,v) {this.attributes[k]=v;}, focus() {}, appendChild(node) {
       this.children.push(node);if(node.className?.split(' ').includes('lj-map-pick-list'))pickSheet=node;
     }, replaceChildren() {this.children=[];}, remove() {if(this===pickSheet)pickSheet=null;}, removeEventListener() {},
     insertAdjacentHTML() {}, querySelector() { return null; }, querySelectorAll() { return []; },
@@ -70,6 +70,7 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createR
   }
   return {
     renderer, drawn, selected, pickLists, gesture, surface, fonts,
+    get sheet(){return pickSheet;},
     memberIds:()=>memberButtons().map(node=>node.dataset.focusKey.slice(7)),
     closeChooser(){pickSheet.events.get('keydown')({key:'Escape',preventDefault(){},stopPropagation(){}});},
     chooseMember(id) {const button=memberButtons().find(node=>node.dataset.focusKey==='entity-'+id);assert.ok(button,id);button.events.get('click')({stopPropagation(){}});},
@@ -664,6 +665,32 @@ test('正在选择的同址组只隐藏自己的组名及其点击框，关单�
     h.closeChooser();const restored=globalThis.__titleHitCheck();
     assert.deepEqual(restored.labels,before.labels);assert.deepEqual(restored.hit(title.x,title.y),['p0','p1']);
     assert.equal(reads,readCount);assert.equal(globalThis.__titleLayoutCount,layouts);
+  }
+});
+
+test('楼名、下辖数和当前成员分别显示，普通同址名单与楼内名单只勾实际所选',async t=>{
+  const src=new URL('../src/national-map.js',import.meta.url);
+  const code=(await readFile(src,'utf8')).replace('function render() {',`function render() {
+    globalThis.__directoryReceipt=(owner,rows)=>owner?showCapitalFacilityList(owner,[400,120]):showCapitalPickList(rows,[400,120]);`)
+    .replace(/from '(\.{1,2}\/[^']+)'/g,(_,p)=>"from '"+new URL(p,src).href+"'");
+  const {createNationalMap:observed}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  t.after(()=>delete globalThis.__directoryReceipt);
+  const parent={id:'owner',name:'正式楼名',kind:'facility',materialTypeId:'in.complex-amenities.mall-building.shopping-mall',
+    regionCode:'13',coordinates:{x:100,y:100}};
+  const rows=['a','b'].map(id=>({...parent,id,name:id,kind:'poi'}));
+  const h=scene(t,[parent],{mapDirectChildren:async()=>({parent,members:rows})},{},observed);
+  await h.paint('ultra',620);
+  const all=node=>[node,...node.children.flatMap(all)];
+  for(const [selected,owner,expected] of [[parent,parent,'title'],[rows[1],parent,'entity-b'],[null,parent,null],[rows[0],null,'entity-a'],[null,null,null]]){
+    h.renderer.syncSelection(selected);
+    await globalThis.__directoryReceipt(owner,rows);
+    const nodes=all(h.sheet),title=nodes.find(n=>n.className==='lj-map-pick-title');
+    assert.equal(nodes.filter(n=>n.className==='lj-map-pick-current').length,Number(!!expected));
+    const current=nodes.filter(n=>n.attributes['aria-current']==='true').map(n=>n===title?'title':n.dataset.focusKey);
+    assert.deepEqual(current,expected?[expected]:[]);
+    assert.equal(nodes.find(n=>n.className==='lj-map-pick-title-count').textContent,owner?' · 下辖 2 处':' · 2处');
+    assert.equal(nodes.some(n=>n.dataset.focusKey==='self'),!!owner && selected?.id!==owner.id);
+    h.closeChooser();
   }
 });
 

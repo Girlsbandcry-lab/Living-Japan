@@ -853,8 +853,11 @@ export function mountMap(ui, initialState = ui.state) {
       const hasSearch = Boolean(local.query.trim());
       const ownerName=current()?.name;
       const heading=drawer.querySelector('.map-compact-title');
-      if (heading.textContent!==(ownerName || '当前地点')+' · 目录' || Boolean(heading.firstElementChild)!==Boolean(ownerName)) {
-        heading.innerHTML = (ownerName ? '<span class="lj-directory-owner-name">'+esc(ownerName)+'</span>' : '当前地点') + ' · 目录';
+      const name=ownerName || '当前地点';
+      const nested=directory?.nested && ownerName;
+      if (heading.textContent!==(nested?'当前 · '+name:name+' · 目录') || Boolean(heading.firstElementChild)!==Boolean(ownerName)) {
+        const formatted=ownerName?'<span class="lj-directory-owner-name">'+esc(name)+'</span>':name;
+        heading.innerHTML = nested?'当前 · '+formatted:formatted+' · 目录';
       }
       for (const tabs of $$('.lj-fullmap-tabs')) {
         tabs.hidden = !hasSearch;

@@ -37,15 +37,31 @@ test('横版目录显示当前真实数量，搜索与地点目录页签反映�
   const drawer={hidden:true,contains:()=>false,querySelector:s=>s==='.map-compact-title'?title:content};
   const nodes={'.related-list7':list,'#mapFullRelated7':drawer,'#mapCompact7 [data-lj-map="details"]':detail,'#mapFullSearch7 .map-compact-title':heading};
   const local={full:true,fullRelatedOpen:false,query:'中野'}, scopes=[];
+  let nested=false;
   const render=runInNewContext('('+method+')',{desktop:true,esc,local,state:{},document:{activeElement:null},
     current:()=>({name:'中野百老汇'}),$:s=>nodes[s],$$:()=>tabPairs,relatedSelection:{
-      directory:opened=>opened?{own:false,total:28}:{own:true,total:128},render:host=>scopes.push(host),
+      directory:opened=>opened?{own:false,total:28,nested}:{own:true,total:128},render:host=>scopes.push(host),
     }});
   render();assert.equal(drawer.hidden,true);assert.equal(detail.textContent,'下级 128');assert.equal(tabPairs[0].buttons[0]['aria-pressed'],'true');
   local.fullRelatedOpen=true;render();assert.equal(drawer.hidden,false);assert.equal(detail['aria-expanded'],'true');
   assert.equal(detail.textContent,'同级 28');assert.equal(title.textContent,'中野百老汇 · 目录');assert.deepEqual(scopes,[content]);
   for(const tabs of tabPairs){assert.equal(tabs.hidden,false);assert.equal(tabs.buttons[0]['aria-pressed'],'false');assert.equal(tabs.buttons[1]['aria-pressed'],'true');}
+  nested=true;render();assert.equal(title.textContent,'当前 · 中野百老汇');
+  nested=false;render();assert.equal(title.textContent,'中野百老汇 · 目录');
   local.query='';local.fullRelatedOpen=false;render();assert.ok(tabPairs.every(tabs=>tabs.hidden));assert.equal(drawer.hidden,true);
+});
+test('进入另一份下级目录仅给当前本尊标记，同名另一个ID不获标；返回撤回嵌套状态',async()=>{
+  let ready;const done=new Promise(r=>{ready=r;});
+  const subject={id:'A',name:'一店'},owner={id:'B',name:'母楼',childCount:2},twin={id:'C',name:'一店'};
+  const panel=createRelatedPanel({catalog:{async browsePage(id){return id==='A'?{items:[],total:0}:{items:[subject,twin],total:2};},async relatedPage(){return {items:[owner],total:1};}},favoriteIds:()=>[],escape:esc,summary:()=>'',mapUnifiedRows:true,preferOwnChildren:true,redraw:ready,onError:e=>{throw e}});
+  const host={ownerDocument:{body:{dataset:{}}},classList:{add(){}},matches:()=>false,closest:()=>null,querySelector:()=>null,querySelectorAll:()=>[]};
+  const act=(action,id)=>panel.act({dataset:{relatedAction:action,relatedId:id},closest:()=>null},()=>{},()=>{});
+  panel.select(subject,1);await done;panel.render(host);assert.doesNotMatch(host.innerHTML,/aria-current="true"/);
+  await act('children','B');assert.equal(panel.directory(true).nested,true);panel.render(host);
+  assert.equal((host.innerHTML.match(/aria-current="true"/g)||[]).length,1);
+  assert.match(host.innerHTML,/<button[^>]*data-related-id="A"[^>]*aria-current="true"[^>]*>[\s\S]*?✓ 当前/);
+  assert.doesNotMatch(host.innerHTML,/<button[^>]*data-related-id="C"[^>]*aria-current="true"/);
+  await act('back');panel.render(host);assert.ok(!panel.directory(true).nested);assert.doesNotMatch(host.innerHTML,/aria-current="true"/);
 });
 
 test('普通图目录书签恢复原地点、第二页和滚动，无选点的书签能清掉大图第三页', async () => {

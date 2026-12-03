@@ -96,10 +96,12 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
           :showDetailButton?button('detail','详',row.id,'打开'+name+'详情'):'';
         const endpoint=kind=>'<button type="button" data-related-action="'+kind+'" data-related-id="'+id+'" data-list-endpoint="'+kind+'" data-row-id="'+id+'">'+(kind==='origin'?'起':'终')+'</button>';
         const hint=note || row.floorLabel || row.floor || '';
+        const selected=Boolean(subject?.id && row.id===subject.id);
+        const currentMark=selected?'<span class="lj-map-pick-current" aria-hidden="true">✓ 当前</span>':'';
         const icon='<span class="lj-map-pick-icon-wrap"><canvas class="lj-map-pick-icon" data-related-icon="'+id+'" aria-hidden="true"></canvas>'+placeMarkIcon(state?.favorite,state?.hasContent)+'</span>';
         const introType=note?' data-map-intro-type="'+escape(typeTag || '地点')+'"':'';
-        const copy='<span class="lj-map-pick-copy"'+introType+'><span class="lj-map-pick-name">'+entityName+'</span><span class="lj-map-pick-meta"><i class="lj-place-chip">'+escape(typeTag || '地点')+'</i>'+(hint?'<span class="lj-map-row-secondary">'+escape(hint)+'</span>':'')+'</span></span>';
-        return '<div class="lj-related-item lj-map-list-row" role="listitem"><button type="button" class="lj-related-open lj-map-row-main" data-related-action="choose" data-related-id="'+id+'" title="'+entityName+'">'+icon+copy+'</button><div class="lj-related-actions lj-map-row-actions">'+detail+endpoint('origin')+endpoint('destination')+button('append','＋',row.id,'追加'+name+'到输入框')+'</div></div>';
+        const copy='<span class="lj-map-pick-copy"'+introType+'><span class="lj-map-pick-name">'+entityName+'</span><span class="lj-map-pick-meta"><i class="lj-place-chip">'+escape(typeTag || '地点')+'</i>'+currentMark+(hint?'<span class="lj-map-row-secondary">'+escape(hint)+'</span>':'')+'</span></span>';
+        return '<div class="lj-related-item lj-map-list-row" role="listitem"><button type="button" class="lj-related-open lj-map-row-main" data-related-action="choose" data-related-id="'+id+'"'+(selected?' aria-current="true"':'')+' title="'+entityName+'">'+icon+copy+'</button><div class="lj-related-actions lj-map-row-actions">'+detail+endpoint('origin')+endpoint('destination')+button('append','＋',row.id,'追加'+name+'到输入框')+'</div></div>';
       }
       const titleLine = `<span class="lj-related-titleline lj-place-heading">${listHeading(typeTag,labelText,state?.favorite,state?.hasContent,'lj-map-list-name')}</span>`;
       const open = `<button type="button" class="lj-related-open" data-related-action="choose" data-related-id="${escape(row.id)}" title="${escape([labelText, typeTag].filter(Boolean).join(' · '))}">${titleLine}${note ? `<small data-map-intro-type="${escape(typeTag)}" title="${escape(note)}">${escape(note)}</small>` : ''}</button>`;
@@ -159,7 +161,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
   }
   function directory(opened = false) {
     if (!opened || !page) return subjectDirectory;
-    return {total:page.total, own:Boolean(view.owner || page.ownChildren)};
+    return {total:page.total, own:Boolean(view.owner || page.ownChildren), ...(view.owner && {nested:true})};
   }
   function bookmark(host) {
     const trim = item => ({...item, owner:item.owner ? {id:item.owner.id, name:item.owner.name || item.owner.label} : null});

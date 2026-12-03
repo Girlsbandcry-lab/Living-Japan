@@ -5166,11 +5166,11 @@ body[data-layout] .lj-map-list-row .lj-map-pick-name{
  display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;mask-image:none!important;-webkit-mask-image:none!important;
  font:400 14.2px/1.28 var(--lj-font-display)!important;letter-spacing:.015em;color:var(--lj-place-ink);
 }
-body[data-layout] .lj-map-pick-list[data-kind="generic"] .lj-map-list-row {
+body[data-layout] .lj-map-pick-list:is([data-kind="generic"],[data-kind="facility"]) .lj-map-list-row {
  height:auto!important;max-height:none!important;
 }
-body[data-layout] .lj-map-pick-list[data-kind="generic"] .lj-map-pick-name {
- white-space:normal;overflow-wrap:anywhere;
+body[data-layout] .lj-map-pick-list:is([data-kind="generic"],[data-kind="facility"]) .lj-map-pick-name {
+ display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;
 }
 body[data-layout] .lj-map-pick-list .lj-map-row-main[aria-current="true"] {
  box-shadow:inset 3px 0 var(--accent);background:var(--soft);
