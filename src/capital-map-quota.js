@@ -5,7 +5,17 @@ export function capitalQuotaPitch(scale) {
   return 2 ** Math.round(Math.log2(targetPixels / scale));
 }
 
-const quotas = {2: 2, 3: 4};
+const quotas = {2: 2, 3: 4, 4: 6};
+
+const countOnly = /^(?:[·・･•]\s*(?:[0-9０-９]+|[NＮ])\s*[处處]\s*)+$/iu;
+export function capitalMapBaseName(row) {
+  for (const value of [row?.name,row?.n]) {
+    if (typeof value !== 'string') continue;
+    const name = value.trim();
+    if (name && !countOnly.test(name)) return name;
+  }
+  return '';
+}
 
 function comparePlaces(a, b) {
   return b.rank - a.rank || (b.childCount || 0) - (a.childCount || 0) ||
@@ -17,28 +27,72 @@ function comparePlaces(a, b) {
 export function fillCapitalMapQuota(candidates, scale, maxLayer, place, occupied = []) {
   const pitch = capitalQuotaPitch(scale);
   const keyOf = (row, size) => Math.floor(row.x / size) + ',' + Math.floor(row.y / size);
+  const broad = scale >= 0.45 && scale < 5.2;
+  const lastLayer = broad ? Math.min(4,maxLayer) : Math.min(3,maxLayer);
   const counts = new Map(), parentCounts = new Map();
-  const inherited = new Set();
+  const inherited = new Set(), selectedParents = new Set(), placed = new Map();
+  function occupy(book, key, layer) {
+    let slots = book.get(key);
+    if (!slots) { slots = [0,0,0,0,0]; book.set(key,slots); }
+    for (let level=layer;level<=lastLayer;level++) slots[level]++;
+  }
+  function hasRoom(book,key,layer,multiplier) {
+    const slots = book.get(key);
+    if (!slots) return true;
+    for (let level=layer;level<=lastLayer;level++) {
+      if (slots[level] >= multiplier*quotas[level]) return false;
+    }
+    return true;
+  }
+  const railCells = new Set(), railParents = new Map();
   for (const row of occupied) {
-    const key = keyOf(row, pitch);
-    if (!counts.has(key)) {
-      const parent = keyOf(row, 2 * pitch);
-      counts.set(key, 1);
-      parentCounts.set(parent, Math.min(2, (parentCounts.get(parent) || 0) + 1));
+    const key = keyOf(row,pitch), parent = keyOf(row,2*pitch);
+    if (inherited.has(row.id)) continue;
+    if (row.retainedLayer) {
+      const layer = row.retainedLayer;
+      if (layer<2 || layer>lastLayer) continue;
+      occupy(counts,key,layer);
+      occupy(parentCounts,parent,layer);
+      placed.set(row.id,layer);
+      if (layer===3) selectedParents.add(parent);
+    } else if (!railCells.has(key)) {
+      railCells.add(key);
+      occupy(counts,key,2);
+      const hubs = railParents.get(parent) || 0;
+      if (hubs<2) {
+        railParents.set(parent,hubs+1);
+        occupy(parentCounts,parent,2);
+      }
     }
     inherited.add(row.id);
   }
 
-  const placed = new Map();
-  const ranked = [...candidates].sort(comparePlaces);
-  for (let layer = 2; layer <= Math.min(3, maxLayer); layer++) {
-    for (const row of ranked) {
-      if (row.layer !== layer || inherited.has(row.id) || placed.has(row.id)) continue;
+  const ranked = candidates.filter(capitalMapBaseName).sort(comparePlaces);
+  const waiting = new Set();
+  for (let layer = 2; layer <= lastLayer; layer++) {
+    let offers = ranked.filter(row=>row.layer===layer || layer===4 && waiting.has(row.id));
+    if (layer===3 && broad) {
+      // Give manuscripts, favorites and one-line shops their normal turn before a local substitute.
+      offers = [...offers.filter(row=>!row.detailReserve), ...ranked.filter(row=>row.layer===2 && waiting.has(row.id)), ...offers.filter(row=>row.detailReserve)];
+    }
+    for (const row of offers) {
+      if (inherited.has(row.id) || placed.has(row.id)) continue;
       const key = keyOf(row, pitch), parent = keyOf(row, 2 * pitch);
-      const used = counts.get(key) || 0, parentUsed = parentCounts.get(parent) || 0;
-      if (used >= quotas[layer] || parentUsed >= 2 * quotas[layer] || !place(row, layer)) continue;
-      counts.set(key, used + 1);
-      parentCounts.set(parent, parentUsed + 1);
+      if (layer===3 && broad && (row.layer===2 || row.detailReserve) && selectedParents.has(parent)) {
+        waiting.add(row.id);
+        continue;
+      }
+      if (!hasRoom(counts,key,layer,1) || !hasRoom(parentCounts,parent,layer,2)) {
+        if (broad && layer < 4) waiting.add(row.id);
+        continue;
+      }
+      if (!place(row,layer)) {
+        if (broad && layer < 4) waiting.add(row.id);
+        continue;
+      }
+      occupy(counts,key,layer);
+      occupy(parentCounts,parent,layer);
+      if (layer===3) selectedParents.add(parent);
       placed.set(row.id, layer);
     }
   }

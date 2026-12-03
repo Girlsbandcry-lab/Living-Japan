@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import coverageAudit from '../scripts/audit-capital-coverage.cjs';
 import { createNationalMap, paintEntityCircleIcon } from '../src/national-map.js';
 import { capitalAreaColor } from '../src/capital-area-colors.js';
 import { mapPointIconId } from '../src/map-point-icons.js';
@@ -13,22 +15,25 @@ function area(id, name, x) {
 }
 
 // Capture the public renderer's actual draw and pointer calls with a deterministic canvas.
-function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}) {
+function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}, createRenderer = createNationalMap) {
   const width = 800, height = 240, drawn = [], selected = [], pickLists = [], listeners = new Map();
   const oldMedia = globalThis.matchMedia;
   globalThis.matchMedia = query => ({ matches: query.includes('reduced-motion') });
   t.after(() => { if (oldMedia) globalThis.matchMedia = oldMedia; else delete globalThis.matchMedia; });
-  let arcs = [];
+  let arcs = [],lines=[];
   const savedAlpha = [];
   const context = new Proxy({
     globalAlpha: 1,
     save() { savedAlpha.push(this.globalAlpha); },
     restore() { this.globalAlpha = savedAlpha.pop() ?? 1; },
     measureText: value => ({ width: String(value).length * 10 }),
-    beginPath() { arcs = []; },
+    beginPath() { arcs = [];lines=[]; },
+    moveTo(x,y){lines=[[x,y]];},
+    lineTo(x,y){lines.push([x,y]);},
     arc(x, y, radius) { arcs.push({ x, y, radius }); },
     fill() { for (const arc of arcs) drawn.push({ ...arc, color: this.fillStyle }); },
-    stroke(path) { if (path?.source) drawn.push({ path: path.source, color: this.strokeStyle, lineWidth: this.lineWidth, alpha: this.globalAlpha }); },
+    stroke(path) { if (path?.source) drawn.push({ path: path.source, color: this.strokeStyle, lineWidth: this.lineWidth, alpha: this.globalAlpha });
+      else if(lines.length===2)drawn.push({line:lines.slice(),color:this.strokeStyle,lineWidth:this.lineWidth}); },
     fillText(text, x, y) { drawn.push({ text, x, y, color: this.fillStyle }); },
   }, { get: (target, key) => key in target ? target[key] : () => {} });
   const element = tag => ({
@@ -39,7 +44,7 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}) {
     getBoundingClientRect: () => ({ left: 0, top: 0, width, height }),
     addEventListener(name, handler) { if (tag === 'canvas') listeners.set(name, handler); },
   });
-  const renderer = createNationalMap(element(), {
+  const renderer = createRenderer(element(), {
     catalog: {
       projection: () => ({}), landOverview: async () => [],
       loadRegion: async () => ({ map: { bounds: [0, 0, 900, 600], capitalRailVersion: 1, land: [], labels: [], railways: [] } }),
@@ -64,6 +69,58 @@ function scene(t, areas = [], catalogOptions = {}, rendererOptions = {}) {
     click(x, y) { gesture('pointerdown', x, y); gesture('pointerup', x, y); },
   };
 }
+
+test('独立捕获画布已画的圆和字，即使将两条实绘路径分别截断也能发现单边残留',async t=>{
+  const src=new URL('../src/national-map.js',import.meta.url);
+  const original=await readFile(src,'utf8');
+  const simulated=original.replace('const paintIcon = icon => {',"const paintIcon = icon => { if(icon.entity.id==='name-only') return;")
+    .replace('const paintLabel = label => {',"const paintLabel = label => { if(label.entity?.id==='icon-only') return;");
+  const instrumented=coverageAudit.instruments(simulated).replace(/from '(\.{1,2}\/[^']+)'/g,(_,p)=>"from '"+new URL(p,src).href+"'");
+  const module=await import('data:text/javascript;base64,'+Buffer.from(instrumented).toString('base64'));
+  const prior=globalThis.window;globalThis.window={};
+  t.after(()=>{if(prior===undefined) delete globalThis.window;else globalThis.window=prior;});
+  const rows=[['paired','图书馆',65],['name-only','展览馆',96],['icon-only','小公园',130],['bad',' · 12处 ',157]]
+    .map(([id,name,x])=>({id,name,kind:'facility',materialTypeId:'ex.parks-gardens.urban-forest-park.metro-forest-park',coordinates:{x,y:100},regionCode:'13'}));
+  const h=scene(t,rows,{}, {},module.createNationalMap);await h.paint('map',5.2);
+  const pairs=coverageAudit.classifyPaint(globalThis.window.__auditRendered.classifiedPaint);
+  assert.deepEqual(pairs.iconOnly,['icon-only']);
+  assert.deepEqual(pairs.nameWithoutIcon,['name-only']);
+  assert.ok(pairs.icons.includes('paired') && pairs.names.includes('paired'));
+  assert.ok(!pairs.icons.includes('bad') && !pairs.names.includes('bad'));
+  for(const invalid of ['','  ','· N处','・１２處','· 12处 · 3处'])assert.equal(coverageAudit.hasPlaceName(invalid),false);
+  assert.equal(coverageAudit.hasPlaceName('B馆 · 12处'),true);
+  assert.equal(coverageAudit.classifyPaint(null),null);
+});
+
+test('全境双门户近于十像素只显示一个可点站环，距离足够的熊谷仍有站名',async t=>{
+  const station=(id,name,x,railLineCount)=>({id,name,kind:'station',mapRole:'station',railLineCount,regionCode:'11',coordinates:{x,y:100}});
+  const lower=station('a','秩父站',100,1),higher=station('z','西武秩父站',140,2),distant=station('b','熊谷站',700,3);
+  const h=scene(t,[lower,higher,distant]);
+  await h.paint('map',.2);
+  const names=h.drawn.map(p=>p.text||'').join('');
+  assert.ok(names.includes(higher.name) && names.includes(distant.name),names);
+  assert.equal(h.drawn.filter(p=>p.radius && p.y===120 && [400,408].includes(p.x)).length,1);
+  h.click(408,120);assert.deepEqual(h.selected,[higher.id]);
+  const other=scene(t,[{...higher,id:'a'}, {...lower,id:'z',railLineCount:2},distant]);
+  await other.paint('map',.2);other.click(408,120);assert.deepEqual(other.selected,['a']);
+});
+
+test('贴边名称直接绘出，必须远移的名称用有衬底的引线从正圆边缘连回文字',async t=>{
+  const tower={id:'tower',name:'观景台',kind:'facility',mapPriority:'landmark',materialTypeId:'ex.streets-bridges.deck-tunnel-landmark.outdoor-tower-monument',coordinates:{x:100,y:100},regionCode:'13'};
+  let obstacles=[];
+  const h=scene(t,[tower],{},{getPickObstacles:()=>obstacles});
+  await h.paint('map',1.2);
+  assert.ok(h.drawn.map(p=>p.text||'').join('').includes(tower.name));
+  assert.ok(!h.drawn.some(p=>p.line && p.lineWidth===1.15));
+  obstacles=[{left:365,right:389,top:93,bottom:147},{left:411,right:435,top:93,bottom:147}];
+  await h.paint('map',1.2);
+  const glyph=h.drawn.find(p=>p.text==='观'),line=h.drawn.find(p=>p.line && p.lineWidth===1.15);
+  assert.ok(glyph && line,'远移的名称与引线应同时存在');
+  assert.ok(h.drawn.some(p=>p.lineWidth===2.6 && JSON.stringify(p.line)===JSON.stringify(line.line)));
+  const [start,end]=line.line;
+  assert.ok(Math.abs(Math.hypot(start[0]-400,start[1]-120)-11)<.1);
+  assert.ok(Math.abs(start[0]-end[0])<.1,'可用的最近空位在圆心正上方或正下方');
+});
 
 test('舞台、选材以分类印色居中写片区名，干净地名只作底纹，工程名仅留目录', async t => {
   const stage = area('002B2', '盆栽村周边', 78), directory = area('hidden', '品川临海与八潮', 100);
@@ -149,11 +206,35 @@ test('在共同视野内平移三次，固定地图网格中的两处公园始�
   }
 });
 
-test('轻拖后仍向目录读取完整的父格，同一格不能因为第二次少读西半边而改选',async t=>{
+test('拖停再升档只继承上一档已就绪的图名，不继承使用旧锚点画的过渡帧',async t=>{
+  const park={id:'park',name:'月台公园',kind:'facility',materialTypeId:'ex.parks-gardens.urban-forest-park.metro-forest-park',
+    regionCode:'13',coordinates:{x:55,y:95}};
+  const previousShop={id:'old-shop',name:'旧窗茶屋',kind:'poi',type:'餐厅',hasSummary:true,regionCode:'13',coordinates:{x:120,y:93}};
+  const currentShop={...previousShop,id:'new-shop',name:'本窗书店',coordinates:{x:155,y:114}};
+  let resolveDetail;
+  const h=scene(t,[],{viewport:async(_code,_box,options)=>options.mode==='map' ?
+    {entities:[park,previousShop],anchors:[park,previousShop],sourceLayers:{park:2,'old-shop':3}} :
+    new Promise(resolve=>{resolveDetail=resolve;})});
+  await h.paint('map',2.5);h.gesture('pointerdown',230,130);h.gesture('pointermove',250,130);h.gesture('pointerup',250,130);
+  await new Promise(done=>setImmediate(done));h.renderer.paintLayout({measure:true});
+  const words=()=>h.drawn.map(row=>row.text||'').join('');
+  assert.ok(words().includes(park.name));assert.ok(!words().includes(previousShop.name));
+  const loaded=h.renderer.setMode('detail');
+  h.drawn.length=0;h.renderer.paintLayout({measure:true});
+  assert.ok(words().includes(previousShop.name),'旧锚点在新档位可以出现在等待中的过渡帧');
+  resolveDetail({entities:[park,currentShop],anchors:[park,currentShop],sourceLayers:{park:2,'new-shop':3}});
+  await loaded;h.drawn.length=0;h.renderer.paintLayout({measure:true});
+  assert.ok(words().includes(park.name));assert.ok(words().includes(currentShop.name));
+  assert.ok(!words().includes(previousShop.name),'正式新数据不能继承过渡帧新增的店');
+});
+
+test('首次读取完整父格，格内平移复用同一份成品，跨界才读取新的完整父格',async t=>{
   const boxes=[],h=scene(t,[],{viewport:async(_code,box)=>{boxes.push(box.slice());return {anchors:[],entities:[]};}});
   for(const x of [487,517]) await h.paint('ultra',1.2,[x,450]);
+  assert.equal(boxes.length,1,'两个中心落在同一批完整父格内，无需再次读取');
+  await h.paint('ultra',1.2,[1300,450]);
+  assert.equal(boxes.length,2,'移出原包络必须重新读取');
   const pitch=2*capitalQuotaPitch(1.2);
-  assert.ok(boxes.length>=2);
   for(const box of boxes.slice(-2)) for(const edge of box) assert.equal(Math.abs(edge%pitch),0);
 });
 
@@ -471,10 +552,43 @@ test('同一街口的两家一句话名店从18倍放大到35、45、72倍均保
 });
 
 test('地名只靠近画布或控件边缘时保留完整圆和字',async t=>{
-  const park={id:'edge-park',name:'公园',kind:'facility',type:'公园',regionCode:'13',mapPriority:'facility',coordinates:{x:100,y:124.7}};
+  const park={id:'edge-park',name:'公园',kind:'facility',type:'公园',regionCode:'13',mapPriority:'facility',coordinates:{x:100,y:124.6}};
   const h=scene(t,[park],{},{getPickObstacles:()=>[{left:432.5,right:490,top:218,bottom:239}]});
   h.renderer.setPlaceMarks({bodyIds:[park.id]});
   await h.paint('map',4.5);
   assert.ok(h.drawn.map(row=>row.text||'').join('').includes(park.name));
-  assert.ok(h.drawn.some(row=>row.x===400 && Math.abs(row.y-231.15)<.01 && row.radius===9));
+  assert.ok(h.drawn.some(row=>row.x===400 && Math.abs(row.y-230.7)<.01 && row.radius===9));
+});
+
+test('四条边越界的地点都退为微点，按钮下的地点把本格机会交给下一个可见地点',async t=>{
+  const park=(id,name,x,y)=>({id,name,kind:'facility',regionCode:'13',materialTypeId:'ex.parks-gardens.urban-forest-park.metro-forest-park',coordinates:{x,y}});
+  const edges=[['左',4,100],['右',796,100],['上',300,4],['下',300,236]];
+  const edgePlaces=edges.map(([name,x,y])=>park(name,name+'侧',100+(x-400)/2.5,100+(y-120)/2.5));
+  const h=scene(t,edgePlaces);await h.paint('map',2.5);
+  const names=h.drawn.map(p=>p.text||'').join('');
+  for (const [name,x,y] of edges) {
+    assert.ok(!names.includes(name+'侧'),name+'侧不能悬空显示名称');
+    assert.ok(!h.drawn.some(p=>Math.abs(p.x-x)<.01 && Math.abs(p.y-y)<.01 && p.radius>2.75),name+'侧不能显示半圆');
+  }
+  const core=park('a','甲园',65,70),visible=park('b','乙园',100,70),next=park('c','丙园',120,103);
+  const extra={id:'shop',name:'丁茶屋',kind:'poi',type:'餐厅',regionCode:'13',coordinates:{x:93,y:112},hasSummary:true};
+  const covered=scene(t,[core,visible,next,extra],{},{getPickObstacles:()=>[{left:307,right:312,top:39,bottom:52}]});
+  await covered.paint('map',2.5);
+  const shown=covered.drawn.map(p=>p.text||'').join('');
+  assert.ok(!shown.includes('甲园'));assert.ok(shown.includes('乙园') && shown.includes('丙园'),shown);
+  assert.ok(!covered.drawn.some(p=>p.x===312.5 && p.y===45 && p.radius>2.75));
+
+  covered.gesture('pointerdown',220,120);covered.gesture('pointermove',260,120);covered.gesture('pointerup',260,120);
+  covered.drawn.length=0;covered.renderer.paintLayout();
+  const panned=covered.drawn.map(p=>p.text||'').join('');
+  assert.ok(panned.includes('乙园') && panned.includes('丙园'),'拖开工具条后，原有两个完整地点保留：'+panned+' '+covered.renderer.getView().center);
+  assert.ok(!panned.includes('甲园'),'该子格原有两个舞台地点，刚露出的高排位地点不能挤走它们');
+  await covered.renderer.setMode('detail');
+  covered.drawn.length=0;covered.renderer.paintLayout();
+  const deeper=covered.drawn.map(p=>p.text||'').join('');
+  assert.ok(deeper.includes('乙园') && deeper.includes('丙园') && deeper.includes('丁茶屋'),'拖停在同一中心，进入选材应保留舞台的圆和名并新增特色店');
+  const direct=scene(t,[core,visible,next],{},{getPickObstacles:()=>[{left:307,right:312,top:39,bottom:52}]});
+  await direct.paint('map',2.5,covered.renderer.getView().center);
+  const independent=direct.drawn.map(p=>p.text||'').join('');
+  assert.ok(independent.includes('甲园') && independent.includes('乙园') && !independent.includes('丙园'),'独立定位按原始数据顺序分配名额');
 });

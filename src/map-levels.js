@@ -1,3 +1,14 @@
+import {capitalMapBaseName} from './capital-map-quota.js';
+export {capitalMapBaseName};
+export function cutMapName(value, max = 10) {
+  let units = 0, output = '';
+  for (const char of String(value || '')) {
+    units += char.charCodeAt(0) > 0x2e7f ? 1 : 0.56;
+    if (units > max) return output.trim() + '…';
+    output += char;
+  }
+  return output;
+}
 import {resolveCanonicalTypeId} from './place-taxonomy-v3.js';
 // LJ-MAP-LEVELS-20261031: object roles and zoom bands are shared by all three layouts.
 export function mapLevelPolicy(mode, scale) {
@@ -14,6 +25,10 @@ export function mapLevelPolicy(mode, scale) {
 export const CAPITAL_FULL_BOUNDS = [-1960, -1650, 3740, 3120];
 export const CAPITAL_ZOOM_STEPS = [0.08, 0.14, 0.25, 0.45, 0.85, 1.6, 2.9, 5.2, 9.5, 18, 35, 72, 155, 320, 620];
 export const CAPITAL_MAX_SCALE = CAPITAL_ZOOM_STEPS.at(-1);
+// Native wheel deltas arrive as floats. Preserve continuous motion, but make arrival at a stop exact.
+export function normalizeCapitalZoom(scale) {
+  return CAPITAL_ZOOM_STEPS.find(stop => Math.abs(scale - stop) <= stop * 1e-6) ?? scale;
+}
 export function capitalFitScale(width, height) {
   return Math.min(Math.max(120, width) / 5700, Math.max(120, height) / 4770) * 0.88;
 }
@@ -346,7 +361,7 @@ function buildingClass(row) {
   return [row.typeId,row.materialTypeId || row.classificationId,row.type,row.displayType].filter(Boolean).join(' ');
 }
 const outdoorStage = /^ex\.(?:historic-sando|parks-gardens|waterfront-coast|mountains-rural|commercial-street|nightlife-alley)(?:\.|$)/;
-const culturalStage = /^in\.(?:religion\.(?:shrine|temple|church-cemetery)|culture-leisure\.(?:museum-gallery|library-workshop|zoo-theme-tower)|entertainment\.cinema-stage)\./;
+const culturalStage = /^in\.(?:religion\.(?:shrine|temple|church-cemetery)|culture-leisure\.(?:museum-gallery|library-workshop|zoo-theme-tower)|entertainment\.cinema-stage)(?:\.|$)/;
 const publicVenue = /\.(?:soccer-stadium|baseball-dome|civic-gym-budokan|ball-court-ground|kominkan|convention-expo|airport-terminal|ferry-waterbus)$/;
 const localAmenity = /\.playground-dog-park(?:\.|$)|\.(?:animal-cafe|temple-office|shamusho)$/;
 const shopType = /^in\.(?:dining|drinking|retail|specialty|subculture|stalls-vendors)\.|\.animal-cafe$/;
@@ -395,13 +410,21 @@ export function capitalShopTier(row, written = false, star = false) {
 }
 export const capitalAuthoredAreaVisible = (_row,scale) => scale >= 0.45;
 export const capitalBroadAreaMode = (_row,mode,scale) => mode !== 'schem' && scale >= 0.45;
+// The catalogue and the canvas use identical world cells and ordering for ordinary street places.
+export function capitalOrdinaryWorldPitch(scale) {
+  const pixels = scale < 9.5 ? 225 : scale < 18 ? 190 : scale < 35 ? 160 : scale < 72 ? 120 : scale < 155 ? 26 : 7;
+  return 2 ** Math.round(Math.log2(pixels / scale));
+}
+export function compareCapitalStreetPoints(a,b) {
+  return b.tier-a.tier || b.rank-a.rank || String(a.id).localeCompare(String(b.id));
+}
 export function capitalOrdinaryVisible(row,scale) {
   return scale >= (isGenericCommercialOrOfficeBuilding(row) ? 35 : 5.2);
 }
 
 // LJ-R26-MAP-CANDIDATES: rank named, geolocated records by their actual content and registered place type.
 export function capitalCandidateProfile(row,{scale,written=false,favorite=false,personalFavorite=false} = {}) {
-  if (!row || !(scale >= 0.45) || row.kind === 'station' || row.mapRole === 'station') return null;
+  if (!row || !(scale >= 0.45) || row.kind === 'station' || row.mapRole === 'station' || !capitalMapBaseName(row)) return null;
   const type = formalPlaceType(row), role = row.anchorRole || row.mapPriority;
   const area = row.livingAreaRole || (role === 'largeArea' ? 'large' : role === 'smallArea' ? 'small' : '');
   const childCount = Math.max(0,Number(row.childCount) || 0);
@@ -423,6 +446,12 @@ export function capitalCandidateProfile(row,{scale,written=false,favorite=false,
   if (container && !office && !shop && !regional && childCount >= 50) return {layer:2,rank:250,childCount};
   if (regional) return {layer:scale >= 2.9 ? 2 : 4,rank:200,childCount};
   if (hasIntro && !office) return {layer:3,rank:100,childCount};
+  const outdoorCourse = row.subtype==='golf_course' || row.typePathIds?.some(id=>id.endsWith('.golf_course'));
+  const portTown = type === 'ex.center-work.port-industrial-zone.fishing-port-town';
+  if (scale < 5.2 && (/\.(?:sento|super-sento)$/.test(type) || outdoorCourse || portTown && childCount>1))
+    return {layer:3,rank:60,childCount,detailReserve:true};
+  if (portTown || /\.(?:city-ward-hall|courthouse|michinoeki|highway-sa-pa|highway-bus-terminal|ropeway-cablecar|multicultural-plaza|braille-library|indoor-pool|wholesale-market|chokubaijo)$/.test(type))
+    return {layer:4,rank:150,childCount};
   if (scale >= 9.5 && container && !office &&
       (shoppingCentre && childCount >= 5 || /^in\.specialty\.books-craft-music\.|\.food-hall$/.test(type) || row.materialTypeId === 'in.food.food-hall'))
     return {layer:3,rank:75,childCount};

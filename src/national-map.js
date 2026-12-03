@@ -2,6 +2,7 @@ import {mapPagerMarkup, bindMapPager, closeMapPager} from '../ui/map-pager.js';
 import {updateListRouteButtons} from './map-list-route.js';
 import { projectCoordinates } from './catalog.js';
 import { capitalQuotaPitch, fillCapitalMapQuota } from './capital-map-quota.js';
+import { capitalMapBaseName, normalizeCapitalZoom, cutMapName } from './map-levels.js';
 import { personalMapRailways } from './rail-line-edits.js';
 import { normalizeMapPointVisibility, isMapPointVisible, mapPointCategoryIds, MAP_POINT_CATEGORIES, MAP_POINT_GROUPS } from './map-point-categories.js';
 import { metroMapPointAppearance } from './metro-point-categories.js';
@@ -11,7 +12,7 @@ import { paintCapitalStreets } from './capital-road-paint.js';
 import { mapPalette, capitalMapPalette, schematicLineColor, capitalCategoryColor, legibleLineText, plateTextColor } from './map-palette.js';
 import { createJapanLandSeamPainter } from './japan-land-seams.js';
 import { deduplicateMapPoints, sameMapPoint } from './map-point-dedup.js';
-import { mapLevelPolicy, mapPointRole, mapRolePriority, capitalRailLevel, capitalRailVisible, capitalRailWidth, capitalPointPriority, capitalAnchorVisible, capitalEmphasizedVisible, capitalStationLineCount, capitalStationAnchorVisible, capitalStationLabelVisible, capitalClusterThreshold, capitalZoomBand, CAPITAL_ZOOM_BANDS, CAPITAL_MAX_SCALE, CAPITAL_AREA_SUFFIX, CAPITAL_FULL_BOUNDS, capitalFitScale, minCapitalScale, capitalOverviewGateway, capitalBroadHub, capitalPrincipalStage, capitalOrdinaryVisible, capitalStepScale, capitalPeripheral, capitalModeAllows, isCapitalCompassLandmark, capitalShopTier, capitalTenantTier, capitalCandidateProfile, pathSegments, pointInSegments } from './map-levels.js';
+import { mapLevelPolicy, mapPointRole, mapRolePriority, capitalRailLevel, capitalRailVisible, capitalRailWidth, capitalPointPriority, capitalAnchorVisible, capitalEmphasizedVisible, capitalStationLineCount, capitalStationAnchorVisible, capitalStationLabelVisible, capitalClusterThreshold, capitalZoomBand, CAPITAL_ZOOM_BANDS, CAPITAL_MAX_SCALE, CAPITAL_AREA_SUFFIX, CAPITAL_FULL_BOUNDS, capitalFitScale, minCapitalScale, capitalOverviewGateway, capitalBroadHub, capitalPrincipalStage, capitalOrdinaryVisible, capitalOrdinaryWorldPitch, compareCapitalStreetPoints, capitalStepScale, capitalPeripheral, capitalModeAllows, isCapitalCompassLandmark, capitalShopTier, capitalTenantTier, capitalCandidateProfile, pathSegments, pointInSegments } from './map-levels.js';
 import { isLivingArea, livingAreaMapVisible, navigationCoordinates, capitalAreaPresentation } from './living-area-map.js';
 import { isHiddenPlace } from './place-hidden.js';
 import { placeMarkLayers, placeMarkGeometry, placeMarkIcon } from './favorite-star.js';
@@ -47,15 +48,6 @@ const categoryColors = Object.fromEntries([
 const nightIconColors = Object.fromEntries(Object.entries(categoryColors).map(([id, color]) => [id,
   '#' + color.slice(1).match(/../g).map(channel => Math.round(parseInt(channel, 16) * 0.7 + 255 * 0.3).toString(16).padStart(2, '0')).join('')]));
 
-function cutMapName(value, max = 10) {
-  let units = 0, output = '';
-  for (const char of String(value || '')) {
-    units += char.charCodeAt(0) > 0x2e7f ? 1 : 0.56;
-    if (units > max) return output.trim() + '…';
-    output += char;
-  }
-  return output;
-}
 function clipSegment(a, b, left, top, right, bottom) {
   const dx = b[0] - a[0], dy = b[1] - a[1]; let enter = 0, leave = 1;
   for (const [step, room] of [[-dx, a[0] - left], [dx, right - a[0]], [-dy, a[1] - top], [dy, bottom - a[1]]]) {
@@ -200,6 +192,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   }
   let selected = null, route = [null, null], routeEstimate = null, visible = [], roads = [], dead = false, regionEpoch = 0, viewEpoch = 0, pendingRefresh = null, frame = null;
   let layoutActive = true, refreshOnReturn = false;
+  const preparedViews=[];
   let presentationAnchors = new Map(), anchorPairs = new Map();
   const renderedRegionIds = new Set();
   // LJ-DISTRICT-LABELS-20261031: readable district names share one anchor slot and last four zoom steps beyond ordinary street detail.
@@ -235,9 +228,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   let expandedSearch = null;
   let overviewPage = '', previousCore = null;
   // LJ-PLACE-MAP-EDIT-20261102: hidden markers stay out of every point layer; picks remain draft-only.
-  let hiddenIds=[],hiddenData={},positionPicking=false,pickedPosition=null;
+  let hiddenIds=new Set(),hiddenData={},positionPicking=false,pickedPosition=null;
   const hidden=entity=>isHiddenPlace(entity,hiddenIds,hiddenData)||isHiddenPlace(pairOf(entity)?.region,hiddenIds,hiddenData)||isHiddenPlace(pairOf(entity)?.anchor,hiddenIds,hiddenData);
   let favoritePlaceIds = new Set(), bodyPlaceIds = new Set(), prosePlaceIds = new Set(), contextAreas = [], viewportAnchors = [], priorityRoles = {}, countedAnchors = {}, sourceLayers = {};
+  let lastPanLayout=null;
   const viewHistory = [];
   let lastBuildingTap=null;
   let fanTargets = [], fanFocus = null, fanTicket = 0;
@@ -250,20 +244,19 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   let facilityStars = new Set(), facilityContents = new Set(), facilityMarkRevision=0;
   // LJ-AREA-BREADCRUMB-20261122: the breadcrumb names the small area whose outline holds the view center and the
   // large area that small area belongs to. Outlines and parents missing from the current anchors are read once and kept.
-  const areaOutlines = new Map(), areaParents = new Map(), areaLoading = Symbol('loading');
-  // Returns undefined while the record is still being read and null when there is none.
+  const areaOutlines = new Map(), areaParents = new Map();
+  let breadcrumbView=null;
   function areaRecord(cache, id, load) {
-    const known = cache.get(id);
-    if (known === areaLoading) return undefined;
-    if (known !== undefined) { cache.delete(id); cache.set(id, known); return known; }
-    cache.set(id, areaLoading);
-    Promise.resolve().then(load).catch(() => null).then(value => {
-      if (dead) return;
-      cache.set(id, value || null);
-      if (cache.size > 64) cache.delete(cache.keys().next().value);
-      schedule();
+    if (cache.has(id)) {
+      const known=cache.get(id); cache.delete(id); cache.set(id,known); return known;
+    }
+    const reading=Promise.resolve().then(load).catch(() => null).then(value => {
+      if (!dead && cache.get(id)===reading) cache.set(id,value || null);
+      return value || null;
     });
-    return undefined;
+    cache.set(id,reading);
+    if (cache.size>64) cache.delete(cache.keys().next().value);
+    return reading;
   }
   const areaOutline = area => catalog.livingAreaBoundary ? areaRecord(areaOutlines, area.id, async () => {
     const boundary = await catalog.livingAreaBoundary(area);
@@ -301,6 +294,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const frameRequest = globalThis.requestAnimationFrame || (fn => setTimeout(fn, 16));
   const frameCancel = globalThis.cancelAnimationFrame || clearTimeout;
   let wheelFrame = null, wheelDelta = 0, wheelPoint, wheelTime, cameraIslands = [], cameraPlace = null;
+  const wheelSettleMs=190;
   let wheelReference=null, wheelCeiling=null, verifyWheelView=false;
   const cameraRings = new WeakMap();
   const project = value => {
@@ -347,6 +341,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     return {
       add(rect){all.push(rect);visit(rect,key=>{if(!cells.has(key))cells.set(key,[]);cells.get(key).push(rect);});},
       hits(rect,accept){return visit(rect,key=>cells.get(key)?.some(other=>(!accept||accept(other))&&overlaps(rect,other)));},
+      rectangles(){return all;},
       fork(){const copy=rectangleIndex();for(const rect of all)copy.add(rect);return copy;},
     };
   }
@@ -607,8 +602,44 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (wasOpen) onPickListChange?.(false);
   }
   const capitalAreaName = (area, full = false) => (!full && map?.areaLabels?.[area.id]) || area.name || area.n;
+  function breadcrumbAreas([cx,cy],listed,anchors) {
+    const prior=breadcrumbView;
+    if (prior?.map===map && prior.x===cx && prior.y===cy && prior.scale===scale && prior.listed===listed &&
+      prior.anchors===anchors && prior.hidden===hiddenIds && prior.data===hiddenData) return prior;
+    const record=breadcrumbView={map,x:cx,y:cy,scale,listed,anchors,hidden:hiddenIds,data:hiddenData};
+    const boxed = listed.filter(area => {
+      const b = area.livingAreaBounds; return !hidden(area) && b && cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3];
+    });
+    function areaAt(role) {
+      const areas=boxed.filter(area=>(area.anchorRole || area.mapPriority)===role);
+      const outlines=areas.map(areaOutline);
+      function containing(shapes) {
+        const holding=(x,y)=>areas.filter((_,i)=>{
+          const shape=shapes[i]; if (!shape) return false;
+          const [w,n,e,s]=shape.b;
+          return x>=w && x<=e && y>=n && y<=s && pointInSegments(x,y,shape.segments);
+        });
+        let hits=holding(cx,cy);
+        // A sub-pixel step resolves shared edges. Areas without a readable outline keep the box fallback.
+        if (!hits.length && shapes.filter(Boolean).length>1) hits=holding(cx+.05/record.scale,cy+.03/record.scale);
+        return hits.sort((a,b)=>String(a.id).localeCompare(String(b.id)))[0] || areas.find((_,i)=>!shapes[i]) || null;
+      }
+      return outlines.some(shape=>shape instanceof Promise) ? Promise.all(outlines).then(containing) : containing(outlines);
+    }
+    function findParent(small) {
+      if (dead || record.map!==map) return;
+      record.small=small;
+      const large=small?.parentLargeAreaId ? areaParent(small.parentLargeAreaId,[...listed,...anchors]) : areaAt('largeArea');
+      const keep=area=>{record.large=area && !hidden(area) ? area : null;};
+      return large instanceof Promise ? large.then(keep) : keep(large);
+    }
+    const small=areaAt('smallArea');
+    const pending=small instanceof Promise ? small.then(findParent) : findParent(small);
+    if (pending) record.ready=pending.then(()=>{record.ready=null;});
+    return record;
+  }
   function capitalBreadcrumbRect(view, visible, band) {
-    if (map?.capitalRailVersion !== 1 || band < 6) { if (breadcrumb) breadcrumb.hidden = true; return null; }
+    if (map?.capitalRailVersion !== 1 || band < 6) { if (breadcrumb) breadcrumb.hidden = true; breadcrumbView=null; return null; }
     const doc = canvas.ownerDocument || globalThis.document;
     if (!doc || !container.appendChild) return null;
     if (!breadcrumb) {
@@ -616,41 +647,19 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       Object.assign(breadcrumb.style, { position: 'absolute', top: '8px', left: '50%', transform: 'translateX(-50%)', zIndex: '4', pointerEvents: 'none', whiteSpace: 'nowrap' });
       container.appendChild(breadcrumb);
     }
-    const [cx, cy] = view.center;
+    const [cx,cy]=view.center;
     const admin = (map.land || []).filter(feature => feature.n && feature.n !== '所属未定地' && cx >= feature.b[0] && cx <= feature.b[2] && cy >= feature.b[1] && cy <= feature.b[3]).find(feature => pointInPathData(cx, cy, feature.d));
-    const listed = visible.contextAreas || contextAreas || [];
-    const boxed = listed.filter(area => {
-      const b = area.livingAreaBounds; return !hidden(area) && b && cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3];
-    });
-    let waiting = false;
-    function areaAt(role) {
-      const shaped = [], plain = []; let loading = false;
-      for (const area of boxed) {
-        if ((area.anchorRole || area.mapPriority) !== role) continue;
-        const shape = areaOutline(area);
-        if (shape === undefined) loading = true; else if (shape) shaped.push({ area, shape }); else plain.push(area);
-      }
-      const holding = (x, y) => shaped.filter(({ shape: { b, segments } }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && pointInSegments(x, y, segments)).map(entry => entry.area);
-      let hits = holding(cx, cy);
-      // A center exactly on an edge shared by two areas can test outside both; a sub-pixel step settles it on one side.
-      if (!hits.length && shaped.length > 1) hits = holding(cx + 0.05 / scale, cy + 0.03 / scale);
-      if (hits.length) return hits.sort((a, b) => String(a.id).localeCompare(String(b.id)))[0];
-      if (loading) { waiting = true; return null; }
-      // An area whose outline cannot be read keeps the bounding-box answer.
-      return plain[0] || null;
+    const record=breadcrumbAreas(view.center,visible.contextAreas || contextAreas,visible.anchors || viewportAnchors);
+    if (record.ready && record.redrawEpoch!==viewEpoch) {
+      const epoch=record.redrawEpoch=viewEpoch;
+      record.ready.then(()=>{if (!dead && epoch===viewEpoch && record===breadcrumbView && readingView===null) schedule();});
     }
-    const small = areaAt('smallArea');
-    let large = null;
-    if (small?.parentLargeAreaId) {
-      large = areaParent(small.parentLargeAreaId, [...listed, ...(visible.anchors || viewportAnchors || [])]);
-      if (large === undefined) waiting = true;
-      if (!large || hidden(large)) large = null;
-    } else if (!waiting) large = areaAt('largeArea');
+    const {small,large}=record;
     const prefecture = map.prefLabelPositions?.[admin?.code?.slice(0, 2) + '000']?.n;
     const smallName = small && capitalAreaName(small, true), largeName = large && capitalAreaName(large, true);
     const parts = [prefecture, admin?.n, smallName, largeName !== smallName ? largeName : null].filter(Boolean);
     // While an outline or a parent is still being read the previous line stays, so no guessed name flashes by.
-    if (!waiting || breadcrumb.hidden || !breadcrumb.textContent) breadcrumb.textContent = parts.length ? parts.join(' · ') : CAPITAL_ZOOM_BANDS[band - 1].name;
+    if (!record.ready || breadcrumb.hidden || !breadcrumb.textContent) breadcrumb.textContent = parts.length ? parts.join(' · ') : CAPITAL_ZOOM_BANDS[band - 1].name;
     breadcrumb.hidden = false;
     ctx.font = '500 11px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
     const w = Math.min(width - 16, ctx.measureText(breadcrumb.textContent).width + 22);
@@ -662,6 +671,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const baseLabels = [], baseIcons = [], baseDots = [], baseRings = [], baseMarkers = [], activeLabels = [], activeIcons = [], activeRings = [];
     const activeLabelRequests = [];
     let solid = rectangleIndex(), placed = rectangleIndex();
+    const leaderPaths=rectangleIndex();
+    const crossesLeader=rect=>leaderPaths.hits(rect,line=>Boolean(clipSegment(line.start,line.end,rect.left-1,rect.top-1,rect.right+1,rect.bottom+1)));
     const activeIds = new Set();
     const controlText = rectangleIndex();
     const controlRects=[...(getPickObstacles(width,height) || [])];
@@ -691,7 +702,41 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const ringBadge = (entity, x, y, radius, selected) => rimBadge(entity, x, y, radius + (selected ? 1 : 0.75));
     const dotBadge = (entity, x, y, radius) => placeMarkGeometry(starOf(entity), contentMarkOf(entity), x, y, radius, { centered:true });
     const paintBadge=b=>drawPlaceMark(ctx,b,pal);
+    // Keep the places already legible in the overlap of a continuous, unscaled pan.
+    const held=new Map(),heldSpace=rectangleIndex(),paintedLayers=new Map(),heldQuota=[];
+    const deeperSameView=lastPanLayout?.pan && lastPanLayout.center.every((n,i)=>n===center[i]) &&
+      (lastPanLayout.mode==='map' && ['detail','ultra'].includes(mode) || lastPanLayout.mode==='detail' && mode==='ultra');
+    const samePanInputs=lastPanLayout && (lastPanLayout.mode===mode || deeperSameView) && lastPanLayout.scale===scale && lastPanLayout.width===width &&
+      lastPanLayout.height===viewportHeight && lastPanLayout.map===map && lastPanLayout.revision===facilityMarkRevision &&
+      lastPanLayout.visibility===visibilityKey && lastPanLayout.hidden===hiddenIds && lastPanLayout.hiddenData===hiddenData && lastPanLayout.selected===selected?.id &&
+      lastPanLayout.route===route && lastPanLayout.search===searchResults && lastPanLayout.theme===theme && lastPanLayout.filter===readingFilter;
+    const pan=Boolean(!visible.streetCheck && samePanInputs && (drag?.moved && !pinch || lastPanLayout.pan && center.every((n,i)=>n===lastPanLayout.center[i])));
+    const circleFits=(x,y,r)=>x-r>=0 && y-r>=0 && x+r<=width && y+r<=viewportHeight &&
+      !controlRects.some(o=>Math.hypot(x-Math.max(o.left,Math.min(o.right,x)),y-Math.max(o.top,Math.min(o.bottom,y)))<r);
+    const labelFits=r=>r.left>=0 && r.top>=0 && r.right<=width && r.bottom<=viewportHeight && !controlText.hits(r,obstacle=>intersects(r,obstacle));
+    if(pan){
+      const dx=(lastPanLayout.center[0]-center[0])*scale,dy=(lastPanLayout.center[1]-center[1])*scale;
+      for(const pair of lastPanLayout.pairs){
+        const {icon,label,layer}=pair,x=icon.x+dx,y=icon.y+dy,r=label.rect;
+        const rect={...r,left:r.left+dx,right:r.right+dx,top:r.top+dy,bottom:r.bottom+dy};
+        if(!circleFits(x,y,icon.radius)||!labelFits(rect))continue;
+        const shifted={...label,rect,x:label.x+dx,y:label.y+dy};
+        if(label.leader) shifted.leader=label.leader.map(([x,y])=>[x+dx,y+dy]);
+        const id=icon.entity.id,badge=iconBadge(icon.entity,x,y,icon.radius,false);
+        const marker={entity:icon.entity,x,y,radius:icon.radius,badge};
+        held.set(id,marker);paintedLayers.set(id,layer);
+        baseMarkers.push(marker);baseIcons.push({...icon,x,y,badge});baseLabels.push(shifted);
+        solid.add({...badgeBounds(x,y,icon.radius,badge),id,kind:'icon'});placed.add(rect);
+        if(shifted.leader){const [start,end]=shifted.leader;leaderPaths.add({left:Math.min(start[0],end[0]),top:Math.min(start[1],end[1]),right:Math.max(start[0],end[0]),bottom:Math.max(start[1],end[1]),start,end});}
+        if(layer<4 || scale<5.2){const point=xy(icon.entity);heldQuota.push({id,x:point[0],y:point[1],retainedLayer:layer});}
+        heldSpace.add({...badgeBounds(x,y,icon.radius,badge),id});heldSpace.add(rect);
+      }
+    }
+    const heldByOther=(r,id)=>pan && heldSpace.hits(r,other=>other.id!==id);
+    const readableLabel=(entity,text)=>Boolean(capitalMapBaseName({name:text}) && (!entity || capitalMapBaseName(entity)));
     function addLabel(entity, text, x, y, options = {}, target = baseLabels) {
+      if (!readableLabel(entity,text)) return false;
+      const paired=entity && !isLivingArea(entity) && roleOf(entity)!=='station';
       const fs = options.fontSize || 11, weight = options.weight || 400, spacing = options.spacing || 0, radius = options.radius || 0;
       ctx.font = weight + ' ' + fs + 'px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
       const w = Math.ceil(textWidth(text, spacing)), h = Math.ceil(fs + 4), offset = options.offset ?? 3;
@@ -710,29 +755,53 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         if (!margin && (rect.left<2 || rect.top<2 || rect.right>width-2 || rect.bottom>height-2)) continue;
         if (options.markerBadge && intersects(expand(rect, options.selected ? 4 : 2), options.markerBadge)) continue;
         const bounds = options.selected ? { ...rect, left:left-4, top:top-2, right:rect.right+4, bottom:rect.bottom+2 } : rect;
-        if (!margin && (bounds.left<0 || bounds.top<0 || bounds.right>width || bounds.bottom>height)) continue;
-        if (!margin && controlText.hits(bounds)) continue;
-        const blocked = options.avoid?.(bounds) || placed.hits(expand(bounds, gap - 2)) || solid.hits(bounds, other => other.id !== entity?.id && !options.ignore?.(other, bounds));
+        if (((!margin || paired) && !labelFits(bounds)) || heldByOther(bounds,entity?.id)) continue;
+        const blocked = options.avoid?.(bounds) || crossesLeader(bounds) || placed.hits(expand(bounds, gap - 2)) || solid.hits(bounds, other => other.id !== entity?.id && !options.ignore?.(other, bounds));
         if (blocked) {
           if (options.force && !fallback) fallback = rect;
           continue;
         }
+        if (options.origin) {
+          const [cx,cy,radius]=options.origin;
+          const tx=Math.max(rect.left,Math.min(rect.right,cx)), ty=Math.max(rect.top,Math.min(rect.bottom,cy));
+          const distance=Math.hypot(tx-cx,ty-cy);
+          if (distance<radius+2) continue;
+          if (distance>radius+7) {
+            const u=(tx-cx)/distance,v=(ty-cy)/distance;
+            const start=[cx+u*(radius+1),cy+v*(radius+1)],end=[tx-u,ty-v];
+            const span={left:Math.min(start[0],end[0]),right:Math.max(start[0],end[0]),top:Math.min(start[1],end[1]),bottom:Math.max(start[1],end[1])};
+            const crosses=other=>other.id!==entity.id && Boolean(clipSegment(start,end,other.left,other.top,other.right,other.bottom));
+            if (placed.hits(span,crosses) || solid.hits(span,crosses) || controlText.hits(span,crosses)) continue;
+            leaderPaths.add({...span,start,end});return place(rect,[start,end]);
+          }
+        }
         return place(rect);
       }
       return fallback ? place(fallback) : false;
-      function place(rect) {
+      function place(rect,leader) {
         const {left,top} = rect;
         const command = { entity, text, x: left, y: top + h / 2 + fs * 0.35, rect, fontSize: fs, weight, spacing, color: options.color || pal.ink, selected: !!options.selected, watermark: !!options.watermark, alpha: options.alpha ?? 1, badge: options.badge };
+        if (leader) command.leader=leader;
         target.push(command); placed.add(options.selected ? expand(rect,4) : rect); return true;
       }
     }
     function decorationRadius(entity, radius, selected) { return radius + (selected ? 3 : 0); }
     function addNamedIcon(entity, x, y, options, icons, labels, marker) {
+      if (!capitalMapBaseName(entity)) {
+        if (options.selected) icons.push({entity,x,y,radius:options.radius,selected:true});
+        return false;
+      }
       const radius = options.radius, hitRadius = decorationRadius(entity, radius, options.selected);
+      const paintRadius=options.selected ? radius+2 : radius;
+      if (!circleFits(x,y,paintRadius)) {
+        if (options.selected) icons.push({entity,x,y,radius,selected:true});
+        return false;
+      }
       const badge = iconBadge(entity, x, y, radius, options.selected);
       const rect = { ...badgeBounds(x, y, hitRadius, badge), id: entity.id, kind: 'icon' };
+      if (heldByOther(rect,entity.id)) return false;
       const retain = options.selected;
-      if (!retain && (options.avoid?.(rect) || solid.hits(rect, other => other.id !== entity.id && !options.ignore?.(other)) || placed.hits(rect))) return false;
+      if (!retain && (options.avoid?.(rect) || crossesLeader(rect) || solid.hits(rect, other => other.id !== entity.id && !options.ignore?.(other)) || placed.hits(rect))) return false;
       const full = options.text || cutMapName(entity.name || entity.n), compact = full.replace(/ ·\d+处$/u, '');
       const placement = { fontSize: options.fontSize, weight: options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, color: options.selected ? pal.accent : pal.ink, avoid: options.labelAvoid || options.avoid };
       const placeLabel = () => addLabel(entity, full, x, y, placement, labels) || compact !== full && addLabel(entity, compact, x, y, placement, labels) || options.labelFallback?.();
@@ -791,7 +860,18 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
           id: v.entity?.id || v.members[0].entity.id, kind:'search'});
       }
     }
-    const stations = points.filter(point => point.role === 'station' && (sourceLayers[point.entity.id] || 1) <= 2 && !activeIds.has(point.entity.id)).sort((a, b) => (scale < 0.28 ? Number(capitalOverviewGateway(b.entity)) - Number(capitalOverviewGateway(a.entity)) : 0) || Number(emphasizedStation(b.entity)) - Number(emphasizedStation(a.entity)) || capitalStationLineCount(b.entity) - capitalStationLineCount(a.entity) || String(a.entity.id).localeCompare(String(b.entity.id)));
+    const allStations = points.filter(point=>point.role==='station' && (sourceLayers[point.entity.id] || 1)<=2 && !activeIds.has(point.entity.id));
+    allStations.sort((a,b)=>{
+      const lines=capitalStationLineCount(b.entity)-capitalStationLineCount(a.entity);
+      const priority=scale<.28 ? Number(capitalOverviewGateway(b.entity))-Number(capitalOverviewGateway(a.entity))
+        : Number(emphasizedStation(b.entity))-Number(emphasizedStation(a.entity));
+      return priority || lines || String(a.entity.id).localeCompare(String(b.entity.id));
+    });
+    const overviewCentres=[...activeRings];
+    const stations=scale>=.28 ? allStations : allStations.filter(point=>{
+      if (overviewCentres.some(accepted=>Math.hypot(accepted.x-point.x,accepted.y-point.y)<10)) return false;
+      overviewCentres.push(point);return true;
+    });
     const stationRadius = entity => { const count = capitalStationLineCount(entity); return count >= 8 ? 6.5 : count >= 5 ? 5 : count >= 3 ? 4 : count >= 2 ? 3 : 2.25; };
     const stationBadges = new Map();
     for (const point of stations) {
@@ -851,6 +931,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (scale >= 0.28) placeTransitLabels();
     const candidateAnchors = new Map();
     function considerAnchor(entity) {
+      if (held.has(entity.id)) return;
       if (tenantBuildings[entity.id]==='venue' && scale<155) return;
       if (hidden(entity) || activeIds.has(entity.id) || isLivingArea(entity) || roleOf(entity)==='station' || !screenPoint(entity)) return;
       candidateAnchors.set(entity.id,entity);
@@ -859,7 +940,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       for (const entity of visible.anchors || []) if (usesQuota() || ['facility','landmark'].includes(entity.anchorRole || entity.mapPriority)) considerAnchor(entity);
       for (const point of points) if (usesQuota() || point.role === 'ordinary' || ['facility','landmark'].includes(point.entity.anchorRole || point.entity.mapPriority)) considerAnchor(point.entity);
     }
-    const anchorMarkers = new Map();
+    const anchorMarkers = new Map(held);
     const areaWatermarks = [], adminWatermarks = [];
     const overview = scale < 0.28;
     const principalFootprints = rectangleIndex();
@@ -901,17 +982,15 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
     }
     if (overview) placeTransitLabels();
-    const landmarkLeaders = [];
     function namePrincipal(entity,text,x,y,options) {
-      for (const offset of [3,12,22,34]) if (addLabel(entity,text,x,y,{...options,offset})) return true;
-      // Find a place diagonally beside a crowded national landmark; link the displaced name to the actual location.
+      const origin=[x,y,options.radius], choices=[];
+      for (const offset of [3,12,22,34]) choices.push({distance:options.radius+offset,x,y,offset,radius:options.radius});
+      const halfHeight=Math.ceil(options.fontSize+4)/2;
       for (const rise of [19,-19,32,-32,47,-47,62,-62]) for (const shift of [10,-10,27,-27]) {
-        if (!addLabel(entity,text,x+shift,y+rise,{...options,radius:0,offset:0,positions:[shift > 0 ? 'right' : 'left']})) continue;
-        const rect = baseLabels.at(-1).rect;
-        landmarkLeaders.push([x,y,Math.max(rect.left,Math.min(rect.right,x)),Math.max(rect.top,Math.min(rect.bottom,y))]);
-        return true;
+        choices.push({distance:Math.hypot(shift,Math.max(0,Math.abs(rise)-halfHeight)),x:x+shift,y:y+rise,radius:0,offset:0,positions:[shift>0?'right':'left']});
       }
-      return false;
+      choices.sort((a,b)=>a.distance-b.distance);
+      return choices.some(p=>addLabel(entity,text,p.x,p.y,{...options,origin,radius:p.radius,offset:p.offset,positions:p.positions}));
     }
     if (mode !== 'schem' && scale >= 0.28 && !usesQuota()) {
       const landmarks = [...candidateAnchors.values()].filter(row=>isCapitalCompassLandmark(row) || scale < 5.2 && capitalPrincipalStage(row))
@@ -980,7 +1059,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const quotaActive=usesQuota() && mode!=='schem';
     const rankedAnchors=[...candidateAnchors.values()];
     if (quotaActive) {
-      const pool=[], footprints=[null,null,rectangleIndex(),rectangleIndex()], nextMarks=rectangleIndex(), deferred=new Map();
+      const maxQuotaLayer = mode === 'map' ? 2 : mode === 'ultra' && scale < 5.2 ? 4 : 3;
+      const pool=[], footprints=[null,null,rectangleIndex(),rectangleIndex(),rectangleIndex()], nextMarks=rectangleIndex(), deferred=new Map();
       // Existing venue membership can collapse a shop's own icon at the next layer. Use the same
       // visible source records for the stronger neighbours in every layer so the stage cannot move.
       const markedNeighbours=new Map((visible.entities || []).map(entity=>[entity.id,entity]));
@@ -997,12 +1077,12 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       for (const entity of rankedAnchors) {
         const profile=quotaProfile(entity);
-        if (!profile || profile.layer>3) continue;
+        if (!profile || profile.layer>Math.max(3,maxQuotaLayer)) continue;
         const [x,y]=xy(entity), point=screenPoint(entity);
         const radius=quotaRadius(entity,profile);
         const badge=iconBadge(entity,...point,radius,false);
         const footprint={...badgeBounds(...point,radius,badge),id:entity.id,rank:profile.rank};
-        pool.push({...profile,id:entity.id,x,y,point,entity,radius,footprint,badge});
+        pool.push({...profile,id:entity.id,name:capitalMapBaseName(entity),x,y,point,entity,radius,footprint,badge});
         footprints[profile.layer].add(footprint);
       }
       const place=(candidate,layer)=>{
@@ -1012,7 +1092,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         }
         const marker={entity,x:point[0],y:point[1],radius};
         const style={radius,fontSize:radius>=10 ? 12.5 : 11.5,weight:radius>=10 ? 600 : 500};
-        const text=cutMapName(entity.name || entity.n,radius>=10 ? 16 : 14)+facilityLabelSuffix(entity,true);
+        const text=cutMapName(candidate.name,radius>=10 ? 16 : 14)+facilityLabelSuffix(entity,true);
         const peer=other=>other.id!==entity.id && other.rank>=rank;
         const strongerNext=rect=>layer===2 && nextMarks.hits(rect,other=>other.rank>rank);
         const labelAvoid=rect=>footprints[layer].hits(rect,peer) || layer===2 && nextMarks.hits(rect,other=>other.rank>=rank);
@@ -1027,7 +1107,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const namedStationIds=new Set(baseLabels.filter(label=>label.entity && roleOf(label.entity)==='station').map(label=>label.entity.id));
       const occupied=baseRings.filter(ring=>namedStationIds.has(ring.entity.id) && capitalStationLineCount(ring.entity)>=8)
         .map(ring=>{const [x,y]=xy(ring.entity);return {id:ring.entity.id,x,y};});
-      fillCapitalMapQuota(pool,scale,mode==='map'?2:3,place,occupied);
+      for (const [id,layer] of fillCapitalMapQuota(pool,scale,maxQuotaLayer,place,occupied.concat(heldQuota))) paintedLayers.set(id,layer);
       for (const {entity,point} of deferred.values()) {
         if (anchorMarkers.has(entity.id)) continue;
         const marker=addDot(entity,...point,2,baseDots);
@@ -1040,45 +1120,81 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const fillPoints = [];
     if (mode === 'ultra' && scale >= 5.2) {
       // Count distinct geographical positions, so a true co-located group retains every member for the drawer.
-      const pitch = scale < 9.5 ? 225 : scale < 18 ? 190 : scale < 35 ? 160 : scale < 72 ? 120 : scale < 155 ? 26 : 7;
-      const worldPitch = 2 ** Math.round(Math.log2(pitch/scale));
+      const worldPitch = capitalOrdinaryWorldPitch(scale);
       const cell = ([x,y]) => Math.floor(x/worldPitch)+':'+Math.floor(y/worldPitch);
-      const occupied = new Map();
+      const fixedCells = new Map();
+      for(const [id,marker] of held) if (paintedLayers.get(id)===4) fixedCells.set(cell(xy(marker.entity)),true);
       if (scale>=35 && scale<72) for (const label of baseLabels) {
         const point=label.entity && xy(label.entity);
-        if (point) occupied.set(cell(point),true);
+        if (point) fixedCells.set(cell(point),true);
       }
-      const eligible = points.filter(point => !activeIds.has(point.entity.id) && !anchorMarkers.has(point.entity.id) &&
-        point.role !== 'station' && !isLivingArea(point.entity) && capitalOrdinaryVisible(point.entity,scale) &&
-        (quotaActive ? quotaProfile(point.entity)?.layer===4 : capitalModeAllows(point.entity,'ultra',scale,bodyOf(point.entity),favoriteOf(point.entity))));
-      const filling=[], unnamedByCell=new Map();
-      const first=(a,b)=>b.tier-a.tier || b.rank-a.rank || String(a.point.entity.id).localeCompare(String(b.point.entity.id));
-      for (const point of eligible) {
+      const fixedSolid=solid, fixedLabels=placed, filling=[];
+      function offer(point) {
+        const row=point.entity;
+        if (activeIds.has(row.id) || anchorMarkers.has(row.id) || point.role==='station' || isLivingArea(row) ||
+            !capitalOrdinaryVisible(row,scale) || (quotaActive ? quotaProfile(row)?.layer!==4 : !capitalModeAllows(row,'ultra',scale,bodyOf(row),favoriteOf(row)))) return;
         const key=cell([point.mapX,point.mapY]);
-        if (scale<72 && occupied.has(key)) continue;
-        const row=point.entity, sample={point,key,tier:capitalShopTier(row,bodyOf(row),favoriteOf(row)),rank:pointPriority(row,'ultra')};
-        filling.push(sample);
+        if (fixedCells.has(key)) return;
+        filling.push({point,key,id:row.id,tier:capitalShopTier(row,bodyOf(row),favoriteOf(row)),rank:pointPriority(row,'ultra')});
       }
-      filling.sort(first);
-      for (const {point,key} of filling) {
-        if (scale < 72) {
+      for (const point of points) offer(point);
+      function placeStreet(cursors,extras=[]) {
+        if (cursors) {
+          solid=fixedSolid.fork(); placed=fixedLabels.fork();
+          ordinaryIcons=[]; ordinaryLabels=[]; ordinaryMarkers=[];
+          if (extras.length) {
+            // The same deduplication and closed-building rules must decide both the refill and the painted result.
+            filling.length=0;
+            for (const {entity} of displayPoints()) {
+              const pos=xy(entity); if (!pos) continue;
+              const [x,y]=screen(pos);
+              offer({entity,x,y,mapX:pos[0],mapY:pos[1],role:roleOf(entity)});
+            }
+          }
+        }
+        const occupied=new Map(fixedCells), unnamedByCell=new Map(), orderedBoxes=[];
+        filling.sort(compareCapitalStreetPoints);
+        for (const sample of filling) {
+          const {point,key}=sample;
+          if (scale>=72) {
+            const pos=point.mapX+','+point.mapY, sites=occupied.get(key) || new Set();
+            if (!sites.has(pos) && sites.size >= (scale<155 ? 2 : 3)) continue;
+            sites.add(pos); occupied.set(key,sites); fillPoints.push(point); continue;
+          }
           if (occupied.has(key)) continue;
-          const marker = {entity:point.entity,x:point.x,y:point.y,radius:4};
+          const marker={entity:point.entity,x:point.x,y:point.y,radius:4};
           const named=addNamedIcon(point.entity,point.x,point.y,{radius:9,fontSize:11,weight:400,
             text:cutMapName(point.entity.name || point.entity.n,12)+facilityLabelSuffix(point.entity)},ordinaryIcons,ordinaryLabels,marker);
           if (named) {
-            occupied.set(key,true);
-            ordinaryMarkers.push(marker);
+            occupied.set(key,sample); ordinaryMarkers.push(marker);
+            if (cursors) orderedBoxes.push([sample,solid.rectangles().at(-1),placed.rectangles().at(-1)]);
           } else if (!unnamedByCell.has(key)) unnamedByCell.set(key,point);
-        } else {
-          const pos = point.mapX+','+point.mapY, sites = occupied.get(key) || new Set();
-          if (!sites.has(pos) && sites.size >= (scale < 155 ? 2 : 3)) continue;
-          sites.add(pos); occupied.set(key,sites); fillPoints.push(point);
+        }
+        if (cursors) {
+          const requests=[];
+          let first;
+          for (const [key,next] of cursors) {
+            const winner=occupied.get(key);
+            if (winner===true || winner && compareCapitalStreetPoints(winner,next)<=0) continue;
+            const [col,row]=key.split(':').map(Number), a=screen([col*worldPitch,row*worldPitch]), b=screen([(col+1)*worldPitch,(row+1)*worldPitch]);
+            if (b[0]<0 || b[1]<0 || a[0]>width || a[1]>viewportHeight) continue;
+            requests.push([key,next.offset,!winner && !unnamedByCell.has(key)]);
+            if (!first || compareCapitalStreetPoints(next,first)<0) first=next;
+          }
+          const boundsOf=(r,label=0)=>[r.left,r.top,r.right,r.bottom,label];
+          const boxes=[...fixedSolid.rectangles().map(r=>boundsOf(r)),...fixedLabels.rectangles().map(r=>boundsOf(r,1))];
+          if (first) for (const [sample,icon,label] of orderedBoxes) {
+            if (compareCapitalStreetPoints(sample,first)>=0) break;
+            boxes.push(boundsOf(icon),boundsOf(label,1));
+          }
+          return {requests,frame:{center:[...center],scale,width,height:viewportHeight,boxes,gap,controls:controlRects.map(r=>boundsOf(r))}};
+        }
+        for (const [key,point] of unnamedByCell) {
+          if (!occupied.has(key)) ordinaryMarkers.push(addDot(point.entity,point.x,point.y,2,ordinaryDots));
         }
       }
-      for (const [key,point] of unnamedByCell) {
-        if (!occupied.has(key)) ordinaryMarkers.push(addDot(point.entity,point.x,point.y,2,ordinaryDots));
-      }
+      if (visible.streetCheck) return placeStreet;
+      placeStreet();
     }
     function layoutOrdinary(fixed = [], removed = new Set()) {
       ordinaryLabels = []; ordinaryIcons = []; ordinaryDots = []; ordinaryChips = []; ordinaryClusters = []; ordinaryMarkers = [];
@@ -1159,6 +1275,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     fanTargets=[];
     const shopFan=visibleShopFan(ordinaryClusters);
     const showLabel=label=>{
+      if ((label.entity || 'text' in label) && !readableLabel(label.entity,label.text)) return false;
       const r=label.rect;
       if (layoutMargin && label.entity && (r.left<0 || r.top<0 || r.right>width || r.bottom>viewportHeight || controlRects.some(rect=>intersects(rect,r)))) return false;
       return !shopFan || !intersects(r,shopFan.bounds);
@@ -1169,7 +1286,19 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       ctx.fillStyle = label.color; paintSpacedText(ctx, label.text, label.x, label.y, label.spacing); ctx.restore();
     }
     capitalClusters = shopFan ? ordinaryClusters.filter(cluster => !cluster.w || showLabel(cluster)) : ordinaryClusters;
-    const visibleNames = new Set([...baseLabels,...ordinaryLabels].filter(showLabel).map(l=>l.entity?.id));
+    const visibleLabels=new Map([...baseLabels,...ordinaryLabels].filter(showLabel).map(label=>[label.entity?.id,label]));
+    const visibleNames = new Set(visibleLabels.keys());
+    // A mode switch can paint the old anchors while the new stations and places are loading.
+    // Only inherit a placement after that viewport has finished.
+    const canRecordPan = !visible.streetCheck && readingView===null;
+    if (canRecordPan && !selected && !fanFocus && mode!=='schem' && scale>=.45 && scale<155) {
+      const pairs=[];for (const icon of [...baseIcons,...ordinaryIcons]) {
+        const label=visibleLabels.get(icon.entity.id);
+        if(label && circleFits(icon.x,icon.y,icon.radius) && labelFits(label.rect))pairs.push({icon,label,layer:paintedLayers.get(icon.entity.id)||4});
+      }
+      lastPanLayout={center:[...center],mode,scale,width,height:viewportHeight,map,revision:facilityMarkRevision,visibility:visibilityKey,hidden:hiddenIds,hiddenData,
+        selected:selected?.id,route,search:searchResults,theme,filter:readingFilter,pan,pairs};
+    } else if(canRecordPan)lastPanLayout=null;
     const drawnDots = new Map();
     const microDot = (dot,secondaryRing = false) => {
       const bx=Math.floor(dot.x/3), by=Math.floor(dot.y/3);
@@ -1186,10 +1315,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       } else ctx.fill();
       ctx.restore();
     };
-    if (landmarkLeaders.length) {
-      ctx.save();ctx.strokeStyle=pal.secondaryInk;ctx.lineWidth=0.8;ctx.globalAlpha=0.6;
-      for (const [x,y,u,v] of landmarkLeaders) {ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke();}
-      ctx.restore();
+    for (const label of baseLabels) if (label.leader && showLabel(label)) {
+      const [start,end]=label.leader;
+      ctx.save();ctx.beginPath();ctx.moveTo(...start);ctx.lineTo(...end);
+      ctx.strokeStyle=pal.land;ctx.lineWidth=2.6;ctx.stroke();
+      ctx.strokeStyle=pal.secondaryInk;ctx.lineWidth=1.15;ctx.stroke();ctx.restore();
     }
     for (const ring of baseRings) if (!visibleNames.has(ring.entity.id)) microDot(ring,mode !== 'schem' && scale < 2.9 && !capitalBroadHub(ring.entity));
     for (const icon of [...baseIcons,...ordinaryIcons]) if (!visibleNames.has(icon.entity.id)) microDot(icon);
@@ -1712,11 +1842,36 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     expandedSearch = {ids:new Set(members.map(row=>row.id)),frame};
     schedule();
   }
+  // A zoom-out exposes land beyond the captured labels. Paint that wider background once, then
+  // reproject it along with the last complete frame until the camera leaves its coverage.
+  function wheelBackground(view,ratio) {
+    let background=wheelRaster.background;
+    if (!background || view[0]<background.b[0] || view[1]<background.b[1] || view[2]>background.b[2] || view[3]>background.b[3]) {
+      const backScale=scale/2, x=(view[0]+view[2])/2, y=(view[1]+view[3])/2;
+      const b=[x-width/backScale/2,y-height/backScale/2,x+width/backScale/2,y+height/backScale/2];
+      const surface=canvas.ownerDocument.createElement('canvas');
+      surface.width=canvas.width;surface.height=canvas.height;
+      const back=surface.getContext('2d');
+      back.fillStyle=palette.sea;back.fillRect(0,0,surface.width,surface.height);
+      back.setTransform(ratio*backScale,0,0,ratio*backScale,-b[0]*ratio*backScale,-b[1]*ratio*backScale);
+      paintLandSeams(back,b,backScale,palette);
+      back.fillStyle=palette.land;
+      for (const land of map.land || []) {
+        const box=land.b;
+        if (box && (box[2]<b[0] || box[0]>b[2] || box[3]<b[1] || box[1]>b[3])) continue;
+        const shape=path(land.d);if(shape)back.fill(shape);
+      }
+      background=wheelRaster.background={surface,b};
+    }
+    const {surface,b}=background,[left,top]=screen(b);
+    ctx.drawImage(surface,left,top,(b[2]-b[0])*scale,(b[3]-b[1])*scale);
+  }
+  const wheelPreviewAvailable=()=>map?.capitalRailVersion===1 && paintedView;
   function render() {
     frame = null; framePreview = false; if (dead) return;
     if (dragPreview) canvas.style.transform = '';
     // LJ-R26-WHEEL: while the wheel is moving, reproject the last frame and draw the newly exposed land underneath.
-    if (wheelActive && map?.capitalRailVersion === 1 && mode === 'ultra' && paintedView && scale >= 12 && scale < 155) {
+    if (wheelActive && wheelPreviewAvailable()) {
       if (!wheelRaster) {
         const surface=canvas.ownerDocument.createElement('canvas');
         surface.width=canvas.width; surface.height=canvas.height;
@@ -1732,11 +1887,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         const y=viewportHeight*(1-zoom)/2+(view.center[1]-center[1])*scale;
         ctx.setTransform(ratio,0,0,ratio,0,0);
         if (x>0 || y>0 || x+width*zoom<width || y+height*zoom<height) {
-          ctx.fillStyle=palette.sea; ctx.fillRect(0,0,width,height);
-          ctx.setTransform(ratio*scale,0,0,ratio*scale,ratio*(width/2-center[0]*scale),ratio*(viewportHeight/2-center[1]*scale));
-          paintLandSeams(ctx,bounds(),scale,palette);
-          for (const land of map.land || []) drawPath(land,palette.land,null,0);
-          ctx.setTransform(ratio,0,0,ratio,0,0);
+          wheelBackground(bounds(),ratio);
         }
         ctx.drawImage(surface,x,y,width*zoom,height*zoom);
         return;
@@ -1984,58 +2135,155 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     return wanted;
   }
 
-  // LJ-VIEWPORT-LATENCY: schedule a single read for the newest view; explicit gesture ends can commit immediately.
-  async function refresh() {
-    clearRefreshTimer();
-    wheelActive = false;
-    if (!layoutActive) { refreshOnReturn = true; return; }
-    if (!map || dead) return;
-    if (touches.size) { refreshDeferred = true; return; }
-    refreshOnReturn = false;
-    const epoch = ++viewEpoch, region = code, rect = bounds();
-    const margin=labelMargin()/scale;
-    if (margin) {
+  // Check unresolved ordinary cells against the same collisions used by the final canvas. Only surplus candidates in those cells cross the worker boundary.
+  async function completeStreetSample(sample,epoch) {
+    const cursors=new Map(sample.cells);
+    frameProfiles=new WeakMap();
+    const layout=paintCapitalScene(map,displayPoints(),{center},{anchors:viewportAnchors,contextAreas,entities:visible,streetCheck:true});
+    frameProfiles=null;
+    let extras=[];
+    const metrics=new Map();
+    while (cursors.size && epoch===viewEpoch && !dead) {
+      const check=layout(cursors,extras);
+      if (!check.requests.length) break;
+      check.frame.metrics=[...metrics];
+      const more=await catalog.streetAlternates(sample.id,check.requests,check.frame);
+      if (epoch!==viewEpoch || dead) return;
+      for (const [key] of check.requests) {
+        if (key in more.next) cursors.set(key,more.next[key]);
+        else cursors.delete(key);
+      }
+      for (const row of more.rows) {visible.push(row);sourceLayers[row.id]=4;}
+      Object.assign(tenantBuildings,more.owners);
+      extras=more.rows;
+      if (more.hints?.length) {
+        ctx.font='400 11px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
+        for (const text of more.hints) metrics.set(text,Math.ceil(ctx.measureText(text).width));
+      }
+    }
+  }
+  function capitalRequest() {
+    const rect=bounds(),margin=labelMargin()/scale;
+    if(margin) {
       const cell=2*capitalQuotaPitch(scale);
-      for (let axis=0;axis<2;axis++) {
+      for(let axis=0;axis<2;axis++) {
         rect[axis]=Math.floor((rect[axis]-margin)/cell)*cell;
         rect[axis+2]=Math.ceil((rect[axis+2]+margin)/cell)*cell;
       }
     }
+    const pitch=mode==='ultra' && scale>=13 && scale<72 ? capitalOrdinaryWorldPitch(scale) : 0;
+    const streetClip=pitch ? bounds().map((n,i)=>Math.floor((n+(i<2?-3:3)/scale)/pitch)) : null;
+    const flags=[map,regionEpoch,code,focusRegionCode,detail,scale,width,height,viewportHeight,visibilityKey,facilityMarkRevision,
+      hiddenIds,hiddenData,selected?.id,route[0]?.id,route[1]?.id,fanFocus?.parent.id,outline?.id,livingFocusId,
+      theme,readingFilter,searchResults,positionPicking];
+    return {rect,flags,mode,streetClip,center:[...center]};
+  }
+  function preparedView(request) {
+    if (!request) return null;
+    const exact=(a,b)=>a.length===b.length && a.every((v,i)=>v===b[i]);
+    for (let i=preparedViews.length-1;i>=0;i--) {
+      const entry=preparedViews[i],old=entry.request;
+      if (!exact(old.flags,request.flags) || !exact(old.rect,request.rect)) continue;
+      const downgrade=old.mode==='ultra' && request.mode==='detail' && scale>=.45 && scale<5.2 ||
+        ['ultra','detail'].includes(old.mode) && request.mode==='map' && scale>=.45 && scale<=1/.62;
+      if (old.mode!==request.mode && (!downgrade || !entry.result.capitalCanonical ||
+        entry.result.roads?.length && !entry.result.capitalLocalRoads)) continue;
+      if (request.streetClip && (!old.streetClip || !exact(old.streetClip,request.streetClip))) continue;
+      // The ordinary shortlist depends on screen collisions. A reversed drag can return to the
+      // same physical pixel with a tiny arithmetic residue. The canvas still carries its visible pairs.
+      if(entry.sampled && (old.center.some((value,axis)=>Math.abs(value-request.center[axis])*scale>1e-6) ||
+        entry.obstacles!==streetObstacles())) continue;
+      if(i<preparedViews.length-1) preparedViews.push(...preparedViews.splice(i,1));
+      if(old.mode===request.mode)return entry;
+      const result=entry.result,toMap=request.mode==='map',maxAdmin=toMap ? 4 : scale>=.6 ? 7 : 4;
+      // In these bands the railway pack supplies the same stations, curated places and marked owners.
+      // Its lower modes still have their own administrative and road layers.
+      const overlay=result.overlays;
+      const filtered=overlay && {...overlay,cacheKey:overlay.cacheKey+':'+request.mode,
+        railways:(overlay.railways || []).filter(r=>(!toMap || r.kind==='rail') && (!r.service || r.service==='main')),
+        boundaries:(overlay.boundaries || []).filter(row=>Number(row.adminLevel)<=maxAdmin)};
+      return {...entry,result:{...result,overlays:filtered,roads:toMap ? (result.roads || []).filter(r=>['mw','tr','pr'].includes(r.k)||r.id?.startsWith('local:')) : result.roads}};
+    }
+    return null;
+  }
+  const streetObstacles=()=>JSON.stringify((getPickObstacles(width,height) || []).map(r=>[r.left,r.top,r.right,r.bottom]));
+  // LJ-VIEWPORT-LATENCY: schedule a single read for the newest view; explicit gesture ends can commit immediately.
+  async function refresh(committedPan = false) {
+    clearRefreshTimer();
+    if (wheelActive && wheelFrame!==null && wheelPreviewAvailable()) {
+      pendingRefresh=setTimeout(refresh,wheelSettleMs);
+      return;
+    }
+    if (!wheelPreviewAvailable()) wheelActive=false;
+    if (!layoutActive) { refreshOnReturn = true; return; }
+    if (!map || dead) return;
+    if (touches.size) { refreshDeferred = true; return; }
+    refreshOnReturn = false;
+    const epoch = ++viewEpoch, region = code;
+    const request=map.capitalRailVersion===1 && !(mode==='schem' && map.schematic) ? capitalRequest() : null;
+    const rect=request?.rect || bounds();
     readingView = epoch;
     try {
       if (mode === 'schem' && map.schematic) {
         catalog.cancelViewport?.(viewportScope);
         const presentation = map.presentation || {}, landmarkIds = new Set(presentation.schematicLandmarkIds || []);
         const anchors = [...(presentation.regions || []), ...(presentation.featured || []).filter(row => landmarkIds.has(row.id))].map(row => ({ ...(row.mapRole === 'region' ? catalog.schematicEntity?.(row.id, row) || row : catalog.get?.(row.id) || row), mapRole: row.mapRole, canonicalIndexOnly: row.mapRole !== 'region' }));
-        visible = [...anchors, ...map.schematic.stations.map(s => { const fallback = { id: s.id, legacyPlaceId: s.id, name: s.name, type: '车站', coordinates: { x: s.x, y: s.y } }; return catalog.schematicEntity?.(s.id, fallback) || fallback; })]; roads = []; schedule(); return;
+        visible = [...anchors, ...map.schematic.stations.map(s => { const fallback = { id: s.id, legacyPlaceId: s.id, name: s.name, type: '车站', coordinates: { x: s.x, y: s.y } }; return catalog.schematicEntity?.(s.id, fallback) || fallback; })]; roads = [];wheelActive=false;schedule();return;
       }
       const capital = map.capitalRailVersion === 1, limit = capital ? capitalZoomBand(scale) >= 5 ? 4000 : 1200 : detail === 'detailed' ? 1000 : detail === 'fine' ? 700 : 350;
-      const priorityIds = capital ? [...new Set([...favoritePlaceIds, ...bodyPlaceIds])] : [];
-      const favoriteIds = capital ? [...favoritePlaceIds] : [];
       const sourceMode = mode;
-      const result = await catalog.viewport(region, rect, { detail, mode:sourceMode, focusRegionCode, scale, pointVisibility, requestScope: viewportScope, limit, ...(capital && priorityIds.length ? { priorityIds } : {}), ...(capital && favoriteIds.length ? { favoriteIds } : {}), ...(capital ? {bodyIds:[...bodyPlaceIds],proseIds:[...prosePlaceIds]} : {}) });
+      const streetClip=request?.streetClip,cached=preparedView(request);
+      const priorityIds = capital && !cached ? [...new Set([...favoritePlaceIds, ...bodyPlaceIds])] : [];
+      const favoriteIds = capital && !cached ? [...favoritePlaceIds] : [];
+      const result = cached?.result || await catalog.viewport(region, rect, { detail, mode:sourceMode, ...(streetClip ? {streetClip} : {}), focusRegionCode, scale, pointVisibility, requestScope: viewportScope, limit, ...(capital && priorityIds.length ? { priorityIds } : {}), ...(capital && favoriteIds.length ? { favoriteIds } : {}), ...(capital ? {bodyIds:[...bodyPlaceIds],proseIds:[...prosePlaceIds]} : {}) });
       if (dead || epoch !== viewEpoch || region !== code) return;
-      const groupsWanted = await prepareFacilityGroups(result, epoch, capital && mode === 'ultra' && scale < 5.2 ? 'detail' : sourceMode);
+      const nextAreas=result.contextAreas || [], nextAnchors=result.anchors || [];
+      // The breadcrumb is a street-label obstacle. Resolve its boundaries and selected parent before
+      // laying out the candidate streets, so the committed hit regions use the actual width.
+      const breadcrumbReady=capital && capitalZoomBand(scale)>=6 ? breadcrumbAreas(center,nextAreas,nextAnchors).ready : null;
+      if(cached){
+        facilityGroupsWanted=cached.groups;
+        for(const [id,record] of cached.records) if(!facilityGroups.has(id))keepFacilityGroup(id,record);
+      }
+      const groupsWanted = cached?.request.mode===sourceMode ? cached.groups : await prepareFacilityGroups(result, epoch, capital && mode === 'ultra' && scale < 5.2 ? 'detail' : sourceMode);
+      if (breadcrumbReady) await breadcrumbReady;
       if (dead || epoch !== viewEpoch || region !== code) return;
       if (touches.size) { refreshDeferred = true; return; }
-      facilityGroupsShown = groupsWanted || new Set(); visible = result.entities; viewportAnchors = result.anchors || []; priorityRoles = result.editedPriorities || {}; contextAreas = result.contextAreas || []; roads = result.roads || [];
+      const alreadyPainted = committedPan && cached?.request.mode===sourceMode &&
+        visible===result.entities && facilityGroupsShown===groupsWanted && overlays===(result.overlays||null);
+      facilityGroupsShown = groupsWanted || new Set(); visible = result.entities; viewportAnchors = nextAnchors; priorityRoles = result.editedPriorities || {}; contextAreas = nextAreas; roads = result.roads || [];
       countedAnchors = result.mapMemberCounts || {};
       sourceLayers = result.sourceLayers || {};
       tenantBuildings = result.tenantBuildings || {}; buildingKinds = result.buildingKinds || {};
       if (!overlays?.cacheKey || overlays.cacheKey !== result.overlays?.cacheKey) overlayPaths.clear();
       overlays = result.overlays || null;
+      if (!cached && result.streetSample && catalog.streetAlternates) {
+        await completeStreetSample(result.streetSample,epoch);
+        if (epoch!==viewEpoch || dead) return;
+      }
+      if(request && !cached && [...groupsWanted].every(id=>facilityGroups.has(id))) {
+        const records=new Map([...groupsWanted].map(id=>[id,facilityGroups.get(id)]));
+        preparedViews.push({request,groups:groupsWanted,records,sampled:Boolean(result.streetSample),obstacles:result.streetSample ? streetObstacles() : null,
+          result:{...result,entities:visible,sourceLayers,tenantBuildings,streetSample:undefined}});
+        if(preparedViews.length>10)preparedViews.shift();
+      }
       verifyWheelView=Boolean(wheelReference && (scale>=155 || wheelReference.rolledBack));
       if (!verifyWheelView) wheelReference=null;
-      schedule();
+      if (wheelFrame===null) wheelActive=false;
+      if (!alreadyPainted) schedule();
     } catch (error) {
-      if (!dead && epoch === viewEpoch) { refreshOnReturn = true; onError(error); }
+      if (!dead && epoch === viewEpoch) {
+        refreshOnReturn = true;
+        if (wheelActive && wheelFrame===null) {wheelActive=false;schedule();}
+        onError(error);
+      }
     }
     finally { if (readingView === epoch) readingView = null; }
   }
   function getView() { return { regionCode: code, center: [...center], scale, detail, mode, canReturnView:viewHistory.length > 0, viewHistory:viewHistory.map(v=>({...v,center:[...v.center]})),  selectedId: selected?.id || null, outlineId: outline?.id || null, ...(outline?.livingArea ? {outlineKind: 'livingArea', ...(livingFocusId !== outline.id ? {outlineFocusId:livingFocusId} : {})} : {}) }; }
-  function changed(draw = true, delay = 100, eventTime = performance.now(), userNavigated = false) {
+  function changed(draw = true, delay = 100, eventTime = performance.now(), userNavigated = false, committedPan = false, measuredFrame = null) {
     verifyWheelView=false;
-    constrainCamera();
+    constrainCamera(measuredFrame);
     if (!layoutActive) { refreshOnReturn = true; return; }
     hideCapitalPickList(); fanTargets=[];
     if (scale < 155 || (mode !== 'detail' && mode !== 'ultra') || selected?.id !== fanFocus?.parent.id) {
@@ -2047,7 +2295,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (readingView !== null) { catalog.cancelViewport?.(viewportScope); readingView = null; }
     if (touches.size) { refreshDeferred = true; return; }
     if (delay === null || !map) return;
-    if (delay === 0) return refresh();
+    if (delay === 0) return refresh(committedPan);
     const elapsed = eventTime > 0 ? Math.max(0, performance.now() - eventTime) : 0;
     pendingRefresh = setTimeout(refresh, Math.max(0, delay - elapsed));
   }
@@ -2114,8 +2362,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       return pointInSegments(x, y, rings);
     });
   }
-  function visibleWheelReference(point) {
-    const f=capitalViewportFrame(), a=world([f.x-f.width/2,f.y-f.height/2]), b=world([f.x+f.width/2,f.y+f.height/2]);
+  function visibleWheelReference(point,f) {
+    const a=world([f.x-f.width/2,f.y-f.height/2]), b=world([f.x+f.width/2,f.y+f.height/2]);
     let best=null, distance=Infinity;
     const consider=(x,y)=>{
       const d=(x-point[0])**2+(y-point[1])**2;
@@ -2225,9 +2473,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     changed(true,0,performance.now(),true);
   }
   // LJ-R26-CAMERA: the working frame sets the zoom floor; panning clamps the actual camera center.
-  function constrainCamera() {
+  function constrainCamera(measuredFrame = null) {
     if (map?.capitalRailVersion !== 1 || !hasSize) return;
-    const frame = capitalViewportFrame(), [w,n,e,s] = CAPITAL_FULL_BOUNDS;
+    const frame = measuredFrame || capitalViewportFrame(), [w,n,e,s] = CAPITAL_FULL_BOUNDS;
     scale = Math.max(minCapitalScale(frame.width, frame.height), Math.min(CAPITAL_MAX_SCALE, scale));
     const [x,y] = center;
     if (x >= w && x <= e && y >= n && y <= s) return;
@@ -2239,26 +2487,43 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const boundedY = Number.isFinite(y) ? Math.max(n, Math.min(s, y)) : (n + s) / 2;
     center = [boundedX, boundedY];
   }
-  function zoom(delta, anchor, eventTime = performance.now(), continuous = false) {
+  function zoom(delta, anchor, eventTime = performance.now(), continuous = false, measuredFrame = null) {
+    const capital = map?.capitalRailVersion === 1;
+    const viewportFrame = capital ? measuredFrame || capitalViewportFrame() : null;
+    const minimum = capital ? minCapitalScale(viewportFrame.width,viewportFrame.height) : 0.0001;
+    if (capital && (delta<0 && scale<=minimum || delta>0 && scale>=maxScale())) {
+      if (!continuous && wheelFrame!==null) cancelWheel(false);
+      if (pendingRefresh===null && readingView===null) wheelActive=false;
+      if (delta<0 && expandedSearch) {expandedSearch=null;schedule();}
+      return;
+    }
     cancelWheel(!continuous);
     if (delta < 0) expandedSearch = null;
     endDragPreview();
-    const capital = map?.capitalRailVersion === 1;
-    const frame = capital ? capitalViewportFrame() : null;
     if (!anchor && capital && scale >= 155 && (mode === 'detail' || mode === 'ultra') && selected?.kind === 'facility') {
       const place = screenPoint(selected);
-      if (place && Math.abs(place[0]-frame.x) < frame.width/2 && Math.abs(place[1]-frame.y) < frame.height/2) anchor = place;
+      if (place && Math.abs(place[0]-viewportFrame.x) < viewportFrame.width/2 && Math.abs(place[1]-viewportFrame.y) < viewportFrame.height/2) anchor = place;
     }
-    anchor ||= frame ? [frame.x,frame.y] : [width/2,viewportHeight/2];
+    anchor ||= viewportFrame ? [viewportFrame.x,viewportFrame.y] : [width/2,viewportHeight/2];
     const before = world(anchor);
-    const minimum = capital ? minCapitalScale(frame.width,frame.height) : 0.0001;
     const previousScale = scale;
     scale = capital && !continuous && Math.abs(delta) === 1 && !pinch ? capitalStepScale(scale,delta,minimum)
       : Math.max(minimum, Math.min(maxScale(), scale * Math.exp(delta * 0.25)));
+    if (capital && continuous) scale = Math.max(minimum, normalizeCapitalZoom(scale));
     const after = world(anchor);
-    if (capital && delta < 0 && previousScale > minimum + 1e-6 && scale <= minimum + 1e-6) center = capitalAlignedCenter(capitalFullCenter(),scale,frame);
+    if (capital && delta < 0 && previousScale > minimum + 1e-6 && scale <= minimum + 1e-6) center = capitalAlignedCenter(capitalFullCenter(),scale,viewportFrame);
     else { center[0] += before[0] - after[0]; center[1] += before[1] - after[1]; }
-    changed(true, 100, eventTime, true);
+    const preview=continuous && wheelActive && wheelPreviewAvailable();
+    if (capital && !continuous && !touches.size && (mode==='schem' && map.schematic || preparedView(capitalRequest()))) {
+      return changed(false,0,eventTime,true,false,viewportFrame);
+    }
+    // The wheel camera was just applied in its animation frame. Present it in that frame and
+    // measure the quiet period from here, even if the OS event waited in the main-thread queue.
+    changed(!preview,continuous && capital ? wheelSettleMs : 100,preview ? 0 : eventTime,true,false,viewportFrame);
+    if (preview) {
+      if (frame!==null) frameCancel(frame);
+      render();
+    }
   }
   function travelToView(target) {
     cancelWheel();
@@ -2418,21 +2683,23 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (wheelFrame===null) wheelFrame=frameRequest(()=>{
       const step=Math.max(-1,Math.min(1,wheelDelta));
       wheelFrame=null; wheelDelta=0;
-      if (step>0 && !dead) {
+      if (!step || dead) {wheelActive=false;return;}
+      const viewportFrame=capitalViewportFrame();
+      if (step>0) {
         const previousPointer=wheelCeiling || (wheelReference?.rolledBack && wheelReference.pointer);
         if (previousPointer) {
           if (Math.hypot(wheelPoint[0]-previousPointer[0],wheelPoint[1]-previousPointer[1])<24) { wheelActive=false; return; }
           wheelCeiling=wheelReference=null;
         }
         if (scale>=2 && scale<maxScale()) {
-          wheelReference ||= {target:visibleWheelReference(world(wheelPoint)),history:[]};
+          wheelReference ||= {target:visibleWheelReference(world(wheelPoint),viewportFrame),history:[]};
           wheelReference.pointer=[...wheelPoint];
           const history=wheelReference.history;
           if (!history.length || scale/history.at(-1).scale>=1.10) history.push({center:[...center],scale});
         }
       }
       if (step<0) wheelReference=wheelCeiling=null;
-      if (step && !dead) zoom(step,wheelPoint,wheelTime,true); else wheelActive=false;
+      zoom(step,wheelPoint,wheelTime,true,viewportFrame);
     });
   }, { passive: false });
   listen('pointerdown', event => {
@@ -2496,7 +2763,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       } else { if(event.pointerType==='touch')lastTouch={id:'@map',point,time:Date.now()}; hideCapitalPickList(); releaseLivingFocus(); const consumed = onEmptyClick() === true; if (!consumed && !event.button && deselectable() && selected) deselectLocal(); }}
     }
     drag = null; canvas.style.cursor = 'grab';
-    if (!touches.size && (was?.moved || refreshDeferred || committed)) { refreshDeferred = false; changed(!committed, 0); }
+    if (!touches.size && (was?.moved || refreshDeferred || committed)) { refreshDeferred = false; changed(!committed,0,performance.now(),false,committed); }
     if (!touches.size && pendingSearchResults !== null) {
       const { rows, pageKey } = pendingSearchResults;
       pendingSearchResults = null; setSearchResults(rows, pageKey);
@@ -2513,7 +2780,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   if (interactionViewport) observer?.observe(interactionViewport);
   resize();
   const fontSet = container.ownerDocument?.fonts;
-  const onFontLoaded = () => { if (!dead) schedule(); };
+  const onFontLoaded = () => { preparedViews.length=0;if (!dead) schedule(); };
   if (fontSet) {
     fontSet.ready?.then?.(() => { if (!dead) schedule(); });
     fontSet.addEventListener?.('loadingdone', onFontLoaded);
@@ -2523,7 +2790,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     expandedSearch = null;
     endDragPreview(); paintedView = null;
     const epoch = ++regionEpoch, requested = String(nextCode).padStart(2, '0');
-    cancelDeselect(); facilityGroups.clear(); facilityGroupReads.clear();
+    cancelDeselect(); facilityGroups.clear(); facilityGroupReads.clear(); preparedViews.length=0; breadcrumbView=null;
     if (locateTicket === null) releaseLivingFocus();
     const ticket = locateTicket ?? ++locateEpoch;
     try {
@@ -2650,14 +2917,20 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   }
   return { setRegion,
     setPersonalRailways(rows){if(rows===personalRailways)return;personalRailways=rows;applyRailways();paths.clear();schedule();},
-    setHiddenPlaces(ids,data={}){hiddenIds=ids||[];hiddenData=data;endDragPreview();schedule();},
+    setHiddenPlaces(ids,data={}) {
+      const next=new Set(ids || []);
+      if (hiddenIds.size===next.size && [...next].every(id=>hiddenIds.has(id)) && (!next.size || hiddenData===data)) return;
+      hiddenIds=next; hiddenData=data; endDragPreview();
+      if (map?.capitalRailVersion===1 && mode==='ultra' && scale>=13 && scale<72) return refresh();
+      schedule();
+    },
     setPlaceMarks({ favoriteIds = [], bodyIds = [], proseIds = bodyIds, hasContent:effectiveContent, placeEditRevision } = {}) {
       hasContent=effectiveContent;
       const nextFavorites = new Set(favoriteIds), nextBodies = new Set(bodyIds), nextProse = new Set(proseIds);
       const same = (a, b) => a.size === b.size && [...a].every(id => b.has(id));
       const edited=placeEditRevision!==lastPlaceEditRevision;
       if (!edited && same(favoritePlaceIds, nextFavorites) && same(bodyPlaceIds, nextBodies) && same(prosePlaceIds,nextProse)) return;
-      lastPlaceEditRevision=placeEditRevision;facilityMarkRevision++;facilityGroups.clear();facilityGroupReads.clear();
+      lastPlaceEditRevision=placeEditRevision;facilityMarkRevision++;facilityGroups.clear();facilityGroupReads.clear();preparedViews.length=0;
       favoritePlaceIds = nextFavorites; bodyPlaceIds = nextBodies; prosePlaceIds=nextProse;
       if (!map || map.capitalRailVersion !== 1) { schedule(); return; }
       ++viewEpoch; clearRefreshTimer();
@@ -2729,11 +3002,13 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (Array.isArray(value.viewHistory)) viewHistory.splice(0,viewHistory.length,...value.viewHistory.slice(-5).map(v=>({...v,center:[...v.center]})));
       if (value.mode) mode = value.mode;
       if (Array.isArray(value.center)) center = [...value.center];
-      if (Number.isFinite(value.scale) && value.scale > 0) scale = Math.min(maxScale(), value.scale);
+      if (Number.isFinite(value.scale) && value.scale > 0) {
+        scale = Math.min(maxScale(), map?.capitalRailVersion === 1 ? normalizeCapitalZoom(value.scale) : value.scale);
+      }
       if (value.detail) detail = value.detail;
       outline = restored || null;
       if (outline?.livingArea) livingFocusId = value.outlineFocusId || value.outlineId;
       changed(true, null); await refresh();
     },
-    destroy() { clearSearchMarkerTop(); fontSet?.removeEventListener?.('loadingdone', onFontLoaded); endDragPreview(); cancelDeselect(); dead = true; ++regionEpoch; ++viewEpoch; observer?.disconnect(); if (frame != null) frameCancel(frame); if (pendingRefresh) clearTimeout(pendingRefresh); for (const args of handlers) canvas.removeEventListener(...args); canvas.remove(); pickLayer?.remove(); pickBackdrop?.remove(); breadcrumb?.remove(); pickLayer = null; pickBackdrop = null; pickState = null; breadcrumb = null; paths.clear(); overlayPaths.clear(); areaOutlines.clear(); areaParents.clear(); overlays = null; visible = []; viewportAnchors = []; contextAreas = []; capitalMarkers = []; capitalClusters = []; searchResults = []; searchHits = []; hoveredSearchId = null; pendingSearchResults = null; map = null; } };
+    destroy() { clearSearchMarkerTop(); fontSet?.removeEventListener?.('loadingdone', onFontLoaded); endDragPreview(); cancelDeselect(); dead = true; ++regionEpoch; ++viewEpoch; observer?.disconnect(); if (frame != null) frameCancel(frame); if (pendingRefresh) clearTimeout(pendingRefresh); for (const args of handlers) canvas.removeEventListener(...args); canvas.remove(); pickLayer?.remove(); pickBackdrop?.remove(); breadcrumb?.remove(); pickLayer = null; pickBackdrop = null; pickState = null; breadcrumb = null; paths.clear(); overlayPaths.clear(); areaOutlines.clear(); areaParents.clear(); overlays = null; visible = []; viewportAnchors = []; contextAreas = []; capitalMarkers = []; capitalClusters = []; searchResults = []; searchHits = []; hoveredSearchId = null; pendingSearchResults = null; map = null; breadcrumbView=null; } };
 }

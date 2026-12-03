@@ -71,7 +71,7 @@ test('四档准入与容器资格按真实租户计算，双路径、收藏兼�
   assert.equal(counts.get('mall'),3);
   assert.equal(counts.get('station'),3);
   assert.equal(counts.has('office'),false);
-  const office={kind:'facility',mapPriority:'facility',type:'普通写字楼',materialTypeId:'in.living-work.offices',coordinates:{longitude:139.75,latitude:35.68},childCount:112};
+  const office={name:'中央办公楼',kind:'facility',mapPriority:'facility',type:'普通写字楼',materialTypeId:'in.living-work.offices',coordinates:{longitude:139.75,latitude:35.68},childCount:112};
   const can=(row,mode,scale)=>capitalModeAllows(row,mode,scale,false,false);
   assert.equal(can({...office,capitalFavoriteContainer:true,capitalNotableMemberCount:1},'detail',2.9),false);
   assert.equal(can({...office,capitalNotableMemberCount:3},'detail',2.9),false);
