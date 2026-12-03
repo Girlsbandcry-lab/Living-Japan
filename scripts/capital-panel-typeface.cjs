@@ -154,7 +154,8 @@ async function measure({ out, page, f, aim, setFull, modules, layout, errors, sh
           outline: getComputedStyle(n).outline
         }))
     );
-    proof.scenes.push({ name, mode, theme, styles, feedback });
+    const modes=process.argv.includes('--open-levels')?await f.evaluate(()=>[...document.querySelectorAll('[data-map-mode],[data-lj-map="reading-filter"]')].filter(n=>{const r=n.getBoundingClientRect(),p=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.width&&r.height&&(p===n||n.contains(p));}).map(n=>n.innerText.trim())):undefined;
+    proof.scenes.push({ name, mode, theme, styles, feedback, modes });
     if (shot && !saved)
       await page.screenshot({ path: path.join(tmp, [layout, name, mode, theme].join('-') + '.png') });
   };
@@ -203,6 +204,20 @@ async function measure({ out, page, f, aim, setFull, modules, layout, errors, sh
         .map(n => n.textContent.trim()),
       fonts: [...document.fonts].filter(x => x.status === 'loaded').map(x => [x.family, x.weight])
     }));
+  if(process.argv.includes('--mode-captions') || process.argv.includes('--open-levels')){
+    const url=f.url(),pathname=decodeURIComponent(new URL(url).pathname);
+    if(pathname.includes('/Living-Japan/')){
+      const response=await page.request.get(url);
+      if(!response.ok())throw Error('读取布局原件失败 '+response.status());
+      modules[pathname.split('/Living-Japan/').at(-1)]=require('node:crypto').createHash('sha256').update(await response.body()).digest('hex');
+    }
+  }
+  if (process.argv.includes('--mode-captions')) {
+    const before=process.argv.includes('--old-mode-controls');
+    const result=await controls({f,page,layout,theme,setFull,aim,click,before});
+    fs.writeFileSync(path.join(tmp,'档名-'+layout+'-'+(before?'before':'after')+'.json'),JSON.stringify({layout,modules,result}));
+    return;
+  }
   const gallery = process.argv.find(a => a.startsWith('--panel-gallery='))?.split('=')[1];
   if (gallery) {
     await theme(gallery);
@@ -225,6 +240,8 @@ async function measure({ out, page, f, aim, setFull, modules, layout, errors, sh
         await wait();
         await take('容器', '普通', gallery, true);
       } else {
+        const level=f.locator('[data-map-level-control][data-expanded="false"] [aria-pressed="true"]:visible').first();
+        if(process.argv.includes('--open-levels') && await level.isVisible())await click(level);
         await take('地图搜索', '普通', gallery, true);
       }
     }
@@ -900,6 +917,29 @@ async function report(out) {
     }
     output.push({ file, width: w, height: 1700, windows: windows.map(({ input, ...rest }) => rest) });
   }
+  if(process.argv.includes('--captions-report')){
+    const file=path.join(out,'实窗汇总.json'),summary=JSON.parse(fs.readFileSync(file,'utf8'));
+    const perLayout={},evidence=[];
+    for(const layout of ['desktop','portrait','mobile']){
+      const pair=['before','after'].map(v=>JSON.parse(fs.readFileSync(path.join(tmp,'档名-'+layout+'-'+v+'.json'),'utf8')));
+      if(pair[0].result.length!==20||pair[1].result.length!==20)throw Error('Incomplete controls '+layout);
+      perLayout[layout]={before:pair[0].modules['ui/map.js'],after:pair[1].modules['ui/map.js'],buttons:pair[1].result.map((b,i)=>{
+        const a=pair[0].result[i];
+        const same=(state)=>JSON.stringify(a[state].style)===JSON.stringify(b[state].style);
+        if(!same('active')||!same('inactive'))throw Error('实际按钮样式变动 '+JSON.stringify([layout,a,b]));
+        const help={schem:'看电车线路和换乘',map:'挑街区、公园和场馆作为舞台',detail:'找有稿地点、收藏名店与特色去处',ultra:'逐街逐楼查看所有地点'};
+        if(b.code!=='written'&&b.active.help!==help[b.code])throw Error('帮助文本变动 '+JSON.stringify(b));
+        if(b.code==='written'&&a.active.help!==b.active.help)throw Error('有稿说明变动');
+        return {...b,unchangedFontAndColor:true};
+      })};
+      for(const theme of ['day','night']){
+        const d=JSON.parse(fs.readFileSync(path.join(tmp,'签收-'+layout+'-'+theme+'.json'),'utf8'));
+        evidence.push({layout,theme,modules:d.modules,scenes:d.scenes.map(x=>({name:x.name,modes:x.modes}))});
+      }
+    }
+    summary.previousImages ||= summary.images;summary.images=output;
+    summary.modeNames={perLayout,evidence};fs.writeFileSync(file,JSON.stringify(summary,null,2));return;
+  }
   const hist = ['P2', 'P3'].map(r =>
     JSON.parse(fs.readFileSync(path.join(tmp, '历史-desktop-' + r + '.json'), 'utf8'))
   );
@@ -1256,4 +1296,41 @@ async function facility({ page, f, aim, setFull, layout, selector, search, click
   }
   await cdp.detach();
   return result;
+}
+
+async function controls({f,page,layout,theme,setFull,aim,click,before}){
+  const actual=[],names=before?['1 动线档','2 舞台档','3 选材档','4 排摸档']:['电车档','舞台档','选材档','全览档'];
+  const codes=['schem','map','detail','ultra'];
+  async function metrics(button){
+    return button.evaluate(el=>{
+      const style=getComputedStyle(el),rect=el.getBoundingClientRect(),range=document.createRange();
+      range.selectNodeContents(el);const t=range.getBoundingClientRect(),round=n=>Math.round(n*100)/100;
+      return {name:el.textContent.trim(),help:el.title,pressed:el.getAttribute('aria-pressed'),expanded:el.closest('[data-map-level-control]')?.dataset.expanded,style:[style.fontFamily,style.fontSize,style.fontWeight,style.color,style.backgroundColor,style.borderColor],box:[round(rect.width),round(rect.height)],text:[round(t.width),round(t.height)],padding:[round(t.x-rect.x),round(rect.right-t.right)],fits:t.left>=rect.left-.5&&t.right<=rect.right+.5&&t.top>=rect.top-1&&t.bottom<=rect.bottom+1,visible:el===document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)||el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))};
+    });
+  }
+  for(const palette of ['day','night']){
+    await setFull(false);await theme(palette);
+    for(const full of [false,true]){
+      await setFull(full);await aim({center:[613.5365,457.1977],scale:2.5,mode:'detail'});
+      for(const [i,code] of codes.entries()){
+        const select='[data-map-mode="'+code+'"]';
+        const button=f.locator(select+':visible').first();
+        if(!await button.isVisible()){
+          const expand=f.locator('[data-map-level-control] [data-map-mode][aria-pressed="true"]:visible').first();
+          await click(expand);
+        }
+        const inactive=await metrics(button);
+        await click(button);
+        await f.waitForFunction(code=>__inspectView().view.mode===code&&[...document.querySelectorAll('[data-map-mode="'+code+'"]')].some(n=>n.offsetWidth&&n.getAttribute('aria-pressed')==='true'),code,{timeout:9000});
+        if(layout!=='mobile')await page.mouse.move(0,0);await page.waitForTimeout(480);
+        const active=await metrics(button);
+        if(active.name!==names[i]||active.pressed!=='true'||!active.help||!active.visible||!active.fits)throw Error(JSON.stringify({layout,palette,full,code,active}));
+        actual.push({palette,full,code,inactive,active});
+      }
+      const b=f.locator('[data-lj-map="reading-filter"]:visible').first();const idle=await metrics(b);
+      await click(b);const on=await metrics(b);await click(b);const off=await metrics(b);
+      if(idle.name!=='有稿'||on.pressed!=='true'||off.pressed!=='false'||!off.fits||!off.visible)throw Error(JSON.stringify({layout,palette,full,off}));
+      actual.push({palette,full,code:'written',inactive:idle,active:on,restored:off});
+    }
+  }return actual;
 }

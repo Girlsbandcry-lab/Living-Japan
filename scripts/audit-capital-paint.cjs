@@ -243,6 +243,7 @@ async function run(){
       if(!tracked.has(name))return r.continue();
       let src;
       if(name==='src/national-map.js' && process.argv.includes('--mode-commit=P1'))src=execFileSync('git',['show','57eba2f:'+name],{cwd:root,maxBuffer:8e6});
+      else if(process.argv.includes('--old-mode-controls') && name==='ui/map.js')src=execFileSync('git',['show','889fe09:'+name],{cwd:root,maxBuffer:12e6});
       else if(process.argv.includes('--panel-p2-control'))src=execFileSync('git',['show','f7483a1d4f436337fab4a78c61511e86c316cb8b:'+name],{cwd:root,maxBuffer:12e6});
       else if(phase==='before' || name==='src/catalog.js' && process.argv.includes('--reference-worker'))src=execFileSync('git',['show',baseline+':'+name],{cwd:root,maxBuffer:8e6});
       else {

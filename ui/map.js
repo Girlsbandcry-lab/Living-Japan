@@ -26,8 +26,8 @@ import { flashActionFeedback, pulseCue } from './dom.js';
 // LJ-EXT-MAP: frozen layout controls share real selection, map layers and v3.6 trip estimates.
 const MODES = [['schem', '示意'], ['map', '地图'], ['detail', '精细'], ['ultra', '超精细']];
 const MODE_HELP = { schem: '重点铁路、大地区与少量标志', map: '大地区与地理轮廓', detail: '大地区；放大查看精选地点和车站', ultra: '地区文字；近景展开分类场所' };
-const CAPITAL_MODE_LABELS = {schem:'1 动线档',map:'2 舞台档',detail:'3 选材档',ultra:'4 排摸档'};
-const CAPITAL_MODE_HELP = {schem:'看铁路和换乘',map:'挑街区、公园和场馆作为舞台',detail:'找有稿地点、收藏名店与特色去处',ultra:'逐街逐楼查看所有地点'};
+const CAPITAL_MODE_LABELS = {schem:'电车档',map:'舞台档',detail:'选材档',ultra:'全览档'};
+const CAPITAL_MODE_HELP = {schem:'看电车线路和换乘',map:'挑街区、公园和场馆作为舞台',detail:'找有稿地点、收藏名店与特色去处',ultra:'逐街逐楼查看所有地点'};
 const TRAVEL = [['public_transit', '公共交通'], ['driving', '驾车'], ['walking', '步行'], ['bicycle', '自行车']];
 const MODE_IDS = { transit: 'public_transit', drive: 'driving', walk: 'walking', bike: 'bicycle', '公共交通': 'public_transit', '驾车': 'driving', '步行': 'walking', '自行车': 'bicycle' };
 const coordinates = point => Array.isArray(point) ? { longitude: point[0], latitude: point[1] } : point;
@@ -1933,6 +1933,8 @@ export function mountMap(ui, initialState = ui.state) {
     }
   };
   prepare();
+  syncModeButtons();
+  if (desktop) $('.density7').hidden = false;
   const categoryResize=new ResizeObserver(entries=>{
     for(const {target} of entries)updateCategoryOverflow(target.querySelector('[data-map-category-options]'));
   });
