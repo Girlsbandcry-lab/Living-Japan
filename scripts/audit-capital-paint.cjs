@@ -7,7 +7,7 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
 const root = path.resolve(__dirname,'..');
-const baseline = 'aabdfdf05a7e1241df4cade71fed542136b83e79';
+const baseline = process.env.LJ_PAINT_BASELINE_REF || 'aabdfdf05a7e1241df4cade71fed542136b83e79';
 const phase = process.argv[2];
 const matrixLayout=process.argv.find(arg=>arg.startsWith('--matrix='))?.split('=')[1];
 if (!['before','after','report'].includes(phase)) throw Error('Pass before, after, or report.');
@@ -226,9 +226,11 @@ function setupProbe(){
 }
 async function run(){
   const fixedRaster=process.argv.some(a=>a.startsWith('--rotation-fonts='));
-  const browser=await dependency('playwright').chromium.launch({executablePath:process.env.CHROME_PATH || path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),headless:true,
-    ...(fixedRaster?{args:['--disable-accelerated-2d-canvas']}:{})});
+  const gate=new URL(host).protocol==='http:' ? await require('./host-readonly-gate.cjs').startHostGate(host) : null;
+  let browser;
   try{
+    browser=await dependency('playwright').chromium.launch({executablePath:process.env.CHROME_PATH || path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),headless:true,
+      args:[...(gate?.chromeArgs || []),...(fixedRaster?['--disable-accelerated-2d-canvas']:[])]});
     const mobile=matrixLayout==='mobile';
     const c=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1360,height:850},isMobile:mobile,hasTouch:mobile || process.argv.includes('--touch-desktop'),locale:'zh-CN',deviceScaleFactor:1,serviceWorkers:'block'});
     const writes=new Map(),modules={},errors=[];
@@ -273,6 +275,10 @@ async function run(){
       return r.fulfill({contentType:name.endsWith('.css')?'text/css':'text/javascript',body:name==='src/national-map.js'?instrument(src.toString()):name==='src/catalog.js' && process.argv.includes('--focus')?instrumentWorker(src.toString()):src});
     });
     const page=await c.newPage();
+    if(gate){
+      const check=await page.goto(new URL('/__lj28_transport_check__',host).href);
+      if(!(await check.json()).isolated)throw Error('地图测试未连到隔离的酒馆入口');
+    }
     if(process.argv.includes('--ink-regression'))page.on('response',r=>{if(r.status()>=500)errors.push('HTTP '+r.status()+' '+new URL(r.url()).pathname);});
     page.on('pageerror',e=>errors.push(process.argv.includes('--ink-regression') ? e.stack || e.message : e.message));page.setDefaultTimeout(60000);
     await page.goto(host,{waitUntil:'domcontentloaded'});
@@ -496,7 +502,7 @@ async function run(){
     await capture('7200-ginza-ultra',{scale:72,mode:'ultra',center:tokyo});
     if(errors.length)throw Error(errors.join('\n'));
     fs.writeFileSync(path.join(out,'地图实测-'+phase+'.json'),JSON.stringify({phase,host,viewport:[1360,850],baseline,modules,scenes},null,1)+'\n');
-  }finally{await browser.close();}
+  }finally{try{await browser?.close();}finally{await gate?.close();}}
 }
 fs.mkdirSync(out,{recursive:true});
 fs.mkdirSync(path.join(scratch,phase),{recursive:true});

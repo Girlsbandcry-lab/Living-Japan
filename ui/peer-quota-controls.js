@@ -1,5 +1,5 @@
 import { clampPlaceCount } from '../src/place-expansion-options.js';
-import { editQuotaProfile, peerScenes, quotaDifferences, sceneQuota, switchQuotaScene } from '../src/peer-quota-profiles.js';
+import { editQuotaProfile, peerScenes, quotaDifferences, sceneQuota } from '../src/peer-quota-profiles.js';
 
 export function quotaSceneControls(value,esc) {
   const options = [...peerScenes,...value.peerQuotaProfiles.map(p=>[p.id,p.name])];
@@ -15,7 +15,7 @@ export function quotaGroupControls(group,value,esc) {
   return '<div class="lj-quota-batch">'+(changed?'<button type="button" class="lj-quota-quiet" data-quota-restore="'+gid+'">恢复默认</button>':'')+
     '<label>本组设为<input type="number" min="0" max="20" step="1" data-quota-group="'+gid+'" aria-label="本组名额"></label><button type="button" class="lj-button" data-quota-apply="'+gid+'">应用</button></div>';
 }
-export function mountQuotaActions({content,settings,groups,esc,save,notify}) {
+export function mountQuotaActions({content,settings,groups,esc,save,changeField,notify}) {
   let dialog;
   const groupIds = new Map(groups.map(g=>[g.id,g.categoryIds]));
   async function applyGroup(id,restore) {
@@ -74,6 +74,6 @@ export function mountQuotaActions({content,settings,groups,esc,save,notify}) {
     if(!field)return;
     const value=field==='peerUniformQuota'?clampPlaceCount(input.value,20,settings().peerUniformQuota):input.value;
     if (field==='peerUniformQuota') input.value=value;
-    void save(current=>field==='peerQuotaScene'?switchQuotaScene(current,value):{...current,[field]:value},'设置已即时生效');
+    changeField(field,value);
   });
 }

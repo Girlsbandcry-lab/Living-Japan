@@ -537,6 +537,27 @@ test('同址三店切换收藏或独立正文后，名称、标记和圆标都�
   }
 });
 
+test('同址不同路线成员各自署名，数量牌与选材可见名单在圆心及文字末端一致',async t=>{
+  const rows=['甲店','乙店','丙店'].map((name,i)=>({id:'p'+i,name,kind:'poi',type:'餐饮店',regionCode:'13',coordinates:{x:100,y:100}}));
+  const h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[]})});
+  const text=()=>h.drawn.map(r=>r.text||'').join('');
+  for (const scale of [72,155]) {
+    h.renderer.setPlaceMarks({favoriteIds:['p0']});h.renderer.syncSelection(rows[1]);h.renderer.setRoute(rows[1],rows[2]);
+    await h.paint('ultra',scale);
+    assert.ok(text().includes('起点 · 乙店') && text().includes('终点 · 丙店') && text().includes('甲店 ·3处'),text());
+    h.click(400,120);assert.deepEqual(h.memberIds(),['p0','p1','p2']);h.chooseMember('p2');
+    h.renderer.setPlaceMarks({});h.renderer.setRoute(rows[1],null);await h.paint('ultra',620);
+    assert.ok(text().includes('3处') && text().includes('起点 · 乙店'),text());
+    h.click(400,120);assert.deepEqual(h.memberIds().sort(),['p0','p1','p2']);h.chooseMember('p0');
+    h.renderer.setPlaceMarks({favoriteIds:['p0','p1']});h.renderer.setRoute(null,null);await h.paint('detail',scale);
+    for (const spot of ['圆心','文字尾端']) {
+      const label=h.drawn.find(r=>r.text?.startsWith('甲'));assert.ok(label,text());
+      h.click(...(spot==='圆心'?[400,120]:[label.x+'甲店 ·2处'.length*7-3,label.y-4]));
+      assert.deepEqual(h.memberIds(),['p0','p1'],spot);h.chooseMember('p0');await h.paint('detail',scale);
+    }
+  }
+});
+
 test('72倍同址标记的圆和角徽在无焦点平移后仍打开整组',async t=>{
   const rows=['甲铺','乙铺','丙铺'].map((name,i)=>({id:'p'+i,name,kind:'poi',type:'餐饮店',regionCode:'13',coordinates:{x:100,y:100}}));
   const h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[]})});
@@ -550,6 +571,19 @@ test('72倍同址标记的圆和角徽在无焦点平移后仍打开整组',asyn
   for(const point of [[x,120],[x-7,113]]) {
     h.click(...point);assert.deepEqual(h.memberIds(),['p0','p1','p2']);
     h.chooseMember('p2');h.renderer.syncSelection(null);h.renderer.paintLayout({measure:true});
+  }
+});
+
+test('窄窗的同址双端点完整署名，三段可见文字的末尾各自打开完整清单',async t=>{
+  const rows=['甲收藏用于窄窗验收','乙地起点长名称','丙地终点长名称'].map((name,i)=>({id:'s'+i,name,kind:'poi',type:'餐饮店',regionCode:'13',coordinates:{x:100,y:100}}));
+  const h=scene(t,[],{viewport:async()=>({entities:rows,anchors:[]})});
+  h.surface.width=340;h.renderer.setPlaceMarks({favoriteIds:['s0']});h.renderer.setRoute(rows[1],rows[2]);h.renderer.syncSelection(rows[0]);
+  const names=[rows[0].name+' ·3处','起点 · '+rows[1].name,'终点 · '+rows[2].name];
+  for(const name of names){
+    await h.paint('ultra',72);
+    const glyphs=h.drawn.filter(l=>l.text),parts=glyphs.map(l=>l.text).join(''),last=parts.indexOf(name)+name.length-1;
+    assert.ok(parts.includes(name),parts);const tail=glyphs[last];h.click(tail.x+3,tail.y-4);
+    assert.deepEqual(h.memberIds(),['s0','s1','s2']);h.chooseMember('s0');
   }
 });
 

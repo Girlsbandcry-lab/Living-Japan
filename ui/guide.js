@@ -10,7 +10,7 @@ const selectedMap = { retainPages:['map','fullmap'], fallbackTarget:'[data-map-q
 const exclusive = { authorOnly:true, fallbackTarget:['[data-exclusive-action="edit"]','[data-exclusive-action="create"]',regionEntry], missingHint:'在地区页选中地点，在详情的「专属词条」中点「编辑」或「＋新增专属词条」。只有支持该功能的点位会显示可操作的入口。' };
 const editing = tab => ({ authorOnly:true, open:'place:'+tab, fallbackTarget:editorEntry, missingHint:'先选中一个可编辑的地点。从详情进编辑，或使用「＋新增」打开空白草稿。已有草稿会保留。' });
 const reading = {open:'reader',fallbackTarget:['[data-material-action="read"]','[data-material-read]','.lj-material-search input'],missingHint:'先选一个实际词条并打开正文；无内容也能查看。没有适合的条目可略过，不必建立教学资料。'};
-const condition = {open:'conditions',authorOnly:true,fallbackTarget:['[data-reader="conditions"]','[data-reader-info] > summary','[data-material-read]'],missingHint:'打开一份词条正文，从「资料信息」进入「适用条件」。如表单选了「通用」，请切到「按条件」才会显示可填项目。固定地域的版本不会显示地域下拉。'};
+const condition = {open:'conditions',authorOnly:true,fallbackTarget:['[data-reader="conditions"]','[data-reader-info] > summary','[data-material-read]'],missingHint:'打开一份词条正文，从「资料信息」进入「适用条件」。在表单中填写所需限制；未填的月份、时刻与天气均不限。固定地域的版本不会显示地域下拉。'};
 const narrow = ui => ui.layout !== 'desktop';
 
 // LJ-DETAILED-GUIDE-20261103: ten live walkthroughs share safe entry actions and host/modal-aware highlighting.
@@ -399,17 +399,17 @@ const groups = {
       {...reading,authorOnly:true,missingHint:'打开由你自建的一种适用情况，然后展开「资料信息」。'}),
   ],
   conditions:[
-    step('package','[data-material-action="keywords"],[data-reader="keywords"],dialog[open] [name="activationKeywords"]',"独立有效词",
-      "希望聊天写到一个特定词就能找来这份资料，用「独立有效词」。",
+    step('package',['dialog[open] [name="activationKeywords"]','dialog[open] .lj-condition-advanced > summary'],"独立有效词",
+      "从「资料信息」打开「编辑适用条件」，在「独立有效词」每行填一个词。部分词条要先点「展开高级触发项」。",
       "每行填一个词。命中后会查看该词条和直接适用情况，开关与使用条件仍要符合。例如把「夜市」列为有效词，白天依然过不了夜间限定。",
-      {open:'keywords',authorOnly:true,fallbackTarget:['[data-reader-info] > summary','[data-material-read]'],missingHint:'在词条目录选中支持有效词的分类，或打开相应正文后展开「资料信息」。'}),
+      condition),
     step('package','[data-reader-info] > summary,[data-reader="conditions"]',"从资料信息进入条件",
       "想看某个版本在何时能用，先打开它的正文，再展开「资料信息」。",
       "这里显示选中版本的条目说明，作者可打开「适用条件」进行编辑。比如只改雨天版的日期时，先确认版本再保存条件；正文修改另有保存按钮。",
       {open:'reader-info',...{fallbackTarget:'[data-material-read]'}}),
-    step('package',['dialog[open] [name="applicability"]','dialog[open].lj-condition-dialog'],"通用与按条件",
-      "任何时间都能写用「通用」。只有特定时候能用，选「按条件」。",
-      "通用仍需要途径把这一篇带进来，比如地点挂接、独立有效词或原有自动规则。按条件时，已填的限制要一起满足；例如限定四月和小雨，只符合其中一项还不能取用。",
+    step('package','dialog[open].lj-condition-dialog',"按需要填写适用条件",
+      "一年四季都能用的描写，可以把月份、时刻和天气留空。只在特定时候能用的描写，填上相应限制。",
+      "这篇仍可由地点挂接、独立有效词或原有自动规则带出。已填的限制要一起满足；例如限定四月和小雨，只符合其中一项还不能取用。",
       condition),
     step('package','dialog[open] [name="regionId"],dialog[open] [data-choice="unrestricted"]',"不限地域／全国",
       "写的是哪里都能用的描写时，选「不限地域」。",
@@ -657,7 +657,7 @@ export function guideRectInDocument(target, destination) {
 
 const openSelectors = {
   reader:'[data-material-action="read"],[data-material-read]',
-  conditions:'[data-reader="conditions"]', keywords:'[data-material-action="keywords"],[data-reader="keywords"]',
+  conditions:'[data-reader="conditions"]',
   'material-add':'[data-material-action="add"]', 'category-form':'dialog[open] [data-choice="category"]', 'fragment-form':'dialog[open] [data-choice="fragment"]', 'region-form':'dialog[open] [data-choice="region"]',
   'bindings-add':'[data-pm-action="add"]', 'binding-preview':'[data-pm-action="preview"]',
   pick:'[data-place-edit="pick"]', quotas:'[data-place-category-mode="introductions"]',

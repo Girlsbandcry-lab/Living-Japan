@@ -2,7 +2,7 @@ import { clampPlaceCount } from '../src/place-expansion-options.js';
 import { MAP_POINT_CATEGORIES, MAP_POINT_GROUPS, normalizeMapPointVisibility } from '../src/map-point-categories.js';
 import { METRO_POINT_CATEGORIES, METRO_POINT_GROUPS, normalizeMetroPointVisibility } from '../src/metro-point-categories.js';
 import { MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
-import { configuredQuota, peerScenes, quotaDifferences, sceneQuota } from '../src/peer-quota-profiles.js';
+import { configuredQuota, peerScenes, quotaDifferences, sceneQuota, switchQuotaScene } from '../src/peer-quota-profiles.js';
 import { placeExpansionCard, syncExpansionCount } from './place-expansion-settings.js';
 import { mountQuotaActions, quotaGroupControls, quotaSceneControls } from './peer-quota-controls.js';
 import { PEER_PLACE_CATEGORIES, PEER_PLACE_GROUPS } from '../src/peer-place-selection.js';
@@ -150,6 +150,8 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     if(hint){hint.textContent=label;hint.classList.toggle('is-ok',bound);}
   }
   const quotaDrafts = new Map();
+  const pendingQuotaFields = new Map();
+  let writingQuotaFields = null;
   const scrolls = {};
 
   const savedCategoryView = store.read().extensionUi?.placeCategoryView || {};
@@ -522,7 +524,14 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     syncSaveBar();
     scroller().scrollTop = scrolls[tab] || 0;
     restoreBrowserScrolls();
-    content.querySelectorAll('button,select,input').forEach(node => { if (busy) node.disabled = true; });
+    if (busy) content.querySelectorAll('button,select,input').forEach(node => {
+      if (!node.hasAttribute('data-quota-field')) node.disabled = true;
+    });
+    for (const input of content.querySelectorAll('[data-quota-field]')) {
+      const field=input.dataset.quotaField;
+      const intended=pendingQuotaFields.get(field) ?? writingQuotaFields?.get(field);
+      if (intended !== undefined) input.value=intended;
+    }
     patchUpdateStatus();
   }
 
@@ -566,10 +575,39 @@ export function mountSettings(ui,{renderInitially=true}={}) {
         if (field && retainedValue!==null) field.value=retainedValue;
         field?.focus({preventScroll:true});
       }
+      if (pendingQuotaFields.size) queueMicrotask(flushQuotaFields);
     }
   }
 
-  mountQuotaActions({content,settings,groups:PEER_PLACE_GROUPS,esc,notify:message,
+  // LJ-R28-QUOTA-LAST-CHOICE: keep at most the last input for each live quota field while the store is writing.
+  function changeQuotaField(field,value) {
+    pendingQuotaFields.set(field,value);
+    void flushQuotaFields();
+  }
+  async function flushQuotaFields() {
+    if (busy || !pendingQuotaFields.size) return;
+    const fields=new Map(pendingQuotaFields);
+    pendingQuotaFields.clear();
+    writingQuotaFields=fields;
+    await saving(async () => {
+      let current=settings();
+      const scene=fields.get('peerQuotaScene');
+      const leavingScene=scene !== undefined && scene !== current.peerQuotaScene;
+      const drafts=leavingScene ? new Map(quotaDrafts) : new Map();
+      if (leavingScene) {
+        current.peerPlaceQuotas=quotaDifferences(current, Object.fromEntries([...drafts].map(([id,raw])=>
+          [id,clampPlaceCount(raw,20,configuredQuota(current,id))])));
+        current=switchQuotaScene(current,scene);
+      }
+      for (const [field,value] of fields) if (field !== 'peerQuotaScene') current[field]=value;
+      try {
+        await session.runtime.saveSettings(current);
+        for (const [id,raw] of drafts) if (quotaDrafts.get(id) === raw) quotaDrafts.delete(id);
+      } finally { writingQuotaFields=null; }
+    }, '设置已即时生效');
+  }
+
+  mountQuotaActions({content,settings,groups:PEER_PLACE_GROUPS,esc,changeField:changeQuotaField,notify:message,
     async save(change,notice) {
       if (busy) return false;
       const edits = validateQuotas();
@@ -684,14 +722,27 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     ui.notify('已放弃未保存的设置更改');
   }
 
+  // LJ-R28-QUOTA-ENTER: a native change after saving must not resurrect a committed quota.
+  let writingPeerQuota=null;
+  function trackPeerQuota(input){
+    const id=input.dataset.peerPlaceQuota;
+    const sameAsSaved=input.value!=='' && input.valueAsNumber===configuredQuota(settings(),id);
+    const replacingValue=writingPeerQuota?.id===id && writingPeerQuota.value!==input.valueAsNumber;
+    if(sameAsSaved && !replacingValue) quotaDrafts.delete(id);
+    else quotaDrafts.set(id,input.value);
+  }
+
   async function commitPeerQuota(id) {
     if (!quotaDrafts.has(id)) return true;
     const raw = quotaDrafts.get(id);
     const value = clampPlaceCount(raw, 20, configuredQuota(settings(), id));
     return saving(async () => {
       const current = settings();
-      await session.runtime.saveSettings({ ...current, peerPlaceQuotas: quotaDifferences(current,{[id]:value}) });
-      if (quotaDrafts.get(id) === raw) quotaDrafts.delete(id);
+      writingPeerQuota={id,value};
+      try {
+        await session.runtime.saveSettings({ ...current, peerPlaceQuotas: quotaDifferences(current,{[id]:value}) });
+        if (quotaDrafts.get(id) === raw) quotaDrafts.delete(id);
+      } finally { writingPeerQuota=null; }
     }, '附近与同级分类名额已保存');
   }
 
@@ -758,7 +809,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     }
     if (input.hasAttribute('data-peer-place-quota')) {
       if (input.value !== '') input.value = clampPlaceCount(input.value,20);
-      quotaDrafts.set(input.dataset.peerPlaceQuota, input.value);
+      trackPeerQuota(input);
       input.closest('label')?.classList.toggle('has-quota-edit',input.value !== '' && input.valueAsNumber !== sceneQuota(settings(),input.dataset.peerPlaceQuota));
       syncSaveBar();
       return;
@@ -822,7 +873,8 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     if (input.hasAttribute('data-peer-place-quota')) {
       const id=input.dataset.peerPlaceQuota;
       input.value=clampPlaceCount(input.value,20,configuredQuota(settings(),id));
-      quotaDrafts.set(id,input.value);
+      trackPeerQuota(input);
+      syncSaveBar();
       return;
     }
     if (input.hasAttribute('data-map-point-group-select')) {

@@ -733,24 +733,25 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     points=visiblePoints;
     // LJ-R28-MARKED-GROUP: reserve the whole street group before its marked member enters the higher map layer.
-    const markedGroups = new Map(), neutralActive = new Set();
-    if (mode==='ultra' && scale>=72) {
+    const markedGroups = new Map(), neutralActive = new Map(), activeChips=[];
+    if ((mode==='ultra' || mode==='detail') && scale>=72) {
       const sites = new Map(), marked = [], activeSingles=[];
-      const distance = band>=8 ? (coarse ? 18 : 14) : 0;
+      const distance = mode==='ultra' && band>=8 ? (coarse ? 18 : 14) : 0;
       const key=(p,dx=0,dy=0)=>distance ? (Math.floor(p.x/distance)+dx)+','+(Math.floor(p.y/distance)+dy) : p.mapX+','+p.mapY;
       const mother=e=>e.kind==='facility' && (isNamedVenue(e) || (countedAnchors[e.id] ?? e.childCount)>1);
       for (const p of points) {
         if (p.role==='station' || p.role==='region' || isLivingArea(p.entity) || !capitalMapBaseName(p.entity)) continue;
+        if (mode==='detail' && !buildingTenantAllowed(p.entity,mode)) continue;
         const k=key(p);if (!sites.has(k)) sites.set(k,[]);sites.get(k).push(p);
         if (favoriteOf(p.entity) || bodyOf(p.entity)) marked.push(p);
-        else if (p.active && !mother(p.entity)) activeSingles.push(p);
+        else if (mode==='ultra' && p.active && !mother(p.entity)) activeSingles.push(p);
       }
       marked.sort((a,b)=>compareBuildingMembers(a.entity,b.entity));
       for (const p of [...marked,...activeSingles]) {
-        if (markedGroups.has(p.entity.id)) continue;
+        if (markedGroups.has(p.entity.id) || neutralActive.has(p.entity.id)) continue;
         const members=[p.entity], span=distance ? 1 : 0;
         for(let dx=-span;dx<=span;dx++) for(let dy=-span;dy<=span;dy++) for(const other of sites.get(key(p,dx,dy)) || []) {
-          if (other.entity.id===p.entity.id || markedGroups.has(other.entity.id)) continue;
+          if (other.entity.id===p.entity.id || markedGroups.has(other.entity.id) || neutralActive.has(other.entity.id)) continue;
           const exact=other.mapX===p.mapX && other.mapY===p.mapY;
           if (!exact && (!distance || mother(p.entity) || mother(other.entity) || Math.hypot(other.x-p.x,other.y-p.y)>distance)) continue;
           members.push(other.entity);
@@ -760,7 +761,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
           members.sort(compareBuildingMembers);
           for(const member of members)markedGroups.set(member.id,members);
         } else if (members.length>=capitalClusterThreshold(scale) && members.every(e=>!mother(e) && capitalShopTier(e,bodyOf(e),favoriteOf(e))===1)) {
-          neutralActive.add(p.entity.id);
+          members.sort(compareBuildingMembers);
+          for (const member of members) neutralActive.set(member.id,members);
         }
       }
     }
@@ -893,12 +895,20 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         if(options.avoid?.(rect) || solid.hits(rect,blocks) || placed.hits(rect))return false;
       }
       const group = markedGroups.get(entity.id), name = options.text || cutMapName(entity.name || entity.n);
-      const full = group ? (options.selected ? name.replace(/ ·\d+处$/u,'') : capitalMapBaseName(entity))+' ·'+group.length+'处' : name;
+      const full = options.groupParts?.join(' / ') || (group ? capitalMapBaseName(entity)+' ·'+group.length+'处' : name);
       const compact = group ? full : full.replace(/ ·\d+处$/u, '');
       const everyday = mode === 'ultra' && options.survey && !options.selected &&
         entity.kind !== 'facility' && roleOf(entity) === 'ordinary' && capitalShopTier(entity,bodyOf(entity),favoriteOf(entity)) === 1;
       const placement = {fontSize: everyday ? 11 : options.fontSize, weight: everyday ? 400 : options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, color: options.selected ? pal.accent : everyday ? pal.surveyInk : pal.ink, avoid: options.labelAvoid || options.avoid, attachWidth:options.attachWidth};
-      const placeLabel = () => addLabel(entity, full, x, y, placement, labels) || compact !== full && addLabel(entity, compact, x, y, placement, labels);
+      const placeLabel = () => {
+        if (addLabel(entity,full,x,y,placement,labels)) return true;
+        if (options.groupParts?.length>1) {
+          let placedAny=false;
+          for(const part of options.groupParts) if(addLabel(entity,part,x,y,placement,labels))placedAny=true;
+          return placedAny;
+        }
+        return compact!==full && addLabel(entity,compact,x,y,placement,labels);
+      };
       if (options.selected) activeLabelRequests.push(placeLabel);
       else if (!placeLabel()) { if (marker) marker.nameBlocked=true; return false; }
       solid.add(rect); icons.push({ entity, x, y, radius, badge, selected: options.selected, color: options.color });
@@ -922,9 +932,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         nearbyBuildings.add({...square(point.x,point.y,10),id:e.id,members:Math.max(1,countedAnchors[e.id] || e.childCount || 0)});
       }
     }
-    function markActive(entity, roles = []) {
-      if (neutralActive.has(entity?.id)) return;
-      entity = markedGroups.get(entity?.id)?.[0] || entity;
+    function markActive(entity, roles = [], groupParts) {
       if (!entity || hidden(entity) || activeIds.has(entity.id) || capitalAreaPresentation(entity,bodyOf(entity)) === 'directory') return;
       const point = screenPoint(entity); if (!point) return;
       activeIds.add(entity.id);
@@ -943,7 +951,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         activeLabelRequests.push(() => addLabel(entity, text, x, y, { fontSize: 12, weight: 700, radius: radius + 4, force: true, selected: true, markerBadge: badge }, activeLabels));
       } else {
         const marker = { entity, x: point[0], y: point[1], radius: 15 }; baseMarkers.push(marker);
-        addNamedIcon(entity, point[0], point[1], { radius: (entity.anchorRole || entity.mapPriority) === 'landmark' ? 11 : 10, fontSize: 12, weight: 600, force: true, selected: true, text,
+        addNamedIcon(entity, point[0], point[1], { radius: (entity.anchorRole || entity.mapPriority) === 'landmark' ? 11 : 10, fontSize: 12, weight: 600, force: true, selected: true, text,groupParts,
           labelAvoid:rect=>{
             let covered=0;nearbyBuildings.forEachOverlap(rect,other=>{if(other.id!==entity.id)covered+=other.members;});return covered;
           } }, activeIcons, activeLabels, marker);
@@ -955,7 +963,35 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if (!active.has(entity.id)) active.set(entity.id,{entity,roles:[]});
       if (role) active.get(entity.id).roles.push(role);
     }
-    for (const {entity,roles} of active.values()) markActive(entity,roles);
+    for (const {entity,roles} of active.values()) {
+      const group=markedGroups.get(entity.id) || neutralActive.get(entity.id);
+      if (!group) { markActive(entity,roles);continue; }
+      const first=group[0];
+      if (activeIds.has(first.id)) continue;
+      const descriptions=[];
+      for (const {entity:member,roles:memberRoles} of active.values()) {
+        if (!group.some(item=>item.id===member.id)) continue;
+        if (memberRoles.length) descriptions.push(memberRoles.join('/')+' · '+capitalMapBaseName(member));
+        else if (member.id!==first.id) descriptions.push('选中 · '+capitalMapBaseName(member));
+      }
+      const marked=markedGroups.has(first.id);
+      if (marked) {
+        const title=capitalMapBaseName(first)+' ·'+group.length+'处';
+        markActive(first,[],[title,...descriptions]);
+      } else {
+        const point=screenPoint(first);if (!point) continue;
+        const [x,y]=point,w=20+String(group.length).length*6.5,h=18;
+        const rect={left:x-w/2,top:y-h/2,right:x+w/2,bottom:y+h/2,id:first.id,kind:'cluster'};
+        if (!labelFits(rect)) continue;
+        solid.add(rect);activeChips.push({members:group,x,y,w,h,rect});
+        if (descriptions.length) activeLabelRequests.push(()=>{
+          const style={radius:w/2+4,fontSize:12,weight:600,force:true,selected:true};
+          if(!addLabel(first,descriptions.join(' / '),x,y,style,activeLabels) && descriptions.length>1)
+            for(const part of descriptions)addLabel(first,part,x,y,style,activeLabels);
+        });
+      }
+      for (const member of group) activeIds.add(member.id);
+    }
     for (const placeLabel of activeLabelRequests) placeLabel();
     if (searchResults.length) {
       searchHits = layoutSearchResults(pointFits);
@@ -1382,7 +1418,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       ctx.save(); ctx.globalAlpha = label.alpha*opacityOf(label.entity,label.selected); ctx.font = labelFont(label.weight,label.fontSize,label.serif);
       ctx.fillStyle = label.color; paintSpacedText(label.text, label.x, label.y, label.spacing); ctx.restore();
     }
-    capitalClusters = ordinaryClusters;
+    capitalClusters = activeChips.concat(ordinaryClusters);
     const visibleLabels=new Map([...baseLabels,...ordinaryLabels].filter(showLabel).map(label=>[label.entity?.id,label]));
     const visibleNames = new Set(visibleLabels.keys());
     // A mode switch can paint the old anchors while the new stations and places are loading.
@@ -1428,7 +1464,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       paintBadge(ring.badge);ctx.restore();
     };
     for (const ring of baseRings) if (visibleNames.has(ring.entity.id)) paintRing(ring);
-    for (const chip of ordinaryChips) {
+    for (const chip of [...activeChips,...ordinaryChips]) {
       if (!showLabel(chip)) continue;
       roundedBox(ctx, chip.x - chip.w / 2, chip.y - chip.h / 2, chip.x + chip.w / 2, chip.y + chip.h / 2, 6);
       ctx.fillStyle = pal.clusterBg || pal.land; ctx.fill(); ctx.strokeStyle = pal.clusterBorder || pal.ink; ctx.lineWidth = 1; ctx.stroke();
@@ -1459,7 +1495,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     capitalClusters=capitalClusters.filter(c=>c.w || dottedIds.has(c.members[0].id));
     drawSearchResults();
     for(const marker of capitalMarkers) marker.named=visibleNames.has(marker.entity.id) || activeNames.has(marker.entity.id);
-    labelHits = [...baseLabels, ...ordinaryLabels, ...activeLabels].filter(label => label.entity && !label.watermark && showLabel(label)).map(label => ({ ...label.rect, entity: label.entity, group:markedGroups.get(label.entity.id) }));
+    labelHits = [...baseLabels, ...ordinaryLabels, ...activeLabels].filter(label => label.entity && !label.watermark && showLabel(label)).map(label => ({ ...label.rect, entity: label.entity, group:markedGroups.get(label.entity.id) || neutralActive.get(label.entity.id) }));
   }
   async function openPickEntity(entity,expand,searchResult=false) {
     const token=pickToken;
@@ -2341,6 +2377,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       verifyWheelView=Boolean(wheelReference && (scale>=155 || wheelReference.rolledBack));
       if (!verifyWheelView) wheelReference=null;
+      else if (!wheelReference.rolledBack && verifyWheelReference(true)) return;
       if (wheelFrame===null) wheelActive=false;
       restoreModeFrame=null;
       resizeAwaitingView=false;
@@ -2508,14 +2545,20 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     return best;
   }
-  function readableWheelAnchor(f) {
+  function wheelLabelPoint(entity, f) {
+    const point=xy(entity);
+    if (!point) return null;
+    const [x,y]=screen(point);
+    const left=f.x-f.width/2, top=f.y-f.height/2, right=left+f.width, bottom=top+f.height;
+    return x<left+8 || x>right-8 || y<top+6 || y>bottom-6 ? null : point;
+  }
+  function readableWheelAnchor(f, hits) {
     const left=f.x-f.width/2, top=f.y-f.height/2, right=left+f.width, bottom=top+f.height;
     let nearestLabel=null, labelDistance=Infinity;
-    for (const hit of labelHits) {
-      const point=xy(hit.entity);
+    for (const hit of hits) {
+      const point=wheelLabelPoint(hit.entity,f);
       if (!point) continue;
       const [x,y]=screen(point);
-      if (x<left+8 || x>right-8 || y<top+6 || y>bottom-6) continue;
       const distance=(x-f.x)**2+(y-f.y)**2;
       if (distance<labelDistance) { nearestLabel=point; labelDistance=distance; }
     }
@@ -2557,14 +2600,17 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     return false;
   }
-  function verifyWheelReference() {
-    verifyWheelView=false;
+  function verifyWheelReference(beforePaint=false) {
     const gesture=wheelReference;
-    wheelReference=null;
     if (!gesture) return;
     const f=capitalViewportFrame(), point=world([f.x,f.y]);
+    // LJ-R28-WHEEL-RETURN: only reject a target early when even its unfiltered candidates cannot supply a readable label.
+    if (beforePaint && (selected || route.some(Boolean) || searchResults.length ||
+        visible.some(row=>wheelLabelPoint(displayEntity(row),f)) || viewportAnchors.some(row=>wheelLabelPoint(row,f)))) return;
+    verifyWheelView=false;
+    wheelReference=null;
     if (cameraPlace && Math.abs(cameraPlace[0]-point[0])*scale<f.width/2 && Math.abs(cameraPlace[1]-point[1])*scale<f.height/2) return;
-    const anchor=readableWheelAnchor(f);
+    const anchor=readableWheelAnchor(f,beforePaint ? [] : labelHits);
     if (anchor) {
       if (gesture.rolledBack) {
         wheelCeiling=gesture.pointer;
@@ -2584,7 +2630,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       gesture.rolledBack=true;
     } else { wheelCeiling=gesture.pointer; return; }
     wheelReference=gesture;
-    changed(true,0,performance.now(),true);
+    changed(!beforePaint,0,performance.now(),true);
+    return true;
   }
   // LJ-R26-CAMERA: the working frame sets the zoom floor; panning clamps the actual camera center.
   function constrainCamera(measuredFrame = null) {

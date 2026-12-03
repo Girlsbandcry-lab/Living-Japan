@@ -1,7 +1,7 @@
 import { normalizeSurfacePlaceEntity } from './place-surface-names.js';
 import { projectLoadedText } from './text-resources.js';
 import { refreshPlaceReadingBody } from './place-reading.js';
-import { normalizeMaterialLibrary } from './material-library.js';
+import { materialOwnFragmentId, materialPackageId, normalizeMaterialLibrary } from './material-library.js';
 import { computeUserExclusiveOverlayForPlace, normalizePlaceExclusiveOverlayMap, openPlaceExclusiveModal, PLACE_EXCLUSIVE_STORAGE_KEY } from './place-exclusive-entries.js';
 import { migrateLegacyTextFile } from './personal-material-ids.js';
 import { applyPlaceEdit, isEditableRailStationType, normalizePlaceEdits, placeEditRecord, placeEditPermissions, permitsPlaceField, placeEditValues, placeEditIdentityIds, placeEditSlotId, placeEditPackageId } from './place-edits.js';
@@ -655,6 +655,33 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       await store.update(draft => { draft.materialLibrary = normalized; });
       refreshCaches(Boolean(await prepareUserData?.(store.read())) || true);
       return clone(normalized);
+    },
+    // LJ-R28-MATERIAL-DELETE: commit the library and only its owned draft slots in one verified write.
+    async deletePersonalMaterials({categoryIds = [], fragmentIds = []}) {
+      await store.update(draft => {
+        const library = draft.materialLibrary, categories = new Set(categoryIds), fragments = new Set(fragmentIds);
+        for (const entry of Object.values(library.fragments)) {
+          if (categories.has(entry.categoryId)) fragments.add(entry.id);
+        }
+        for (const id of categories) delete library.categories[id];
+        for (const id of fragments) delete library.fragments[id];
+        for (const [id, binding] of Object.entries(library.bindings)) {
+          if (categories.has(binding.categoryId)) delete library.bindings[id];
+        }
+
+        const packages = new Set([...fragments].map(materialPackageId));
+        const ownPrefixes = [...categories].map(id => materialPackageId(materialOwnFragmentId(id)));
+        const overrides = draft[engine.data.textOverrideKey];
+        for (const slots of [overrides.records, overrides.orphans]) {
+          for (const [key, record] of Object.entries(slots)) {
+            const packageId = record.packageId || key.slice(key.lastIndexOf('/') + 1);
+            if (packages.has(packageId) || ownPrefixes.some(prefix => packageId.startsWith(prefix))) delete slots[key];
+          }
+        }
+        initialEngine.withUserData(draft);
+      });
+      await prepareUserData?.(store.read());
+      refreshCaches(true);
     },
     async saveTextOverride(packageId, calendarSegmentId, body) {
       const variant = engine.editableVariantsForPackage(packageId).find(item => (item.calendarSegmentId || null) === (calendarSegmentId || null));

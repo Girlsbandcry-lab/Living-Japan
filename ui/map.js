@@ -129,14 +129,16 @@ export function toTransitEndpoint(entity, data, fields) {
 }
 
 // The visible map controls that lie over `surface`, as rectangles in a width × height frame laid over it.
-function mapControlBlocks(surface, width, height) {
+function mapControlBlocks(surface, width, height, watch) {
   const page = surface.closest('#ljMapPage, [data-page-root]'), mapBox = surface.getBoundingClientRect();
   if (!page || !mapBox.width || !mapBox.height) return null;
   const selectors = page.id === 'ljMapPage'
     ? '.search7,.recent7,.fav7,.density7,.zoom7,.lj-route-idle-strip,#ljMapRouteTools,.travel7,.depart7,#mapCompact7,#mapFullSearch7,#mapFullRelated7,.side7'
     : '.search,.search-results,.search-history,.fav,.level,.zoom,.place-dock,#fullMapRelated,.full-route,.routebar';
   const blocks = [];
-  for (const control of page.querySelectorAll(selectors + ',.lj-map-view-back:not([hidden])')) {
+  const boardSplitter=surface.matches?.('.lj-board-viewport')?',.lj-map-splitter':'';
+  for (const control of page.querySelectorAll(selectors + ',.lj-map-view-back:not([hidden])'+boardSplitter)) {
+    watch?.(control);
     if (control.checkVisibility && !control.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
     const r = control.getBoundingClientRect();
     const left = Math.max(0, (r.left - mapBox.left) * width / mapBox.width);
@@ -529,7 +531,7 @@ export function mountMap(ui, initialState = ui.state) {
         },
         onEmptyClick() { focusIntent(); return closeMapPanel(); },
         onDeselect: () => run(clearSelection),
-        getPickObstacles: (width, height) => mapControlBlocks(surface, width, height) || [],
+        getPickObstacles: (width, height, reference=surface, watch) => mapControlBlocks(reference, width, height, watch) || [],
         onAppend(entity) { if (!state.placeEditor?.picker) ui.append(entity); },
         onPickPosition: position => previewPosition(position, false),
         onError: error => ui.notify(error.message || String(error), 'error'),
@@ -1967,7 +1969,8 @@ export function mountMap(ui, initialState = ui.state) {
     const saved = bridge.store.read().livingJapanUIPreferences?.mapSplitHeights || {};
     for (const mode of ['portrait', 'mobile']) if (!Number.isFinite(local.splitHeights[mode]) && Number.isFinite(saved[mode]) && saved[mode] >= 104 && saved[mode] <= 700) local.splitHeights[mode] = saved[mode];
     splitter = mountMapSplitter({ page: $('[data-page-root="map"]'), map: $('#mapCanvas'), feed: $('#mapFeed'), related: $('#mapRelated'), route: $('#mapFeed>.routebar') || $('[data-page-root="map"]>.routebar'), state: local.splitHeights, layout: ui.layout,
-      onResizeGesture: (active, commitView) => map?.setSplitResizing(active, commitView),
+      // LJ-R28-BOARD-SPLIT: only the capital renderer needs a frozen preview while the divider moves.
+      onResizeGesture: (active, commitView) => map?.setSplitResizing?.(active, commitView),
       onCommit: height => bridge.saveMapSplitHeight(ui.layout, height).catch(error => ui.notify(error.message, 'error')),
     });
   }

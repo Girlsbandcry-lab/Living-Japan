@@ -107,7 +107,11 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
     }, 'lj-pack-secondary');
     actions.append(install, selectLabel, enable, cancel, remove);
     const confirm = make('div', 'lj-pack-confirm'), confirmText = make('p', '', '移除这份公共下载？个人正文、开关与收藏都会保留。');
-    const confirmRemove = button('确认移除', `confirm-remove:${id}`, () => { pendingRemoval = null; void mutate(token => manager.remove(id,token)); }, 'lj-pack-danger');
+    const confirmRemove = button('确认移除', `confirm-remove:${id}`, () => {
+      pendingRemoval = null;
+      // LJ-R28-INACTIVE-PACK: removing a download outside the active dependency tree preserves the open workspace.
+      void mutate(token => manager.remove(id, token), isJapanBoard() && manager.removalChangesActive(id));
+    }, 'lj-pack-danger');
     confirm.append(confirmText, confirmRemove, button('保留', `keep:${id}`, () => { pendingRemoval = null; render(); }, 'lj-pack-secondary'));
     root.append(top, details, progressBox, actions, confirm); list.append(root);
     const card = { root, name, description, badge, details, progressBox, phase, progress, count, install, selectLabel, select, enable, remove, cancel, confirm, confirmRemove };

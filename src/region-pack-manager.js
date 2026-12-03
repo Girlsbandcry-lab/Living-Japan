@@ -422,5 +422,6 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
   return { applyWithWorkspace: (change, token) => changeRegistry(current => applyWithWorkspace(() => change(current)), token), load, refreshCatalog, getState, getUpdateSummary, installChangesActive, subscribeUpdates(fn) { updateListeners.add(fn); return () => updateListeners.delete(fn); }, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     install: (id, apply) => changeRegistry(token => install(id, apply, token)), cancel, reportChunkError,
     setEnabled: (id, enabled, token) => changeRegistry(() => setEnabled(id, enabled), token),
+    removalChangesActive: id => activePackageIds().has(id),
     remove: (id, token) => changeRegistry(() => remove(id), token), getActiveSnapshot, getRuntimeSnapshot: () => getActiveSnapshot(registry, true), readResource };
 }

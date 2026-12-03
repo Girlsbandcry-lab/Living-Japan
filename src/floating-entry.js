@@ -121,16 +121,24 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
       .filter(([, gap]) => gap >= -4 && gap <= EDGE_SNAP_GAP).sort((a, b) => a[1] - b[1])[0]?.[0] || null;
     return hit || (!savedPoint ? 'right' : null);
   }
+  // LJ-R28-FAB-VIEWPORT: SillyTavern's transformed root can have zero height on a fresh mobile screen.
+  function positionInViewport() {
+    if (savedPoint) {
+      applyPosition(savedPoint, savedEdge);
+      return;
+    }
+    const view = box();
+    control.style.setProperty('--lj-entry-view-top', view.top + 'px');
+    control.style.setProperty('--lj-entry-view-bottom', (view.top + view.height) + 'px');
+    control.style.setProperty('--lj-entry-view-right', (view.left + view.width) + 'px');
+    control.style.left = ''; control.style.top = '';
+    control.style.right = ''; control.style.bottom = '';
+  }
   function restorePosition() {
     const position = mapPreferences?.read(mapId) || legacyEntryPosition(saved);
     savedPoint = position?.position || null;
     savedEdge = position?.edge || null;
-    if (savedPoint) {
-      applyPosition(savedPoint, savedEdge);
-    } else {
-      control.style.left = ''; control.style.top = '';
-      control.style.right = ''; control.style.bottom = '';
-    }
+    positionInViewport();
     if (!menu.hidden) positionMenu();
     scheduleIdle();
   }
@@ -154,11 +162,24 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     const theme = readThemePreference(saved);
     control.setAttribute('data-theme', theme === 'night' || (theme === 'auto' && media?.matches) ? 'night' : 'day');
     subtitle.textContent = active ? '快捷开关 · 即时保存' : '总开关已暂停，各通道保留';
-    for (const { key, row, mark } of switches) { const value = enabled(settings, key); row.setAttribute('aria-checked', String(value)); row.disabled = busy; mark.textContent = value ? '开' : '关'; }
+    // LJ-R28-QUICK-FOCUS: keep the focused menu item reachable while its change is being saved.
+    for (const { key, row, mark } of switches) {
+      const value = enabled(settings, key);
+      row.setAttribute('aria-checked', String(value));
+      row.setAttribute('aria-disabled', String(busy));
+      mark.textContent = value ? '开' : '关';
+    }
     const mode = wrapperIds.has(settings.wrapperMode) ? settings.wrapperMode : wrapperDefault;
-    for (const { id, row } of wrappers) { row.hidden = !wrapperIds.has(id); row.disabled = busy; row.setAttribute('aria-checked', String(id === mode)); }
+    for (const { id, row } of wrappers) {
+      row.hidden = !wrapperIds.has(id);
+      row.setAttribute('aria-disabled', String(busy));
+      row.setAttribute('aria-checked', String(id === mode));
+    }
     const uiMode = currentInterfaceMode();
-    for (const { id, row } of modes) { row.disabled = busy; row.setAttribute('aria-checked', String(id === uiMode)); }
+    for (const { id, row } of modes) {
+      row.setAttribute('aria-disabled', String(busy));
+      row.setAttribute('aria-checked', String(id === uiMode));
+    }
   }
   function setWrapperChoices(choices, defaultMode = 'background') {
     const ids = WRAPPER_MODES.map(([id]) => id).filter(id => Object.hasOwn(choices || {}, id));
@@ -299,7 +320,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   on(control, 'focusin', () => { focused = true; reveal(); });
   on(control, 'focusout', event => { focused = control.contains(event.relatedTarget); scheduleIdle(); });
   on(document, 'pointerdown', event => { if (!menu.hidden && !control.contains(event.target)) closeMenu(); });
-  function viewportChanged() { if (savedPoint) applyPosition(savedPoint, savedEdge); if (!menu.hidden) positionMenu(); scheduleIdle(); }
+  function viewportChanged() { positionInViewport(); if (!menu.hidden) positionMenu(); scheduleIdle(); }
   on(window, 'resize', viewportChanged); on(window.visualViewport, 'resize', viewportChanged); on(window.visualViewport, 'scroll', viewportChanged);
   on(media, 'change', render);
   const unsubscribe = store.subscribe?.(value => {

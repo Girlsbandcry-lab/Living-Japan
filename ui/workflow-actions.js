@@ -1,3 +1,4 @@
+import { configuredQuota } from '../src/peer-quota-profiles.js';
 import { DEMO_IDS } from '../src/workflow-demo-data.js';
 import { materialCategoryNodeId, materialOwnFragmentId, materialPackageId } from '../src/material-library.js';
 
@@ -164,6 +165,19 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
   }
   async function locate(name='cafe'){const item=await entity(name);if(!item)throw new Error('没有示例地点 '+name);await page('region');await view().modules.region.locate(item);return item;}
   async function readMaterial(name=lastMaterial,editing=false){lastMaterial=name;const id=packageId(name);await ui().locateMaterialNode(materialCategoryNodeId(material(name)));await ui().openReader(null,id,editing);return target('.lj-reader-overlay');}
+  const materialReturnButton='[data-context-return="back"]';
+  const returnedToDraft=draft=>Boolean(draft)&&ui().state.page==='region'&&ui().state.placeEditor===draft&&Boolean(find('.lj-place-editor'));
+  async function openMaterialConditions(){
+    const info=await target('[data-reader-info]');
+    if(!info.open)await click('[data-reader-info] > summary');
+    await click('[data-reader-info][open] [data-reader="conditions"]');
+    return target('dialog[open].lj-condition-dialog');
+  }
+  async function revealConditionField(name){
+    const control=doc().querySelector('dialog[open] [name="'+name+'"]');
+    if(control?.closest('.lj-condition-advanced:not([open])'))
+      await click('dialog[open] .lj-condition-advanced > summary');
+  }
   async function modalField(name,value){const selector=`dialog[open] [name="${name}"]`;const nodes=[...doc().querySelectorAll(selector)];if(!nodes.length)throw new Error('表单缺少 '+name);if(nodes[0].type==='checkbox'){for(const node of nodes){node.checked=Array.isArray(value)?value.map(String).includes(node.value):Boolean(value);node.dispatchEvent(new (doc().defaultView.Event)('change',{bubbles:true}));}}else await field(selector,value);}
   async function saveDialog(){const old=bridge.store.read().revision;const modal=await target('dialog[open]');await click('dialog[open] [data-choice="save"]');await waitForWorkflow(()=>bridge.store.read().revision>old&&!modal.isConnected,'保存演示表单');}
   const settingsTab = tab => `[data-lj-settings-tab="${tab}"]`;
@@ -182,8 +196,15 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     if(p.scope==='quota'){
       await ui().openSettings('favorites');
       const qCard=find('details[data-settings-card="quotas"]');if(qCard&&!qCard.open)await click('[data-place-category-mode="introductions"]');
-      const search=await target('[data-quota-card-search],[data-map-point-search]');await field('[data-quota-card-search],[data-map-point-search]','咖啡');
-      const quota=await target(`[data-peer-place-quota="${p.key}"]`);const revision=bridge.store.read().revision;await field(`[data-peer-place-quota="${p.key}"]`,p.value);quota.dispatchEvent(new (doc().defaultView.Event)('blur',{bubbles:true}));await waitForWorkflow(()=>bridge.store.read().revision>revision,'保存同级数量');return target(`[data-peer-place-quota="${p.key}"]`);
+      await field('[data-quota-card-search]','咖啡');
+      const selector=`[data-peer-place-quota="${p.key}"]`;
+      const quota=await target(selector);
+      const savedValue=()=>configuredQuota(bridge.store.read().livingJapanSettings,p.key);
+      if(savedValue()===p.value&&quota.valueAsNumber===p.value)return quota;
+      await field(selector,p.value);
+      const revision=bridge.store.read().revision;
+      await click('[data-settings-action="save-all"]',{after:()=>settingsSaveFinished(revision)&&savedValue()===p.value});
+      return target(selector);
     }
     if(p.scope==='map'){const mCard=find('details[data-settings-card="map"]');if(mCard&&!mCard.open)await click('[data-place-category-mode="map"]');await field('[data-map-point-search]','咖啡');const selector=`[data-map-point-category="${p.key}"]`;const node=await target(selector);if((node.getAttribute('aria-pressed')==='true')!==Boolean(p.value)){const revision=bridge.store.read().revision;await click(selector,{after:()=>bridge.store.read().revision>revision});}return target(selector);}
     if(p.scope==='favorite'){
@@ -205,6 +226,15 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     if(!view().modules.map.previewPosition({longitude,latitude}))throw new Error('演示未进入地图选点');
     preparedPositionForStep=step;
   }
+  // LJ-R28-TOUR-MAP-FOCUS: a selected result can stay in the search list.
+  const activeMapRow=id=>'.is-active-search-row[data-map-search-row="'+CSS.escape(id)+'"]';
+  function selectedMapFocus(id) {
+    const selected=ui().state.selected;
+    if (!selected || ui().state.selectedId!==id || selected.id!==id) return null;
+    const title=[...doc().querySelectorAll('[data-map-title]:not(.is-placeholder-title)')]
+      .find(node=>workflowElementRendered(node) && node.textContent.trim()===selected.name);
+    return title || find(activeMapRow(id));
+  }
   async function preparePractice(step){
     const p=step.params||{};
     const revision=bridge.store.read().revision;
@@ -218,7 +248,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       await page('map');
       const item=await entity(p.entity||'cafe');
       const selector=`[data-lj-map="search-choose"][data-map-entity="${item.id}"]`;
-      if(find(selector))return practice(selector,()=>ui().state.selectedId===item.id&&!find(selector),`点结果中的「${item.name}」。`);
+      if(find(selector))return practice(selector,()=>Boolean(selectedMapFocus(item.id)),`点结果中的「${item.name}」。`);
     }
     if(step.action==='browse.children'){
       const item=await locate(p.entity||'hall');
@@ -251,7 +281,10 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     if(step.action==='bindings.complete')return practice('[data-pm-action="complete"]',()=>Boolean(find('.lj-material-toolbar'))&&!find('[data-pm-action="complete"]'),'点「完成选择」，回到地点的附加词条清单。');
     if(step.action==='material.edit'&&find('[data-reader="edit"]'))return practice('[data-reader="edit"]',()=>Boolean(find('.lj-reader-overlay textarea')),'点「编辑」，打开这份共享正文的输入框。');
     if(step.action==='material.save')return practice('.lj-reader-overlay textarea,[data-reader="save"]',()=>storeChanged()&&!ui().reader.isDirty()&&!find('[data-reader-state]')?.textContent.includes('正在保存'),'在正文框写一段示例文字，再点「保存修改稿」。');
-    if(step.action==='material.returnPlace')return practice('[data-reader="return-place"],[data-material-action="return-place"]',()=>ui().state.page==='region'&&Boolean(find('.lj-place-editor')),'点「返回地点编辑」，回到同一份地点草稿。');
+    if(step.action==='material.returnPlace'){
+      const draft=ui().state.placeMaterialReturn?.draft;
+      return practice(materialReturnButton,()=>returnedToDraft(draft),'点顶栏的「返回地点编辑」，回到同一份地点草稿。');
+    }
     if(step.action==='conditions.save'){
       const modal=await target('dialog[open].lj-condition-dialog');
       return practice('dialog[open].lj-condition-dialog [data-choice="save"]',()=>storeChanged()&&!modal.isConnected,'点条件表单的「保存」。');
@@ -302,7 +335,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       'bindings.add':'[data-pm-action="add"]',
       'bindings.edit':'[data-pm-action="edit-material"]',
       'material.edit':'[data-reader="edit"]',
-      'material.returnPlace':'[data-reader="return-place"],[data-material-action="return-place"]',
+      'material.returnPlace':materialReturnButton,
       'conditions.open':'[data-reader-info]',
       'conditions.save':'dialog[open].lj-condition-dialog [data-choice="save"]',
     };
@@ -317,7 +350,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       if(name==='body'||name==='summary')return find(name==='body'?'[data-place-body]':'[data-place-field="summary"]')||find('[data-place-edit="tab"][data-tab="text"]');
       if(name)return find(`[data-place-field="${name}"]`);
     }
-    if(step.action==='conditions.fill')return find('dialog[open].lj-condition-dialog [name="applicability"]');
+    if(step.action==='conditions.fill')return find('dialog[open].lj-condition-dialog [data-month-picker="months"]');
     if(step.action==='settings.set'&&(p.scope==='reading'||p.scope==='priority'))return find(readingField(p));
     if(step.action==='place.confirmPosition'){
       preparePosition(step);
@@ -337,7 +370,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     }
     const explicit=step.target&&find(step.target,step.surface==='host'?hostDocument:doc());
     if(explicit)return explicit;
-    if(step.action==='map.select')return find('[data-map-title]:not(.is-placeholder-title)');
+    if(step.action==='map.select')return selectedMapFocus(DEMO_IDS[step.params?.entity||'cafe']||step.params?.entity);
     if(step.action==='browse.children')return find(`#loc10List [data-select="${DEMO_IDS.cafe}"],#regionList [data-select="${DEMO_IDS.cafe}"]`);
     if(step.action==='place.save'&&step.params?.material){
       const nodeId=materialCategoryNodeId(material(step.params.material));
@@ -370,7 +403,17 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
         await click(selector,{owner:hostDocument,after:()=>bridge.store.read().livingJapanSettings.wrapperMode===p.mode});
     }
     else if(action==='map.search'){await page('map');await field('[data-map-query]',p.query);await waitForWorkflow(()=>find('[data-lj-map="search-choose"]'),'搜索示例地点');anchor=await target('[data-map-results]');}
-    else if(action==='map.select'){await page('map');const item=await entity(p.entity||'cafe');const selector=`[data-lj-map="search-choose"][data-map-entity="${item.id}"]`;if(find(selector)){await click(selector,{after:()=>ui().state.selectedId===item.id&&!find('[data-lj-map="search-choose"]')});}else{if(find('[data-map-query]')?.value)await field('[data-map-query]','');await ui().selectEntity(item,{locate:true});}anchor=await target('[data-map-title]');}
+    else if(action==='map.select'){
+      await page('map');
+      const item=await entity(p.entity||'cafe');
+      const selector=`[data-lj-map="search-choose"][data-map-entity="${item.id}"]`;
+      if(find(selector)) await click(selector);
+      else {
+        if(find('[data-map-query]')?.value) await field('[data-map-query]','');
+        await ui().selectEntity(item,{locate:true});
+      }
+      anchor=await waitForWorkflow(()=>selectedMapFocus(item.id),'等待指定地点出现在地图焦点');
+    }
     else if(action==='map.full'){
       await page('map');
       const desktop=ui().layout==='desktop', open=p.open!==false;
@@ -379,7 +422,20 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       anchor=await target(mapFullButton());
     }
     else if(action==='map.origin'||action==='map.destination'){const kind=action.split('.')[1],selectedId=ui().state.selectedId,key=kind==='origin'?'routeOrigin':'routeDestination';await click(`[data-lj-map="${kind}"]:not([data-map-entity])`,{after:()=>ui().state[key]?.id===selectedId});anchor=await target('[data-lj-map="depart"]');}
-    else if(action==='map.append'||action==='map.depart'){const input=hostDocument.getElementById('send_textarea'),before=input.value;if(action==='map.append'){const selector='[data-lj-map="append"]:not([data-map-entity])';if(find(selector))await click(selector);else{const title=await reachable('[data-map-title]');title.dispatchEvent(new (doc().defaultView.MouseEvent)('dblclick',{bubbles:true}));}}else await click('[data-lj-map="depart"]');await waitForWorkflow(()=>input.value!==before,'追加示例聊天');context.chat=[{is_user:true,mes:input.value}];anchor=input;}
+    else if(action==='map.append'||action==='map.depart'){
+      const input=hostDocument.getElementById('send_textarea'),before=input.value;
+      if(action==='map.append'){
+        const id=ui().state.selectedId, rowButton=id && activeMapRow(id)+' [data-lj-map="append"]';
+        const button=rowButton && find(rowButton) ? rowButton : '[data-lj-map="append"]:not([data-map-entity])';
+        if(find(button))await click(button);
+        else {
+          const title=selectedMapFocus(id);
+          if(!title?.matches('[data-map-title]'))throw new Error('地图未显示要追加的地点名称');
+          title.dispatchEvent(new (doc().defaultView.MouseEvent)('dblclick',{bubbles:true}));
+        }
+      }else await click('[data-lj-map="depart"]');
+      await waitForWorkflow(()=>input.value!==before,'追加示例聊天');context.chat=[{is_user:true,mes:input.value}];anchor=input;
+    }
     else if(action==='map.travel'){const mode=p.mode==='walk'?'walking':p.mode;await click(`[data-lj-map="travel"][data-map-travel="${mode}"]`);anchor=await waitForWorkflow(()=>{const node=find('[data-lj-map="depart"]');return node&&!node.disabled?node:null;},'等待出行估算');}
     else if(action==='browse.locate'){await locate(p.entity);anchor=await target('[data-browse-detail]');}
     else if(action==='browse.children'){await locate(p.entity||'hall');const id=(await entity(p.entity||'hall')).id;await click(`[data-enter="${id}"]`);anchor=await target('#loc10List,#regionList');}
@@ -390,7 +446,18 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
         await page('map');
         const item=await entity(p.entity||'cafe');
         if(ui().state.selectedId!==item.id)throw new Error('地图尚未选中要阅读的示例地点。');
-        await click('[data-lj-map="read"]:not([data-map-entity])');
+        const readButton='[data-lj-map="read"]:not([data-map-entity])';
+        const row=activeMapRow(item.id);
+        if (!find(readButton) && find(row)) {
+          const detail=row+' [data-lj-map="search-open-detail"]';
+          const name=row+' [data-lj-map="search-choose"]';
+          if (find(detail)) await click(detail);
+          else {
+            if (!find('.lj-search-reclick-hint')) await click(name,{after:()=>find('.lj-search-reclick-hint')||find(readButton)});
+            if (!find(readButton)) await click(name);
+          }
+        }
+        await click(readButton);
       }else{
         const item=await locate(p.entity);await ui().openReader(item);
       }
@@ -445,11 +512,29 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     else if(action==='material.reader')anchor=await readMaterial(p.material);
     else if(action==='material.edit'){await click('[data-reader="edit"]');anchor=await target('.lj-reader-overlay textarea');}
     else if(action==='material.save'){if(!find('.lj-reader-overlay textarea'))await click('[data-reader="edit"]');await field('.lj-reader-overlay textarea',p.text);const revision=bridge.store.read().revision;await click('[data-reader="save"]',{after:()=>bridge.store.read().revision>revision&&!ui().reader.isDirty()&&!find('[data-reader-state]')?.textContent.includes('正在保存')});anchor=await target('.lj-reader-overlay');}
-    else if(action==='material.returnPlace'){await click('[data-reader="return-place"],[data-material-action="return-place"]',{after:()=>ui().state.page==='region'&&Boolean(find('.lj-place-editor'))});anchor=await target('.lj-place-editor');}
-    else if(action==='material.keywords'){void ui().materialEditor.editKeywords(material(lastMaterial));await target('dialog[open] [name="activationKeywords"]');await modalField('activationKeywords',p.keywords||[]);await saveDialog();anchor=await target('.lj-reader-overlay');}
+    // LJ-R28-TOUR-MATERIAL: use the displayed return bar and the current shared conditions editor.
+    else if(action==='material.returnPlace'){
+      const draft=ui().state.placeMaterialReturn?.draft;
+      if(!draft)throw new Error('没有可返回的地点草稿');
+      await click(materialReturnButton,{after:()=>returnedToDraft(draft)});
+      anchor=await target('.lj-place-editor');
+    }
+    else if(action==='material.keywords'){
+      await openMaterialConditions();
+      await revealConditionField('activationKeywords');
+      await modalField('activationKeywords',p.keywords);
+      await saveDialog();
+      anchor=await target('.lj-reader-overlay');
+    }
     else if(action==='material.addCategory'){await ui().locateMaterialNode('layer:IN');await click('[data-material-action="add"]');await click('dialog[open] [data-choice="category"]');await modalField('name',p.name||'窗边座位');await saveDialog();anchor=await target('#pkg10Roots,#packageRoots');}
-    else if(action==='conditions.open'){const info=await target('[data-reader-info]');info.open=true;await click('[data-reader="conditions"]');anchor=await target('dialog[open].lj-condition-dialog');}
-    else if(action==='conditions.fill'){for(const [key,value]of Object.entries(p))await modalField(key,key==='regionId'&&value==='unrestricted'?'@any':value);anchor=await target('dialog[open].lj-condition-dialog');}
+    else if(action==='conditions.open')anchor=await openMaterialConditions();
+    else if(action==='conditions.fill'){
+      for(const [key,value] of Object.entries(p)){
+        await revealConditionField(key);
+        await modalField(key,key==='regionId'&&value==='unrestricted'?'@any':value);
+      }
+      anchor=await target('dialog[open].lj-condition-dialog');
+    }
     else if(action==='conditions.save'){await saveDialog();anchor=await target('.lj-reader-overlay');}
     else if(action==='settings.open'){
       const tab=p.tab||'common';

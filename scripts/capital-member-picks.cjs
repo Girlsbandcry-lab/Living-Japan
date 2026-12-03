@@ -6,6 +6,10 @@ const path = require('node:path');
 function instrument(source) {
   const entry='function render() {',end='paintedView = { center: [...center], scale };';
   if(!source.includes(entry)||!source.includes(end))throw Error('缺少正式地图绘制观测点');
+  if(process.argv.includes('--group-roles')){
+    source=source.replace('const paintLabel = label => {',"const paintLabel = label => { if(showLabel(label) && label.entity)(window.__roleLabels ||= []).push({id:label.entity.id,text:label.text,...label.rect});");
+    source=source.replace('function render() {','function render() {window.__roleLabels=[];');
+  }
   return source.replace(entry,entry+`
     window.__inspectView=()=>({view:getView(),ready:readingView===null&&pendingRefresh===null,active:layoutActive,w:width,h:viewportHeight});
     window.__memberMap=()=>({view:getView(),route:route.map(r=>r?.id),theme,w:width,h:viewportHeight,
@@ -23,6 +27,7 @@ function instrument(source) {
   `);
 }
 async function measure({out,page,f,aim,setFull,modules,layout}) {
+  if(process.argv.includes('--group-roles'))return require('./capital-member-roles.cjs').check({out,page,f,aim,setFull,layout});
   const mobile=layout==='mobile', canvas=f.locator('.lj-map-surface canvas:visible').first();
   const report={layout,viewport:page.viewportSize(),modules,scenes:[]};
   const last=()=>f.evaluate(()=>__memberMap());

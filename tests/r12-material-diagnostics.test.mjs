@@ -55,3 +55,62 @@ test('诊断只在当前设置总览反映精简模式与最高关闭的地域/�
   assert.deepEqual(overview({...s,masterEnabled:false}).map(r=>r.kind),['common','scope']);
   assert.deepEqual(diagnosticEntries({status:'preview',diagnostics:{}},{data}),[]);
 });
+
+test('删除个人分类和片段按所属编号一次回读保存，失败留原稿，跨区旧稿与季节分支一并清理', async () => {
+  const {createSession} = await import('../src/session.js');
+  const {createUserStore} = await import('../src/storage.js');
+  const {materialPackageId: pkg, materialOwnFragmentId: own} = await import('../src/material-library.js');
+  const key = 'alpha/a', child = 'child', keep = 'alpha/ab';
+  const toDrop = [pkg(own(key, '旧/地域')), pkg(own(child)), pkg('f')], toKeep = [pkg(own(keep)), pkg('f2')];
+  const records = {}, orphans = {};
+  for (const id of [...toDrop, ...toKeep]) {
+    records['P/' + id] = {packageId:id, body:'固定稿', calendarSegmentId:null};
+    orphans['V/winter/' + id] = {packageId:id, body:'季节稿', calendarSegmentId:'winter'};
+  }
+  let stored = {mapId:'japan', livingJapanTextOverrides:{records,orphans}, materialLibrary:{
+    categories:{[key]:{name:'同名',layer:'EX'},[child]:{name:'下级',layer:'EX',parentId:key},[keep]:{name:'同名',layer:'EX'}},
+    fragments:{f:{categoryId:child,regionId:'@any',title:'同名稿'},f2:{categoryId:keep,regionId:'@any',title:'同名稿'}},
+    places:{'00001':{name:'自有测试地点'}},
+    bindings:{a:{entityId:'00001',categoryId:child}, b:{entityId:'00001',categoryId:keep}},
+  }};
+  let writes = 0, failure = '';
+  const store = createUserStore({mapId:'japan',transport:{
+    read:async()=>structuredClone(stored),
+    write:async next=>{
+      writes++;
+      if(failure === 'write') throw Error('模拟写入失败');
+      if(failure !== 'readback') stored = structuredClone(next);
+    },
+  }});
+  await store.load();
+  const otherMap = {...structuredClone(stored), mapId:'other-map'};
+  const otherStore = createUserStore({mapId:'other-map',transport:{
+    read:async()=>structuredClone(otherMap), write:async()=>assert.fail('另一地图收到写入'),
+  }});
+  const otherBefore = await otherStore.load();
+  const session = createSession({engine:createBaselineEngine(base),store});
+  const remove = () => session.runtime.deletePersonalMaterials({categoryIds:[key,child]});
+  const before = store.read();
+  for (const cause of ['write','readback']) {
+    failure=cause;
+    await assert.rejects(remove(),cause==='write'?/模拟写入失败/:/读回不一致/);
+    assert.deepEqual(store.read(),before);
+  }
+  failure=''; writes=0;
+  await remove();
+  const after=store.read(), drafts=after.livingJapanTextOverrides;
+  assert.equal(writes,1);
+  assert.deepEqual(Object.keys(after.materialLibrary.categories),[keep]);
+  assert.deepEqual(Object.keys(after.materialLibrary.fragments),['f2']);
+  assert.deepEqual(Object.keys(after.materialLibrary.bindings),['b']);
+  const savedSlots = Object.keys({...drafts.records,...drafts.orphans}).sort();
+  assert.deepEqual(savedSlots,toKeep.flatMap(id=>['P/'+id,'V/winter/'+id]).sort());
+  writes=0;
+  await session.runtime.deletePersonalMaterials({fragmentIds:['f2']});
+  const last=await store.load();
+  assert.equal(writes,1);
+  assert.ok(last.materialLibrary.categories[keep] && last.materialLibrary.bindings.b);
+  assert.deepEqual(Object.keys(last.materialLibrary.fragments),[]);
+  assert.deepEqual(Object.keys({...last.livingJapanTextOverrides.records,...last.livingJapanTextOverrides.orphans}).sort(),['P/'+toKeep[0],'V/winter/'+toKeep[0]].sort());
+  assert.deepEqual(await otherStore.load(),otherBefore);
+});

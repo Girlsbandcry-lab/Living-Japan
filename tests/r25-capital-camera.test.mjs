@@ -231,6 +231,33 @@ test('浏览器浮点滚轮在9.5、35和72准确抵达档位，中间倍率仍�
   }
 });
 
+test('高倍滚轮未找到地名或路口时只画回退镜头，能放大到有名车站时仍可直接点站',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const paints=[], station={id:'wheel-station',name:'测试换乘站',kind:'station',mapRole:'station',railLineCount:8,coordinates:{x:500,y:500}};
+  let city=false;
+  const h=camera(t,[],[],undefined,{
+    paint:{clearRect:()=>paints.push(h.renderer.getView().scale)},
+    viewport:async()=>({entities:city?[station]:[],anchors:[],roads:[]}),
+  });
+  async function roll(){
+    h.fire('wheel',400,250,{deltaY:-38});h.render();
+    t.mock.timers.tick(190);
+    for(let i=0;i<3;i++){await new Promise(done=>setImmediate(done));h.render();}
+  }
+  await h.restore([460,460],155);h.render();paints.length=0;
+  await roll();
+  assert.deepEqual(paints,[155]);
+  assert.deepEqual(h.renderer.getView().center,[460,460]);
+
+  city=true;
+  await h.restore([500,500],155);h.render();paints.length=0;
+  await roll();
+  assert.ok(h.renderer.getView().scale>155);
+  assert.deepEqual(paints,[h.renderer.getView().scale]);
+  h.fire('pointerdown',400,250);h.fire('pointerup',400,250);
+  assert.equal(h.renderer.getView().selectedId,station.id);
+});
+
 test('同帧已有界面重绘时，滚轮立即预览会取消排队的旧绘制',async t=>{
   let blits=0;
   const h=camera(t,[],[],undefined,{paint:{drawImage(){blits++;}}});

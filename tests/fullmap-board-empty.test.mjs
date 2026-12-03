@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBoardMap} from '../src/board-map.js';
+import {createBoardMap,boardSourcePosition} from '../src/board-map.js';
+
+test('板块原图在侧栏和底部焦点卡以外找位置，全部被盖住时不截断链接',()=>{
+  const side={left:550,top:10,right:800,bottom:500},dock={left:0,top:400,right:800,bottom:500};
+  assert.deepEqual(boardSourcePosition(800,500,190,16,[]),{right:796,bottom:498});
+  assert.deepEqual(boardSourcePosition(800,500,190,16,[side]),{right:546,bottom:498});
+  assert.deepEqual(boardSourcePosition(800,500,190,16,[side,dock]),{right:546,bottom:396});
+  assert.equal(boardSourcePosition(300,100,190,16,[{left:0,top:0,right:300,bottom:100}]),null);
+});
+
+test('自建作品两幅自带图片不提供内置图源链接',()=>{
+  const {surface,children}=boardHost(),map=createBoardMap(surface,{
+    board:{id:'mine',maps:[{id:'first',image:'first.png'},{id:'second',image:'second.png'}]},
+    catalog:{mapPlaces:()=>[]}
+  });
+  const [layer]=children.get(surface),source=children.get(layer)[2];
+  assert.equal(source.hidden,true);map.showSheet('second');assert.equal(source.hidden,true);map.destroy();
+});
 
 function boardHost() {
   const children = new Map();
