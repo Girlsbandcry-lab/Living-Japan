@@ -335,8 +335,8 @@ export function applyTheme(theme = 'auto') {
   $$('.device').forEach(node => node.classList.toggle('night', current === 'night'));
 }
 
-export function confirmTextDraftExit(ui, pending = 0) {
-  return ui.ask({
+export function confirmTextDraftExit(ui, pending = 0, ask = ui.ask) {
+  return ask({
     title: '还有未保存的修改',
     message: '离开前可保存或放弃本次修改。' + (pending ? `包含待选的 ${pending} 个词条，保存时会一并添加。` : ''),
     choices: [

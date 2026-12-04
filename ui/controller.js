@@ -638,10 +638,10 @@ function dispose(){
 
 globalThis.LivingJapanView={
   ui,modules,dispose,suspendLayout,activateLayout,
-  async leave(){
-    if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor()))return false;
-    if(!(await ui.reader.close())||!(await ui.placeEditor.requestLeave()))return false;
-    return modules.settings.requestLeave?modules.settings.requestLeave():true;
+  async leave(ask){
+    if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor(ask)))return false;
+    if(!(await ui.reader.close(ask))||!(await ui.placeEditor.requestLeave({ask})))return false;
+    return modules.settings.requestLeave?modules.settings.requestLeave(ask):true;
   },
   async prepareLayoutChange(){
     const active=document.activeElement;

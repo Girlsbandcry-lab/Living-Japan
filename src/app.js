@@ -475,7 +475,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     }} : null,
     workflowDemo, workflowTour,
     openPackages: (...args) => packages?.open(...args),
-    canLeave: async () => !frame?.contentWindow?.LivingJapanView?.leave || await frame.contentWindow.LivingJapanView.leave(),
+    canLeave: async ask => !frame?.contentWindow?.LivingJapanView?.leave || await frame.contentWindow.LivingJapanView.leave(ask),
     isOpen: () => Boolean(shell && !shell.hidden),
     get engine() { return session.engine; },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },

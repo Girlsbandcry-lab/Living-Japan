@@ -154,12 +154,12 @@ export function createReader(ui) {
     }
   }
 
-  async function leave() {
+  async function leave(ask = ui.ask) {
     if (busy) { ui.notify('正在保存并读回，请稍候'); return false; }
     rememberPosition();
     if (!isDirty()) return true;
     const owner = active, request = openRequest;
-    const result = await confirmTextDraftExit(ui);
+    const result = await confirmTextDraftExit(ui, 0, ask);
     if (request !== openRequest || active !== owner) return false;
     if (result === 'save') return save();
     if (result === 'discard') { buffers.delete(active.variant.slotKey); buffer = base; return true; }
@@ -167,9 +167,9 @@ export function createReader(ui) {
   }
 
   function suspend() { ++openRequest; rememberPosition(); overlay?.parentElement?.classList.remove('has-text'); overlay?.remove(); overlay = null; active = null; }
-  async function close() {
+  async function close(ask = ui.ask) {
     const request = ++openRequest;
-    if (!(await leave()) || request !== openRequest) return false;
+    if (!(await leave(ask)) || request !== openRequest) return false;
     suspend();
     return true;
   }
