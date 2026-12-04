@@ -1,4 +1,5 @@
 import { completePlaceNames, normalizeSurfacePlaceEntity, surfaceActivationNames, usesSurfaceNames } from './place-surface-names.js';
+import { GENERIC_IN_FALLBACK_LIMIT, GENERIC_EX_FALLBACK_LIMIT } from './generic-venue-intents.js';
 import { isSharedMaterialId } from './material-identifiers.js';
 import { isPlaceNumber } from './place-numbers.js';
 import { BUILTIN_MATERIAL_CATEGORIES, RETIRED_LEGACY_SCAFFOLD_PREFIXES, LEGACY_TN_CATEGORY_REDIRECTS, MATERIAL_LAYER_LABELS, MATERIAL_REGIONS, defaultMaterialConditions } from './material-catalog.js';
@@ -553,7 +554,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       Boolean(source.hasAuthoredBody || hasPlaceBody(p) || index.placePackages.get(entityId)?.some(hasPlaceBody));
     const materialTypeId = entity.materialTypeId || entity.classificationId || entity.typeId || (Array.isArray(entity.typePathIds) ? entity.typePathIds.at(-1) : null) || null;
     const typePathIds = Array.isArray(entity.typePathIds) ? entity.typePathIds : [];
-    if (!contextMap.has(entityId)) contextMap.set(entityId, { entityId, name: entity.name || entity.label || p.displayName, climateRegionId, sourceIds, canonical: Boolean(canonical), attachedOnly: Boolean(source.attachedOnly), climateOnly: Boolean(source.climateOnly), hasAuthoredBody, materialTypeId, typePathIds });
+    if (!contextMap.has(entityId)) contextMap.set(entityId, { entityId, name: entity.name || entity.label || p.displayName, climateRegionId, sourceIds, canonical: Boolean(canonical), attachedOnly: Boolean(source.attachedOnly), climateOnly: Boolean(source.climateOnly), areaFallbackOnly: Boolean(source.areaFallbackOnly), hasAuthoredBody, materialTypeId, typePathIds });
     else {
       if (!source.attachedOnly) contextMap.get(entityId).attachedOnly = false;
       if (!source.climateOnly) contextMap.get(entityId).climateOnly = false;
@@ -578,6 +579,20 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     return paths.get(id);
   }
   const picked = new Map(), eligibleEvents = new Map();
+  const genericLimits = { IN:GENERIC_IN_FALLBACK_LIMIT, EX:GENERIC_EX_FALLBACK_LIMIT };
+  const genericSelected = { IN:new Set(), EX:new Set() };
+  function allowGeneric(evidence, item) {
+    if (!evidence.genericFallback || picked.has(item.id) || bodyPlan?.has(item.id)) return true;
+    const chosen = genericSelected[evidence.layer];
+    if (chosen.has(item.id)) return true;
+    if (chosen.size < genericLimits[evidence.layer]) {
+      chosen.add(item.id);
+      return true;
+    }
+    evidence.reason = 'generic_venue_limit';
+    diagnostics.skipped.push({id:evidence.id,entityId:evidence.entityId,reason:evidence.reason});
+    return false;
+  }
   // LJ-R24-EMPTY-SLOT: operational category placeholders are not authored articles.
   const categoryText = new Map(), reportedBlank = new Set();
   function hasCategoryText(id) {
@@ -589,7 +604,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
     if (context.climateOnly && !context.keywordOnly && !context.dateOnly && !hasStorySignal) continue;
     const regionIds = regionIdsFor(context.climateRegionId);
     let bindings = attachedBindings.get(context);
-    const matchedType = !context.keywordOnly && !context.dateOnly && !context.climateOnly && !context.attachedOnly && !context.hasAuthoredBody
+    const matchedType = !context.keywordOnly && !context.dateOnly && !context.climateOnly && !context.attachedOnly && !context.areaFallbackOnly && !context.hasAuthoredBody
       ? effectivePlaceType(context, data, (id, ownOnly) => index.byCategory.get(id)?.some(f => {
         const pkg = index.packages.get(f.id);
         return (!ownOnly || f.ownBody && !blockReason(pkg)) && materialFragmentHasContent(f, pkg, data);
@@ -617,7 +632,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const attached = links.length > 0;
       const keywordMatch = context.keywordOnly ? keywordsByCategory.get(category.id) : null;
       const keyword = Boolean(keywordMatch);
-      const regionUnspecified = keyword && !regionIds.length && fragment.regionId !== MATERIAL_ANY_REGION_ID;
+      const regionUnspecified = keyword && !keywordMatch.genericFallback && !regionIds.length && fragment.regionId !== MATERIAL_ANY_REGION_ID;
       const regionMatchNote = regionUnspecified ? '未指定地域·按活动词匹配' : null;
       const localEvent = context.dateOnly && eventVenueIds?.has(fragment.id);
       const regionMatches = localEvent || fragment.regionId === MATERIAL_ANY_REGION_ID || regionIds.includes(fragment.regionId) || regionUnspecified;
@@ -646,6 +661,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const evidence = { id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,
         layer: category.layer, controlGroupIds: item.controlGroupIds || [], ...(conditionReason ? {conditionReason} : {}),
         attached, regional, keyword, calendar, matchMode: window.matchMode, overnightFromPreviousDay: window.overnightFromPreviousDay, ...(keyword ? { trigger: keywordMatch.trigger, source: keywordMatch.source } : {}),
+        ...(keywordMatch?.genericFallback ? {genericFallback:true} : {}),
         ...(regionMatchNote ? { regionMatchNote } : {}), universal: isUniversalMaterial(fragment),
         allowed: !blocker, blocker, conditionsMatched: !reason, reason: reason || blocker };
       if (emptyOwn) {
@@ -680,6 +696,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const cold=!effective.custom && item.sharedBodyRef?.hasText;
       if(eventSource && cold && !phased)eligibleEvents.set(eventSource,fragment.id);
       if (bodyPlan && cold) {
+        if (!allowGeneric(evidence,item)) continue;
         bodyPlan.add(item.id);
         if(eventSource && phased && eventPhaseParagraphs(phase,effective.body || undefined)?.length)eligibleEvents.set(eventSource,fragment.id);
         continue;
@@ -707,12 +724,14 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
           continue;
         }
       }
+      if (!allowGeneric(evidence,item)) continue;
       if(eventSource)eligibleEvents.set(eventSource,fragment.id);
       if (!picked.has(item.id)) picked.set(item.id, { ...item, body, materialFragmentId: fragment.id,
         ...(phase?.matchedSpan ? {matchedCalendarSpan:phase.matchedSpan} : {}),
         ...(phase?.stage === 'before' && phase.startLabel ? {eventPreviewDate:phase.startLabel} : {}),
         ...(effective.custom ? { textOverride: { custom: true, slotKey: effective.slotKey, calendarSegmentId: effective.calendarSegmentId, baseChanged: effective.baseChanged } } : {}) });
       diagnostics.selected.push({ id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,
+        ...(evidence.genericFallback ? {genericFallback:true} : {}),
         attached: evidence.attached, regional: evidence.regional, keyword: evidence.keyword, calendar:evidence.calendar, matchMode:evidence.matchMode, overnightFromPreviousDay:evidence.overnightFromPreviousDay, ...(evidence.regionMatchNote ? { regionMatchNote: evidence.regionMatchNote } : {}),
         ...(phase?.label ? {phase:phase.label,phaseStage:phase.stage} : {}), ...(Number.isFinite(phase?.daysUntil) ? {daysUntil:phase.daysUntil} : {}),
         typeReference: evidence.attached && (fragment.categoryId === matchedCatId || library.categories[fragment.categoryId]?.nodeRole === 'place_type'),

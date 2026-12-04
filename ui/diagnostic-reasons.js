@@ -59,6 +59,7 @@ function unmetReason(code, input, conditions) {
   if (code === 'region_mismatch' || code === 'outside_legacy_metro_scope') {
     return evidence.keyword ? '聊天提到了这个词，但所在地域不符' : '当前地点不在这篇资料适用的地域内';
   }
+  if (code === 'generic_venue_limit') return '本轮同类场所参考的名额已满';
   if (code === 'alternate_version') return '同组已有更贴合当前地区的版本，这篇不再重复附上';
   if (code === 'duplicate' || code === 'duplicate_body' || code === 'deduplicated') return '相同正文已经带出，这篇不再重复附上';
   if (code === 'pending_condition' || code === 'invalid_condition') return '这篇的触发条件还有待核实，本轮暂不采用';
@@ -112,6 +113,8 @@ export function diagnosticWording({status, kind, detail={}, evidence={}, fragmen
     else if (stage === 'planning' || stage === '会期参考') reason = '当前日期符合会期参考的条件，'+will+'活动安排';
     else if (stage === 'during' || stage === '活动期间') reason = '正值活动期间，'+will+'活动参考';
     else reason = '当前故事日期符合活动安排，'+will+'活动参考';
+  } else if (evidence.genericFallback && trigger) {
+    reason = '按「'+trigger+'」的场所类型，'+will+'这篇通用参考';
   } else if ((evidence.keyword || kind==='exclusive') && trigger) {
     reason = '聊天提到「'+trigger+'」，并且符合这篇的触发条件';
   } else if (evidence.attached || kind === 'exclusive') {

@@ -144,7 +144,12 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
   const travelBoundaries = entries.map((entry,index) => {
     const text = normalize(entry.text);
     const destinations = [...text.matchAll(/(?:离开了?[^。！？;；\n]{1,40}?|(?:随后|然后|接着|转而)(?:乘[^。！？;；\n]{0,12}?)?|(?:乘坐?|搭乘?)(?:地铁|电车|列车|公交|巴士|出租车|火车|新干线))(?:来到了?|到达|到了?|去了|抵达|前往|转到)/gu)];
+    if (!destinations.length) return entry.locationSceneStart || 0;
     const known = [...occurrenceLists[index], ...fullNameSpans.filter(span => span.entry === entry)];
+    for (const candidate of candidates) {
+      const fallback = candidate.cascadedDirectMatches?.get(entry)?.areaFallback;
+      if (fallback) known.push({position:fallback.index});
+    }
     const proseStart = destinations.map(match => match.index + match[0].length).filter(start => known.some(hit => hit.position >= start)).at(-1) || 0;
     return Math.max(entry.locationSceneStart || 0, proseStart);
   });
@@ -231,7 +236,7 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
       const between=normalize(entry.text).slice(previousEnd,nextStart), inQualifier=/\([^()]*$/u;
       if(inQualifier.test(between))return false;
       const travel=travelBoundaries[index];
-      if(travel>previousEnd && travel<=nextStart || /(?:回到|返回|走回)了?\s*$/u.test(between))return true;
+      if(travel>previousEnd && travel<=nextStart || /^\s*(?:→|->)\s*$/u.test(between) || /(?:回到|返回|走回)了?\s*$/u.test(between))return true;
       if(previousFull && /^[\s。！？!?；;]*[\n。！？!?；;][\s。！？!?；;]*$/u.test(between))return true;
       return occurrenceLists[index]?.some(e=>e.position>=previousEnd && e.end<=nextStart &&
         !inQualifier.test(between.slice(0,e.position-previousEnd)));

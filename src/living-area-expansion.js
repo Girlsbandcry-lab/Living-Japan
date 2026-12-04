@@ -143,9 +143,12 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
   const entries = subjects.map(entity => {
     const ancestorsWithDepth = ancestors(entity);
     const protectedIds = new Set([...directIds,...ancestorsWithDepth.map(({entity})=>entity.id)]);
+    const hiddenIds=new Set(settings.hiddenPlaceIds || []);
     const up = row => logicalRelatives(row, parents, policy.shell);
     function down(parent) {
-      const found = [], queue = [...children(parent)], seen = new Set([parent.id]);
+      const penetrateSmallBelts = parent === entity && entity.livingAreaRole === 'large' && expansion.members === 'all';
+      const direct = children(parent);
+      const found = [], queue = [...direct], seen = new Set([parent.id]);
       for (let i=0;i<queue.length;i++) {
         const row=queue[i];
         if (seen.has(row.id)) continue;
@@ -153,6 +156,12 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
         const shell = policy.shell(row);
         if (!shell) found.push(row);
         if (shell || !protectedIds.has(row.id) && policy.promote(row)) queue.push(...children(row));
+      }
+      if (penetrateSmallBelts) for (const area of direct) {
+        if (area.livingAreaRole !== 'small' || protectedIds.has(area.id) || isHiddenPlace(area, hiddenIds, data) || placeTextGroupBlockReason(settings, area)) continue;
+        for (const child of children(area)) {
+          if (!seen.has(child.id) && !policy.shell(child)) { seen.add(child.id); found.push(child); }
+        }
       }
       return found;
     }
@@ -177,7 +186,6 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
       ...(expansion.grandparentEnabled && expansion.grandparentSummary?regions:[]),
       ...(expansion.outerAreaEnabled && expansion.grandparentEnabled && expansion.grandparentSummary?outer:[])].map(row=>row.id));
     const peerLists=[], peerIntroIds=new Set();
-    const hiddenIds=new Set(settings.hiddenPlaceIds || []);
     function makeSection(layer,owner,enabled,limit) {
       const info={sourceId:entity.id,sourceName:surfaceNameOf(entity),layer,ownerId:owner.id,ownerName:surfaceNameOf(owner),enabled,limit,
         linkedCount:0,totalCandidateCount:0,filteredByIntroducedOnly:0,truncatedByLimit:0,adultFiltered:0,hiddenFiltered:0,
@@ -198,6 +206,7 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
       }
       const key=info.layer+':'+entity.id+':'+scope+':'+owners.map(row=>row.id).sort().join('|');
       const selected=selectPeerPlaces(eligible,{settings,totalLimit:limit,internalLimit,usedByCategory:categoryUse,
+        boostedCategories:options.boostedPeerCategories,
         introducedOnly:expansion.onlyIntroducedOrFavorite, favoritePlaceIds:settings.favoritePlaceIds, data, contentIds,
         cache:selectionCache[key] ||= {}, ...(typeof options.random==='function'?{random:options.random}:{})});
       info.linkedCount+=rows.length;info.totalCandidateCount+=selected.candidateIds.length;
