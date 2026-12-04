@@ -16,7 +16,7 @@ export const WORKFLOW_CHAPTERS = [
       step('read', '看看这句话被读懂了多少', '「诊断」里先看地点、时间和天气。看到木窗咖啡店、傍晚和小雨，就知道这句话里的线索用上了。', 'diagnostic.preview'),
       step('assembled', '看看 AI 写之前会读到什么', '打开「提示词全文」，找找咖啡店的描写。这是按眼前这句聊天准备的资料，真写完一轮也可以回来查看当时用了什么。', 'diagnostic.show', { tab: 'prompt' }),
       step('pages', '平时想找什么，就去那一页', '找地方和路线去「地图」，读一处地点去「地区」，想知道这轮用了什么去「诊断」。现在打开的是可以调布局和主题的「常用设置」。', 'settings.open', { tab: 'common' }),
-      step('entry', '下次从达摩回来', '单击达摩打开工作区。电脑右键、手机长按会打开快捷菜单。框住的「提示注入」是总开关，想暂时不带背景资料时，可在这里关掉。', 'host.quickMenu', {}, { surface: 'host' }),
+      step('entry', '下次从小山雀回来', '单击小山雀打开工作区，双击可暂停或恢复提示注入。想看当前开关，电脑右键点小山雀，手机长按。', 'host.quickMenu', {}, { surface: 'host' }),
     ],
   },
   {
@@ -133,7 +133,7 @@ export const WORKFLOW_CHAPTERS = [
       step('retry', '再看一次，这回认到咖啡店了', '「当前聊天预览」里可以先确认地点，再看背景资料。真正写完一轮，想核对当时用过的资料，就看「上一轮实际记录」。', 'diagnostic.preview'),
       step('text', '从结果里打开那段描写', '点「木窗与长桌」，就能读到具体的文字。碰到词条有名字却没有正文，也可以这样找回是哪一份。', 'diagnostic.openResult', { material: 'wood' }),
       step('whole', '最后确认这段文字真的进了全文', '从词条正文点「返回」，再看「提示词全文」。这里把这一轮准备的文字放在一起，需要别人帮忙看时可以复制。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '木窗与长桌', text: '木窗和长桌构成靠窗一侧的连续座位' }] }),
-      step('macro', '第一次用自己的酒馆，把资料接到写作里', '在当前启用的写作提示词或世界书条目里找 {{livingjapan}}。找到了就能直接用，缺了再加一次。以后正常聊天就行。', 'illustration', { kind: 'macro', title: '怎么知道资料真的交给了 AI', stages: [ { title: '把位置留给地点资料', text: '在会随每轮发送的提示词或世界书条目里放入 {{livingjapan}}，保存并启用。酒馆会把这一处换成本轮的背景文字。' }, { title: '照常写一轮', text: '点达摩确认「提示注入」开着，写清人物在哪儿，再让 AI 回复。' }, { title: '回来看这一轮', text: '打开「诊断 → 上一轮实际记录」。想核对酒馆实际发送的文字，再打开这一轮的完整提示词，找一句地点描写。' } ] }, { surface: 'illustration' }),
+      step('macro', '第一次用自己的酒馆，把资料接到写作里', '在当前启用的写作提示词或世界书条目里找 {{livingjapan}}。找到了就能直接用，缺了再加一次。以后正常聊天就行。', 'illustration', { kind: 'macro', title: '怎么知道资料真的交给了 AI', stages: [ { title: '把位置留给地点资料', text: '在会随每轮发送的提示词或世界书条目里放入 {{livingjapan}}，保存并启用。酒馆会把这一处换成本轮的背景文字。' }, { title: '照常写一轮', text: '看看小山雀是否醒着，确认「提示注入」已开启，写清人物在哪儿，再让 AI 回复。' }, { title: '回来看这一轮', text: '打开「诊断 → 上一轮实际记录」。想核对酒馆实际发送的文字，再打开这一轮的完整提示词，找一句地点描写。' } ] }, { surface: 'illustration' }),
     ],
   },
   {
@@ -178,7 +178,7 @@ const introChapters = [
     demoChat: introScene,
     steps: [
       step('story', '下雨了，我们先到咖啡店坐坐', '地点、时间和天气可以顺着剧情写。遇到要动手的地方，可以点标出的控件，也可以用小窗的蓝色按钮。看完结果再点「下一步」。想让它自己往下演，再点顶栏的「自动播放」。设置和改稿只保存在这次练习里。', 'host.chat', { text: introScene }, { actionLabel: '显示示例剧情', surface: 'host' }),
-      step('switch', '想让它帮你找背景，先看这个开关', '电脑右键点达摩，手机长按，就会打开这个菜单。框住的「提示注入」就是总开关。这里只认位置，平时开着，需要暂时停用背景资料才关。', 'host.quickMenu', {}, { actionLabel: '打开快捷菜单', surface: 'host', target: '#living-japan-floating-menu [data-setting="masterEnabled"]' }),
+      step('switch', '想让它帮你找背景，先看这个开关', '电脑右键点小山雀，手机长按，就会打开这个菜单。框住的「提示注入」是总开关。回到聊天时，双击小山雀也能暂停或恢复。', 'host.quickMenu', {}, { actionLabel: '打开快捷菜单', surface: 'host', target: '#living-japan-floating-menu [data-setting="masterEnabled"]' }),
     ],
   },
   {

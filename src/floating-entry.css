@@ -1,27 +1,46 @@
+@import url("./shima-enaga-animations.css");
 @font-face{font-family:"LJ Sans";src:url("../ui/fonts/lj-sans-400.woff2") format("woff2");font-weight:300 560;font-style:normal;font-display:swap}
 @font-face{font-family:"LJ Sans";src:url("../ui/fonts/lj-sans-700.woff2") format("woff2");font-weight:561 900;font-style:normal;font-display:swap}
 #living-japan-floating-control{position:fixed;right:calc(100vw - var(--lj-entry-view-right,100vw) + max(8px,env(safe-area-inset-right)));top:max(var(--lj-entry-view-top,0px),calc(var(--lj-entry-view-bottom,100dvh) - 58px - max(18px,env(safe-area-inset-bottom))));z-index:30000;width:58px;height:58px;color:#1e2b2f;font:400 13px/1.4 "LJ Sans","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;isolation:isolate;transition:opacity .15s ease;--lj-entry-bg:#fbf9f4;--lj-entry-surface:#f5f2ea;--lj-entry-ink:#1b2c3d;--lj-entry-muted:#586a7b;--lj-entry-line:#d7d3c8;--lj-entry-control:#a3b2c1;--lj-entry-hover:#ecf3fa;--lj-entry-accent:#1b5c9e;--lj-entry-accent-dark:#13467a;--lj-entry-on-accent:#ffffff;--lj-entry-ok:#128765;--lj-entry-on-ok:#ffffff;--lj-entry-copper:#c44b12;--lj-entry-on-copper:#ffffff}
 #living-japan-floating-control[data-menu-open=true]{z-index:30003}
 body:not(:has([data-lj-guide],#living-japan-workflow-tour)) #living-japan-floating-control[data-panel-open=true]:not([data-menu-open=true]){opacity:0!important;visibility:hidden!important;pointer-events:none!important}
 #living-japan-floating-control[data-theme=night]{--lj-entry-bg:#132134;--lj-entry-surface:#101b2a;--lj-entry-ink:#ebe5d9;--lj-entry-muted:#8ea3bb;--lj-entry-line:#21354c;--lj-entry-control:#365270;--lj-entry-hover:#182b42;--lj-entry-accent:#7ec2fa;--lj-entry-accent-dark:#58acef;--lj-entry-on-accent:#071525;--lj-entry-ok:#5cdbb3;--lj-entry-on-ok:#062019;--lj-entry-copper:#efa35c;--lj-entry-on-copper:#1a120b}
-#living-japan-floating-control #living-japan-open{all:initial!important;display:grid!important;place-items:center!important;position:relative!important;width:52px!important;height:52px!important;margin:3px!important;box-sizing:border-box!important;border:1px solid #fff!important;border-radius:50%!important;background:linear-gradient(145deg,#fff3d9,#f2b079)!important;color:#b92b25!important;box-shadow:0 7px 20px #672b2340!important;cursor:pointer!important;touch-action:none!important;user-select:none!important}
-#living-japan-floating-control[data-theme=night] #living-japan-open{border-color:rgba(255,243,217,.72)!important;box-shadow:0 8px 22px rgba(0,0,0,.48)!important}
-#living-japan-floating-control #living-japan-open svg{display:block!important;width:46px!important;height:46px!important;pointer-events:none!important}
-#living-japan-floating-control #living-japan-open[data-enabled=false]{background:#dce3df!important;color:#61716b!important;filter:grayscale(1)!important}
-#living-japan-floating-control[data-theme=night] #living-japan-open[data-enabled=false]{background:#15253a!important;color:#8ea3bb!important;border-color:#365270!important}
+#living-japan-floating-control #living-japan-open {
+  all: initial !important; display: block !important; position: relative !important;
+  box-sizing: border-box !important; width: 56px !important; height: 56px !important; margin: 1px !important;
+  background: transparent !important; border-radius: 50% !important; overflow: visible !important;
+  filter: drop-shadow(0 5px 13px rgba(52,36,22,.18)) !important;
+  cursor: pointer !important; touch-action: none !important; user-select: none !important;
+}
+#living-japan-floating-control[data-theme=night] #living-japan-open { filter: drop-shadow(0 6px 16px rgba(0,0,0,.52)) !important; }
+#living-japan-floating-control #living-japan-open .lj-shima-svg {
+  position: absolute !important; display: block !important; width: 56px !important; height: 56px !important;
+  left: 0; top: 0; overflow: visible !important; pointer-events: none !important;
+}
 #living-japan-floating-control #living-japan-open:focus-visible{outline:2px solid var(--lj-entry-accent)!important;outline-offset:2px!important}
 #living-japan-floating-control #living-japan-open[data-error=true]{outline:2px solid #ba3b31!important;outline-offset:2px!important}
 #living-japan-floating-control[data-dragging=true] #living-japan-open{cursor:grabbing!important}
-#living-japan-floating-control #living-japan-open .lj-fab-edge-flower{display:none!important}
-#living-japan-floating-control[data-edge-hidden]:not([style*="left"]){right:calc(100vw - var(--lj-entry-view-right,100vw))!important}
-#living-japan-floating-control[data-edge-hidden] #living-japan-open{width:58px!important;height:58px!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;transform:none!important}
-#living-japan-floating-control[data-edge-hidden] #living-japan-open .lj-fab-expanded-flower{display:none!important}
-#living-japan-floating-control #living-japan-open .lj-fab-tab-frame{fill:#f8d69d!important;stroke:currentColor!important;stroke-width:1px!important}
-#living-japan-floating-control #living-japan-open[data-enabled=false] .lj-fab-tab-frame{fill:#e1e5e3!important}
-#living-japan-floating-control[data-edge-hidden=left] #living-japan-open .lj-fab-edge-v{position:absolute!important;top:0!important;left:0!important;display:block!important;width:19px!important;height:58px!important;border-radius:0 5px 5px 0!important}
-#living-japan-floating-control[data-edge-hidden=right] #living-japan-open .lj-fab-edge-v{position:absolute!important;top:0!important;right:0!important;left:auto!important;display:block!important;width:19px!important;height:58px!important}
-#living-japan-floating-control[data-edge-hidden=top] #living-japan-open .lj-fab-edge-h{position:absolute!important;top:0!important;left:0!important;display:block!important;width:58px!important;height:19px!important}
-#living-japan-floating-control[data-edge-hidden=bottom] #living-japan-open .lj-fab-edge-h{position:absolute!important;bottom:0!important;top:auto!important;left:0!important;display:block!important;width:58px!important;height:19px!important}
+#living-japan-floating-control[data-edge-hidden] { pointer-events: none !important; }
+#living-japan-floating-control[data-edge-hidden=right]:not([style*="left"]) { right: calc(100vw - var(--lj-entry-view-right,100vw)) !important; }
+#living-japan-floating-control[data-edge-hidden] #living-japan-open {
+  position: absolute !important; margin: 0 !important; border-radius: 0 !important; pointer-events: auto !important;
+}
+#living-japan-floating-control:is([data-edge-hidden=left],[data-edge-hidden=right]) #living-japan-open { top: 0 !important; width: 26px !important; height: 58px !important; }
+#living-japan-floating-control:is([data-edge-hidden=top],[data-edge-hidden=bottom]) #living-japan-open { left: 0 !important; width: 58px !important; height: 26px !important; }
+#living-japan-floating-control[data-edge-hidden=left] #living-japan-open { left: 0 !important; }
+#living-japan-floating-control[data-edge-hidden=right] #living-japan-open { right: 0 !important; }
+#living-japan-floating-control[data-edge-hidden=top] #living-japan-open { top: 0 !important; }
+#living-japan-floating-control[data-edge-hidden=bottom] #living-japan-open { bottom: 0 !important; }
+#living-japan-floating-control[data-edge-hidden=left] #living-japan-open .lj-shima-svg { top: 1px; }
+#living-japan-floating-control[data-edge-hidden=right] #living-japan-open .lj-shima-svg { left: auto; right: 0; top: 1px; }
+#living-japan-floating-control[data-edge-hidden=top] #living-japan-open .lj-shima-svg { left: 1px; }
+#living-japan-floating-control[data-edge-hidden=bottom] #living-japan-open .lj-shima-svg { left: 1px; top: auto; bottom: 0; }
+#living-japan-floating-control[data-weather=wind][data-enabled=true] .shima-crown-anim { animation: crown-gale 1.15s ease-in-out infinite; }
+#living-japan-floating-control[data-enabled=false] .shima-crown-anim { animation: none; }
+@keyframes lj-shima-wake { 45% { transform: translateY(-4px) rotate(-4deg); } }
+@keyframes lj-shima-sleep { 55% { transform: translateY(2px) scale(1.035,.95); } }
+#living-japan-floating-control[data-pulse=wake] #living-japan-open .lj-shima-svg { animation: lj-shima-wake .38s ease-out !important; }
+#living-japan-floating-control[data-pulse=sleep] #living-japan-open .lj-shima-svg { animation: lj-shima-sleep .38s ease-out !important; }
 #living-japan-floating-menu{position:fixed;box-sizing:border-box;display:grid;gap:2px;width:min(278px,calc(100vw - 16px));padding:8px 9px;border:1px solid var(--lj-entry-control);border-radius:9px;background:var(--lj-entry-bg);color:var(--lj-entry-ink);box-shadow:0 14px 36px rgba(14,28,34,.28);overflow:auto;overscroll-behavior:contain;color-scheme:light}
 #living-japan-floating-control[data-theme=night] #living-japan-floating-menu{box-shadow:0 16px 40px rgba(0,0,0,.52);color-scheme:dark}
 #living-japan-floating-menu[hidden],#living-japan-floating-menu [hidden]{display:none!important}

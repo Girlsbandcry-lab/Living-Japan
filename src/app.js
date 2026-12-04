@@ -1,4 +1,5 @@
 import { createFloatingEntry } from './floating-entry.js';
+import { createFloatingAmbient } from './floating-ambient.js';
 import { loadBaseline, addUserDataToData, createBaselineEngine } from './baseline.js';
 import { createSession } from './session.js';
 import { createUserStore, createSillyTavernTransport } from './storage.js';
@@ -116,7 +117,9 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const unsubscribeInterface = interfacePreferences?.subscribe?.(emit);
   // Compiled once, after the pack mode, shared materials and the save's place contexts are all in the data.
   baseline.engine = createBaselineEngine(baseline.data);
-  const session = createSession({ engine: baseline.engine, store, context: () => suppliedContext || globalThis.SillyTavern.getContext(), onChange: emit, prepareUserData, textResources: baseline.textResources,
+  const readContext = () => suppliedContext || globalThis.SillyTavern.getContext();
+  let ambient;
+  const session = createSession({ engine: baseline.engine, store, context: readContext, onChange: ({type}) => { ambient?.sessionChanged(type); emit(); }, prepareUserData, textResources: baseline.textResources,
     ensureSharedBodies: terms ? (ids,sync) => terms.ensureBodies(ids, baseline.data,sync) : undefined });
   const readPlaceIndex=createPlaceReadingLookup(session,store,()=>viewRevision);
   catalog.setPlaceRankSource?.({version:()=>viewRevision,read:()=>{
@@ -131,6 +134,10 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   entry.setQuotaDraftReader?.(scene => frame?.contentWindow?.LivingJapanView?.modules.settings?.quotaEditsForScene(scene));
   let layoutFrames, warmTimer, layoutSaveTimer, layoutChange;
   const initialPreferences = store.read();
+  if (entry.setAmbientState) {
+    ambient = createFloatingAmbient({doc:document, entry, getEngine:() => session.engine, getChat:() => readContext().chat || []});
+    ambient.settingsChanged(initialPreferences[session.engine.data.settingsKey]);
+  }
   let themePreference = readThemePreference(initialPreferences);
   const resizeHandles = [];
   let inputObserver = null;
@@ -513,12 +520,13 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     open, close, prepareFirstMap, mountWindowDrag,
     guideHost: { document, openQuickMenu: () => entry.openMenu?.() },
     metrics: { startupMs: Math.round(performance.now() - started), baselineRelease: baseline.data.releaseId },
-    destroy() { clearTimeout(warmTimer); workflowTour?.destroy(); layoutFrames?.destroy(); session.stop(); catalog.destroy?.(); document.removeEventListener('click',outsideClick); unsubscribeStore(); unsubscribeInterface?.(); inputObserver?.disconnect(); window.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('scroll',sizeFrame); shellViewport?.remove(); if(!suppliedEntry)entry.destroy(); listeners.clear(); },
+    destroy() { clearTimeout(warmTimer); workflowTour?.destroy(); layoutFrames?.destroy(); ambient?.destroy(); session.stop(); catalog.destroy?.(); document.removeEventListener('click',outsideClick); unsubscribeStore(); unsubscribeInterface?.(); inputObserver?.disconnect(); window.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('scroll',sizeFrame); shellViewport?.remove(); if(!suppliedEntry)entry.destroy(); listeners.clear(); },
   };
   globalThis.LivingJapanBridge = bridge;
   const outsideClick=event=>{if(!workflowTour?.isOpen()&&shell&&!shell.hidden&&!pinned&&!shellViewport.contains(event.target)&&!entry.control?.contains(event.target)&&!button.contains(event.target)&&!event.target.closest?.('[data-lj-region-panel],[data-lj-guide],[data-lj-exclusive-modal],#living-japan-workflow-tour'))void close();};
   document.addEventListener('click',outsideClick);
   const unsubscribeStore=store.subscribe(data => {
+    ambient?.settingsChanged(data[session.engine.data.settingsKey]);
     pinned=isPinned(data); syncShellTheme(data);
     if (layoutWrite && layoutWrite.revision === data.revision && layoutWrite.value === data.extensionUi?.layout) { layoutWrite = null; return; }
     if (splitHeightWrite === data.revision) return;

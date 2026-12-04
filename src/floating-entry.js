@@ -1,15 +1,17 @@
+import { buildShimaEnagaSvg } from './shima-enaga-svg.js';
 import { mountQuickControls } from './quick-controls.js';
 import { legacyEntryPosition, readThemePreference } from './ui-preferences.js';
 
-// LJ-FLOATING-ENTRY-20261125: 4-edge morphing daruma, auto-retreat while main panel is open, compact symmetrical quick menu.
-const DARUMA_SVG =
-  '<svg class="lj-fab-expanded-flower lj-fab-daruma" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M32 3C15 3 6 17 5 37 4 53 15 61 32 61S60 53 59 37C58 17 49 3 32 3Z" fill="#dd332d" stroke="#a62022" stroke-width="2"/><path d="M13 22C14 11 24 8 32 8S50 11 51 22L49 35C44 41 20 41 15 35Z" fill="#fff2d7"/><path d="M15 19Q22 11 28 17M36 17Q43 11 49 19" fill="none" stroke="#312b2a" stroke-width="3.4" stroke-linecap="round"/><g class="lj-daruma-eyes"><path d="M15 23Q22 18 28 23Q22 29 15 23M36 23Q43 18 50 23Q43 29 36 23" fill="#fff" stroke="#6d392f" stroke-width="1.2"/><circle cx="25" cy="23" r="2.8" fill="#292525"/><circle cx="46" cy="23" r="2.8" fill="#292525"/></g><path d="M31 25 29 30 34 30M29 32Q23 28 18 33M35 32Q41 28 46 33M22 35Q32 40 43 34" fill="none" stroke="#3a2c29" stroke-width="2.3" stroke-linecap="round"/><path d="M23 39 20 46M32 41 32 48M41 39 44 46M13 40 10 48M51 40 54 48" stroke="#f5bd58" stroke-width="2.3" stroke-linecap="round"/><path d="M23 51Q32 47 41 51L39 57 25 57Z" fill="#f6c966"/><path d="M29 51 29 55M35 51 35 55" stroke="#a52a24" stroke-width="1.6"/></svg>' +
-  '<svg class="lj-fab-edge-flower lj-fab-daruma-squashed lj-fab-edge-v" viewBox="0 0 19 58" aria-hidden="true" focusable="false"><rect class="lj-fab-tab-frame" x=".5" y=".5" width="18" height="57" rx="5"/><path d="M9.5 4C3 4 2 12 2.2 30L2 44Q2 54 9.5 54T17 44L16.8 30C17 12 16 4 9.5 4Z" fill="#dc352e"/><path d="M4 17Q4 10 9.5 10T15 17L14 33Q9.5 38 5 33Z" fill="#fff2d7"/><path d="M4.5 18 7.8 15.5M11 15.5 14.5 18" stroke="#332925" stroke-width="1.8" stroke-linecap="round"/><g class="lj-daruma-eyes"><ellipse cx="6.8" cy="23" rx="2.5" ry="3.5" fill="#fff"/><ellipse cx="12.3" cy="23" rx="2.2" ry="3.5" fill="#fff"/><ellipse cx="8" cy="23.5" rx="1.3" ry="2.2" fill="#292525"/><ellipse cx="13.3" cy="23.5" rx="1.2" ry="2.2" fill="#292525"/></g><path d="M9.5 26 8.5 29 11 29M8.8 31 5 32.5M10.5 31 14 32.5M6 34Q9.5 37 13 33.5" fill="none" stroke="#382b27" stroke-width="1.4" stroke-linecap="round"/><path d="M5 39 4 44M9.5 40 9.5 45M14 39 15 44" stroke="#f6c866" stroke-width="1.8" stroke-linecap="round"/><rect x="5.5" y="47" width="8" height="5" rx="1.5" fill="#f6c866"/><path d="M8 48 8 51M11 48 11 51" stroke="#a52a24" stroke-width="1"/></svg>' +
-  '<svg class="lj-fab-edge-flower lj-fab-daruma-squashed-h lj-fab-edge-h" viewBox="0 0 58 19" aria-hidden="true" focusable="false"><rect class="lj-fab-tab-frame" x=".5" y=".5" width="57" height="18" rx="5"/><path d="M4 9.5C4 3 12 2 29 2.2L44 2Q54 2 54 9.5T44 17L29 16.8C12 17 4 16 4 9.5Z" fill="#dc352e"/><path d="M14 4.2Q29 3 44 4.2L42 14.8Q29 16.2 16 14.8Z" fill="#fff2d7"/><path d="M17 7.2Q21 4.6 25 6.8M33 6.8Q37 4.6 41 7.2" fill="none" stroke="#332925" stroke-width="1.7" stroke-linecap="round"/><g class="lj-daruma-eyes"><ellipse cx="22" cy="10.2" rx="3.4" ry="2.5" fill="#fff"/><ellipse cx="36" cy="10.2" rx="3.4" ry="2.5" fill="#fff"/><circle cx="22.6" cy="10.4" r="1.6" fill="#292525"/><circle cx="36.6" cy="10.4" r="1.6" fill="#292525"/></g><path d="M27.2 13.4Q29 15 30.8 13.4" fill="none" stroke="#382b27" stroke-width="1.4" stroke-linecap="round"/><path d="M9 6.5 7 12.5M49 6.5 51 12.5" stroke="#f6c866" stroke-width="1.7" stroke-linecap="round"/></svg>';
-
+// LJ-R32-FLOATING-ENTRY: Keep the animated bird mounted across unrelated updates.
 const instances = new WeakMap();
 const EDGE_SNAP_GAP = 24;
 const IDLE_HIDE_MS = 1100;
+const SINGLE_CLICK_MS = 220;
+const LONG_PRESS_MS = 550;
+const PULSE_MS = 380;
+const SEASONS = new Set(['spring', 'summer', 'autumn', 'winter']);
+const DAYPARTS = new Set(['dawn', 'day', 'dusk', 'night']);
+const WEATHER = new Set(['clear', 'cloudy', 'rain', 'snow', 'wind']);
 
 export function ensureEntryStyles(document) {
   if (document.getElementById('living-japan-entry-styles')) return;
@@ -24,7 +26,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   instances.get(document)?.();
   window ||= document.defaultView || globalThis;
   ensureEntryStyles(document);
-  const cleanup = [], timers = { idle: null, press: null };
+  const cleanup = [], timers = { idle: null, press: null, click: null, pulse: null };
   const now = () => window.performance?.now() ?? Date.now();
   const later = (fn, ms) => window.setTimeout(fn, ms);
   const clear = key => { if (timers[key] !== null) window.clearTimeout(timers[key]); timers[key] = null; };
@@ -34,7 +36,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   const control = make('div'); control.id = 'living-japan-floating-control';
   control.setAttribute('data-panel-open', 'false');
   control.setAttribute('data-menu-open', 'false');
-  const button = make('button'); button.id = 'living-japan-open'; button.type = 'button'; button.innerHTML = DARUMA_SVG;
+  const button = make('button'); button.id = 'living-japan-open'; button.type = 'button';
   button.setAttribute('aria-haspopup', 'menu'); button.setAttribute('aria-expanded', 'false');
 
   const menu = make('div'); menu.id = 'living-japan-floating-menu'; menu.hidden = true; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Living Japan 快捷开关');
@@ -43,6 +45,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
 
   let destroyed = false, isOpen = false, hovered = false, focused = false, gesture = null, suppressUntil = 0, errorText = '';
   let saved = store.read(), mapId = getMapId(), savedPoint, savedEdge;
+  let ambient = { season: 'none', daypart: 'none', weather: 'none' }, lastSvgSignature;
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
 
   const controls = mountQuickControls(menu, {
@@ -80,7 +83,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     if (!rect.width && !rect.height) return savedEdge || (!savedPoint ? 'right' : null);
     const hit = [['left', rect.left - view.left], ['right', view.left + view.width - rect.right], ['top', rect.top - view.top], ['bottom', view.top + view.height - rect.bottom]]
       .filter(([, gap]) => gap >= -4 && gap <= EDGE_SNAP_GAP).sort((a, b) => a[1] - b[1])[0]?.[0] || null;
-    return hit || (!savedPoint ? 'right' : null);
+    return hit;
   }
   // LJ-R28-FAB-VIEWPORT: SillyTavern's transformed root can have zero height on a fresh mobile screen.
   function positionInViewport() {
@@ -103,7 +106,13 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     if (!menu.hidden) positionMenu();
     scheduleIdle();
   }
-  function reveal() { clear('idle'); control.removeAttribute('data-edge-hidden'); }
+  function reveal() {
+    clear('idle');
+    if (control.hasAttribute('data-edge-hidden')) {
+      control.removeAttribute('data-edge-hidden');
+      render();
+    }
+  }
   function scheduleIdle() {
     reveal();
     if (destroyed || gesture || hovered || focused || isOpen || !menu.hidden) return;
@@ -112,16 +121,28 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     timers.idle = later(() => {
       timers.idle = null;
       const edge = savedEdge || nearestEdge();
-      if (edge && !gesture && !hovered && !focused && !isOpen && menu.hidden) control.setAttribute('data-edge-hidden', edge);
+      if (edge && !gesture && !hovered && !focused && !isOpen && menu.hidden) {
+        control.setAttribute('data-edge-hidden', edge);
+        render();
+      }
     }, IDLE_HIDE_MS);
   }
   function render() {
     const active = saved.livingJapanSettings?.masterEnabled !== false;
     button.setAttribute('data-enabled', String(active)); button.setAttribute('data-error', String(Boolean(errorText)));
-    const label = `Living Japan · 提示注入${active ? '已开启' : '已暂停'}；单击打开，右键或长按快捷开关`;
+    const label = `Living Japan · 提示注入${active ? '已开启' : '已暂停'}；左键单击打开面板，双击切换总开关，右键或长按快捷开关`;
     button.title = errorText ? `${label}\n${errorText}` : label; button.setAttribute('aria-label', button.title);
     const theme = readThemePreference(saved);
-    control.setAttribute('data-theme', theme === 'night' || (theme === 'auto' && media?.matches) ? 'night' : 'day');
+    const uiTheme = theme === 'night' || (theme === 'auto' && media?.matches) ? 'night' : 'day';
+    const edge = control.getAttribute('data-edge-hidden') || 'none';
+    const { season, daypart, weather } = ambient;
+    control.setAttribute('data-theme', uiTheme);
+    control.setAttribute('data-enabled', String(active));
+    control.setAttribute('data-weather', weather);
+    const signature = [active, edge, season, daypart, weather, uiTheme].join('|');
+    if (lastSvgSignature === signature) return;
+    button.innerHTML = buildShimaEnagaSvg({ enabled: active, showBadge: true, edge, season, daypart, weather, uiTheme });
+    lastSvgSignature = signature;
   }
   function setError(error) {
     errorText = error ? String(error.message || error) : '';
@@ -145,7 +166,8 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     scheduleIdle();
   }
   function openMenu({prepareMap = true} = {}) {
-    reveal();
+    clear('click'); clear('press'); reveal();
+    if (!menu.hidden) return;
     menu.hidden = false;
     controls.render();
     control.setAttribute('data-menu-open', 'true');
@@ -158,14 +180,45 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     closeMenu();
     try { Promise.resolve(open?.()).catch(setError); } catch (error) { setError(error); }
   }
-  on(button, 'click', event => { event.preventDefault(); event.stopPropagation(); if (now() >= suppressUntil) requestOpen(); });
-  on(button, 'contextmenu', event => { event.preventDefault(); event.stopPropagation(); openMenu(); });
+  function toggleInjection() {
+    closeMenu();
+    const targetMap = mapId;
+    store.update(draft => {
+      const settings = draft.livingJapanSettings ||= {};
+      settings.masterEnabled = settings.masterEnabled === false;
+    }).then(() => {
+      if (destroyed || mapId !== targetMap) return;
+      clear('pulse');
+      const awake = store.read().livingJapanSettings?.masterEnabled !== false;
+      control.setAttribute('data-pulse', awake ? 'wake' : 'sleep');
+      timers.pulse = later(() => { timers.pulse = null; control.removeAttribute('data-pulse'); }, PULSE_MS);
+    }).catch(setError);
+  }
+  on(button, 'click', event => {
+    event.preventDefault(); event.stopPropagation();
+    if (event.detail === 0) { clear('click'); requestOpen(); return; }
+    if (event.button !== 0 || now() < suppressUntil) return;
+    if (timers.click !== null) { clear('click'); toggleInjection(); return; }
+    timers.click = later(() => {
+      timers.click = null;
+      requestOpen();
+    }, SINGLE_CLICK_MS);
+  });
+  on(button, 'contextmenu', event => {
+    event.preventDefault(); event.stopPropagation();
+    if (gesture?.dragging) return;
+    if (gesture) { gesture.long = true; suppressUntil = now() + 700; }
+    openMenu();
+  });
   on(button, 'keydown', event => {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); openMenu(); }
     else if (event.key === 'Escape') closeMenu(true);
   });
   on(button, 'pointerdown', event => {
+    if (event.button === 2) clear('click');
     if (event.button !== undefined && event.button !== 0) return;
+    if (gesture) return;
+    suppressUntil = 0;
     reveal(); const rect = control.getBoundingClientRect();
     gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, dragging: false, long: false };
     try { button.setPointerCapture?.(event.pointerId); } catch { /* Capture is optional in embedded WebViews. */ }
@@ -173,14 +226,14 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     if (event.pointerType === 'touch' || event.pointerType === 'pen') timers.press = later(() => {
       timers.press = null; if (!gesture || gesture.dragging) return;
       gesture.long = true; suppressUntil = now() + 700; openMenu();
-    }, 580);
+    }, LONG_PRESS_MS);
   });
   on(button, 'pointermove', event => {
     if (!gesture || event.pointerId !== gesture.id) return;
     if (gesture.long) { event.preventDefault(); return; }
     const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
     if (!gesture.dragging && Math.hypot(dx, dy) < 8) return;
-    if (!gesture.dragging) { gesture.dragging = true; clear('press'); closeMenu(); control.setAttribute('data-dragging', 'true'); }
+    if (!gesture.dragging) { gesture.dragging = true; clear('press'); clear('click'); closeMenu(); control.setAttribute('data-dragging', 'true'); }
     gesture.point = applyPosition({ x: gesture.left + dx, y: gesture.top + dy }); event.preventDefault();
   });
   function finish(event) {
@@ -194,7 +247,9 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
       const savedPosition = mapPreferences ? mapPreferences.save(owner, position, edge)
         : store.update(draft => { draft.extensionUi ||= {}; draft.extensionUi.entryPosition = position; draft.extensionUi.entryDockEdge = edge; return draft; });
       savedPosition.then(() => { if (!destroyed && owner === mapId && !gesture) restorePosition(); }).catch(setError);
-    } else if (done.long || event.type !== 'pointerup') suppressUntil = now() + 500;
+    } else if (done.long || event.type !== 'pointerup') {
+      clear('click'); suppressUntil = now() + 500;
+    }
     scheduleIdle();
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(button, type, finish);
@@ -213,6 +268,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     const nextMap = getMapId();
     if (nextMap !== mapId) {
       mapId = nextMap;
+      clear('click');
       if (gesture) {
         clear('press');
         control.removeAttribute('data-dragging');
@@ -220,18 +276,27 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
       }
       restorePosition();
     } else if (!mapPreferences && !gesture) {
-      restorePosition();
+      const position = legacyEntryPosition(saved);
+      if ((position?.edge || null) !== savedEdge || position?.position?.x !== savedPoint?.x || position?.position?.y !== savedPoint?.y) restorePosition();
     }
   });
   render(); restorePosition();
   function destroy() {
-    if (destroyed) return; destroyed = true; clear('idle'); clear('press'); unsubscribe?.(); unsubscribeMode?.(); controls.destroy();
+    if (destroyed) return; destroyed = true; Object.keys(timers).forEach(clear); unsubscribe?.(); unsubscribeMode?.(); controls.destroy();
     cleanup.forEach(fn => fn()); control.remove();
     if (instances.get(document) === destroy) instances.delete(document);
   }
   instances.set(document, destroy);
   return {
     button, control, destroy, setError, openMenu, setWrapperChoices: controls.setWrapperChoices,
+    setAmbientState(state) {
+      const season = SEASONS.has(state?.season) ? state.season : 'none';
+      const daypart = DAYPARTS.has(state?.daypart) ? state.daypart : 'none';
+      const weather = WEATHER.has(state?.weather) ? state.weather : 'none';
+      if (destroyed || (season === ambient.season && daypart === ambient.daypart && weather === ambient.weather)) return;
+      ambient = { season, daypart, weather };
+      render();
+    },
     setQuotaDraftReader(read) { getQuotaDrafts = read; },
     setOpen(value) {
       isOpen = Boolean(value);
