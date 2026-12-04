@@ -8,7 +8,8 @@ import { placeExpansionCard, syncExpansionCount } from './place-expansion-settin
 import { mountQuotaActions, quotaGroupControls, quotaSceneControls } from './peer-quota-controls.js';
 import { PEER_PLACE_CATEGORIES, PEER_PLACE_GROUPS } from '../src/peer-place-selection.js';
 import { GUIDE_CHAPTERS } from './guide.js';
-import { readThemePreference } from '../src/ui-preferences.js';
+import { normalizeBirdScale, readThemePreference } from '../src/ui-preferences.js';
+import { downloadCompanionWorldbook } from '../src/companion-worldbook.js';
 import { WORKFLOW_CHAPTER_OPTIONS } from './workflow-chapters.js';
 import { interfaceMode, changeInterfaceMode, loadLocalWork, chooseLocalWork } from './interface-mode.js';
 
@@ -429,6 +430,36 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     return favoritesHtml() + placeExpansionCard(settings(), row, cardOpen.expansion) + peerQuotaCardHtml(rawVis) + mapIconCardHtml(rawVis);
   }
 
+  const birdPreferences = ui.bridge.interfacePreferences;
+  const birdScale = () => birdPreferences?.getBirdScale?.() ?? normalizeBirdScale(store.read().extensionUi?.birdScale);
+  function syncBirdScale(scale = birdScale()) {
+    const slider = content.querySelector('[data-bird-scale]');
+    if (!slider) return;
+    slider.value = scale;
+    const formatted = scale.toFixed(1) + '×';
+    slider.setAttribute('aria-valuetext', formatted);
+    content.querySelector('[data-bird-scale-value]').value = formatted;
+    content.querySelectorAll('[data-bird-scale-preset]').forEach(button => {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.birdScalePreset) === scale));
+    });
+  }
+  async function saveBirdScale(raw) {
+    const scale = normalizeBirdScale(raw);
+    syncBirdScale(scale);
+    try {
+      if (birdPreferences?.setBirdScale) await birdPreferences.setBirdScale(scale, store);
+      else await store.update(draft => { (draft.extensionUi ||= {}).birdScale = scale; }, {changed:'birdScale'});
+    } catch (error) {
+      syncBirdScale();
+      message(error.message, 'error');
+    }
+  }
+  function birdSizeControls() {
+    const scale = birdScale(), formatted = scale.toFixed(1) + '×';
+    const presets = [1, 1.4, 2].map(value => button('bird-scale-preset', value.toFixed(1) + (value === 1 ? '× 默认' : '×'), false,
+      `data-bird-scale-preset="${value}" aria-pressed="${value === scale}"`)).join('');
+    return `<div class="lj-bird-scale-controls"><label><input aria-label="悬浮小山雀大小" aria-valuetext="${formatted}" type="range" data-bird-scale min="1" max="3" step="0.1" value="${scale}"><output data-bird-scale-value>${formatted}</output></label><div class="lj-bird-scale-presets">${presets}</div></div>`;
+  }
   function backupHtml() {
     const state = store.read(), overrides = ui.engine.normalizeTextOverrides(state.livingJapanTextOverrides);
     const library = state.materialLibrary || {};
@@ -449,7 +480,9 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const chapterSelect = (chapters, attribute, label) => `<select ${attribute} aria-label="${label}">${chapters.map(({ id, label }) => `<option value="${esc(id)}">${esc(label)}</option>`).join('')}</select>`;
     const workflowControls = chapterSelect(WORKFLOW_CHAPTER_OPTIONS, 'data-workflow-chapter', '选择流程章节') + button('workflow-chapter', '看这一章') + button('workflow-all', '从头看完整流程', true);
     const pageGuideControls = chapterSelect(GUIDE_CHAPTERS, 'data-page-guide-chapter', '选择页面讲解') + button('guide-page', '讲解这一页') + button('guide-all', '顺读全部页面讲解');
-    const guideRows = backupRow('完整流程演示', '<p>第一次用，选身份看入门演示。想单学地图、改正文或设条件，可以从下面选一章。</p>', workflowControls, true) +
+    const companion = backupRow('配套世界书', '<p>导入酒馆后，在「世界书 → 全局世界书」勾选它，启用背景资料和时间地点栏。</p>', button('companion-worldbook', '下载配套世界书'));
+    const birdSize = backupRow('悬浮小山雀大小', '', birdSizeControls());
+    const guideRows = companion + birdSize + backupRow('完整流程演示', '<p>第一次用，选身份看入门演示。想单学地图、改正文或设条件，可以从下面选一章。</p>', workflowControls, true) +
       backupRow('页面讲解 · 查按钮用途', '<p>选一个页面，再按按钮名称查用途。讲解会指出它在界面上的位置。</p>', pageGuideControls, true);
     const backup = backupRow(desktop ? '导出与导入' : '用户资料备份', `<p>${esc(backupNote)}</p>`, exportControls + button('import', '导入备份') + file);
     const orphanList = `<ul>${Object.entries(overrides.orphans).map(([key, item]) => `<li>${esc(item.packageId || key)} · ${esc(key)}</li>`).join('')}</ul>`;
@@ -831,6 +864,12 @@ export function mountSettings(ui,{renderInitially=true}={}) {
 
   content.addEventListener('input', event => {
     const input = event.target;
+    if (input.hasAttribute('data-bird-scale')) {
+      const scale = normalizeBirdScale(input.value);
+      birdPreferences?.previewBirdScale?.(scale);
+      syncBirdScale(scale);
+      return;
+    }
     if (input.dataset.placeExpansion && input.type === 'number') {
       syncExpansionCount(input,content,settings().placeExpansion);
       return;
@@ -899,6 +938,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
 
   content.addEventListener('change', async event => {
     const input = event.target;
+    if (input.hasAttribute('data-bird-scale')) { await saveBirdScale(input.value); return; }
     if (input.hasAttribute('data-place-expansion')) {
       const key = input.dataset.placeExpansion;
       const counts = input.type === 'number' && syncExpansionCount(input,content,settings().placeExpansion,true);
@@ -933,7 +973,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       const preview = store.importBackup(await file.text()), s = preview.summary;
       const review = await backupReview(preview, ui);
       const choice = await ui.ask({ title: '导入用户备份', ...review, choices: [{ id: 'cancel', label: '取消' }, { id: 'import', label: '确认导入', primary: true }] });
-      if (choice === 'import') await saving(() => store.applyImport(preview), s.settingsIncluded ? '用户备份已导入并读回确认。布局和窗口位置等偏好刷新网页后生效。' : '用户备份已导入并读回确认');
+      if (choice === 'import') await saving(() => store.applyImport(preview, birdPreferences), s.settingsIncluded ? '用户备份已导入并读回确认。布局和窗口位置等偏好刷新网页后生效。' : '用户备份已导入并读回确认');
     } catch (error) { message(error.message, 'error'); }
   });
 
@@ -981,7 +1021,9 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const target = event.target.closest('[data-settings-action]'); if (!target || busy) return;
     const action = target.dataset.settingsAction;
     try {
-      if (action === 'load-local-work') { await loadLocalWork(ui); }
+      if (action === 'companion-worldbook') downloadCompanionWorldbook(content.ownerDocument);
+      else if (action === 'bird-scale-preset') await saveBirdScale(target.dataset.birdScalePreset);
+      else if (action === 'load-local-work') { await loadLocalWork(ui); }
       else if (action === 'choose-local-work') { await chooseLocalWork(ui); }
       else if (action === 'save-all') { await saveAll(); }
       else if (action === 'discard-all') { discardAll(); }
@@ -1002,7 +1044,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
         Object.assign(favorites[index], { entityId: '', name: '', displayName: '', regionCode: '' });
         markDraft('favorites'); render(true);
       } else if (action === 'export') {
-        const url = URL.createObjectURL(new Blob([store.exportBackup()], { type: 'application/json;charset=utf-8' }));
+        const url = URL.createObjectURL(new Blob([store.exportBackup(birdPreferences)], { type: 'application/json;charset=utf-8' }));
         clearBackupDownload();
         backupDownload = { url, filename: `Living-Japan-用户备份-${new Date().toISOString().slice(0, 10)}.json` };
         rememberScroll(); render(true);
@@ -1070,11 +1112,12 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     if (subscriptions) return;
     syncLocationInput();
     syncBirdSwitch();
+    if (tab === 'backup') syncBirdScale();
     packUpdates = packManager?.getUpdateSummary?.() || packUpdates;
     updateResult = updates?.getState?.() || updateResult;
     subscriptions = [
       ui.bridge.subscribe?.(syncLocationInput),
-      ui.bridge.interfacePreferences?.subscribe?.(key => { if (key === 'keepBirdWithPanel') syncBirdSwitch(); }),
+      ui.bridge.interfacePreferences?.subscribe?.(key => { if (key === 'keepBirdWithPanel') syncBirdSwitch(); else if (key === 'birdScale') syncBirdScale(); }),
       packManager?.subscribeUpdates?.(value => { packUpdates = value; patchUpdateStatus(); }),
       updates?.subscribe?.(value => { updateResult = value; patchUpdateStatus(); }),
     ];

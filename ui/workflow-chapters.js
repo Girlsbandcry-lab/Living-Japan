@@ -7,12 +7,12 @@ const multiPlaceScene = '4月12日，傍晚18:00，小雨。我们先路过示�
 const overnightScene = (day, time) => `2026年11月${day}日，${time}。我们在示例县示例市木窗咖啡店，等夜场散席。`;
 const overnightEntry = 'demo-overnight';
 
-const macroStep = step('macro', '回自己酒馆时，确认一下 {{livingjapan}} 在不在', '第一次在酒馆跑故事时，去当前启用的预设提示词或世界书条目里搜一下 {{livingjapan}}。有它就能直接开聊；没有的话贴进去保存一次，之后每轮都会自动把挑好的背景塞进那个位置。', 'illustration', {
+const macroStep = step('macro', '回自己酒馆时，确认一下 {{livingjapan}} 在不在', '在「设置 → 备份与说明」下载配套世界书，导入酒馆并勾为全局世界书。它已放好 {{livingjapan}} 和时间地点栏。', 'illustration', {
   kind: 'macro',
   kicker: '回真实酒馆前的最后一步核对',
   title: '怎么确定背景资料真的喂给了写作 AI？',
   stages: [
-    { title: '留好宏占位符', text: '在每轮都会发出的预设提示词或世界书常驻条目里放一个 {{livingjapan}}，保存并确保那条处于开启状态。' },
+    { title: '开启前置世界书', text: '在预设中开启 World Info (↑Char)（角色定义之前）。自己建条目时，把 {{livingjapan}} 放在这个位置，设为蓝灯常驻并勾选「忽略预算」。' },
     { title: '瞄一眼小山雀醒着没', text: '小山雀睁着眼就代表「提示注入」开着。像平时一样写剧情或直接发消息就行。' },
     { title: '写完回诊断对账', text: '生成完打开「诊断 → 上一轮实际记录」，或者在酒馆后台看当轮发出的完整 Prompt，一眼就能核对真塞了哪些文字。' },
   ],

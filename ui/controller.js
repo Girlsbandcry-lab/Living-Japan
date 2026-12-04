@@ -91,7 +91,7 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
     await modules.diagnostic?.refreshPreviewOnReturn?.();
     return true;
   },
-  async showPage(page,{ keepPlaceDraft = false, fromTopNav = false, settingsTab, calendarTrial, chatPreview = false } = {}){
+  async showPage(page,{ keepPlaceDraft = false, fromTopNav = false, settingsTab, calendarTrial, chatPreview = false, actualRecord = false } = {}){
     page=({locations:'region',packages:'package',check:'diagnostic'})[page]||page;
     if(!pageIds[page])return false;
     const syncRegionSelection = fromTopNav && page === 'region' && ui.state.page !== 'region' && !keepPlaceDraft && !ui.state.placeEditor && ui.state.selected?.id && !ui.state.selected.browseOnly && ui.state.browser?.selectedId !== ui.state.selected.id;
@@ -111,14 +111,15 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
     ui.reader.suspend();
     if(ui.state.page==='map'&&page!=='map')modules.map?.focusIntent();
     ui.placeEditor?.suspend();ui.state.page=page;
-    return ui.displayPage(page, settingsTab, calendarTrial, chatPreview, syncRegionSelection);
+    return ui.displayPage(page, settingsTab, calendarTrial, chatPreview, syncRegionSelection, actualRecord);
   },
-  async displayPage(page, settingsTab, calendarTrial, chatPreview, syncRegionSelection = false){
+  async displayPage(page, settingsTab, calendarTrial, chatPreview, syncRegionSelection = false, actualRecord = false){
     if(layout==='desktop')for(const [key,id]of Object.entries(pageIds))$('#'+id).hidden=key!==page;
     else{$$('[data-page-root]').forEach(n=>{const active=n.dataset.pageRoot===page;n.hidden=!active;n.classList.toggle('active',active);});$$('[data-go]').forEach(n=>n.classList.toggle('active',n.dataset.go===page));}
     renderPageNavigation(page);
     ui.renderContextReturn?.();
     if(page==='settings'&&settingsTab)modules.settings.openTab(settingsTab);
+    else if(page==='diagnostic'&&actualRecord)modules.diagnostic.openActual();
     else if(page==='diagnostic'&&calendarTrial)modules.diagnostic.openCalendarTrial(calendarTrial);
     else if(page==='diagnostic'&&chatPreview)modules.diagnostic.openChatPreview();
     else if (syncRegionSelection) {
@@ -638,6 +639,14 @@ function dispose(){
 
 globalThis.LivingJapanView={
   ui,modules,dispose,suspendLayout,activateLayout,
+  async openGuardDestination(action) {
+    if (action === 'diagnostics') return ui.showPage('diagnostic', {actualRecord:true});
+    if (action === 'map') return ui.showPage('map');
+    if (action === 'calendar' && !isStoryPeekOpen()) {
+      const trigger = $$('[data-story-peek-toggle]').find(node => node.getClientRects().length);
+      return toggleStoryPeek(trigger);
+    }
+  },
   async leave(ask){
     if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor(ask)))return false;
     if(!(await ui.reader.close(ask))||!(await ui.placeEditor.requestLeave({ask})))return false;

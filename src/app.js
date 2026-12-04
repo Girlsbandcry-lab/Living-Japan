@@ -1,3 +1,4 @@
+import { downloadCompanionWorldbook } from './companion-worldbook.js';
 import { createFloatingEntry } from './floating-entry.js';
 import { createFloatingAmbient } from './floating-ambient.js';
 import { loadBaseline, addUserDataToData, createBaselineEngine } from './baseline.js';
@@ -104,7 +105,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     knownSlots: container => addUserDataToData(baseline.data, container).editableTextSlots.slots,
   });
   if (!suppliedStore) await store.load();
-  const entry = suppliedEntry || createFloatingEntry({store, mapPreferences:interfacePreferences, open: () => open()});
+  const entry = suppliedEntry || createFloatingEntry({store, mapPreferences:interfacePreferences, onGuardAction:runGuardAction, open: () => open()});
   entry.setWrapperChoices?.(baseline.data.wrappers, baseline.data.defaultSettings?.wrapperMode);
   const button = entry.button;
   const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, startupThread, placeCacheFormat, onChunkError:packages?.manager?.reportChunkError });
@@ -114,12 +115,20 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const listeners = new Set();
   let viewRevision = 0, layoutWrite, splitHeightWrite;
   const emit = () => { ++viewRevision; listeners.forEach(fn => fn()); };
-  const unsubscribeInterface = interfacePreferences?.subscribe?.(key => { if (key !== 'keepBirdWithPanel') emit(); });
+  const unsubscribeInterface = interfacePreferences?.subscribe?.(key => { if (key !== 'keepBirdWithPanel' && key !== 'birdScale') emit(); });
   // Compiled once, after the pack mode, shared materials and the save's place contexts are all in the data.
   baseline.engine = createBaselineEngine(baseline.data);
   const readContext = () => suppliedContext || globalThis.SillyTavern.getContext();
   let ambient;
-  const session = createSession({ engine: baseline.engine, store, context: readContext, canCapturePersonalPlaces: !packages?.required, onChange: ({type}) => { ambient?.sessionChanged(type); emit(); }, prepareUserData, textResources: baseline.textResources,
+  const session = createSession({ engine: baseline.engine, store, context: readContext, canCapturePersonalPlaces: !packages?.required, onChange: ({type, guardKind}) => {
+    if (type === 'generation-guard') {
+      entry.setGuardSummary?.({kind:guardKind});
+      return;
+    }
+    if (type === 'chat-changed') entry.setGuardSummary?.({kind:'none', chatChanged:true});
+    ambient?.sessionChanged(type);
+    emit();
+  }, prepareUserData, textResources: baseline.textResources,
     ensureSharedBodies: terms ? (ids,sync) => terms.ensureBodies(ids, baseline.data,sync) : undefined });
   const readPlaceIndex=createPlaceReadingLookup(session,store,()=>viewRevision);
   catalog.setPlaceRankSource?.({version:()=>viewRevision,read:()=>{
@@ -132,6 +141,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const updates = suppliedUpdates || createUpdateManager({ context, extensionName: String(baseUrl).split('/').filter(Boolean).at(-1) || 'Living-Japan' });
   let shell = null, shellViewport = null, shellScroll = null, frame = null, activeLayout = null, sizeDrag = null;
   entry.setQuotaDraftReader?.(scene => frame?.contentWindow?.LivingJapanView?.modules.settings?.quotaEditsForScene(scene));
+  let guardDestination, readyGuardFrame;
   let layoutFrames, warmTimer, layoutSaveTimer, layoutChange;
   const initialPreferences = store.read();
   if (entry.setAmbientState) {
@@ -387,6 +397,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   function renderFrame(resume) {
     const next = layout();
     const switching = activeLayout !== next;
+    if (switching) readyGuardFrame = null;
     frame = layoutFrames.select(next);
     delete frame.dataset.warming;
     activeLayout = next;
@@ -410,6 +421,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     view?.ui?.guide?.close();
     clearTimeout(warmTimer);
     view?.suspendLayout();
+    readyGuardFrame = guardDestination = null;
     if (shell) shell.hidden = shellViewport.hidden = true;
     entry.setOpen?.(false);
   }
@@ -448,6 +460,26 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     }
     return enterWorkspace();
   }
+  // LJ-R41-GUARD-ACTIONS: route to the live layout after it has finished its first render.
+  async function runGuardAction(action) {
+    if (action === 'download') return downloadCompanionWorldbook(document);
+    if (action === 'copy') {
+      const text = '{{livingjapan}}';
+      if (window.navigator.clipboard?.writeText) return window.navigator.clipboard.writeText(text);
+      const field = document.createElement('textarea');
+      field.value = text;
+      document.body.append(field);
+      try {
+        field.select();
+        if (!document.execCommand('copy')) throw new Error('浏览器未允许复制，请手动复制 {{livingjapan}}');
+      } finally { field.remove(); }
+      return;
+    }
+    if (packages?.required) return enterWorkspace();
+    if (readyGuardFrame && shell && !shell.hidden) return readyGuardFrame.LivingJapanView.openGuardDestination(action);
+    guardDestination = action;
+    if (!shell || shell.hidden) showWorkspace();
+  }
   const workflowTour = workflowDemo ? null : createWorkflowTourHost({ baseUrl, store, layout, onOpen:prepareFirstMap });
   const bridge = {
     baseline, session, store, catalog, board, updates, updateNotices, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks,
@@ -467,7 +499,16 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
       }
     },
     get placeReadingIndex() { return readPlaceIndex(); },
-    layoutReady(win) { if (frame?.contentWindow === win && !shell.hidden) warmOtherLayout(true); },
+    layoutReady(win) {
+      if (frame?.contentWindow !== win || shell.hidden) return;
+      readyGuardFrame = win;
+      if (guardDestination) {
+        const action = guardDestination;
+        guardDestination = null;
+        win.LivingJapanView.openGuardDestination(action).catch(error => entry.setError?.(error));
+      }
+      warmOtherLayout(true);
+    },
     sharedMaterials: terms ? { list:terms.list, receive:terms.receive, previousFragments:terms.previousFragments, async adopt(key,version) {
       await terms.adopt(key,version, fixed => createBaselineEngine({...baseline.data,sharedMaterials:fixed},store.read()), regionRows());
       baseline.data.sharedMaterials = terms.registration(undefined, regionRows());
@@ -517,15 +558,16 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
       const text=Array.isArray(comment) ? comment.map(part=>typeof part==='string' ? convert(part) : part.placeName).join('') : convert(comment);
       return session.engine.appendTrafficToChatInput(document,text);
     },
-    open, close, prepareFirstMap, mountWindowDrag,
+    open, close, runGuardAction, prepareFirstMap, mountWindowDrag,
     guideHost: { document, openQuickMenu: () => entry.openMenu?.() },
     metrics: { startupMs: Math.round(performance.now() - started), baselineRelease: baseline.data.releaseId },
-    destroy() { clearTimeout(warmTimer); workflowTour?.destroy(); layoutFrames?.destroy(); ambient?.destroy(); session.stop(); catalog.destroy?.(); document.removeEventListener('click',outsideClick); unsubscribeStore(); unsubscribeInterface?.(); inputObserver?.disconnect(); window.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('scroll',sizeFrame); shellViewport?.remove(); if(!suppliedEntry)entry.destroy(); listeners.clear(); },
+    destroy() { entry.setGuardSummary?.({kind:'none', chatChanged:true}); clearTimeout(warmTimer); workflowTour?.destroy(); layoutFrames?.destroy(); ambient?.destroy(); session.stop(); catalog.destroy?.(); document.removeEventListener('click',outsideClick); unsubscribeStore(); unsubscribeInterface?.(); inputObserver?.disconnect(); window.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('scroll',sizeFrame); shellViewport?.remove(); if(!suppliedEntry)entry.destroy(); listeners.clear(); },
   };
   globalThis.LivingJapanBridge = bridge;
   const outsideClick=event=>{if(!workflowTour?.isOpen()&&shell&&!shell.hidden&&!pinned&&!shellViewport.contains(event.target)&&!entry.control?.contains(event.target)&&!button.contains(event.target)&&!event.target.closest?.('[data-lj-region-panel],[data-lj-guide],[data-lj-exclusive-modal],#living-japan-workflow-tour'))void close();};
   document.addEventListener('click',outsideClick);
-  const unsubscribeStore=store.subscribe(data => {
+  const unsubscribeStore=store.subscribe((data, change) => {
+    if (change === 'birdScale') return;
     ambient?.settingsChanged(data[session.engine.data.settingsKey]);
     pinned=isPinned(data); syncShellTheme(data);
     if (layoutWrite && layoutWrite.revision === data.revision && layoutWrite.value === data.extensionUi?.layout) { layoutWrite = null; return; }

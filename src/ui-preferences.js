@@ -24,6 +24,12 @@ export function legacyEntryPosition(data) {
   return position ? { position, edge } : null;
 }
 
+// LJ-R41-BIRD-SCALE: both the shared preference and portable backup use tenths of the native size.
+export function normalizeBirdScale(value) {
+  const scale = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
+  return Number.isFinite(scale) ? Math.min(3, Math.max(1, Math.round(scale * 10) / 10)) : 1;
+}
+
 // LJ-FLOATING-MAP-POSITION-20261119: preferences use the installed map ID, shared by its sheets.
 export function createFloatingMapPreferences(transport) {
   let saved = {schemaVersion:1, positions:{}}, queue = Promise.resolve();
@@ -78,6 +84,30 @@ export function createFloatingMapPreferences(transport) {
     await change(current => ({...current, keepBirdWithPanel:enabled}), confirmed => confirmed.keepBirdWithPanel === enabled, '小山雀显示设置未能保存，请再试一次');
     publish('keepBirdWithPanel');
   }
-  return { load, read, save, getMode, setMode, getKeepBirdWithPanel, setKeepBirdWithPanel,
+  let birdPreview = null;
+  const getBirdScale = fallback => birdPreview?.scale ?? normalizeBirdScale(saved.birdScale ?? fallback);
+  function previewBirdScale(value) {
+    const scale = normalizeBirdScale(value);
+    if (birdPreview?.scale === scale) return;
+    birdPreview = {scale};
+    publish('birdScale');
+  }
+  async function setBirdScale(value, store) {
+    const scale = normalizeBirdScale(value);
+    previewBirdScale(scale);
+    const preview = birdPreview;
+    try {
+      await change(current => ({...current, birdScale:scale}), confirmed => confirmed.birdScale === scale, '小山雀大小未能保存，请再试一次');
+      if (store && store.read().extensionUi?.birdScale !== scale) {
+        await store.update(draft => { (draft.extensionUi ||= {}).birdScale = scale; }, {changed:'birdScale'});
+      }
+    } finally {
+      if (birdPreview === preview) {
+        birdPreview = null;
+        if (getBirdScale() !== scale) publish('birdScale');
+      }
+    }
+  }
+  return { load, read, save, getMode, setMode, getKeepBirdWithPanel, setKeepBirdWithPanel, getBirdScale, previewBirdScale, setBirdScale,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
 }

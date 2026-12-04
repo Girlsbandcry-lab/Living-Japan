@@ -90,7 +90,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,o
   };
   const onProgramUpdate = () => updateNotices?.updateProgram();
   const onPackUpdate = () => updateNotices?.openPackUpdates();
-  const entry = createFloatingEntry({store:launcherStore,open,onProgramUpdate,onPackUpdate,onMenuOpen:prepareMapFromMenu,mapPreferences,getMapId:()=>active.board.mapId || active.board.id});
+  const entry = createFloatingEntry({store:launcherStore,open,onProgramUpdate,onPackUpdate,onGuardAction:action => workspace?.runGuardAction(action),onMenuOpen:prepareMapFromMenu,mapPreferences,getMapId:()=>active.board.mapId || active.board.id});
   if (positionError) entry.setError(positionError);
   const openPackages = async(options={}) => {
     await ready;
