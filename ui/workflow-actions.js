@@ -1,4 +1,4 @@
-import { configuredQuota } from '../src/peer-quota-profiles.js';
+import { configuredQuota, normalizePeerScenes, peerScenes } from '../src/peer-quota-profiles.js';
 import { DEMO_IDS } from '../src/workflow-demo-data.js';
 import { materialCategoryNodeId, materialOwnFragmentId, materialPackageId } from '../src/material-library.js';
 
@@ -84,7 +84,21 @@ function projectTargetRect(target, destination, limits, { left, top, right, bott
   }
   return null;
 }
-export const WORKFLOW_ACTIONS = Object.freeze(['host.chat','host.quickMenu','host.quickMode','map.search','map.select','map.full','map.origin','map.destination','map.travel','map.depart','map.append','browse.locate','browse.children','browse.parent','browse.favorite','browse.hidden','place.read','place.exclusive','place.open','place.fill','place.pick','place.confirmPosition','place.save','bindings.open','bindings.add','bindings.choose','bindings.complete','bindings.preview','bindings.edit','material.reader','material.edit','material.save','material.returnPlace','material.keywords','material.addCategory','conditions.open','conditions.fill','conditions.save','settings.open','settings.set','settings.save','diagnostic.preview','diagnostic.show','diagnostic.openResult','diagnostic.openSettings','illustration']);
+
+export const WORKFLOW_ACTIONS = Object.freeze([
+  'host.chat','host.quickMenu','host.quickMode','host.quickScene',
+  'calendar.open','calendar.trial','calendar.diagnostic',
+  'map.search','map.select','map.full','map.readingFilter','map.doubleClickAppend','map.origin','map.destination','map.travel','map.depart','map.append',
+  'browse.locate','browse.children','browse.parent','browse.favorite','browse.hidden',
+  'place.read','place.exclusive','place.open','place.fill','place.pick','place.confirmPosition','place.save',
+  'bindings.open','bindings.add','bindings.choose','bindings.complete','bindings.preview','bindings.edit',
+  'material.reader','material.edit','material.save','material.returnPlace','material.keywords','material.addCategory',
+  'conditions.open','conditions.fill','conditions.save',
+  'settings.open','settings.set','settings.save',
+  'diagnostic.preview','diagnostic.show','diagnostic.openResult','diagnostic.openSettings',
+  'illustration',
+]);
+
 export function createWorkflowDriver({bridge,getView,hostDocument,context,showIllustration=()=>{}}) {
   let lastNewId=null,lastMaterial='wood';
   let preparedPositionForStep=null;
@@ -105,10 +119,20 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
   const field=async(selector,value,owner=doc())=>{const node=await target(selector,owner);if(node.type==='checkbox')node.checked=Boolean(value);else node.value=Array.isArray(value)?value.join('\n'):String(value??'');node.dispatchEvent(new owner.defaultView.Event('input',{bubbles:true}));node.dispatchEvent(new owner.defaultView.Event('change',{bubbles:true}));return node;};
   const quickMenu='#living-japan-floating-menu';
   const masterSwitch=quickMenu+' [data-setting="masterEnabled"]';
+  const quickSceneSelect=quickMenu+' [data-quick-scene]';
   const wrapperSelector=mode=>`[data-wrapper-mode="${mode}"],[data-setting-wrapper="${mode}"],[data-entry-wrapper="${mode}"]`;
   async function showQuickTarget(selector){
     if(hostDocument.querySelector(quickMenu)?.hidden!==false)bridge.guideHost.openQuickMenu();
     return reachable(selector,hostDocument);
+  }
+  async function ensureStoryCalendarOpen(){
+    const pop='[data-story-peek-popover]:not([hidden])';
+    if(!find(pop)){
+      if(find('.lj-reader-overlay [data-reader="close"]'))await click('.lj-reader-overlay [data-reader="close"]',{after:()=>!find('.lj-reader-overlay')});
+      await click('[data-story-peek-toggle]',{after:()=>Boolean(find(pop))});
+    }
+    await waitForWorkflow(()=>{const cal=find(pop+' .lj-calendar');return cal&&!cal.inert?cal:null;},'等待故事小日历就绪');
+    return target(pop);
   }
   const entity=async name=>{const id=name==='new'?lastNewId:DEMO_IDS[name]||name;if(!id)throw new Error('本章尚未创建新地点');return await bridge.catalog.resolve(id,{regionCode:'13'})||bridge.catalog.get(id)||bridge.index?.adminNodes?.find(row=>row.id===id);};
   const material=name=>DEMO_IDS[name]||name||DEMO_IDS[lastMaterial];
@@ -239,6 +263,19 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     const p=step.params||{};
     const revision=bridge.store.read().revision;
     const storeChanged=()=>bridge.store.read().revision>revision;
+    if(step.action==='calendar.open'){
+      if(find('[data-story-peek-popover]:not([hidden])'))return {alreadyDone:true,target:()=>find('[data-story-peek-popover] .lj-peek-grid')};
+      return practice('[data-story-peek-toggle]',()=>Boolean(find('[data-story-peek-popover]:not([hidden]) .lj-calendar:not([inert])')),'点顶栏的「日历」，打开故事小日历。');
+    }
+    if(step.action==='calendar.trial'){
+      await ensureStoryCalendarOpen();
+      const time=p.time||'23:00';
+      return practice(`[data-story-peek-popover] [data-cal-time="${time}"]`,()=>Boolean(find('[data-story-peek-popover] [data-cal-return]')),`点小日历里的「深夜 ${time}」试算夜场。`);
+    }
+    if(step.action==='calendar.diagnostic'){
+      await ensureStoryCalendarOpen();
+      return practice('[data-story-peek-popover] [data-story-peek-action="diagnostic"]',()=>ui().state.page==='diagnostic'&&Boolean(find('[data-lj-diag-record="calendar"][aria-pressed="true"]')),'点小日历右下角的「去诊断详查 ›」。');
+    }
     if(step.action==='map.search'){
       await page('map');
       const item=await entity(p.entity||'cafe');
@@ -249,6 +286,11 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       const item=await entity(p.entity||'cafe');
       const selector=`[data-lj-map="search-choose"][data-map-entity="${item.id}"]`;
       if(find(selector))return practice(selector,()=>Boolean(selectedMapFocus(item.id)),`点结果中的「${item.name}」。`);
+    }
+    if(step.action==='map.readingFilter'){
+      await page('map');
+      const expected=String(Boolean(p.enabled??true));
+      return practice('[data-lj-map="reading-filter"]',()=>find('[data-lj-map="reading-filter"]')?.getAttribute('aria-pressed')===expected,'点地图工具区的「有稿」按钮。');
     }
     if(step.action==='browse.children'){
       const item=await locate(p.entity||'hall');
@@ -292,7 +334,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     // LJ-INTRO-SETTINGS: practise on the settings form and wait for its real unsaved/saved states.
     if(step.action==='settings.open'){
       const tab=p.tab||'common';
-      if(onSettingsTab(tab))return {alreadyDone:true,target:()=>find(settingsTab(tab))};
+      if(onSettingsTab(tab))return {alreadyDone:true,target:()=>find(step.target||settingsTab(tab))};
       return practice(settingsOpener(tab),()=>onSettingsTab(tab),tab==='common'?'点工具栏的设置齿轮。':'点「读取设置」。');
     }
     if(step.action==='settings.set'&&(p.scope==='reading'||p.scope==='priority')){
@@ -327,6 +369,9 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
   async function cueTarget(step){
     const p=step.params||{};
     const simple={
+      'calendar.open':'[data-story-peek-toggle]',
+      'map.readingFilter':'[data-lj-map="reading-filter"]',
+      'map.doubleClickAppend':'[data-map-title]:not(.is-placeholder-title)',
       'map.origin':'[data-lj-map="origin"]:not([data-map-entity])',
       'map.destination':'[data-lj-map="destination"]:not([data-map-entity])',
       'map.append':'[data-lj-map="append"]:not([data-map-entity]),[data-map-title]',
@@ -339,6 +384,14 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
       'conditions.open':'[data-reader-info]',
       'conditions.save':'dialog[open].lj-condition-dialog [data-choice="save"]',
     };
+    if(step.action==='calendar.trial'){
+      await ensureStoryCalendarOpen();
+      return find(`[data-story-peek-popover] [data-cal-time="${p.time||'23:00'}"]`);
+    }
+    if(step.action==='calendar.diagnostic'){
+      await ensureStoryCalendarOpen();
+      return find('[data-story-peek-popover] [data-story-peek-action="diagnostic"]');
+    }
     if(step.action==='diagnostic.preview')return find(readerReturn)||find(previewButton);
     if(simple[step.action])return find(simple[step.action]);
     if(step.action==='map.full')return find(mapFullButton());
@@ -361,6 +414,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     if(step.action==='bindings.preview')return find(`[data-pm-action="preview"][data-id="${material(p.material||lastMaterial)}"]`);
     if(step.action==='host.quickMenu')return showQuickTarget(step.target||masterSwitch);
     if(step.action==='host.quickMode')return showQuickTarget(wrapperSelector(p.mode));
+    if(step.action==='host.quickScene')return showQuickTarget(quickSceneSelect);
     return null;
   }
   function resultTarget(step){
@@ -370,6 +424,11 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     }
     const explicit=step.target&&find(step.target,step.surface==='host'?hostDocument:doc());
     if(explicit)return explicit;
+    if(step.action==='calendar.open')return find('[data-story-peek-popover] .lj-peek-grid');
+    if(step.action==='calendar.trial')return find('[data-story-peek-popover] [data-cal-return]')||find('[data-story-peek-popover] .lj-peek-grid');
+    if(step.action==='calendar.diagnostic')return find('[data-lj-diag-record="calendar"]')||find('.lj-diagnostic-reading-summary');
+    if(step.action==='map.readingFilter')return find('[data-lj-map="reading-filter"]');
+    if(step.action==='map.doubleClickAppend')return hostDocument.getElementById('send_textarea');
     if(step.action==='map.select')return selectedMapFocus(DEMO_IDS[step.params?.entity||'cafe']||step.params?.entity);
     if(step.action==='browse.children')return find(`#loc10List [data-select="${DEMO_IDS.cafe}"],#regionList [data-select="${DEMO_IDS.cafe}"]`);
     if(step.action==='place.save'&&step.params?.material){
@@ -392,15 +451,41 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
   }
   async function perform(step){
     const p=step.params||{},action=step.action;showIllustration(null);
-    if(!['host.quickMenu','host.quickMode'].includes(action))hostDocument.body.dispatchEvent(new hostDocument.defaultView.Event('pointerdown',{bubbles:true}));
+    if(!['host.quickMenu','host.quickMode','host.quickScene'].includes(action))hostDocument.body.dispatchEvent(new hostDocument.defaultView.Event('pointerdown',{bubbles:true}));
+    if(!action.startsWith('calendar.')&&find('[data-story-peek-popover]:not([hidden]) [data-story-peek-action="close"]')){
+      find('[data-story-peek-popover]:not([hidden]) [data-story-peek-action="close"]').click();
+    }
     let anchor;
-    if(action==='host.chat'){const input=hostDocument.getElementById('send_textarea');input.value=p.text||'';context.chat=[{is_user:true,mes:input.value}];input.dispatchEvent(new hostDocument.defaultView.Event('input',{bubbles:true}));anchor=input;}
+    if(action==='host.chat'){const input=hostDocument.getElementById('send_textarea');input.value=p.text||'';context.chat=p.clearHistory?[{is_user:true,mes:input.value}]:[...context.chat.slice(0,-1),{is_user:true,mes:input.value}];input.dispatchEvent(new hostDocument.defaultView.Event('input',{bubbles:true}));anchor=input;}
     else if(action==='host.quickMenu'){anchor=await showQuickTarget(step.target||masterSwitch);}
     else if(action==='host.quickMode'){
       const selector=wrapperSelector(p.mode);
       anchor=await showQuickTarget(selector);
       if(bridge.store.read().livingJapanSettings.wrapperMode!==p.mode)
         await click(selector,{owner:hostDocument,after:()=>bridge.store.read().livingJapanSettings.wrapperMode===p.mode});
+    }
+    else if(action==='host.quickScene'){
+      anchor=await showQuickTarget(quickSceneSelect);
+      // LJ-R35-QUICK-SCENE: replay must choose a different visible scene, including an implicit daily default.
+      const nextScene = anchor.value === p.scene ? peerScenes.find(([id]) => id !== anchor.value)[0] : p.scene;
+      await field(quickSceneSelect,nextScene,hostDocument);
+      await waitForWorkflow(() => anchor.value === nextScene &&
+        normalizePeerScenes(bridge.store.read().livingJapanSettings).peerQuotaScene === nextScene, '切换周边倾向场景');
+    }
+    else if(action==='calendar.open'){
+      await ensureStoryCalendarOpen();
+      anchor=await target('[data-story-peek-popover] .lj-peek-grid');
+    }
+    else if(action==='calendar.trial'){
+      await ensureStoryCalendarOpen();
+      const time=p.time||'23:00';
+      await click(`[data-story-peek-popover] [data-cal-time="${time}"]`,{after:()=>Boolean(find('[data-story-peek-popover] [data-cal-return]'))});
+      anchor=await target('[data-story-peek-popover] [data-cal-return]');
+    }
+    else if(action==='calendar.diagnostic'){
+      await ensureStoryCalendarOpen();
+      await click('[data-story-peek-popover] [data-story-peek-action="diagnostic"]',{after:()=>ui().state.page==='diagnostic'&&Boolean(find('[data-lj-diag-record="calendar"][aria-pressed="true"]'))});
+      anchor=await target('[data-lj-diag-record="calendar"]');
     }
     else if(action==='map.search'){await page('map');await field('[data-map-query]',p.query);await waitForWorkflow(()=>find('[data-lj-map="search-choose"]'),'搜索示例地点');anchor=await target('[data-map-results]');}
     else if(action==='map.select'){
@@ -413,6 +498,31 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
         await ui().selectEntity(item,{locate:true});
       }
       anchor=await waitForWorkflow(()=>selectedMapFocus(item.id),'等待指定地点出现在地图焦点');
+    }
+    else if(action==='map.readingFilter'){
+      await page('map');
+      const expected=String(Boolean(p.enabled??true));
+      const btn=await target('[data-lj-map="reading-filter"]');
+      if(btn.getAttribute('aria-pressed')!==expected)
+        await click('[data-lj-map="reading-filter"]',{after:()=>find('[data-lj-map="reading-filter"]')?.getAttribute('aria-pressed')===expected});
+      anchor=await target('[data-lj-map="reading-filter"]');
+    }
+    else if(action==='map.doubleClickAppend'){
+      await page('map');
+      const item=await entity(p.entity||'cafe');
+      if(ui().state.selectedId!==item.id){
+        if(find('[data-map-query]')?.value) await field('[data-map-query]','');
+        await ui().selectEntity(item,{locate:true});
+      }
+      const title=await waitForWorkflow(()=>{
+        const focus=selectedMapFocus(item.id);
+        return focus?.matches?.('[data-map-title]')?focus:find('[data-map-title]:not(.is-placeholder-title)');
+      },'等待地图地点大标题');
+      const input=hostDocument.getElementById('send_textarea'),before=input.value;
+      title.dispatchEvent(new (doc().defaultView.MouseEvent)('dblclick',{bubbles:true}));
+      await waitForWorkflow(()=>input.value!==before,'双击标题追加地名');
+      context.chat=[...context.chat.slice(0,-1),{is_user:true,mes:input.value}];
+      anchor=input;
     }
     else if(action==='map.full'){
       await page('map');
@@ -434,7 +544,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
           title.dispatchEvent(new (doc().defaultView.MouseEvent)('dblclick',{bubbles:true}));
         }
       }else await click('[data-lj-map="depart"]');
-      await waitForWorkflow(()=>input.value!==before,'追加示例聊天');context.chat=[{is_user:true,mes:input.value}];anchor=input;
+      await waitForWorkflow(()=>input.value!==before,'追加示例聊天');context.chat=[...context.chat.slice(0,-1),{is_user:true,mes:input.value}];anchor=input;
     }
     else if(action==='map.travel'){const mode=p.mode==='walk'?'walking':p.mode;await click(`[data-lj-map="travel"][data-map-travel="${mode}"]`);anchor=await waitForWorkflow(()=>{const node=find('[data-lj-map="depart"]');return node&&!node.disabled?node:null;},'等待出行估算');}
     else if(action==='browse.locate'){await locate(p.entity);anchor=await target('[data-browse-detail]');}

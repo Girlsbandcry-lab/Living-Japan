@@ -1,8 +1,8 @@
 import { readThemePreference } from './ui-preferences.js';
 import * as chapterContent from '../ui/workflow-chapters.js';
 
-// LJ-WORKFLOW-TOUR-20261103: versioned first-run demonstration preserves the live workspace and its drafts.
-export const WORKFLOW_TOUR_VERSION = '20261103-workflow-1';
+// LJ-WORKFLOW-TOUR-20261204: refreshed v20261204 formal release tour with role routes, celebration card and hidden-tips chapter.
+export const WORKFLOW_TOUR_VERSION = '20261204-workflow-2';
 
 export function createWorkflowOffer({ store, start }) {
   let pending = null;
@@ -25,8 +25,8 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
   let active = null, lastRole = null;
   const view = doc.defaultView;
   const roleChoices = [
-    ['user', '我是用户', '调好常用设置，在地图上找一家店，看写作时会带上什么。'],
-    ['author', '我是作者', '先学设置和日常用法，再给地点写正文、加一条词条。'],
+    ['user', '我是用户', '几分钟认熟路：怎么开关小山雀、看懂自动跟场与小日历、在地图找店，看看 AI 动笔前能拿到什么。'],
+    ['author', '我是作者', '走完日常用法后，再亲手给店铺写一段常驻正文、挂上雨天公共词条，核对整套注入效果。'],
   ];
   const button = (text, action) => {
     const node = doc.createElement('button');
@@ -59,7 +59,7 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
     if (active !== run || run.role) return;
     run.role = role; lastRole = role;
     const loading = doc.createElement('div'); loading.className = 'lj-workflow-loading';
-    const note = doc.createElement('p'); note.setAttribute('role', 'status'); note.textContent = '正在准备示例和操作演示…';
+    const note = doc.createElement('p'); note.setAttribute('role', 'status'); note.textContent = '正在准备示例工作区和操作演示…';
     loading.append(note, button('结束本章导览', close));
     const frame = doc.createElement('iframe'); frame.title = 'Living Japan 完整流程演示 · 示例资料';
     const url = new URL('ui/workflow-tour.html', baseUrl);
@@ -101,7 +101,7 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
     }
     run.timer = view.setTimeout(() => {
       if (active !== run) return;
-      note.textContent = '演示未能打开。请结束本章后，从设置中的“完整流程演示”重试。';
+      note.textContent = '演示未能打开。请结束本章后，从「设置 → 备份与说明 → 完整流程演示」重试。';
       loading.hidden = false; frame.hidden = true;
       run.settle(false);
     }, 45000);
@@ -109,8 +109,8 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
 
   function askRole(run) {
     const root = doc.createElement('section'); root.className = 'lj-workflow-role';
-    const kicker = doc.createElement('p'); kicker.className = 'lj-workflow-role-kicker'; kicker.textContent = 'Living Japan · 示例资料';
-    const title = doc.createElement('h1'); title.id = 'lj-workflow-role-title'; title.textContent = '你是用户还是作者？';
+    const kicker = doc.createElement('p'); kicker.className = 'lj-workflow-role-kicker'; kicker.textContent = 'Living Japan · 新手互动导览（独立示例工作区，不改你的存档）';
+    const title = doc.createElement('h1'); title.id = 'lj-workflow-role-title'; title.textContent = '先选一下：你平时主要怎么用？';
     run.panel.setAttribute('aria-labelledby', title.id);
     const actions = doc.createElement('div'); actions.className = 'lj-workflow-role-actions';
     for (const [role, name, description] of roleChoices) {
@@ -123,7 +123,7 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
       choose.dataset.workflowRole = role; choose.setAttribute('aria-describedby', help.id);
       option.append(choose, help); actions.append(option);
     }
-    const exit = button('退出演示', close); exit.dataset.workflowRoleExit = '';
+    const exit = button('先跳过，以后在设置里看', close); exit.dataset.workflowRoleExit = '';
     root.append(kicker, title, actions, exit); run.panel.append(root);
     return actions.querySelector('button');
   }
@@ -158,4 +158,3 @@ export function createWorkflowTourHost({ baseUrl, store, layout = () => 'desktop
   const offer = createWorkflowOffer({ store, start });
   return { start, offer, close, destroy: () => close(false), isOpen: () => Boolean(active) };
 }
-

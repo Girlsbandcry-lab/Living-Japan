@@ -21,15 +21,19 @@ const defaultPractice = new Set([
   'edit:save', 'bindings:choose', 'bindings:complete', 'packages:save', 'packages:return',
   'conditions:save', 'places:save', 'check:retry', 'check:text',
 ]);
+const isIntroRoute = scope === 'all' && (role === 'user' || role === 'author');
+const CONFETTI_COLORS = ['#f59e0b', '#ef4444', '#10b981', '#3b82f6', '#a855f7', '#ec4899', '#eab308'];
 
 let chapterIndex = 0, stepIndex = -1, pendingStep = 0;
 let bridge, driver, practice = null, currentTarget = null, ringTarget = null;
 let busy = false, checking = false, exited = false, ready = false, completed = false, completionSignaled = false;
+let bonusUnlocked = false, celebrationShown = false;
 // LJ-TOUR-MANUAL-START: each new tour waits until the reader chooses to play.
 let playing = false, pendingAction = false, runNumber = 0, refreshTimer, playTimer, ringRequest;
 let followRingUntil = 0;
 let advancing = false;
 const note = $('workflowNote');
+const celebration = $('workflowCelebration');
 let noteAnchor = null, dockTarget = null, saveNotePlace = null;
 
 document.documentElement.dataset.theme = theme === 'night' ? 'dark' : 'light';
@@ -37,6 +41,8 @@ document.body.dataset.workflowRole = role;
 const roleLabel = $('workflowRole');
 if (roleLabel) roleLabel.textContent = role === 'user' ? '用户路线' : '作者路线';
 const signal = (name, detail) => partner?.dispatchEvent(new CustomEvent(name, { detail }));
+const isCelebrating = () => Boolean(celebration && !celebration.hidden);
+
 function renderSize() {
   const root = document.documentElement.style;
   const header = $('workflowChrome').getBoundingClientRect();
@@ -50,19 +56,20 @@ observer.observe($('workflowChrome'));
 function blocker(event) {
   if (!event.isTrusted) return;
   const target = event.target;
-  const chrome = target.closest?.('#workflowChrome,#workflowIllustration,#workflowNote');
-  const allowedPractice = Boolean(practice && !busy && !checking && target.ownerDocument === practice.owner && target.closest?.(practice.selector));
+  const chrome = target.closest?.('#workflowChrome,#workflowIllustration,#workflowNote,#workflowCelebration');
+  const allowedPractice = !isCelebrating() && Boolean(practice && !busy && !checking && target.ownerDocument === practice.owner && target.closest?.(practice.selector));
   const halt = () => { event.preventDefault(); event.stopImmediatePropagation(); };
-  if(event.type==='pointerdown'&&target.closest?.('#workflowChrome button,#workflowNote button')&&$('living-japan-floating-menu')?.hidden===false){
+  if(event.type==='pointerdown'&&target.closest?.('#workflowChrome button,#workflowNote button,#workflowCelebration button')&&$('living-japan-floating-menu')?.hidden===false){
     event.stopPropagation();
     return;
   }
   if (event.type === 'keydown' && event.key === 'Escape' && !allowedPractice) { halt(); exit(); return; }
   if (event.type === 'keydown' && event.key === 'Tab') {
     const focusable = 'button:not(:disabled),select:not(:disabled),input:not(:disabled),textarea:not(:disabled),[tabindex="0"]';
-    const allowed = practice && !busy && !checking ? [...practice.owner.querySelectorAll(practice.selector)]
+    const activeOverlay = isCelebrating() ? celebration : note;
+    const allowed = !isCelebrating() && practice && !busy && !checking ? [...practice.owner.querySelectorAll(practice.selector)]
       .flatMap(node => node.matches(focusable) ? [node] : [...node.querySelectorAll(focusable)].filter(child => child.closest(practice.selector))) : [];
-    const nav = [...new Set([...$('workflowChrome').querySelectorAll(focusable), ...note.querySelectorAll(focusable), ...allowed])].filter(node => workflowElementRendered(node) && node.tabIndex >= 0);
+    const nav = [...new Set([...$('workflowChrome').querySelectorAll(focusable), ...(activeOverlay ? activeOverlay.querySelectorAll(focusable) : []), ...allowed])].filter(node => workflowElementRendered(node) && node.tabIndex >= 0);
     if (!nav.length) return;
     const index = nav.indexOf(target);
     const next = index < 0 ? event.shiftKey ? nav.length - 1 : 0 : (index + (event.shiftKey ? -1 : 1) + nav.length) % nav.length;
@@ -84,6 +91,68 @@ function protect(owner) {
 }
 protect(document);
 
+function closeCelebration() {
+  if (!celebration || celebration.hidden) return;
+  celebration.hidden = true;
+  $('workflowConfetti')?.replaceChildren();
+}
+
+function launchConfetti() {
+  const host = $('workflowConfetti');
+  if (!host) return;
+  host.replaceChildren();
+  for (let i = 0; i < 24; i++) {
+    const piece = document.createElement('i');
+    piece.style.setProperty('--x', `${4 + ((i * 37) % 92)}%`);
+    piece.style.setProperty('--w', `${7 + (i % 4) * 2}px`);
+    piece.style.setProperty('--h', `${12 + (i % 3) * 4}px`);
+    piece.style.setProperty('--c', CONFETTI_COLORS[i % CONFETTI_COLORS.length]);
+    piece.style.setProperty('--d', `${2.1 + (i % 5) * 0.28}s`);
+    piece.style.setProperty('--delay', `${(i % 6) * 0.08}s`);
+    piece.style.setProperty('--drift', `${(i % 2 ? 1 : -1) * (18 + (i % 5) * 11)}px`);
+    piece.style.setProperty('--rot', `${(i % 2 ? 1 : -1) * (360 + (i % 4) * 110)}deg`);
+    host.append(piece);
+  }
+}
+
+function openCelebration() {
+  if (!celebration) { exit(); return; }
+  clearTimeout(playTimer);
+  playing = false;
+  celebrationShown = true;
+  showIllustration(null);
+  note.hidden = true;
+  setNoteShelf(0);
+  $('workflowRing').hidden = true;
+  if ($('workflowPointer')) $('workflowPointer').hidden = true;
+  const badge = $('workflowCelebrateBadge');
+  if (badge) badge.textContent = `🎉 礼炮鸣放 · ${role === 'user' ? '用户 4 章' : '作者 5 章'}主线通关`;
+  celebration.hidden = false;
+  launchConfetti();
+  controls();
+  $('workflowOpenTips')?.focus({ preventScroll: true });
+}
+
+function openBonusTipsChapter() {
+  closeCelebration();
+  if (!bonusUnlocked) {
+    const bonus = workflowChapters('tips', role)[0];
+    if (!bonus) { exit(); return; }
+    bonusUnlocked = true;
+    chapters.push(bonus);
+    doneByChapter.push(new Set());
+    const selector = $('workflowChapterSelect');
+    if (selector) {
+      const option = document.createElement('option');
+      option.value = bonus.id;
+      option.textContent = '✨ ' + (bonus.label || bonus.title);
+      selector.append(option);
+    }
+  }
+  const targetIndex = chapters.findIndex(item => item.id === 'tips');
+  if (targetIndex >= 0) void changeChapter(targetIndex);
+}
+
 function showIllustration(description) {
   const host = $('workflowIllustration');
   if (host.contains(note)) document.body.append(note);
@@ -91,7 +160,7 @@ function showIllustration(description) {
   host.replaceChildren();
   if (!description) return;
   const panel = document.createElement('article'); panel.className = 'workflow-illustration';
-  const label = document.createElement('small'); label.textContent = '操作示意 · 浏览器或宿主中的后续步骤';
+  const label = document.createElement('small'); label.textContent = description.kicker || '操作速览 · 在真实酒馆中的对照步骤';
   const title = document.createElement('h2'); title.textContent = description.title || '操作流程';
   const stages = document.createElement('div'); stages.className = 'workflow-stages';
   for (const [index, item] of (description.stages || []).entries()) {
@@ -107,14 +176,15 @@ function showIllustration(description) {
 
 function setChatVisible(step) {
   const action = step?.action;
-  document.body.classList.toggle('show-demo-chat', ['host.chat', 'map.append', 'map.depart'].includes(action) || Boolean(step?.target?.includes('send_textarea')));
-  document.body.classList.toggle('show-demo-fab', ['host.quickMenu', 'host.quickMode'].includes(action) || Boolean(step?.target?.includes('living-japan-floating')));
+  document.body.classList.toggle('show-demo-chat', ['host.chat', 'map.append', 'map.depart', 'map.doubleClickAppend'].includes(action) || Boolean(step?.target?.includes('send_textarea')));
+  document.body.classList.toggle('show-demo-fab', ['host.quickMenu', 'host.quickMode', 'host.quickScene'].includes(action) || Boolean(step?.target?.includes('living-japan-floating')));
   renderSize();
 }
 
 async function reset(ticket) {
   currentTarget = null;
   $('workflowRing').hidden = true;
+  closeCelebration();
   showIllustration(null);
   bridge?.destroy(); bridge = null; driver = null;
   const fixture = createWorkflowData({ wrappers: source?.wrappers, layout, theme, role });
@@ -137,7 +207,7 @@ async function reset(ticket) {
   protect(frame.contentDocument);
   frame.addEventListener('load', () => { if (frame.contentDocument) protect(frame.contentDocument); });
   driver = createWorkflowDriver({ bridge, getView: () => { const current = activeFrame(); return { ...current.contentWindow.LivingJapanView, uiDocument: current.contentDocument }; }, hostDocument: document, context, showIllustration });
-  window.workflowDemo = { bridge, fixture, get driver() { return driver; }, get progress() { return { chapterIndex, stepIndex, busy, practice: Boolean(practice), pendingAction, completed, playing, role }; }, go };
+  window.workflowDemo = { bridge, fixture, get driver() { return driver; }, get progress() { return { chapterIndex, stepIndex, busy, practice: Boolean(practice), pendingAction, completed, playing, role, celebrating: isCelebrating(), bonusUnlocked }; }, go };
   renderSize();
   return true;
 }
@@ -156,6 +226,11 @@ function setNoteShelf(height) {
 }
 
 function placeNote(rect, target, phase, header) {
+  if (isCelebrating()) {
+    note.hidden = true;
+    setNoteShelf(0);
+    return;
+  }
   note.dataset.phase = phase;
   if (!$('workflowIllustration').hidden) {
     note.hidden = false;
@@ -226,6 +301,12 @@ function placeNote(rect, target, phase, header) {
 function positionRing() {
   const ring = $('workflowRing');
   const pointer = $('workflowPointer');
+  if (isCelebrating()) {
+    note.hidden = true;
+    ring.hidden = true;
+    if (pointer) pointer.hidden = true;
+    return;
+  }
   const target = practice?.target() || currentTarget;
   const phase = pendingAction ? (practice && !playing ? 'practice' : 'cue') : 'result';
   const chrome=$('workflowChrome');
@@ -264,6 +345,10 @@ function positionRing() {
   if (performance.now() < followRingUntil) scheduleRing();
 }
 
+function shouldCelebrateOnFinish() {
+  return isIntroRoute && !bonusUnlocked && !celebrationShown && chapterIndex === chapters.length - 1;
+}
+
 function controls() {
   const chapter = chapters[chapterIndex];
   const last = chapter && stepIndex === chapter.steps.length - 1;
@@ -276,6 +361,9 @@ function controls() {
   const nextButton = $('workflowNext');
   const nextLabel = pendingAction ? (chapter?.steps[stepIndex]?.actionLabel || '看这步示范') : '下一步';
   if (nextButton.textContent !== nextLabel) nextButton.textContent = nextLabel;
+  const finishButton = $('workflowFinish');
+  const finishLabel = shouldCelebrateOnFinish() ? '🎉 鸣放通关礼炮' : '完成并返回';
+  if (finishButton.textContent !== finishLabel) finishButton.textContent = finishLabel;
   for (const [id, visible] of [
     ['workflowNext', pendingAction || (completed && !last)],
     ['workflowNextChapter', completed && last && !finalChapter],
@@ -289,9 +377,9 @@ function controls() {
   play.textContent = playing ? '暂停播放' : '自动播放';
   play.title = playing ? '停在这里，接下来按自己的速度看' : '自动做操作、翻到下一步，直到演示结束';
   play.setAttribute('aria-pressed', String(playing));
-  play.disabled = advancing || !chapter || Boolean(last && completed && finalChapter);
+  play.disabled = advancing || isCelebrating() || !chapter || Boolean(last && completed && finalChapter && !shouldCelebrateOnFinish());
   const replay = $('workflowReplay');
-  if (replay) { replay.hidden = !last || !completed; replay.disabled = locked; }
+  if (replay) { replay.hidden = isCelebrating() || !last || !completed; replay.disabled = locked; }
   const picker = $('workflowChapterSelect');
   if (picker) { picker.disabled = locked; picker.value = chapter?.id || ''; }
   const progress = $('workflowProgress');
@@ -304,13 +392,20 @@ function controls() {
 
 function schedulePlayback() {
   clearTimeout(playTimer);
-  if (!playing || exited || busy || document.hidden) return;
+  if (!playing || exited || busy || isCelebrating() || document.hidden) return;
   const chapter = chapters[chapterIndex];
   if (pendingAction) {
     playTimer = setTimeout(() => { if (playing && !document.hidden) void showPractice(true); }, currentTarget || practice?.target() ? 850 : 200);
   } else if (completed) {
     const canAdvance = stepIndex < chapter.steps.length - 1;
-    if (!canAdvance && chapterIndex === chapters.length - 1) { playing = false; controls(); return; }
+    if (!canAdvance && chapterIndex === chapters.length - 1) {
+      if (shouldCelebrateOnFinish()) {
+        const readingTime = Math.max(5000, Math.min(9500, (chapter.steps[stepIndex].text?.length || 0) * 85));
+        playTimer = setTimeout(() => { if (playing && !document.hidden) openCelebration(); }, readingTime);
+        return;
+      }
+      playing = false; controls(); return;
+    }
     const readingTime = Math.max(6000, Math.min(12000, (chapter.steps[stepIndex].text?.length || 0) * 95));
     playTimer = setTimeout(() => {
       if (!playing || document.hidden) return;
@@ -332,14 +427,15 @@ function setPlaying(value) {
 function finishedStatus(routeComplete) {
   const last = stepIndex === chapters[chapterIndex].steps.length - 1;
   const finalChapter = chapterIndex === chapters.length - 1;
-  let status = playing ? '稍后会自动继续。' : '这步已完成。';
+  let status = playing ? '稍后会自动继续。' : '这步做好了。';
   if (!playing && chapters[chapterIndex].steps[stepIndex].action === 'settings.save') {
-    status = '设置已保存。看好后再点「下一步」。';
+    status = '设置已存好，确认一眼再点「下一步」。';
   }
   if (last) {
-    status = finalChapter && routeComplete ? (role === 'user' ? '用户路线' : '作者路线') + '已完成。'
-      : finalChapter ? '本章已完成。'
-      : playing ? '稍后自动进入下一章。' : '本章已完成。';
+    status = shouldCelebrateOnFinish() ? '主线走完啦！点右边按钮领通关礼炮。'
+      : finalChapter && routeComplete ? (role === 'user' ? '用户路线' : '作者路线') + '已全部完成。'
+      : finalChapter ? '本章已看完。'
+      : playing ? '稍后自动翻到下一章。' : '本章已看完。';
   }
   $('workflowStatus').textContent = status;
 }
@@ -399,12 +495,13 @@ function markDone(target) {
   if (scope === 'all' && stepIndex === chapters[chapterIndex].steps.length - 1) {
     chapterSettings[chapterIndex + 1] = bridge.store.read().livingJapanSettings;
   }
-  const routeComplete = scope === 'all' && chapters.every((row, i) => doneByChapter[i].size === row.steps.length);
-  finishedStatus(routeComplete);
+  const mainCount = bonusUnlocked ? chapters.length - 1 : chapters.length;
+  const routeComplete = scope === 'all' && chapters.slice(0, mainCount).every((row, i) => doneByChapter[i].size === row.steps.length);
   if (routeComplete && !completionSignaled) {
     completionSignaled = true;
     signal('lj-workflow-complete', { role });
   }
+  finishedStatus(routeComplete);
   controls(); positionRing(); schedulePlayback();
 }
 
@@ -413,7 +510,7 @@ function stepFailure(error, chapter, index) {
   setPlaying(false);
   currentTarget = null;
   $('workflowStatus').className = 'workflow-error';
-  $('workflowStatus').textContent = '这一步暂时没有完成。';
+  $('workflowStatus').textContent = '这一步暂时没有完成，点重试即可恢复。';
   $('workflowRetry').hidden = false;
   signal('lj-workflow-error', { message: error.message || String(error), chapter: chapter.id, step: index });
 }
@@ -421,6 +518,7 @@ function stepFailure(error, chapter, index) {
 async function go(next, { restart = false } = {}) {
   const chapter = chapters[chapterIndex];
   if (busy || checking || exited || !chapter?.steps[next]) return false;
+  closeCelebration();
   const rebuild = restart || !driver || next !== stepIndex + 1 || !completed;
   const ticket = ++runNumber;
   saveNotePlace = null;
@@ -475,7 +573,7 @@ async function go(next, { restart = false } = {}) {
     if (cue || playing) {
       currentTarget = cue; pendingAction = true;
       cue?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      $('workflowStatus').textContent = workflowTargetRect(cue,document) ? '请看标出来的位置。' : '正在准备这一项';
+      $('workflowStatus').textContent = workflowTargetRect(cue,document) ? '请看橘色框标出来的位置。' : '正在准备这一项…';
       return true;
     }
     const result = await driver.perform(step);
@@ -491,7 +589,7 @@ async function go(next, { restart = false } = {}) {
 }
 
 async function checkPractice() {
-  if (!practice || busy || checking || exited) return;
+  if (!practice || busy || checking || exited || isCelebrating()) return;
   const activity = practice;
   checking = true;
   try {
@@ -508,7 +606,7 @@ async function showPractice(automatic = false) {
   await checkPractice();
   if (!pendingAction || busy || checking || exited || document.hidden || (automatic && !playing)) return;
   busy = true; practice = null;
-  $('workflowStatus').textContent = '正在演示操作…';
+  $('workflowStatus').textContent = '正在演示这步操作…';
   controls(); positionRing();
   const chapter = chapters[chapterIndex];
   try {
@@ -540,7 +638,9 @@ async function advanceFromCard() {
 }
 
 function changeChapter(index) {
-  if (busy || checking || exited || !chapters[index] || index === chapterIndex) return;
+  if (busy || checking || exited || !chapters[index]) return;
+  closeCelebration();
+  if (index === chapterIndex && stepIndex === 0) return;
   chapterIndex = index; stepIndex = -1;
   return go(0, { restart: true });
 }
@@ -577,7 +677,7 @@ function bindCardButton(id, action) {
     const keyboard = event.detail === 0 && document.activeElement === $(id);
     setPlaying(false);
     await action();
-    if (keyboard && !exited && ($(id).hidden || document.activeElement === document.body)) {
+    if (keyboard && !exited && !isCelebrating() && ($(id).hidden || document.activeElement === document.body)) {
       note.querySelector('.primary:not([hidden]):not(:disabled)')?.focus({ preventScroll:true });
     }
   });
@@ -586,7 +686,13 @@ bindCardButton('workflowPrevious', () => go(stepIndex - 1));
 bindCardButton('workflowNext', advanceFromCard);
 bindCardButton('workflowRetry', () => go(pendingStep, { restart: true }));
 bindCardButton('workflowNextChapter', advanceFromCard);
-$('workflowFinish').addEventListener('click', exit);
+$('workflowFinish').addEventListener('click', () => {
+  setPlaying(false);
+  if (shouldCelebrateOnFinish()) openCelebration();
+  else exit();
+});
+$('workflowOpenTips')?.addEventListener('click', () => { setPlaying(false); openBonusTipsChapter(); });
+$('workflowCelebrateExit')?.addEventListener('click', exit);
 $('workflowReplay')?.addEventListener('click', () => { setPlaying(false); void go(0, { restart: true }); });
 $('workflowExit').addEventListener('click', exit);
 window.addEventListener('pagehide', cleanup, { once: true });
