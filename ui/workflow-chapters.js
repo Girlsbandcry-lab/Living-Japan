@@ -113,7 +113,7 @@ export const WORKFLOW_CHAPTERS = [
       step('before', '全文里顺带提到了另一家店', '找「石阶咖啡角」。和木窗咖啡店同在一个会馆，它在这里露个名字，再带一句介绍。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '邻店', text: '石阶咖啡角' }] }),
       step('zero', '这段剧情用不上邻店，先设成 0', '在「地点设置 → 附近与下辖地点分类名额」找到咖啡馆一类，把数量改成 0，收藏也占这里的名额。若只是想让地图少显示一类，去「地图显示」。', 'settings.set', { scope: 'quota', key: 'in.dining.cafe-sweets.boutique-cafe', value: 0 }),
       step('result', '邻店收起来了，咖啡店自己的描写还在', '再看同一段聊天的全文，「石阶咖啡角」已经收起来了。木窗咖啡店自己的资料照旧按它的条件来。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '店里的常驻描写', text: '木窗咖啡店开在庭院会馆临街的一侧' }] }),
-      step('quick', '同样一份资料，也可以请 AI 写得更细', '快捷菜单的「外围提示词强度」有背景、简写、标准和细写。想暂停各个地点自己的描写，可用同一菜单里的「具名地点正文」。', 'host.quickMenu', {}, { surface: 'host', target: '#living-japan-floating-menu .lj-entry-wrapper' }),
+      step('quick', '同样一份资料，也可以请 AI 写得更细', '「外围提示词强度」有背景、简写、标准、细写、引导五档。「引导」允许借周边去处或活动推进剧情。「周边倾向」另选附近地点的名额方案。', 'host.quickMenu', {}, { surface: 'host', target: '#living-japan-floating-menu .lj-entry-wrapper' }),
       step('detailed', '给这场戏选「细写」', '改成「细写」会当场记住。用的还是这段剧情挑出的资料，给 AI 的写法会更细。', 'host.quickMode', { mode: 'detailed' }, { surface: 'host' }),
       step('sync', '在设置里也能找到刚才选的「细写」', '「读取设置」显示同一个选择。想把输出改为简体或繁体，或者调整要读几轮前文，也是在这里。', 'settings.open', { tab: 'reading' }, { target: '[data-settings-reading="wrapperMode"]' }),
       step('history', '让它多看一点前面的故事', '把「回看 AI 回复」设为 2，就会往前看两条 AI 回复。填 0 就停止回看。', 'settings.set', { scope: 'reading', key: 'historyDepth', value: 2 }),
@@ -194,7 +194,7 @@ const introChapters = [
       step('tag', '让它从回复里放地点的那一段找店名', '示例回复用 <场景> 和 </场景> 圈出了人物所在的地方。在「场馆与店铺」的「优先标签」填「场景」。自己的回复没有这种分段，就沿用原设置。', 'settings.set', { scope: 'priority', key: 'IN', value: '场景' }, { actionLabel: '填入「场景」', practice: true }),
       step('save', '点「保存修改」，让刚才的选择生效', '点设置页的「保存修改」，或点小窗的「保存练习设置」。保存后会停在这里。看好结果，点「下一步」去找店名的出处。', 'settings.save', { scope: 'reading' }, { actionLabel: '保存练习设置', practice: true }),
       step('source', '看它从哪一条回复找回了店名', '读取设置已保存。看「读取通道」里展开的这条旧回复。你只写了「在窗边坐下」，标出来的上一条 AI 回复里才有「木窗咖啡店」。回看上限填了 2，这里有 1 条可读。', 'diagnostic.preview', { tab: 'channels', expectedPlace: 'cafe', expectedWrapper: 'detailed', historyTag: '场景' }, { actionLabel: '查看店名出处', target: '.lj-channel-card:has([data-lj-diag-settings="IN"]) > details > ul > li:last-child' }),
-      step('result', '再看刚才选的「细写」去了哪里', '打开「提示词全文」。开头写着可以从光线、空气和声音里挑细节，下面接着咖啡店的资料。你改的是给 AI 的写法提醒。', 'diagnostic.show', { tab: 'prompt' }, { actionLabel: '打开提示词全文', practice: true }),
+      step('result', '再看刚才选的「细写」去了哪里', '打开「提示词全文」。开头请 AI 结合人物的视线和活动范围，挑选天气光线、空间布局和周围日常细节，下面接着咖啡店的资料。', 'diagnostic.show', { tab: 'prompt' }, { actionLabel: '打开提示词全文', practice: true }),
     ],
   },
   {

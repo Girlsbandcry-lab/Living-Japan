@@ -1,4 +1,4 @@
-import { MATERIAL_LAYER_LABELS } from './material-catalog.js';
+import { mountQuickControls } from './quick-controls.js';
 import { legacyEntryPosition, readThemePreference } from './ui-preferences.js';
 
 // LJ-FLOATING-ENTRY-20261125: 4-edge morphing daruma, auto-retreat while main panel is open, compact symmetrical quick menu.
@@ -8,19 +8,8 @@ const DARUMA_SVG =
   '<svg class="lj-fab-edge-flower lj-fab-daruma-squashed-h lj-fab-edge-h" viewBox="0 0 58 19" aria-hidden="true" focusable="false"><rect class="lj-fab-tab-frame" x=".5" y=".5" width="57" height="18" rx="5"/><path d="M4 9.5C4 3 12 2 29 2.2L44 2Q54 2 54 9.5T44 17L29 16.8C12 17 4 16 4 9.5Z" fill="#dc352e"/><path d="M14 4.2Q29 3 44 4.2L42 14.8Q29 16.2 16 14.8Z" fill="#fff2d7"/><path d="M17 7.2Q21 4.6 25 6.8M33 6.8Q37 4.6 41 7.2" fill="none" stroke="#332925" stroke-width="1.7" stroke-linecap="round"/><g class="lj-daruma-eyes"><ellipse cx="22" cy="10.2" rx="3.4" ry="2.5" fill="#fff"/><ellipse cx="36" cy="10.2" rx="3.4" ry="2.5" fill="#fff"/><circle cx="22.6" cy="10.4" r="1.6" fill="#292525"/><circle cx="36.6" cy="10.4" r="1.6" fill="#292525"/></g><path d="M27.2 13.4Q29 15 30.8 13.4" fill="none" stroke="#382b27" stroke-width="1.4" stroke-linecap="round"/><path d="M9 6.5 7 12.5M49 6.5 51 12.5" stroke="#f6c866" stroke-width="1.7" stroke-linecap="round"/></svg>';
 
 const instances = new WeakMap();
-const SWITCHES = [
-  ['masterEnabled', '提示注入', '自动读取聊天中的资料'],
-  ['skipUserLocationInput', '跳过用户输入', '只读取回看范围内的 AI 回复'],
-  ['namedPlaceBodiesEnabled', '具名地点正文', '具体描写与周边展开'],
-  ...Object.entries(MATERIAL_LAYER_LABELS).map(([id, label]) => ['layer:' + id, label, '']),
-];
-const WRAPPER_MODES = [['background', '背景'], ['brief', '简写'], ['standard', '标准'], ['detailed', '细写']];
-const INTERFACE_MODES = [['simple', '用户模式'], ['author', '作者模式']];
 const EDGE_SNAP_GAP = 24;
 const IDLE_HIDE_MS = 1100;
-
-const enabled = (settings, key) => key === 'skipUserLocationInput' ? settings[key] === true
-  : (key.startsWith('layer:') ? settings.layers?.[key.slice(6)] : settings[key]) !== false;
 
 export function ensureEntryStyles(document) {
   if (document.getElementById('living-japan-entry-styles')) return;
@@ -30,7 +19,7 @@ export function ensureEntryStyles(document) {
   (document.head || document.documentElement).appendChild(link);
 }
 
-export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, getMapId = () => store.read().boardId || 'japan', document = globalThis.document, window = globalThis.window } = {}) {
+export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, getQuotaDrafts, getMapId = () => store.read().boardId || 'japan', document = globalThis.document, window = globalThis.window } = {}) {
   if (!document?.body || !store?.read || !store?.update) throw new TypeError('悬浮入口需要页面与用户存储');
   instances.get(document)?.();
   window ||= document.defaultView || globalThis;
@@ -49,58 +38,30 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   button.setAttribute('aria-haspopup', 'menu'); button.setAttribute('aria-expanded', 'false');
 
   const menu = make('div'); menu.id = 'living-japan-floating-menu'; menu.hidden = true; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Living Japan 快捷开关');
-  const headRow = make('div', 'lj-entry-head');
-  const titleWrap = make('div', 'lj-entry-head-copy');
-  const title = make('div', 'lj-entry-menu-title', 'Living Japan');
-  const subtitle = make('div', 'lj-entry-menu-note', '快捷开关 · 即时保存');
-  titleWrap.append(title, subtitle);
+  control.append(button, menu);
+  document.body.append(control);
 
-  const modeGroup = make('div', 'lj-entry-mode-choices');
-  modeGroup.setAttribute('role', 'group');
-  modeGroup.setAttribute('aria-label', '界面模式');
-  const modes = INTERFACE_MODES.map(([id, label]) => {
-    const item = make('button', 'lj-entry-mode-choice', label.slice(0, 2));
-    item.type = 'button'; item.title = label; item.setAttribute('role', 'menuitemradio'); item.setAttribute('data-interface-mode', id);
-    modeGroup.append(item);
-    return { id, row: item };
-  });
-  headRow.append(titleWrap, modeGroup);
-  menu.append(headRow);
-
-  const switches = SWITCHES.map(([key, label, description]) => {
-    const row = make('button', 'lj-entry-switch'); row.type = 'button'; row.setAttribute('role', 'menuitemcheckbox'); row.setAttribute('data-setting', key);
-    const words = make('span', 'lj-entry-switch-words'); words.append(make('strong', '', label)); if (description) words.append(make('small', '', description));
-    const mark = make('span', 'lj-entry-switch-mark'); mark.setAttribute('aria-hidden', 'true');
-    row.append(words, mark); return { key, row, mark };
-  });
-
-  const wrapperSection = make('section', 'lj-entry-wrapper');
-  const wrapperTitle = make('strong', 'lj-entry-section-title', '外围提示词强度');
-  const wrapperGroup = make('div', 'lj-entry-wrapper-choices'); wrapperGroup.setAttribute('role', 'group'); wrapperGroup.setAttribute('aria-label', '外围提示词强度');
-  const wrappers = WRAPPER_MODES.map(([id, label]) => {
-    const row = make('button', 'lj-entry-wrapper-choice'); row.type = 'button'; row.setAttribute('role', 'menuitemradio'); row.setAttribute('data-wrapper-mode', id);
-    row.append(make('span', '', label)); const mark = make('span', 'lj-entry-wrapper-mark', '✓'); mark.setAttribute('aria-hidden', 'true'); row.append(mark);
-    wrapperGroup.append(row); return { id, row };
-  });
-  wrapperSection.append(wrapperTitle, wrapperGroup);
-
-  const channelGrid = make('div', 'lj-entry-channel-grid'); channelGrid.setAttribute('role', 'group'); channelGrid.setAttribute('aria-label', '四类附加资料');
-  for (const { row } of switches.slice(3)) channelGrid.append(row);
-  menu.append(switches[0].row, wrapperSection, ...switches.slice(1, 3).map(item => item.row), make('div', 'lj-entry-section-title lj-entry-channel-title', '四类附加资料'), channelGrid);
-
-  const openButton = make('button', 'lj-entry-open-panel', '打开 Living Japan 面板'); openButton.type = 'button'; openButton.setAttribute('role', 'menuitem');
-  const errorNote = make('div', 'lj-entry-error'); errorNote.hidden = true; errorNote.setAttribute('role', 'alert');
-  menu.append(openButton, errorNote); control.append(button, menu); document.body.append(control);
-
-  let destroyed = false, isOpen = false, hovered = false, focused = false, gesture = null, suppressUntil = 0, busy = false, errorText = '';
-  let wrapperDefault = 'background', wrapperIds = new Set(WRAPPER_MODES.map(([id]) => id));
+  let destroyed = false, isOpen = false, hovered = false, focused = false, gesture = null, suppressUntil = 0, errorText = '';
   let saved = store.read(), mapId = getMapId(), savedPoint, savedEdge;
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
 
-  function currentInterfaceMode() {
-    const legacyMode = saved?.extensionUi?.interfaceMode;
-    return mapPreferences?.getMode ? mapPreferences.getMode(legacyMode) : (legacyMode === 'simple' ? 'simple' : 'author');
-  }
+  const controls = mountQuickControls(menu, {
+    store,
+    getQuotaDrafts: scene => getQuotaDrafts?.(scene),
+    onClose: () => closeMenu(true),
+    onError: setError,
+    host: {
+      getMode(snapshot) {
+        const legacy = snapshot.extensionUi?.interfaceMode;
+        return mapPreferences?.getMode ? mapPreferences.getMode(legacy) : (legacy === 'simple' ? 'simple' : 'author');
+      },
+      setMode(id) {
+        if (mapPreferences?.setMode) return mapPreferences.setMode(id);
+        return store.update(draft => { (draft.extensionUi ||= {}).interfaceMode = id; });
+      },
+      openPanel: requestOpen,
+    },
+  });
 
   function box() {
     const view = window.visualViewport;
@@ -155,40 +116,18 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     }, IDLE_HIDE_MS);
   }
   function render() {
-    const settings = saved.livingJapanSettings || {}, active = enabled(settings, 'masterEnabled');
+    const active = saved.livingJapanSettings?.masterEnabled !== false;
     button.setAttribute('data-enabled', String(active)); button.setAttribute('data-error', String(Boolean(errorText)));
     const label = `Living Japan · 提示注入${active ? '已开启' : '已暂停'}；单击打开，右键或长按快捷开关`;
     button.title = errorText ? `${label}\n${errorText}` : label; button.setAttribute('aria-label', button.title);
     const theme = readThemePreference(saved);
     control.setAttribute('data-theme', theme === 'night' || (theme === 'auto' && media?.matches) ? 'night' : 'day');
-    subtitle.textContent = active ? '快捷开关 · 即时保存' : '总开关已暂停，各通道保留';
-    // LJ-R28-QUICK-FOCUS: keep the focused menu item reachable while its change is being saved.
-    for (const { key, row, mark } of switches) {
-      const value = enabled(settings, key);
-      row.setAttribute('aria-checked', String(value));
-      row.setAttribute('aria-disabled', String(busy));
-      mark.textContent = value ? '开' : '关';
-    }
-    const mode = wrapperIds.has(settings.wrapperMode) ? settings.wrapperMode : wrapperDefault;
-    for (const { id, row } of wrappers) {
-      row.hidden = !wrapperIds.has(id);
-      row.setAttribute('aria-disabled', String(busy));
-      row.setAttribute('aria-checked', String(id === mode));
-    }
-    const uiMode = currentInterfaceMode();
-    for (const { id, row } of modes) {
-      row.setAttribute('aria-disabled', String(busy));
-      row.setAttribute('aria-checked', String(id === uiMode));
-    }
   }
-  function setWrapperChoices(choices, defaultMode = 'background') {
-    const ids = WRAPPER_MODES.map(([id]) => id).filter(id => Object.hasOwn(choices || {}, id));
-    if (!ids.length) return;
-    wrapperIds = new Set(ids); wrapperDefault = wrapperIds.has(defaultMode) ? defaultMode : ids[0];
-    for (const { id, row } of wrappers) row.title = choices[id]?.label || WRAPPER_MODES.find(([key]) => key === id)[1];
-    render(); if (!menu.hidden) positionMenu();
+  function setError(error) {
+    errorText = error ? String(error.message || error) : '';
+    controls.setError(error);
+    render();
   }
-  function setError(error) { errorText = error ? String(error.message || error) : ''; errorNote.textContent = errorText; errorNote.hidden = !errorText; render(); }
   function positionMenu() {
     const view = box(), rect = control.getBoundingClientRect(), size = menu.getBoundingClientRect();
     const width = Math.min(size.width || 272, view.width - 16), height = Math.min(size.height || 320, view.height - 16);
@@ -206,79 +145,24 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     scheduleIdle();
   }
   function openMenu({prepareMap = true} = {}) {
-    reveal(); render();
+    reveal();
     menu.hidden = false;
+    controls.render();
     control.setAttribute('data-menu-open', 'true');
     button.setAttribute('aria-expanded', 'true');
     positionMenu();
-    switches[0].row.focus();
+    controls.focusFirst();
     if (prepareMap) onMenuOpen?.();
   }
   function requestOpen() {
     closeMenu();
     try { Promise.resolve(open?.()).catch(setError); } catch (error) { setError(error); }
   }
-  async function toggle(key) {
-    if (busy) return;
-    busy = true; setError(null);
-    try {
-      await store.update(draft => {
-        draft.livingJapanSettings ||= {};
-        const settings = draft.livingJapanSettings, value = !enabled(settings, key);
-        if (key.startsWith('layer:')) { settings.layers ||= {}; settings.layers[key.slice(6)] = value; } else settings[key] = value;
-        return draft;
-      });
-      saved = store.read();
-    } catch (error) { setError(error); }
-    finally { busy = false; render(); }
-  }
-  async function chooseWrapper(id) {
-    if (busy || !wrapperIds.has(id)) return;
-    busy = true; setError(null);
-    try { await store.update(draft => { draft.livingJapanSettings ||= {}; draft.livingJapanSettings.wrapperMode = id; return draft; }); saved = store.read(); }
-    catch (error) { setError(error); }
-    finally { busy = false; render(); }
-  }
-  async function chooseInterfaceMode(id) {
-    if (busy || !['simple', 'author'].includes(id) || id === currentInterfaceMode()) return;
-    busy = true; setError(null);
-    try {
-      if (mapPreferences?.setMode) await mapPreferences.setMode(id);
-      else await store.update(draft => { (draft.extensionUi ||= {}).interfaceMode = id; return draft; });
-      saved = store.read();
-    } catch (error) { setError(error); }
-    finally { busy = false; render(); }
-  }
-
   on(button, 'click', event => { event.preventDefault(); event.stopPropagation(); if (now() >= suppressUntil) requestOpen(); });
   on(button, 'contextmenu', event => { event.preventDefault(); event.stopPropagation(); openMenu(); });
   on(button, 'keydown', event => {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); openMenu(); }
     else if (event.key === 'Escape') closeMenu(true);
-  });
-  on(openButton, 'click', event => { event.stopPropagation(); requestOpen(); });
-  for (const { key, row } of switches) on(row, 'click', event => { event.stopPropagation(); void toggle(key); });
-  for (const { id, row } of wrappers) on(row, 'click', event => { event.stopPropagation(); void chooseWrapper(id); });
-  for (const { id, row } of modes) on(row, 'click', event => { event.stopPropagation(); void chooseInterfaceMode(id); });
-  on(menu, 'click', event => event.stopPropagation());
-  on(menu, 'keydown', event => {
-    if (event.key === 'Escape') { event.preventDefault(); closeMenu(true); return; }
-    if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
-      const choices = wrappers.filter(item => !item.row.hidden && !item.row.disabled), index = choices.findIndex(item => item.row === document.activeElement);
-      if (index >= 0) {
-        event.preventDefault(); choices[(index + (event.key === 'ArrowRight' ? 1 : choices.length - 1)) % choices.length]?.row.focus(); return;
-      }
-      const modeIndex = modes.findIndex(item => item.row === document.activeElement);
-      if (modeIndex >= 0) {
-        event.preventDefault(); modes[(modeIndex + 1) % modes.length]?.row.focus(); return;
-      }
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const items = [...modes.map(item => item.row), switches[0].row, ...wrappers.map(item => item.row), ...switches.slice(1).map(item => item.row), openButton].filter(item => !item.disabled && !item.hidden), index = items.indexOf(document.activeElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowUp' ? (index - 1 + items.length) % items.length : (index + 1) % items.length;
-    items[next]?.focus();
   });
   on(button, 'pointerdown', event => {
     if (event.button !== undefined && event.button !== 0) return;
@@ -323,6 +207,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   function viewportChanged() { positionInViewport(); if (!menu.hidden) positionMenu(); scheduleIdle(); }
   on(window, 'resize', viewportChanged); on(window.visualViewport, 'resize', viewportChanged); on(window.visualViewport, 'scroll', viewportChanged);
   on(media, 'change', render);
+  const unsubscribeMode = mapPreferences?.subscribe?.(() => controls.render());
   const unsubscribe = store.subscribe?.(value => {
     saved = value; render();
     const nextMap = getMapId();
@@ -340,13 +225,14 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   });
   render(); restorePosition();
   function destroy() {
-    if (destroyed) return; destroyed = true; clear('idle'); clear('press'); unsubscribe?.();
+    if (destroyed) return; destroyed = true; clear('idle'); clear('press'); unsubscribe?.(); unsubscribeMode?.(); controls.destroy();
     cleanup.forEach(fn => fn()); control.remove();
     if (instances.get(document) === destroy) instances.delete(document);
   }
   instances.set(document, destroy);
   return {
-    button, control, destroy, setError, openMenu, setWrapperChoices,
+    button, control, destroy, setError, openMenu, setWrapperChoices: controls.setWrapperChoices,
+    setQuotaDraftReader(read) { getQuotaDrafts = read; },
     setOpen(value) {
       isOpen = Boolean(value);
       control.setAttribute('data-panel-open', String(isOpen));

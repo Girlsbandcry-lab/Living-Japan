@@ -6,14 +6,16 @@ import {createBaselineEngine} from '../src/baseline.js';
 
 const defaults = JSON.parse(await readFile(new URL('../data/empty-runtime.json',import.meta.url),'utf8'));
 const old = structuredClone(defaults);
-old.wrappers.background = {label:'背景（默认）',top:'旧资料包的开头',bottom:'旧资料包的结尾'};
+old.wrappers = Object.fromEntries(['background','brief','standard','detailed','regionExtra'].map(id => [
+  id, {label:id, top:'旧资料包的开头', bottom:'旧资料包的结尾'},
+]));
 const url = 'https://framework.test/';
 const fetcher = createRuntimeFetcher({baseUrl:url,index:{},emptyRuntime:defaults,hasRuntime:true,
   resourceFetcher:async()=>Response.json(old)});
 
-test('旧地区包只更新默认外框，保留其余档位原文', async()=>{
+test('旧地区包的框架内置档全部更新，保留另行提供的地区外框', async()=>{
   const merged = await (await fetcher(new URL('data/runtime/runtime.json',url))).json();
-  assert.deepEqual(merged.wrappers,{...old.wrappers,background:defaults.wrappers.background});
+  assert.deepEqual(merged.wrappers,{...old.wrappers,...defaults.wrappers});
   assert.equal(merged.wrappers.background.label,'背景（默认）');
   assert.match(merged.wrappers.background.top,/^下面是相关的时令、地点与周边环境资料，.*用不上的部分直接忽略。$/);
   assert.match(merged.wrappers.background.bottom,/^这些资料只是背景备查：.*也不要为了用上资料而拖慢剧情节奏或替人物决定行动。$/);

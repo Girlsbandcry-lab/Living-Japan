@@ -128,6 +128,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   await session.start();
   const updates = suppliedUpdates || createUpdateManager({ context, extensionName: String(baseUrl).split('/').filter(Boolean).at(-1) || 'Living-Japan' });
   let shell = null, shellViewport = null, shellScroll = null, frame = null, activeLayout = null, sizeDrag = null;
+  entry.setQuotaDraftReader?.(scene => frame?.contentWindow?.LivingJapanView?.modules.settings?.quotaEditsForScene(scene));
   let layoutFrames, warmTimer, layoutSaveTimer, layoutChange;
   const initialPreferences = store.read();
   let themePreference = readThemePreference(initialPreferences);

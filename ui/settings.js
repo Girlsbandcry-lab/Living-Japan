@@ -1,3 +1,4 @@
+import { WRAPPER_IDS } from '../src/wrapper-modes.js';
 import { clampPlaceCount } from '../src/place-expansion-options.js';
 import { MAP_POINT_CATEGORIES, MAP_POINT_GROUPS, normalizeMapPointVisibility } from '../src/map-point-categories.js';
 import { METRO_POINT_CATEGORIES, METRO_POINT_GROUPS, normalizeMetroPointVisibility } from '../src/metro-point-categories.js';
@@ -367,7 +368,9 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   }
 
   function readingHtml() {
-    const wrapperChoices = Object.entries(ui.engine.data.wrappers || {}).map(([id, value]) => [id, value.label || id]);
+    const wrappers = ui.engine.data.wrappers || {};
+    const wrapperChoices = [...new Set([...WRAPPER_IDS, ...Object.keys(wrappers)])]
+      .filter(id => Object.hasOwn(wrappers, id)).map(id => [id, wrappers[id].label || id]);
     const text = select('textScript', reading.textScript, [['simplified', '简体中文'], ['traditional', '繁體中文（港台）']], 'reading');
     const wrapper = select('wrapperMode', reading.wrapperMode, wrapperChoices, 'reading');
     const history = `<input${desktop ? '' : ' class="input grow"'} type="number" min="0" max="${maxHistoryDepth}" step="1" data-settings-reading="historyDepth" value="${esc(reading.historyDepth)}" aria-label="回看 AI 回复层数">`;
@@ -797,6 +800,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const details = event.target;
     if (!details.matches?.('details[data-settings-card]')) return;
     const kind = details.dataset.settingsCard;
+    if (cardOpen[kind] === details.open) return;
     cardOpen[kind] = details.open;
     void persistCategoryView().catch(() => {});
   }, true);
@@ -987,18 +991,40 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   content.addEventListener('click', handleActionClick);
   narrowSaveBar?.addEventListener('click', handleActionClick);
 
+  let observedQuotaScene = settings().peerQuotaScene;
+  // LJ-R31-QUOTA-SYNC: quick switches carry unsaved single-category edits to the scene being left.
+  function quotaEditsForScene(scene) {
+    if (!quotaDrafts.size || scene !== observedQuotaScene) return;
+    const current = settings();
+    return Object.fromEntries([...quotaDrafts].map(([id, raw]) =>
+      [id, clampPlaceCount(raw, 20, configuredQuota(current, id))]));
+  }
   let observedWrapperMode = settings().wrapperMode;
   const syncLocationInput = () => {
-    const current = settings(), on = current.skipUserLocationInput === true;
-    content.querySelectorAll('[data-settings-common="skipUserLocationInput"]').forEach(node => {
+    const current = settings();
+    content.querySelectorAll('[data-settings-common][aria-pressed]').forEach(node => {
+      const key = node.dataset.settingsCommon;
+      if (!['masterEnabled', 'namedPlaceBodiesEnabled', 'skipUserLocationInput'].includes(key) && !key.startsWith('layer:')) return;
+      const on = key.startsWith('layer:') ? current.layers[key.slice(6)] !== false : Boolean(current[key]);
       node.setAttribute('aria-pressed', String(on)); node.classList.toggle('on', on);
     });
+    if (current.peerQuotaScene !== observedQuotaScene) {
+      observedQuotaScene = current.peerQuotaScene;
+      quotaDrafts.clear();
+      const card = content.querySelector('[data-settings-card="quotas"]');
+      if (card && !busy) {
+        rememberBrowserScrolls();
+        card.outerHTML = peerQuotaCardHtml(store.read().extensionUi?.mapPointVisibility);
+        restoreBrowserScrolls();
+      }
+      syncSaveBar();
+    }
     if (current.wrapperMode !== observedWrapperMode) {
+      if (reading && (!readingDirty || reading.wrapperMode === observedWrapperMode)) reading.wrapperMode = current.wrapperMode;
       observedWrapperMode = current.wrapperMode;
       if (reading) {
-        reading.wrapperMode = current.wrapperMode;
-        readingDirty = READING_KEYS.some(key => JSON.stringify(reading[key]) !== JSON.stringify(current[key]));
-        content.querySelectorAll('[data-settings-reading="wrapperMode"]').forEach(node => { node.value = current.wrapperMode; });
+        if (readingDirty) readingDirty = READING_KEYS.some(key => JSON.stringify(reading[key]) !== JSON.stringify(current[key]));
+        content.querySelectorAll('[data-settings-reading="wrapperMode"]').forEach(node => { node.value = reading.wrapperMode; });
         syncSaveBar();
       }
     }
@@ -1006,6 +1032,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   let subscriptions = null;
   function activateLayout() {
     if (subscriptions) return;
+    syncLocationInput();
     packUpdates = packManager?.getUpdateSummary?.() || packUpdates;
     updateResult = updates?.getState?.() || updateResult;
     subscriptions = [
@@ -1029,5 +1056,5 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   }
   document.defaultView?.addEventListener('unload', destroy, { once: true });
   if (renderInitially) render();
-  return { render, requestLeave, openTab, destroy, hasUnsaved, activateLayout, suspendLayout };
+  return { render, requestLeave, openTab, destroy, hasUnsaved, activateLayout, suspendLayout, quotaEditsForScene };
 }

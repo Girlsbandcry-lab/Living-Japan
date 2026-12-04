@@ -1,4 +1,5 @@
 import { text, label, identifier, shortId, boolean, list, record, inspect } from './file-format.js';
+import { WRAPPER_IDS } from './wrapper-modes.js';
 import { authorTimePeriods, validateConditions } from './material-conditions.js';
 
 // LJ-PORTABLE-COMPONENTS-20261119: publication files describe reusable content and exact component versions.
@@ -71,7 +72,7 @@ const settings = record({
   skipUserLocationInput: boolean,
   peerSelectionMode: { enum: ['fixed', 'redraw'] },
   historyDepth: nonnegative,
-  wrapperMode: { enum: ['background', 'brief', 'standard', 'detailed'] },
+  wrapperMode: { enum: WRAPPER_IDS },
   favoritePlaceIds: list(shortId),
   hiddenPlaceIds: list(shortId),
   placeSwitches: { type: 'object', propertyNames: shortId, additionalProperties: boolean },
@@ -88,7 +89,7 @@ const settings = record({
 });
 const wrapper = record({ top: text, bottom: text }, ['top', 'bottom']);
 const wrappers = record(
-  Object.fromEntries(['background', 'brief', 'standard', 'detailed'].map((k) => [k, wrapper])),
+  Object.fromEntries(WRAPPER_IDS.map((k) => [k, wrapper])),
 );
 const component = record(
   {

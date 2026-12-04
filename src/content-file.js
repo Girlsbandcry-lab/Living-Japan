@@ -1,4 +1,5 @@
 // LJ-AUTHOR-FILE-20261119: the validator and the portable JSON Schema use the same field definitions.
+import { WRAPPER_IDS } from './wrapper-modes.js';
 import { isPlaceNumber } from './place-numbers.js';
 
 import { text, label, identifier, shortId, boolean, list, record, inspect } from './file-format.js';
@@ -78,7 +79,7 @@ export const authorFileSchema = {
         namedPlaceBodiesEnabled: boolean,
         layers: switches,
         historyDepth: { type: 'integer', minimum: 0 },
-        wrapperMode: { enum: ['background', 'brief', 'standard', 'detailed'] },
+        wrapperMode: { enum: WRAPPER_IDS },
         textScript: { enum: ['simplified', 'traditional'] },
       }),
     },

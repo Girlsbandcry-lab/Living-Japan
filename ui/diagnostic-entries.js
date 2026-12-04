@@ -83,7 +83,7 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
   const d = record.diagnostics || {}, snapshot = d.switchSnapshot || {};
   if (snapshot.masterEnabled === false || d.reason === 'master_off' || d.placeMatch?.stopReason === 'master_disabled') {
     return [{id:'master_off',name:'自动提示注入（总开关）',status:'closed',source:'开关设置',
-      reason:'顶栏「提示注入」总开关已关闭，本轮未自动带出资料',rawBlocker:'master_off',count:1}];
+      reason:'「提示注入」总开关已关闭，本轮未自动带出资料',rawBlocker:'master_off',count:1}];
   }
 
   const pipeline = d.materialPipeline || {};
