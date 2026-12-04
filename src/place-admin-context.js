@@ -145,7 +145,8 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
     const text = normalize(entry.text);
     const destinations = [...text.matchAll(/(?:离开了?[^。！？;；\n]{1,40}?|(?:随后|然后|接着|转而)(?:乘[^。！？;；\n]{0,12}?)?|(?:乘坐?|搭乘?)(?:地铁|电车|列车|公交|巴士|出租车|火车|新干线))(?:来到了?|到达|到了?|去了|抵达|前往|转到)/gu)];
     const known = [...occurrenceLists[index], ...fullNameSpans.filter(span => span.entry === entry)];
-    return destinations.map(match => match.index + match[0].length).filter(start => known.some(hit => hit.position >= start)).at(-1) || 0;
+    const proseStart = destinations.map(match => match.index + match[0].length).filter(start => known.some(hit => hit.position >= start)).at(-1) || 0;
+    return Math.max(entry.locationSceneStart || 0, proseStart);
   });
   function movedToIncompatiblePlace(index, entity) {
     const start = travelBoundaries[index];
@@ -175,7 +176,7 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
     return { ids, evidence: event };
   };
   const ends = [];
-  const isLocationBoundary = entry => entry.hasPriorityTags && entry.locationBoundary != null;
+  const isLocationBoundary = entry => entry.locationBoundary != null;
   const addressNumber = /(?:\d{1,4}|[一二三四五六七八九十百〇零]{1,5})\s*(?:丁目|番(?:地|号)?|[-‐−]\s*\d)/u;
   let context = null;
   for (let index = entries.length - 1; index >= 0; index--) {

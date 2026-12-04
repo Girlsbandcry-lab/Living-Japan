@@ -21,14 +21,8 @@ function recentMessages(engine, chat, depth, draft) {
 
 // The shared clock gives an explicit time precedence. A newer filtered message can also describe light without a clock.
 function withVisualDaypart(result, entries) {
-  const range = result.state.timeRange;
-  if (range?.kind === 'range') {
-    // A range may name the beginning (“傍晚17:00~21:00”). Only its endpoint describes the current light.
-    const endpointText = range.raw.split(/(?:->|—>|→|[—–至到～~-])/u).at(-1);
-    result = {...result, state:{...result.state, timeRange:{...range, raw:endpointText}}};
-  }
-  for (const entry of entries) {
-    if (entry === result.sources?.timeRange) break;
+  for (const entry of result.dayEntries ?? entries) {
+    if ((entry.sourceEntry || entry) === result.sources?.timeRange) break;
     const timeRange = {raw:entry.text};
     if (resolveDaypartFromState({timeRange}) !== 'none') {
       return {...result, state:{...result.state, timeRange}};

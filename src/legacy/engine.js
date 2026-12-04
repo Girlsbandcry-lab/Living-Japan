@@ -1,7 +1,10 @@
 import { createSmartTextScanner, foldSmartKey } from '../smart-name-folding.js';
 import { createEventVenueIndex, matchSceneEventVenues } from '../event-venues.js';
-import { parseCalendarNumberToken, yearToken, writtenDate, writtenMonth, storyDatesIn, storyTimeNodes, periodWords, storyPeriodClock, broadStoryClocks } from '../story-time-nodes.js';
+import { readStoryClock } from '../story-time-nodes.js';
+import { dateCandidates, latestExplicitYear, weekdayCandidates } from '../story-calendar-tokens.js';
+import { storyDatesIn, storyTimeNodes } from '../story-time-nodes.js';
 import { trafficChannelText } from '../traffic-comment.js';
+import { structuredSceneFields } from '../structured-scene-fields.js';
 import { localDayPeriods } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
 import { selectMaterialFragments, MATERIAL_ANY_REGION_ID, isPlaceBodyPackage } from '../material-library.js';
@@ -314,39 +317,8 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     return Number.isFinite(date.getTime()) ? date : null;
   }
 
-  function latestDateCandidate(text, includeRelative) {
-    var candidates = [];
-    function collect(pattern, mapper) {
-      var match;
-      while ((match = pattern.exec(text)) !== null) {
-        candidates.push(Object.assign(mapper(match), { index: match.index, end: pattern.lastIndex, raw: match[0] }));
-      }
-    }
-    collect(/(?<!\d)(\d{1,6})[年\-/.]\s*(\d{1,2})[月\-/.]\s*(\d{1,2})(?!\d)(?:日|号)?/g, function (match) {
-      return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]), specificity: 3 };
-    });
-    collect(new RegExp(writtenDate,'gu'), function (match) {
-      return { year: parseCalendarNumberToken(match[1]), month: parseCalendarNumberToken(match[2]), day: parseCalendarNumberToken(match[3]), specificity: match[1] ? 3 : 2 };
-    });
-    collect(new RegExp(writtenMonth+'(?:[ \\t　]*(上旬|中旬|下旬|初|中|末))?','gu'), function (match) {
-      return { year: parseCalendarNumberToken(match[1]), month: parseCalendarNumberToken(match[2]), day: null, partText: match[3] || '', specificity: match[1] ? 2 : 1 };
-    });
-    if (includeRelative) collect(/次日|隔天/g, function () { return { relative: true, specificity: 1 }; });
-    candidates.sort(function (left, right) {
-      return right.end - left.end || right.specificity - left.specificity || right.index - left.index;
-    });
-    return candidates[0] || null;
-  }
-
-  function latestExplicitYear(text) {
-    var years = new RegExp('(?<![0-9０-９〇零一二三四五六七八九])('+yearToken+')[ \\t　]*年|(?<!\\d)(\\d{1,6})(?=[-/.]\\d{1,2}[-/.]\\d{1,2}(?!\\d))','gu');
-    var year = null;
-    var match;
-    while ((match = years.exec(text)) !== null) {
-      var next = parseCalendarNumberToken(match[1] || match[2]);
-      if (calendarUTCDate(next, 1, 1)) year = next;
-    }
-    return year;
+  function latestDateCandidate(text, includeRelative, structuredTime = false) {
+    return dateCandidates(text, includeRelative, structuredTime).at(-1) || null;
   }
 
   function dateStateFromCandidate(selected, inheritedYear) {
@@ -371,144 +343,19 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     };
   }
 
-  function parseDateState(value) {
+  function parseDateState(value, structuredTime = false) {
     var text = normalizeText(value);
-    var candidate = latestDateCandidate(text, false);
+    var candidate = latestDateCandidate(text, false, structuredTime);
     return dateStateFromCandidate(candidate, candidate && latestExplicitYear(text.slice(0, candidate.end)));
   }
 
   var WEEKDAY_NAMES_ZH = { 0: '周日', 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五', 6: '周六' };
   function parseWeekdayState(value, after = 0) {
-    var text = normalizeText(value);
-    if (!text) return null;
-    var candidates = [];
-    function isNegatedAt(idx) {
-      var prefix = text.slice(0, idx);
-      return /(?:不是|并非|不算|不在|非|\bnot)\s*$/i.test(prefix);
-    }
-    function pushCandidate(match, regexLastIndex, info) {
-      if (match.index < after || isNegatedAt(match.index)) return;
-      candidates.push(Object.assign({
-        raw: match[0],
-        index: match.index,
-        end: regexLastIndex
-      }, info));
-    }
-    var m;
-    var zhRe = /(?:周|星期|礼拜)([一二三四五六日天])/g;
-    var zhMap = { '日': 0, '天': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6 };
-    while ((m = zhRe.exec(text)) !== null) {
-      var w = zhMap[m[1]];
-      pushCandidate(m, zhRe.lastIndex, { exact: w, weekdays: [w], label: WEEKDAY_NAMES_ZH[w], specificity: 3 });
-    }
-    var jaMap = { '日': 0, '月': 1, '火': 2, '水': 3, '木': 4, '金': 5, '土': 6 };
-    var jaFullRe = /([月火水木金土日])曜(?:日)?/g;
-    while ((m = jaFullRe.exec(text)) !== null) {
-      var wj = jaMap[m[1]];
-      pushCandidate(m, jaFullRe.lastIndex, { exact: wj, weekdays: [wj], label: WEEKDAY_NAMES_ZH[wj], specificity: 3 });
-    }
-    var jaParenRe = /[（(\[【〔]\s*([月火水木金土日])\s*[）)\]】〕]/g;
-    while ((m = jaParenRe.exec(text)) !== null) {
-      var wp = jaMap[m[1]];
-      pushCandidate(m, jaParenRe.lastIndex, { exact: wp, weekdays: [wp], label: WEEKDAY_NAMES_ZH[wp], specificity: 3 });
-    }
-    var enMap = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
-    var enRe = /\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\b/gi;
-    while ((m = enRe.exec(text)) !== null) {
-      var we = enMap[m[1].toLowerCase()];
-      pushCandidate(m, enRe.lastIndex, { exact: we, weekdays: [we], label: WEEKDAY_NAMES_ZH[we], specificity: 3 });
-    }
-    var catRe = /(平日|工作日|ウィークデー|周末|週末|双休日)/g;
-    while ((m = catRe.exec(text)) !== null) {
-      var isWknd = /^(?:周末|週末|双休日)$/.test(m[1]);
-      pushCandidate(m, catRe.lastIndex, {
-        exact: null,
-        weekdays: isWknd ? [6, 0] : [1, 2, 3, 4, 5],
-        category: isWknd ? 'weekend' : 'weekday',
-        label: isWknd ? '周末' : '平日',
-        specificity: 2
-      });
-    }
-    if (!candidates.length) return null;
-    candidates.sort(function (left, right) {
-      if (left.end !== right.end) return right.end - left.end;
-      if (left.specificity !== right.specificity) return right.specificity - left.specificity;
-      return right.index - left.index;
-    });
-    return candidates[0];
+    return weekdayCandidates(normalizeText(value)).filter(day => day.index >= after).at(-1) || null;
   }
 
   function parseTimeRangeState(value) {
-    var text = normalizeText(value);
-    var candidates = [];
-    const toHour = (hour,period) => {
-      if(!period || hour>12)return hour;
-      const base=storyPeriodClock(period);
-      if(base===1380 && hour<=5)return hour;
-      if((base>=1200 || base<360) && hour===12)return 0;
-      if(base>=900 && hour<12)return hour+12;
-      if(base===720 && hour<11)return hour+12;
-      return hour;
-    };
-    const clockToken='([01]?\\d|2[0-3])[:：]([0-5]\\d)';
-    const prefix='(?:('+periodWords+')\\s*)?';
-    var rangePattern = new RegExp(prefix+clockToken+'\\s*(?:->|→|—>|—|–|-|至|到|～|~)\\s*'+prefix+clockToken,'gu');
-    var match;
-    while ((match = rangePattern.exec(text)) !== null) {
-      var startHour = toHour(Number(match[2]),match[1]);
-      var startMinute = Number(match[3]);
-      var endHour = toHour(Number(match[5]),match[4] || match[1]);
-      var endMinute = Number(match[6]);
-      candidates.push({
-        kind: 'range',
-        start: { hour: startHour, minute: startMinute, minutes: startHour * 60 + startMinute },
-        endPoint: { hour: endHour, minute: endMinute, minutes: endHour * 60 + endMinute },
-        raw: match[0],
-        index: match.index,
-        end: rangePattern.lastIndex
-      });
-    }
-    var clockPattern = new RegExp("(?<!\\d)"+prefix+clockToken+"(?!\\d)","gu");
-    while ((match = clockPattern.exec(text)) !== null) {
-      var hour = toHour(Number(match[2]),match[1]);
-      var minute = Number(match[3]);
-      candidates.push({
-        kind: 'point',
-        start: null,
-        endPoint: { hour: hour, minute: minute, minutes: hour * 60 + minute },
-        raw: match[0].trim(),
-        index: match.index,
-        end: clockPattern.lastIndex
-      });
-    }
-    var wordPattern = new RegExp(prefix+'(\\d{1,2}|[零〇一二两三四五六七八九十]{1,3})\\s*(?:点|時|时)(半|(?:[0-5]?\\d|[零〇一二三四五六七八九十]{1,3})分)?','gu');
-    while ((match = wordPattern.exec(text)) !== null) {
-      const numeral = token => /^\d+$/.test(token) ? Number(token) : /^[零〇]$/.test(token) ? 0 : parseChineseNumber(token.replace('两','二'));
-      var wordHour = toHour(numeral(match[2]),match[1]);
-      var wordMinute = match[3] === '半' ? 30 : numeral((match[3] || '0').replace('分',''));
-      if (wordHour >= 0 && wordHour <= 23 && wordMinute >= 0 && wordMinute <= 59) {
-        candidates.push({
-          kind: 'point',
-          start: null,
-          endPoint: { hour: wordHour, minute: wordMinute, minutes: wordHour * 60 + wordMinute },
-          raw: match[0].trim(),
-          index: match.index,
-          end: wordPattern.lastIndex
-        });
-      }
-    }
-    const precise=candidates.slice();
-    for(const broad of broadStoryClocks(text)) {
-      const sameClause=precise.some(point=>!/[。！？!?；;\n]/u.test(text.slice(Math.min(broad.end,point.end),Math.max(broad.index,point.index))));
-      if(!sameClause)candidates.push(broad);
-    }
-    if (!candidates.length) return null;
-    candidates.sort(function (left, right) {
-      if (left.end !== right.end) return right.end - left.end;
-      if (left.kind !== right.kind) return left.kind === 'range' ? -1 : 1;
-      return right.index - left.index;
-    });
-    return candidates[0];
+    return readStoryClock(normalizeText(value));
   }
 
   function parseTimeState(value) {
@@ -1181,51 +1028,21 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     return false;
   }
 
-  function structuredLocationField(value) {
-    var text = value === null || value === undefined ? '' : String(value);
-    var pattern = /(?:^|\n)\s*(?:[-*]\s*)?地点\s*[:：]\s*([^\n\r]*)/gu;
-    var match;
-    var latest = null;
-    while ((match = pattern.exec(text)) !== null) {
-      latest = String(match[1] || '').trim();
-    }
-    return latest;
-  }
-
   function selectChannelText(rawText, layer, isCurrentUser, settings) {
-    var channel = settings.channelTags[layer];
-    var hiddenSpans = [];
-    var visibleText = stripExcludedTags(rawText, channel.excluded, hiddenSpans);
-    if (isCurrentUser) {
-      var current = extractCurrentUserSelection(rawText, settings.currentUserBoundary, hiddenSpans);
-      return {
-        text: current.path === 'current_user_full' ? visibleText : stripExcludedTags(current.text, channel.excluded),
-        path: current.path,
-        tagNames: current.tagNames,
-        hasPriorityTags: false,
-        locationBoundary: null
-      };
-    }
-    // D145_STRICT_PRIORITY_TAGS：同一AI楼层只要存在本通道的优先标签，就绝不回退到标签外正文。
-    var priorityBodies = extractTagBodiesDetailed(rawText, channel.priority).filter(item =>
-      !hiddenSpans.some(([start, end]) => start <= item.start && item.start < end));
-    if (priorityBodies.length) {
-      var priorityText = stripExcludedTags(priorityBodies.map(function (item) { return item.text; }).join('\n'), channel.excluded);
-      return {
-        text: priorityText,
-        path: 'priority',
-        tagNames: Array.from(new Set(priorityBodies.map(function (item) { return item.tagName; }))),
-        hasPriorityTags: true,
-        locationBoundary: structuredLocationField(priorityText)
-      };
-    }
-    return {
-      text: visibleText,
-      path: 'visible',
-      tagNames: [],
-      hasPriorityTags: false,
-      locationBoundary: null
+    const channel = settings.channelTags[layer];
+    const hiddenSpans = [];
+    let text = stripExcludedTags(rawText, channel.excluded, hiddenSpans);
+    const current = isCurrentUser ? extractCurrentUserSelection(rawText, settings.currentUserBoundary, hiddenSpans) : null;
+    if (current?.path === 'current_user_tag') text = stripExcludedTags(current.text, channel.excluded);
+    // D145_STRICT_PRIORITY_TAGS: after exclusions and the user's boundary, read only matching priority blocks.
+    const priorityBodies = extractTagBodiesDetailed(text, channel.priority);
+    if (priorityBodies.length) return {
+      text: priorityBodies.map(item => item.text).join('\n'),
+      path: 'priority',
+      tagNames: [...new Set(priorityBodies.map(item => item.tagName))],
+      hasPriorityTags: true,
     };
+    return { text, path: current?.path || 'visible', tagNames: current?.tagNames || [], hasPriorityTags: false };
   }
 
   function collectChannelEntries(rawMessages, layer, depth, requestType, rawSettings) {
@@ -1250,8 +1067,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         source: 'current_user',
         historyIndex: 0,
         messageIndex: messages[currentIndex].messageIndex,
-        hasPriorityTags: current.hasPriorityTags,
-        locationBoundary: current.locationBoundary
+        hasPriorityTags: current.hasPriorityTags
       });
     }
     var assistants = [];
@@ -1268,71 +1084,137 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         source: 'assistant_history',
         historyIndex: historyIndex + 1,
         messageIndex: record.item.messageIndex,
-        hasPriorityTags: selected.hasPriorityTags,
-        locationBoundary: selected.locationBoundary
+        hasPriorityTags: selected.hasPriorityTags
       });
     });
-    for (const entry of entries) entry.text = trafficChannelText(entry.text,layer);
+    for (const entry of entries) {
+      entry.text = trafficChannelText(entry.text, layer);
+      const location = structuredSceneFields(entry.text).findLast(field => field.kind === 'location' || field.kind === 'destination');
+      entry.locationBoundary = location?.value ?? null;
+    }
     return entries;
   }
 
-  // LJ-011 / LJ-025 / LJ-026: a new date separates its weekday from older evidence.
-  function resolveTimeStateDetailed(entries) {
-    var state = { date: null, weekday: null, timeRange: null, clockEndpoint: null, weather: null };
-    var sources = {};
-    var dateBoundary = null;
-    function inheritedYear(index, text, end) {
-      var year = latestExplicitYear(text.slice(0, end));
-      for (var i = index + 1; year === null && i < entries.length; i++) {
-        year = latestExplicitYear(normalizeText(entries[i].text));
-      }
-      return year;
+  // LJ-R33-TIME-LOC: resolve calendar days in story order before filling the newest day's missing fields.
+  function differentCalendarDays(left, right) {
+    return left && right && (left.month !== right.month ||
+      (left.day != null && right.day != null && left.day !== right.day) ||
+      (left.year != null && right.year != null && left.year !== right.year));
+  }
+
+  // Structured dates own the scene. A dated aside cannot supply missing weekday, time or weather.
+  function maskOtherDatedProse(text, fields, date) {
+    function prose(chunk) {
+      return chunk.replace(/[^\\n\\r。！？!?]+/gu, sentence =>
+        dateCandidates(sentence).some(mark => differentCalendarDays(mark,date)) ? ' '.repeat(sentence.length) : sentence);
     }
-    entries.forEach(function (entry, index) {
-      var text = normalizeText(entry.text);
-      var candidate = !dateBoundary ? latestDateCandidate(text, true) : null;
-      var parsedWeekday = !state.weekday && !dateBoundary ? parseWeekdayState(text, candidate ? (latestDateCandidate(text.slice(0,candidate.index), true)?.end || 0) : 0) : null;
-      if (parsedWeekday) {
-        state.weekday = parsedWeekday;
-        sources.weekday = entry;
+    let result = '', end = 0;
+    for (const field of fields) {
+      result += prose(text.slice(end,field.start)) + text.slice(field.start,field.end);
+      end = field.end;
+    }
+    return result + prose(text.slice(end));
+  }
+
+  function storyDayFloors(entries) {
+    const floors = [];
+    let date = null, dateEntry = null, year = null, dayGroup = 0;
+    for (let i = entries.length - 1; i >= 0; --i) {
+      const entry = entries[i], text = normalizeText(entry.text);
+      const fields = structuredSceneFields(text);
+      const timeFields = fields.filter(field => field.kind === 'time');
+      const preferredMarks = timeFields.flatMap(field => dateCandidates(field.value, true, true).map(mark =>
+        ({...mark, index:mark.index + field.valueStart, end:mark.end + field.valueStart})));
+      const marks = preferredMarks.length ? preferredMarks : dateCandidates(text, true);
+      let start = 0;
+      for (const [j, mark] of marks.entries()) {
+        const previousGroup = dayGroup;
+        let next;
+        if (mark.relative) {
+          ++dayGroup;
+          if (date?.day != null) {
+            const calendar = calendarUTCDate(date.year ?? 2000, date.month, date.day);
+            calendar.setUTCDate(calendar.getUTCDate() + 1);
+            next = dateStateFromCandidate({...mark, relative:false, year:date.year == null ? null : calendar.getUTCFullYear(),
+              month:calendar.getUTCMonth()+1, day:calendar.getUTCDate()}, null);
+          }
+        } else {
+          const prefix = preferredMarks.length ? timeFields.filter(f => f.valueStart < mark.end).map(f => text.slice(f.valueStart,Math.min(mark.end,f.end))).join('\n') : text.slice(0,mark.end);
+          next = dateStateFromCandidate(mark, mark.year ?? latestExplicitYear(prefix) ?? year);
+          if (!next) continue;
+          if (differentCalendarDays(date,next)) ++dayGroup;
+        }
+        const explicitTransition = /(?:->|—>|→|～|~|至|到)\s*$/u.test(text.slice(0,mark.index));
+        const relativeField = mark.relative && timeFields.some(field => field.valueStart === mark.index);
+        if ((j > 0 && dayGroup !== previousGroup) || (mark.relative && !relativeField) || explicitTransition) start = mark.index;
+        date = next ?? null;
+        dateEntry = entry;
+        if (date?.year != null) year = date.year;
       }
-      if (candidate) dateBoundary = {candidate, entry, index, text};
-      var parsedTimeRange = !state.timeRange ? parseTimeRangeState(text) : null;
-      var parsedWeather = !state.weather ? parseWeatherState(text) : null;
-      if (parsedTimeRange) {
-        state.timeRange = parsedTimeRange;
-        state.clockEndpoint = Object.assign({}, parsedTimeRange.endPoint);
-        sources.timeRange = entry;
-        sources.clockEndpoint = entry;
+      if (!marks.length) year = latestExplicitYear(timeFields.map(f=>f.value).join('\n') || text) ?? year;
+      floors.push({entry,text,fields,timeFields,start,dayGroup,date,dateEntry,hasStructuredDate:preferredMarks.length > 0});
+    }
+    return floors.reverse();
+  }
+
+  function resolveTimeStateDetailed(entries) {
+    const floors = storyDayFloors(entries);
+    const latest = floors[0];
+    const state = {date:latest?.date ?? null, weekday:null, timeRange:null, clockEndpoint:null, weather:null};
+    const sources = {};
+    if (state.date) sources.date = latest.dateEntry;
+    const dayEntries = [];
+    for (const floor of floors) {
+      if (floor.dayGroup !== latest.dayGroup) break;
+      const {entry,text,start,timeFields,fields} = floor;
+      const fallback = floor.hasStructuredDate ? maskOtherDatedProse(text,fields,floor.date) : text;
+      const current = fallback.slice(start);
+      function readField(list, parse) {
+        for (let i = list.length - 1; i >= 0; --i) {
+          const field = list[i], offset = Math.max(start,field.valueStart);
+          if (field.end <= offset) continue;
+          const result = parse(text.slice(offset,field.end));
+          if (result) return result;
+        }
+        return null;
       }
-      if (parsedWeather) { state.weather = parsedWeather; sources.weather = entry; }
-    });
+      function clockAt(input, offset) {
+        const clock = parseTimeRangeState(input);
+        if (!clock) return null;
+        const endStart = clock.endPointIndex ?? clock.index;
+        if (offset + endStart < start) return null;
+        return {...clock, index:offset + clock.index, end:offset + clock.end,
+          ...(clock.endPointIndex != null ? {endPointIndex:offset + clock.endPointIndex} : {})};
+      }
+      if (!state.timeRange) {
+        let clock = null;
+        for (let i = timeFields.length - 1; i >= 0 && !clock; --i) {
+          const field = timeFields[i];
+          if (field.end > start) clock = clockAt(field.value,field.valueStart);
+        }
+        clock ||= clockAt(fallback,0);
+        if (clock) {
+          state.timeRange = clock;
+          state.clockEndpoint = {...clock.endPoint};
+          sources.timeRange = sources.clockEndpoint = entry;
+        }
+      }
+      if (!state.weekday && (!latest.dateEntry || floor.dateEntry)) {
+        state.weekday = readField(timeFields,parseWeekdayState) || parseWeekdayState(current);
+        if (state.weekday) sources.weekday = entry;
+      }
+      if (!state.weather) {
+        state.weather = readField(fields.filter(field => field.kind === 'weather'),parseWeatherState) || readField(timeFields,parseWeatherState) || parseWeatherState(current);
+        if (state.weather) sources.weather = entry;
+      }
+      const visualText = timeFields.filter(f => f.end > start).map(f => text.slice(Math.max(start,f.valueStart),f.end)).join('\n') || current;
+      dayEntries.push(visualText === entry.text ? entry : {...entry,text:visualText,sourceEntry:entry});
+    }
     state.scannedWeekday = state.weekday;
-    if (dateBoundary) {
-      var {candidate, entry, index, text} = dateBoundary;
-      var year = inheritedYear(index, text, candidate.end);
-      if (candidate.relative) {
-        var previousDay = latestDateCandidate(text.slice(0, candidate.index), true);
-        var offset = 1;
-        for (var i = index + 1; (!previousDay || previousDay.relative) && i <= entries.length; i++) {
-          if (previousDay?.relative) offset++;
-          if (i === entries.length) { previousDay = null; break; }
-          previousDay = latestDateCandidate(normalizeText(entries[i].text), true);
-        }
-        var previous = dateStateFromCandidate(previousDay, year);
-        var date = previous?.day != null && calendarUTCDate(previous.year, previous.month, previous.day);
-        if (date) {
-          date.setUTCDate(date.getUTCDate() + offset);
-          candidate = Object.assign({}, candidate, { relative: false, year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() });
-        }
-      }
-      state.date = dateStateFromCandidate(candidate, year);
-      if (state.date) sources.date = entry;
-      if (Number.isInteger(state.date?.weekday)) {
-        var weekday = state.date.weekday;
-        state.weekday = { exact: weekday, weekdays: [weekday], label: WEEKDAY_NAMES_ZH[weekday], derivedFromDate: true, raw: state.date.raw };
-        sources.weekday = entry;
-      }
+    if (Number.isInteger(state.date?.weekday)) {
+      const weekday = state.date.weekday;
+      state.weekday = {exact:weekday, weekdays:[weekday], label:WEEKDAY_NAMES_ZH[weekday], derivedFromDate:true, raw:state.date.raw};
+      sources.weekday = latest.dateEntry;
     }
     state.effectiveWeekday = state.weekday?.exact ?? null;
     state.weekdayCorrected = Number.isInteger(state.scannedWeekday?.exact) && Number.isInteger(state.date?.year) && Number.isInteger(state.date?.day) && state.scannedWeekday.exact !== state.effectiveWeekday;
@@ -1342,7 +1224,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       else delete state.date.weekday;
       state.date.weekdays = state.weekday.weekdays.slice();
     }
-    return { state: state, sources: sources, inspected: entries.slice() };
+    return {state, sources, dayEntries, inspected:entries.slice()};
   }
 
   function plannedStoryTime(entries) {
@@ -1350,6 +1232,15 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     if (current?.source !== 'current_user') return null;
     const marks = storyDatesIn(current.text);
     if (marks.length < 2) return null;
+    // Explicit state fields and clock-to-clock transitions describe the current scene.
+    if (structuredSceneFields(current.text).some(field => field.kind === 'time' &&
+        (dateCandidates(field.value,true,true).length || parseWeekdayState(field.value) || parseTimeRangeState(field.value)))) return null;
+    for (let i = 1; i < marks.length; i++) {
+      if (!marks[i][3] || !marks[i-1][3]) continue;
+      const between = current.text.slice(marks[i-1].index + marks[i-1][0].length, marks[i].index);
+      if (/(?:->|—>|→)\s*$/u.test(between) ||
+          (/[～~至到]\s*$/u.test(between) && parseTimeRangeState(between))) return null;
+    }
     const anchor = resolveTimeStateDetailed(entries.slice(1));
     const nodes = storyTimeNodes(current.text,marks,anchor.state,parseTimeRangeState,parseWeatherState);
     if (!nodes.length) return null;
@@ -1421,7 +1312,8 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         if (Object.prototype.hasOwnProperty.call(value.channelTags[layer], 'priority')) {
           var sourcePriority = normalizeTagList(value.channelTags[layer].priority);
           var legacyPriority = migration && migration.exactPriorityByLayer ? migration.exactPriorityByLayer[layer] : null;
-          defaults.channelTags[layer].priority = legacyPriority && exactTagSignature(sourcePriority, legacyPriority)
+          defaults.channelTags[layer].priority = exactTagSignature(sourcePriority, ['time_format', 'title']) ||
+            (legacyPriority && exactTagSignature(sourcePriority, legacyPriority))
             ? clone(DATA.defaultSettings.channelTags[layer].priority)
             : sourcePriority;
         }
@@ -2028,8 +1920,9 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       function spatialQualifier(match) {
         if (!match || !item.inputParentNames?.length) return false;
         const text = normalizeText(entry.text);
-        const before = text.slice(0,match.index).split(/(?:离开了?[^。！？;；\n]{0,40}?(?:到了|抵达|前往|转到)|随后去了|随后转到)/u).at(-1);
-        const after = text.slice(match.end).split(/(?:离开|随后去了|随后转到|转而前往)/u,1)[0];
+        const sceneStart = entry.locationSceneStart || 0;
+        const before = text.slice(match.index >= sceneStart ? sceneStart : 0, match.index).split(/(?:离开了?[^。！？;；\n]{0,40}?(?:到了|抵达|前往|转到)|随后去了|随后转到)/u).at(-1);
+        const after = text.slice(match.end, match.index < sceneStart ? sceneStart : undefined).split(/(?:离开|随后去了|随后转到|转而前往)/u,1)[0];
         return item.inputParentNames.some(name => before.includes(name) || after.includes(name));
       }
       if (item.inputContextOnlyNames?.length && item.inputParentNames?.length) {
@@ -2158,8 +2051,27 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     if (!layers.has(layer)) layers.set(layer, {});
     return layers.get(layer);
   }
+  // Keep the written offsets and floor for evidence, while only declared locations enter place matching.
+  function locationEntry(entry) {
+    if (entry.locationSceneStart !== undefined) return entry;
+    const fields = structuredSceneFields(entry.text).filter(field => field.kind === 'location' || field.kind === 'destination');
+    if (!fields.length) return entry;
+    const last = fields.at(-1);
+    let text = '', cursor = 0, locationSceneStart = 0;
+    const blank = part => part.replace(/[^\r\n]/g, ' ');
+    for (const field of fields) {
+      text += blank(entry.text.slice(cursor, field.valueStart));
+      if (field === last && (fields.length > 1 || field.kind === 'destination')) locationSceneStart = normalizeText(text).length;
+      text += field.value;
+      cursor = field.end;
+    }
+    return {...entry, text:text + blank(entry.text.slice(cursor)), diagnosticText:entry.diagnosticText ?? entry.text,
+      locationBoundary:last.value, locationSceneStart};
+  }
+
   function resolveNonTimeChannel(entries, layer, storyState, candidates, calendarFocus) {
     if (layer !== 'EX' && layer !== 'IN') return resolveNonTimeChannelCandidates(entries, layer, storyState, candidates, false, undefined, calendarFocus);
+    entries = entries.map(locationEntry);
     const fullNameSpans = [];
     const single = calendarFocus && entries.length <= 1 ? resolveNonTimeChannelCandidates(entries, layer, storyState, candidates, false, fullNameSpans, true) : null;
     if (single && !single.matches.length) return { ...single, administrativeRejections: [], suppressedMatches: [] };
@@ -2202,7 +2114,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         const text = normalizeText(match.entry.text);
         explicitParents.set(match, Boolean(parentId && matches.some(parent =>
           parent.item.id === parentId && parent.entry === match.entry && parent.triggerTier === 'full' &&
-          parent.triggerEnd < match.position && /^\s+$/u.test(text.slice(parent.triggerEnd, match.position)))));
+          parent.triggerEnd < match.position && /^[\s|｜]+$/u.test(text.slice(parent.triggerEnd, match.position)))));
       }
       return explicitParents.get(match);
     }
@@ -2220,7 +2132,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       return right.locationStrength - left.locationStrength || compareMatchPriority(left, right);
     };
     var eligible = matches.filter(function (match) {
-      return !administrative.isAdministrativeFragment(match.entry, match.position, match.triggerEnd) && !matches.some(function (other) {
+      return !(match.position < (match.entry.locationSceneStart || 0)) && !administrative.isAdministrativeFragment(match.entry, match.position, match.triggerEnd) && !matches.some(function (other) {
         return other !== match && other.entry === match.entry && other.triggerTier === 'full' &&
           other.position <= match.position && other.triggerEnd >= match.triggerEnd &&
           (other.position < match.position || other.triggerEnd > match.triggerEnd);
@@ -2415,7 +2327,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
             regionalBarrier: nearestRegion
           };
         }
-        if ((layer === 'EX' || layer === 'IN') && entry.hasPriorityTags && entry.locationBoundary !== null) {
+        if ((layer === 'EX' || layer === 'IN') && entry.locationBoundary != null) {
           return {
             matches: pendingFallback || [],
             inspected: inspected,
@@ -2441,7 +2353,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
           selectedEntry: entry
         };
       }
-      if ((layer === 'EX' || layer === 'IN') && entry.hasPriorityTags && entry.locationBoundary !== null) {
+      if ((layer === 'EX' || layer === 'IN') && entry.locationBoundary != null) {
         return {
           matches: [],
           inspected: inspected,
@@ -2490,7 +2402,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       if (!parents.has(rid) && usesSurfaceNames(rctx)) parents.set(rid, rctx);
     }
 
-    const entryList = entries || [];
+    const entryList = (entries || []).map(locationEntry);
     const texts = entryList.map(entry => normalizeText(entry.text)), formCache = new Map();
     const smartScanner = createSmartTextScanner(texts);
     function expandVariants(name) {
@@ -2739,8 +2651,8 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
               // Older history entries (until any locationBoundary)
               for (let olderIdx = eIdx + 1; olderIdx < entryList.length; olderIdx++) {
                 const olderEntry = entryList[olderIdx];
-                if (prelimAdminMatcher.sceneStart(olderIdx-1) || prelimAdminMatcher.hasIncompatibleArea(olderIdx,matchedAdminId) ||
-                  olderEntry.hasPriorityTags && olderEntry.locationBoundary != null) break;
+                if (prelimAdminMatcher.isHardLocationBoundary(entryList[olderIdx-1]) || prelimAdminMatcher.sceneStart(olderIdx-1) || prelimAdminMatcher.hasIncompatibleArea(olderIdx,matchedAdminId) ||
+                  olderEntry.locationBoundary != null) break;
                 for (const cm of containerMentionsByEntry[olderIdx]) {
                   if (cm.adminNodeId === matchedAdminId) {
                     rawMentions.push({ ...cm, recencyRank: olderIdx - eIdx, distChars: Math.max(0, texts[olderIdx].length - cm.end) });
@@ -2920,13 +2832,16 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
   // LJ-R30-PLACE-EVIDENCE: explain only verified, already-scanned full names; never add a direct activation.
   function explainWrittenPlaces(winner, entries, spans, administrative) {
     const displacedPlaces = [], addressPrefixes = [];
-    if (!winner || spans.length < 2) return {displacedPlaces, addressPrefixes};
+    if (!winner || !spans.length) return {displacedPlaces, addressPrefixes};
+    const kept = {item:winner.item, entry:winner.entry, position:winner.position, end:winner.triggerEnd};
+    if (!spans.some(span => span.item.id === kept.item.id && span.entry === kept.entry && span.position === kept.position && span.end === kept.end)) {
+      spans = [...spans, kept];
+    }
     const byEntry = new Map(), winnerIndex = entries.indexOf(winner.entry);
     for (const span of spans) {
       if (!byEntry.has(span.entry)) byEntry.set(span.entry, []);
       byEntry.get(span.entry).push(span);
     }
-    const kept = {item:winner.item, entry:winner.entry, position:winner.position, end:winner.triggerEnd};
     function evidence(span, target, suppressionReason) {
       return {id:span.item.id, displayName:span.item.displayName, trigger:normalizeText(span.entry.text).slice(span.position,span.end),
         position:span.position, triggerEnd:span.end, source:sourceSummary(span.entry), keptId:target.item.id,
@@ -2954,7 +2869,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       const prefixFor=new Map();
       for (let i=words.length-2;i>=0;i--) {
         const parent=words[i], child=words[i+1];
-        if (!child.item.activationParentIds?.includes(parent.item.id) || !/^[^\S\r\n]*$/u.test(text.slice(parent.end,child.position))) continue;
+        if (!child.item.activationParentIds?.includes(parent.item.id) || !/^(?:[^\S\r\n]|[|\uFF5C])*$/u.test(text.slice(parent.end,child.position))) continue;
         const target=prefixFor.get(child) || child;
         prefixFor.set(parent,target);
         addressPrefixes.push(evidence(parent,target,'address_prefix'));

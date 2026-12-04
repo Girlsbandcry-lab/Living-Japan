@@ -9,8 +9,10 @@ const SEASON_TEXT_PATTERNS = [
   ['winter', /(?:初冬|仲冬|严冬|寒冬|隆冬|暮冬|冬季|冬日|冬天)/],
 ];
 
-const DAWN_WORDS_RE = /(?:黎明|拂晓|破晓|清晨|清早|一大早|早朝|早晨|早上|朝方)/;
-const DAY_WORDS_RE = /(?:上午|午前|白昼|白天|日间|正午|中午|午间|下午|午后)/;
+// Proper names and dishes may contain a season glyph without dating the scene.
+const seasonNames = /春日(?:部|町|通|大社|神社|车站|車站|站|駅|先生|女士|小姐|同学|同學|君|さん|野)|秋刀[鱼魚]|冬瓜|春[卷捲]|月[见見](?:乌冬|烏冬|荞麦|蕎麦|拉面|拉麵|汉堡|漢堡|丼)/gu;
+const DAWN_WORDS_RE = /(?:黎明|拂晓|破晓|清晨|清早|一大早|一早|早朝|早晨|早上|朝方)/;
+const DAY_WORDS_RE = /(?:上午|午前(?!\s*[\d０-９〇零一二三四五六七八九十])|白昼|白天|日间|正午|中午|午间|下午(?!茶)|午后)/;
 const DUSK_WORDS_RE = /(?:傍晚|黄昏|夕暮|夕阳|日暮|暮色|逢魔时刻|薄暮)/;
 const NIGHT_WORDS_RE = /(?:入夜|夜晚|夜间|晚上|夜里|深夜|半夜|午夜|夜半|凌晨|未明)/;
 
@@ -21,7 +23,7 @@ export function resolveSeasonFromState(timeState, entries = []) {
   if (month >= 9 && month <= 11) return 'autumn';
   if (month === 12 || month === 1 || month === 2) return 'winter';
   for (const entry of entries) {
-    const text = String(entry?.text || '');
+    const text = String(entry?.text || '').replace(seasonNames, ' ');
     if (!text) continue;
     for (const [season, pattern] of SEASON_TEXT_PATTERNS) {
       if (pattern.test(text)) return season;
@@ -31,7 +33,8 @@ export function resolveSeasonFromState(timeState, entries = []) {
 }
 
 export function resolveDaypartFromState(timeState, focusPhase = null, daylight = null) {
-  const raw = String(timeState?.timeRange?.raw || '');
+  const range = timeState?.timeRange;
+  const raw = String(range?.endpointRaw ?? range?.raw ?? '');
   if (raw) {
     if (DUSK_WORDS_RE.test(raw)) return 'dusk';
     if (DAWN_WORDS_RE.test(raw)) return 'dawn';
@@ -91,17 +94,19 @@ export function resolveAmbientVisualState(engine, chat = [], settings = {}) {
     .map(entry => ({ ...entry, text: engine.maskTrafficDurationForTimeChannel ? engine.maskTrafficDurationForTimeChannel(entry.text) : entry.text }));
   if (!entries.length) return { season: 'none', daypart: 'none', weather: 'none' };
   const timeline = entries[0]?.source === 'current_user' ? engine.plannedStoryTime?.(entries) : null;
-  const timeState = (timeline?.anchor || engine.resolveTimeStateDetailed(entries))?.state || null;
+  const resolved = timeline?.anchor || engine.resolveTimeStateDetailed(entries);
+  const timeState = resolved?.state || null;
+  const dayEntries = resolved?.dayEntries ?? (timeline ? entries.slice(1) : entries);
   const focusPhase = timeState ? engine.resolveLocationTimeFocusState?.(timeState)?.internal_phase : null;
   let daylight = null;
   if (!timeState?.timeRange && !timeState?.clockEndpoint && engine.parseDaylightState) {
-    for (const entry of entries) {
+    for (const entry of dayEntries) {
       daylight = engine.parseDaylightState(entry.text);
       if (daylight) break;
     }
   }
   return {
-    season: resolveSeasonFromState(timeState, entries),
+    season: resolveSeasonFromState(timeState, dayEntries),
     daypart: resolveDaypartFromState(timeState, focusPhase, daylight),
     weather: resolveWeatherVisual(timeState?.weather?.type),
   };

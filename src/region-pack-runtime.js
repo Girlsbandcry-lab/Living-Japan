@@ -78,6 +78,10 @@ export function createRuntimeFetcher({baseUrl,index,emptyRuntime,resourceFetcher
     const runtime = await response.json();
     runtime.defaultSettings ??= {};
     if (Array.isArray(favoriteIds)) runtime.defaultSettings.builtinFavoritePlaceIds ??= favoriteIds;
+    for (const [layer, tags] of Object.entries(emptyRuntime?.defaultSettings?.channelTags || {})) {
+      const defaults = (runtime.defaultSettings.channelTags ||= {});
+      (defaults[layer] ||= {}).priority = [...tags.priority];
+    }
     if (emptyRuntime?.wrappers) runtime.wrappers = { ...runtime.wrappers, ...clone(emptyRuntime.wrappers) };
     return Response.json(runtime);
   };
