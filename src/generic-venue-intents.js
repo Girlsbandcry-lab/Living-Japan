@@ -1,4 +1,4 @@
-import { structuredSceneFields } from './structured-scene-fields.js';
+import { placeScanText, structuredSceneFields } from './structured-scene-fields.js';
 import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
 
 // LJ-R37-GENERIC-VENUE-INTENTS: curated generic venue vocabulary mapped to V3.1 IN/EX categories.
@@ -251,20 +251,14 @@ export function detectGenericVenueIntents(entries = [], {maxEntries=2, layer, ca
   for (const [entryIndex,entry] of entries.slice(0,maxEntries).entries()) {
     const bounded = entry.locationBoundary != null;
     let text = String(entry.text || ''), offset = 0;
-    if (bounded) {
-      const fields = structuredSceneFields(text);
-      const location = fields.findLast(field => field.kind === 'location' || field.kind === 'destination');
-      if (location) {
-        offset = text.slice(0,location.valueStart).normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'').toLocaleLowerCase().length;
-        // Keep same-scene prose after the location, including a request for nearby venues.
-        let cursor = location.valueStart, scene = '';
-        for (const field of fields) {
-          if (field.start < cursor || (field.kind !== 'time' && field.kind !== 'weather')) continue;
-          scene += text.slice(cursor,field.start) + ' '.repeat(text.slice(field.start,field.end).normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'').length);
-          cursor = field.end;
-        }
-        text = scene + text.slice(cursor);
-      }
+    const fields = structuredSceneFields(text);
+    const location = bounded && fields.findLast(field => field.kind === 'location' || field.kind === 'destination');
+    const masked = placeScanText(text, fields);
+    if (location) {
+      offset = text.slice(0,location.valueStart).normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g,'').toLocaleLowerCase().length;
+      text = masked.slice(location.valueStart);
+    } else {
+      text = masked;
     }
     const terms = cache?.get(text) || collectTerms(text);
     cache?.set(text, terms);

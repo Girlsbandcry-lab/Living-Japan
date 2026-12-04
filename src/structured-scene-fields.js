@@ -37,3 +37,15 @@ export function structuredSceneFields(value) {
     return { kind: kindByKey.get(match[2].toLowerCase().replace(/[ \t]+/gu, ' ')), value, start, valueStart, end };
   });
 }
+
+// LJ-R42-PLACE-KEYS: only place values and prose participate in place matching; keep original offsets.
+export function placeScanText(text, fields = structuredSceneFields(text)) {
+  if (!fields.length) return text;
+  let masked = '', cursor = 0;
+  for (const field of fields) {
+    const stop = field.kind === 'time' || field.kind === 'weather' ? field.end : field.valueStart;
+    masked += text.slice(cursor, field.start) + ' '.repeat(stop - field.start);
+    cursor = stop;
+  }
+  return masked + text.slice(cursor);
+}

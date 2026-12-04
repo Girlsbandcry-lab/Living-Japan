@@ -4,7 +4,7 @@ import { readStoryClock, nextCalendarDay } from '../story-time-nodes.js';
 import { dateCandidates, latestExplicitYear, weekdayCandidates } from '../story-calendar-tokens.js';
 import { storyDatesIn, storyTimeNodes } from '../story-time-nodes.js';
 import { trafficChannelText } from '../traffic-comment.js';
-import { structuredSceneFields } from '../structured-scene-fields.js';
+import { placeScanText, structuredSceneFields } from '../structured-scene-fields.js';
 import { localDayPeriods, matchesWeatherType } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
 import { selectMaterialFragments, MATERIAL_ANY_REGION_ID, isPlaceBodyPackage } from '../material-library.js';
@@ -2081,8 +2081,10 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
   // Keep the written offsets and floor for evidence, while only declared locations enter place matching.
   function locationEntry(entry) {
     if (entry.locationSceneStart !== undefined) return entry;
-    const fields = structuredSceneFields(entry.text).filter(field => field.kind === 'location' || field.kind === 'destination');
-    if (!fields.length) return entry;
+    const allFields = structuredSceneFields(entry.text);
+    if (!allFields.length) return entry;
+    const fields = allFields.filter(field => field.kind === 'location' || field.kind === 'destination');
+    if (!fields.length) return {...entry, text:placeScanText(entry.text, allFields), diagnosticText:entry.diagnosticText ?? entry.text, locationSceneStart:0};
     const last = fields.at(-1);
     let text = '', cursor = 0, locationSceneStart = 0;
     const blank = part => part.replace(/[^\r\n]/g, ' ');
