@@ -15,6 +15,7 @@ import {selectPeerPlaces} from './peer-place-selection.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from './place-favorites.js';
 import { isHiddenPlace, normalizeHiddenPlaceIds } from './place-hidden.js';
 import { channelVenueIntents, boostedCategorySetFromIntents } from './generic-venue-intents.js';
+import { placeScanText } from './structured-scene-fields.js';
 import { mergePlaceExclusiveMaps } from './place-exclusive-entries.js';
 import { compactBrandKey, completePersonalMatchParents, guardPersonalActivationNames, surfaceNameOf } from './place-surface-names.js';
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value))];
@@ -453,7 +454,8 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
     const currentEntry = entries[0]?.source === 'current_user' ? entries[0] : null;
     const sharedEntry = timeNode?.sharedPlaceText && currentEntry ? {...currentEntry,text:timeNode.sharedPlaceText} : null;
     if (timeNode && currentEntry) currentEntry.itineraryDestination = true;
-    const recalled = await catalog.activationCandidates([...entries.map(entry => entry.text),...(sharedEntry ? [sharedEntry.text] : [])]);
+    const recallEntries = sharedEntry ? [...entries, sharedEntry] : entries;
+    const recalled = await catalog.activationCandidates(recallEntries.map(entry => placeScanText(entry.text)));
     const candidates = await completePersonalMatchParents(guardPersonalActivationNames(recalled,contextBrands),catalog);
     let storyState = null, timeEntries;
     if (candidates.some(row => row.dateConditionalTriggers?.length)) {

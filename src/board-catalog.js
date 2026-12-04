@@ -1,4 +1,5 @@
 import { createGeographicDirectory } from './geographic-directory.js';
+import { placeScanText } from './structured-scene-fields.js';
 import {createPlaceRank,displayPlaceName} from './place-ranking.js';
 import { spatialParentIds } from './map-document-composition.js';
 import { matchesSearchFields, normalizeSearchText } from './search-text.js';
@@ -267,7 +268,8 @@ export function createBoardCatalog(board, {data} = {}) {
   }
 
   if ((board.activationRule || 'folder') === 'folder') prepare.prepareRequest = async (messages, settings, {engine, requestType, focusPlaceId}) => {
-    const entries = engine.collectChannelEntries(messages, 'EX', settings.historyDepth, requestType, settings);
+    const entries = engine.collectChannelEntries(messages, 'EX', settings.historyDepth, requestType, settings)
+      .map(entry => ({...entry, text:placeScanText(entry.text)}));
     let result = { directPlaceIds:[], matches:[], stopReason: settings.masterEnabled ? 'no_place_match' : 'master_disabled' };
     if (settings.masterEnabled) for (const [index, entry] of entries.entries()) {
       const scanner = createSmartTextScanner([entry.text]);
