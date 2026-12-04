@@ -1,4 +1,5 @@
-// LJ-WORKER-READ-MEMORY-20261130: only raw worker replies survive reloads. Changes to their format require a new manifest version.
+// LJ-WORKER-READ-MEMORY-20261130: only raw worker replies survive reloads. Their schema is PLACE_CACHE_FORMAT.
+import { LEGACY_CACHE_MARK } from './metro-cache-migration.js';
 const database = 'living-japan-worker-reads', table = 'answers', entryLimit = 6000;
 
 function openDatabase() {
@@ -54,6 +55,7 @@ export function createWorkerReadMemory(readIdentity) {
       identity = wanted;
       // IndexedDB returns primary-key order. Persist insertion order so a reload keeps FIFO.
       for (const record of records.sort((a, b) => (a.order || 0) - (b.order || 0))) {
+        if (record.identity === LEGACY_CACHE_MARK) continue;
         if (record.identity === wanted) {
           nextOrder = Math.max(nextOrder, record.order || 0);
           keep(record.key, record.value);

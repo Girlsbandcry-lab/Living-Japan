@@ -4,8 +4,7 @@ import { createCatalog } from './catalog.js';
 import { validateMapCoordinates } from './content-file.js';
 import { positionOnSheet } from './board-coordinates.js';
 
-// The Japanese result is kept across reloads under the program version (validatePlacement in bootstrap.js),
-// so a change to what this returns for the same files and packs needs a new manifest version.
+// If the same files and packs produce differently shaped rows, bump PLACE_CACHE_FORMAT.
 export async function resolveMapContent(board, { baseData, baseUrl, fetcher, packSnapshot, startupThread }) {
   const terrain = board.id === 'japan' ? createCatalog({ baseData, baseUrl, fetcher, packSnapshot, startupThread }) : null;
   const groups = new Map((board.groups || []).map((row) => [row.id, row]));

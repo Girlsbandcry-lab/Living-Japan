@@ -12,6 +12,17 @@ const chunkName = hash => `living-japan-pack-${hash}.json.gz`;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const contentChanged = (before, after) => !before || (before.contentSha256 && after.contentSha256 ? before.contentSha256 !== after.contentSha256 : before.version !== after.version);
 const publicPack = entry => entry.id !== 'common' && !entry.internal && !entry.hidden;
+// LJ-R36-METRO-DATA: these are data releases, independent of the extension version.
+const firstOfficialPack = { metro: ['SDQ', 20261130, 1], common: ['GG', 20261118, 1] };
+function isLegacyPack(id, version) {
+  const floor = firstOfficialPack[id];
+  const parts = /^([A-Z]+)(\d{8})\.(\d+)$/.exec(version);
+  return Boolean(floor && parts && parts[1] === floor[0] &&
+    (Number(parts[2]) < floor[1] || (Number(parts[2]) === floor[1] && Number(parts[3]) < floor[2])));
+}
+const hasLegacyInstallation = source => Object.keys(firstOfficialPack).some(id => isLegacyPack(id, source.packages[id]?.installed?.version));
+const packRecords = item => [item?.installed, item?.pending].filter(Boolean);
+const hasLegacyRecord = source => Object.keys(firstOfficialPack).some(id => packRecords(source.packages[id]).some(row => isLegacyPack(id, row.version)));
 function validateManifest(value, id, version) {
   if (value?.schemaVersion !== 1 || value.id !== id || value.version !== version || !Array.isArray(value.chunks) || !Array.isArray(value.dependencies) || !object(value.files)) throw new Error('地区包清单无效：' + id);
   const chunks = new Map(value.chunks.map(chunk => [chunk.id, chunk]));
@@ -24,6 +35,7 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
   let registry = emptyRegistry(), loaded = false, catalog = null, operation = null, controller = null, busy = false, resourceReader = null;
   let registryHash = null, registryTag = null, registryToken, writeQueue = Promise.resolve();
   const unreadable = new Map();
+  let legacyMetroCleanupError = '', loading;
   // LJ-BODY-INTERNAL-UPDATE-20261102: lightweight update checks never download content or write personal saves.
   const listeners = new Set(), updateListeners = new Set(), verifiedLocalChunks = new Set();
   let checking = false, checkedAt = null, checkError = null, catalogCheck = null, lastUpdateSignature = '';
@@ -67,6 +79,7 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
       if (visiting.has(id)) return false;
       const manifest = source.packages[id]?.installed?.manifest;
       if (!manifest) return false;
+      if (id === 'metro' && hasLegacyInstallation(source)) return false;
       visiting.add(id);
       const okay = manifest.chunks.every(c => !unreadable.has(c.sha256) && source.chunks[c.sha256]?.bytes === c.bytes && source.chunks[c.sha256].verified !== false) && manifest.dependencies.every(usable);
       visiting.delete(id); valid.set(id, okay); return okay;
@@ -98,6 +111,10 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
     const usable = packageAvailability(), ready = Boolean(loaded && registry.packages.metro?.enabled && usable('metro'));
     return clone({
     loaded, sourceUrl: sourceUrl || null, catalog, ready, setupComplete: ready,
+    legacyMetroMigration: Boolean(registry.legacyMetroMigration || hasLegacyRecord(registry)), legacyMetroCleanupError,
+    legacyMetroCacheMigration: Boolean(registry.legacyMetroCacheMigration || hasLegacyInstallation(registry)),
+    legacyMetroDownloadRequired: Boolean(registry.legacyMetroDownloadRequired ||
+      (!registry.legacyMetroMigration && hasLegacyRecord(registry) && !usable('metro'))),
     packages: Object.fromEntries(Object.entries(registry.packages).map(([id, item]) => [id, {
       enabled: item.enabled, usable: usable(id), problem: packageProblem(id),
       ...Object.fromEntries(['installed', 'pending'].filter(key => item[key]).map(key => [key, { version: item[key].version, manifestUrl: item[key].manifestUrl, bytes: item[key].manifest.chunks.reduce((sum, chunk) => sum + chunk.bytes, 0) }])),
@@ -182,9 +199,7 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
     registryHash = sha256; registryTag = response.headers.get('etag');
     registry = next; resourceReader?.clear(); resourceReader = null; emit();
   }
-  async function load() {
-    if (busy) throw new Error('地区包操作进行中');
-    loaded = false;
+  async function readRegistry() {
     const response = await fetcher(REGISTRY_URL, registryRequest);
     if (response.status === 404) { registry = emptyRegistry(); registryHash = null; registryTag = null; }
     else {
@@ -200,7 +215,51 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
         registryHash = await packSha256(bytes); registryTag = response.headers.get('etag');
       } catch (error) { loaded = false; throw new Error('地区安装记录损坏或格式不支持：' + error.message); }
     }
-    loaded = true; resourceReader?.clear(); resourceReader = null; emit(); return getState();
+  }
+  async function migrateLegacyMetro() {
+    if (!registry.legacyMetroMigration && hasLegacyRecord(registry)) {
+      const next = copyRegistry(), retained = new Set(), retired = new Set();
+      function keepDependencies(id) {
+        if (retained.has(id)) return;
+        retained.add(id);
+        for (const row of packRecords(next.packages[id])) row.manifest.dependencies.forEach(keepDependencies);
+      }
+      for (const id of Object.keys(next.packages)) if (!Object.hasOwn(firstOfficialPack, id)) keepDependencies(id);
+      for (const id of Object.keys(firstOfficialPack)) {
+        const item = next.packages[id];
+        if (!item) continue;
+        for (const slot of ['installed', 'pending']) if (isLegacyPack(id, item[slot]?.version) && (slot === 'pending' || !retained.has(id))) {
+          for (const chunk of item[slot].manifest.chunks) retired.add(chunk.sha256);
+          delete item[slot];
+        }
+        if (!item.installed && !item.pending) delete next.packages[id];
+      }
+      next.legacyMetroMigration = true;
+      if (hasLegacyInstallation(registry)) next.legacyMetroCacheMigration = true;
+      if (!packageAvailability(next)('metro')) next.legacyMetroDownloadRequired = true;
+      next.setupComplete = Boolean(next.packages.metro?.installed);
+      if (retired.size) next.legacyMetroCleanup = [...retired];
+      await persist(next);
+    }
+    if (registry.legacyMetroCleanup?.length) await collectUnused(new Set(registry.legacyMetroCleanup));
+  }
+  async function load() {
+    if (busy) throw new Error('地区包操作进行中');
+    if (!loading) loading = (async () => {
+      loaded = false;
+      await readRegistry();
+      legacyMetroCleanupError = '';
+      if ((!registry.legacyMetroMigration && hasLegacyRecord(registry)) || registry.legacyMetroCleanup?.length) {
+        try {
+          await withFileWriteLock(REGISTRY_NAME, async () => {
+            await readRegistry();
+            await migrateLegacyMetro();
+          });
+        } catch (error) { legacyMetroCleanupError = error.message; }
+      }
+      loaded = true; resourceReader?.clear(); resourceReader = null; emit(); return getState();
+    })().finally(() => { loading = null; });
+    return loading;
   }
   function refreshCatalog() {
     if (catalogCheck) return catalogCheck;
@@ -277,16 +336,17 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
       catch (error) { if (operation) progress({cleanupError:error.message}); }
     }
   }
-  async function collectUnused() {
+  async function collectUnused(only) {
     if (mountingChange) { cleanupRequested = true; return; }
-    const used = new Set(Object.values(registry.packages).flatMap(p => [p.installed, p.pending].filter(Boolean).flatMap(r => r.manifest.chunks.map(c => c.sha256))));
+    const used = new Set(Object.values(registry.packages).flatMap(p => packRecords(p).flatMap(r => r.manifest.chunks.map(c => c.sha256))));
     const next = copyRegistry(); let changed = false;
-    for (const [hash, chunk] of Object.entries(registry.chunks)) if (!used.has(hash)) {
+    for (const [hash, chunk] of Object.entries(registry.chunks)) if ((!only || only.has(hash)) && !used.has(hash)) {
       const response = await fetcher('/api/files/delete', { method: 'POST', credentials: 'same-origin', headers: headers(), body: JSON.stringify({ path: chunk.url.replace(/^\//, '') }) });
       if (!response.ok && response.status !== 404) throw new Error(`地区文件移除失败（${response.status}）`);
       delete next.chunks[hash]; changed = true;
     }
-    if (changed) await persist(next);
+    if (only) delete next.legacyMetroCleanup;
+    if (changed || only) await persist(next);
   }
   async function download(chunk, manifestUrl, signal) {
     abort(signal);
@@ -325,6 +385,7 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
         const response = await fetcher(manifestUrl, { cache: 'no-store', signal });
         if (!response.ok) throw new Error(`地区包清单读取失败（${response.status}）`);
         const manifest = validateManifest(await response.json(), id, entry.version);
+        if (isLegacyPack(id, manifest.version)) throw new Error('下载源仍为旧测试资料，请更新地区目录后重试');
         for (const dependency of manifest.dependencies) await prepare(dependency);
         visiting.delete(id); prepared.set(id, { version: manifest.version, manifestUrl, manifest });
       }
@@ -374,6 +435,7 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
       const complete = copyRegistry();
       for (const [id, record] of prepared) { complete.packages[id].installed = record; if (id === 'metro') complete.packages[id].enabled = true; delete complete.packages[id].pending; }
       if (complete.packages.metro?.installed) complete.setupComplete = true;
+      if (complete.legacyMetroDownloadRequired && packageAvailability(complete)('metro')) delete complete.legacyMetroDownloadRequired;
       getActiveSnapshot(complete, true);
       let committed = false, cleanupError = null;
       await apply(async () => {
