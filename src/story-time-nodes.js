@@ -26,6 +26,13 @@ function calendar(year, month, day) {
   date.setUTCFullYear(year, month-1, day);
   return date.getUTCMonth()===month-1 && date.getUTCDate()===day ? date : null;
 }
+// LJ-R34-NIGHT-CLOCK: use civil days for 24–29h timestamps, leaving business-night attribution to the condition window.
+export function nextCalendarDay(year, month, day) {
+  const next = calendar(year ?? 2000, month, day);
+  if (next) next.setUTCDate(next.getUTCDate() + 1);
+  return next;
+}
+
 // LJ-R7-MONTAGE: keep the whole natural clause with its date, including a date written at the end.
 function storyClauses(text, records) {
   const pieces = [], preamble = [];
@@ -109,8 +116,9 @@ function clockPoint(hour, minute, period) {
       else if (!(base === 1380 && hour <= 5) && ((base >= 900 && hour < 12) || (base === 720 && hour < 11))) hour += 12;
     }
   }
+  const nextDay = hour >= 24;
   hour %= 24;
-  return {hour, minute, minutes: hour * 60 + minute};
+  return {hour, minute, minutes: hour * 60 + minute, ...(nextDay ? {dayOffset:1} : {})};
 }
 
 function clockConnection(gap) {
@@ -193,16 +201,21 @@ export function storyTimeNodes(text, records, anchor, parseTimeRangeState, parse
     const timeRange=parseTimeRangeState(clause), parsed=timeRange?.endPoint;
     const [period,hour]=daypart(clause,parsed?.minutes);
     const clockEndpoint=parsed||{minutes:hour*60,hour,minute:0};
+    if (parsed?.dayOffset === 1) {
+      if (date) date = nextCalendarDay(hasYear ? date.getUTCFullYear() : null, date.getUTCMonth()+1, date.getUTCDate());
+      if (Number.isInteger(weekday)) weekday = (weekday+1)%7;
+    }
     const day=date?.getUTCDate(),month=date?date.getUTCMonth()+1:null;
     const dayState=date?{year:hasYear?date.getUTCFullYear():null,month,day,monthPart:day<=10?0:day<=20?1:2,precision:'day',
       ...(Number.isInteger(weekday)?{weekday,weekdays:[weekday]}:{})}:null;
     const weekdayState=Number.isInteger(weekday)?{exact:weekday,weekdays:[weekday],label:weekdayNames[weekday]}:null;
-    const key=date?(dayState.year||'')+'-'+month+'-'+day+'-'+clockEndpoint.minutes:relativeDay+'-'+weekday+'-'+clockEndpoint.minutes;
+    const nodeDay = relativeDay + (parsed?.dayOffset ?? 0);
+    const key=date?(dayState.year||'')+'-'+month+'-'+day+'-'+clockEndpoint.minutes:nodeDay+'-'+weekday+'-'+clockEndpoint.minutes;
     if(nodes.some(n=>n.key===key))return;
-    const label=(weekdayState?.label || monthDay || month+'月'+day+'日')+period;
+    const label=(weekdayState?.label || (parsed?.dayOffset === 1 && date ? month+'月'+day+'日' : monthDay) || month+'月'+day+'日')+period;
     const sameAnchorDay = dayState
       ? day === anchor?.date?.day && month === anchor.date.month && (anchor.date.year == null || dayState.year === anchor.date.year)
-      : relativeDay === 0 && Number.isInteger(weekday) && weekday === (anchor?.effectiveWeekday ?? anchor?.weekday?.exact);
+      : nodeDay === 0 && Number.isInteger(weekday) && weekday === (anchor?.effectiveWeekday ?? anchor?.weekday?.exact);
     const weather = parseWeatherState(clause) || (sameAnchorDay ? anchor?.weather : null) || null;
     nodes.push({key,label,text:clause,sharedPlaceText,state:{...anchor,date:dayState,weekday:weekdayState,scannedWeekday:monthDay?null:weekdayState,
       effectiveWeekday:weekday,weekdayCorrected:false,clockEndpoint,timeRange:timeRange||null,weather}});
@@ -211,7 +224,7 @@ export function storyTimeNodes(text, records, anchor, parseTimeRangeState, parse
     const clause=clauses[i];
     if(mark[3]){
       year=Number(mark[1])||year;
-      let date=calendar(year||2001,Number(mark[2]),Number(mark[3]));
+      let date=calendar(year || (Number(mark[2])===2 && Number(mark[3])===29 ? 2000 : 2001),Number(mark[2]),Number(mark[3]));
       if(!date)continue;
       if(!mark[1] && cursor && date<cursor && Number(mark[2])<cursor.getUTCMonth()+1)date.setUTCFullYear(date.getUTCFullYear()+1);
       if(range && i===1 && cursor && date>cursor){

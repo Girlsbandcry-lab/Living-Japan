@@ -1,11 +1,11 @@
 import { createSmartTextScanner, foldSmartKey } from '../smart-name-folding.js';
 import { createEventVenueIndex, matchSceneEventVenues } from '../event-venues.js';
-import { readStoryClock } from '../story-time-nodes.js';
+import { readStoryClock, nextCalendarDay } from '../story-time-nodes.js';
 import { dateCandidates, latestExplicitYear, weekdayCandidates } from '../story-calendar-tokens.js';
 import { storyDatesIn, storyTimeNodes } from '../story-time-nodes.js';
 import { trafficChannelText } from '../traffic-comment.js';
 import { structuredSceneFields } from '../structured-scene-fields.js';
-import { localDayPeriods } from '../material-conditions.js';
+import { localDayPeriods, matchesWeatherType } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
 import { selectMaterialFragments, MATERIAL_ANY_REGION_ID, isPlaceBodyPackage } from '../material-library.js';
 import { createLivingAreaExpansion, renderLivingAreaExpansion, placeOwnBodyBlockReason, placeTextGroupBlockReason, placeTextAdminPath, administrativePlaceGroupId, blockedPlaceDiagnostics } from '../living-area-expansion.js';
@@ -25,6 +25,7 @@ import { completePlaceNames, directSpaceParentIds, guardPersonalActivationNames,
 
 // LJ-R30-MAP-APPEND: adjacent map picks keep a readable boundary in the composer.
 const lastMapAppend = new WeakMap();
+const briefWeatherValues = new Map([['雨','rain'], ['阴','cloudy'], ['陰','cloudy'], ['雪','snow']]);
 
 export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
   var TEXT_CONVERTER = TEXT_SCRIPT.createConverter(DATA.textConversion || {});
@@ -363,9 +364,12 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     return parsed ? Object.assign({}, parsed.endPoint) : null;
   }
 
-  function parseWeatherState(value) {
+  function parseWeatherState(value, declared = false) {
     var text = normalizeText(value);
-    var groups = [];
+    if (declared && briefWeatherValues.has(text)) {
+      return {type:briefWeatherValues.get(text), trigger:text, index:0, end:text.length};
+    }
+    var groups = [{type:'rainstorm', triggers:['暴雨']}];
     DATA.packages.forEach(function (item) {
       var activation = item.activation || {};
       if (activation.kind !== 'explicit_weather') return;
@@ -383,7 +387,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       { type: 'snow_cover', triggers: ['积雪', '路面积雪', '雪が積もる', '雪に覆われた'] },
       { type: 'light_rain', triggers: ['小雨が降る', '毛毛雨', '细雨', '雨丝', '霧雨', '淅沥小雨', '小雨'] },
       { type: 'steady_rain', triggers: ['持续降雨', '一直下雨', '连绵的雨', '连绵降雨'] },
-      { type: 'heavy_rain', triggers: ['大雨', '暴雨', '雷雨', '强降雨'] },
+      { type: 'heavy_rain', triggers: ['大雨', '雷雨', '强降雨'] },
       { type: 'rain', triggers: ['天气：雨', '天气:雨', '天气：下雨', '天气:下雨', '正在下雨', '下起雨', '下起了雨', '下着雨', '外面下雨', '窗外下雨', '降雨', '阵雨', '过云雨', '雨天', '雨が降る', '下雨'] },
       { type: 'strong_wind', triggers: ['强风', '大风', '阵风很强', '风力很强', '強風'] },
       { type: 'clear', triggers: ['天气：晴', '天气:晴', '晴天', '晴朗', '转晴', '放晴'] },
@@ -957,7 +961,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     }
     if (activation && activation.kind === 'explicit_weather') {
       var weatherTypes = activation.weatherTypes || [];
-      var weatherMatched = Boolean(state.weather && weatherTypes.includes(state.weather.type));
+      var weatherMatched = Boolean(state.weather && matchesWeatherType(weatherTypes, state.weather.type));
       return {
         matched: weatherMatched,
         reason: weatherMatched ? 'restored_weather_state' : null,
@@ -1203,12 +1207,28 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         state.weekday = readField(timeFields,parseWeekdayState) || parseWeekdayState(current);
         if (state.weekday) sources.weekday = entry;
       }
-      if (!state.weather) {
-        state.weather = readField(fields.filter(field => field.kind === 'weather'),parseWeatherState) || readField(timeFields,parseWeatherState) || parseWeatherState(current);
-        if (state.weather) sources.weather = entry;
+      // LJ-R34-WEATHER: an assistant's latest declaration owns this day's weather, even when ordinary.
+      if (!sources.weather) {
+        const weatherFields = fields.filter(f => f.kind === 'weather' && f.end > Math.max(start, f.valueStart));
+        const finalDeclaration = weatherFields.length > 0 && entry.source !== 'current_user';
+        state.weather = readField(finalDeclaration ? weatherFields.slice(-1) : weatherFields, value => parseWeatherState(value, true));
+        if (!state.weather && !finalDeclaration) state.weather = readField(timeFields,parseWeatherState) || parseWeatherState(current);
+        if (state.weather || finalDeclaration) sources.weather = entry;
       }
       const visualText = timeFields.filter(f => f.end > start).map(f => text.slice(Math.max(start,f.valueStart),f.end)).join('\n') || current;
       dayEntries.push(visualText === entry.text ? entry : {...entry,text:visualText,sourceEntry:entry});
+    }
+    if (state.clockEndpoint?.dayOffset === 1) {
+      const sameDateFloor = state.date?.day != null && sources.timeRange === latest.dateEntry;
+      if (sameDateFloor) {
+        const date = state.date, next = nextCalendarDay(date.year,date.month,date.day);
+        if (next) state.date = dateStateFromCandidate({...date, year:date.year == null ? null : next.getUTCFullYear(),
+          month:next.getUTCMonth()+1, day:next.getUTCDate()}, null);
+      }
+      if (sources.weekday === sources.timeRange && Number.isInteger(state.weekday?.exact) && (sameDateFloor || state.date?.year == null)) {
+        const civilWeekday = (state.weekday.exact+1)%7;
+        state.weekday = {...state.weekday, exact:civilWeekday, weekdays:[civilWeekday], label:WEEKDAY_NAMES_ZH[civilWeekday]};
+      }
     }
     state.scannedWeekday = state.weekday;
     if (Number.isInteger(state.date?.weekday)) {

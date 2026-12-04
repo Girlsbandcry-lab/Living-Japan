@@ -69,6 +69,7 @@ export function resolveWeatherVisual(weatherType) {
     case 'light_rain':
     case 'steady_rain':
     case 'heavy_rain':
+    case 'rainstorm':
     case 'rain':
       return 'rain';
     case 'light_snow':
