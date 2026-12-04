@@ -6,6 +6,7 @@ import {requestCache} from './request-cache.js';
 import {mergePlaceTopology} from './place-topology.js';
 import { hiddenPlaceId, normalizeHiddenPlaceIds } from './place-hidden.js';
 import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf, completePlaceNames } from './place-surface-names.js';
+import { extractLivingAreaStems } from './living-area-stems.js';
 import { createLivingAreaBoundaryReader, livingAreaGeometryParts } from './living-area-map.js';
 import { currentMetroNames } from './metro-names.js';
 import capitalCuratedPlaces from '../data/capital-map-curated.js';
@@ -1149,7 +1150,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   const personalIds = () => [...authorPlaces.keys(), ...privateIds()];
   const normalizeActivation = value => String(value || '').normalize('NFKC').toLocaleLowerCase();
   const activationNames = row => (usesSurfaceNames(row)
-    ? [...completePlaceNames(row), ...(row.chainBrand ? [row.chainBrand, ...(row.chainBrandAliases || []), surfaceNameOf(row).replace(/\s+/gu, '')] : [])]
+    ? [...completePlaceNames(row), ...extractLivingAreaStems(row).map(s => s.term), ...(row.chainBrand ? [row.chainBrand, ...(row.chainBrandAliases || []), surfaceNameOf(row).replace(/\s+/gu, '')] : [])]
     : row.personalFullTriggers ?? [row.activationName || row.name, ...(row.fullNames || [])]).filter(Boolean).map(normalizeActivation);
   const append = (map, key, item) => {
     if (!map.has(key)) map.set(key, []);
@@ -2410,7 +2411,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const text = scanner.normalizedInputs;
       const matches = row => {
         const rawTerms = usesSurfaceNames(row)
-          ? [...completePlaceNames(row), ...(row.chainBrand ? [row.chainBrand, ...(row.chainBrandAliases || []), surfaceNameOf(row).replace(/\s+/gu, '')] : [])]
+          ? [...completePlaceNames(row), ...extractLivingAreaStems(row).map(s => s.term), ...(row.chainBrand ? [row.chainBrand, ...(row.chainBrandAliases || []), surfaceNameOf(row).replace(/\s+/gu, '')] : [])]
           : (row.personalFullTriggers ?? [row.activationName || row.name, ...(row.fullNames || [])]);
         return rawTerms.some(term => term && scanner.hasMatch(term));
       };
@@ -2428,6 +2429,14 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const matchedAuthors = [...authored].filter(({ row }) => matches(row));
       for (const row of await Promise.all(matchedAuthors.map(({ row }) => resolveEntity(row.id)))) {
         if (row) found.set(row.id, row);
+      }
+      // Author overlay records in setAuthorPlaces omit canonical kind/livingAreaRole until merged via resolveEntity;
+      // if canonical recall found an authored living belt / station by stem, merge & verify it here.
+      const canonicalAuthored = candidates.filter(c => authorRows.has(c.id) && !withdrawnPlaces.has(c.id) && !found.has(c.id));
+      if (canonicalAuthored.length) {
+        for (const row of await Promise.all(canonicalAuthored.map(c => resolveEntity(c.id)))) {
+          if (row && matches(row)) found.set(row.id, row);
+        }
       }
       const eligible = candidates.filter(candidate => !authorRows.has(candidate.id) && !withdrawnPlaces.has(candidate.id));
       const activationRows = index?.canonicalPlaces?.activationIndex?.registeredTermsOnly ? eligible : await Promise.all(eligible.map(async candidate => {

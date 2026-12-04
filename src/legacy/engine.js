@@ -8,14 +8,16 @@ import { structuredSceneFields } from '../structured-scene-fields.js';
 import { localDayPeriods, matchesWeatherType } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
 import { selectMaterialFragments, MATERIAL_ANY_REGION_ID, isPlaceBodyPackage } from '../material-library.js';
-import { createLivingAreaExpansion, renderLivingAreaExpansion, placeOwnBodyBlockReason, placeTextGroupBlockReason, placeTextAdminPath, administrativePlaceGroupId, blockedPlaceDiagnostics } from '../living-area-expansion.js';
+import { createLivingAreaExpansion, renderLivingAreaExpansion, placeOwnBodyBlockReason, placeTextGroupBlockReason, placeTextAdminPath, administrativePlaceGroupId, blockedPlaceDiagnostics, placeChannelLayer } from '../living-area-expansion.js';
 import { normalizeTnAutoRegional, renderRegionalTn } from '../tn-auto-regional.js';
 import { flattenPromptProse, promptItemLine, promptItemTitle, promptObject, promptSection } from '../prompt-prose.js';
 import { formatPlaceReference, placeIntroduction, placeReferenceType } from '../place-metadata.js';
 import { normalizePlaceExpansion } from '../place-expansion-options.js';
 import { canonicalPlaceContext, placeDistrictContexts, placeIdentityIds, placeParentContexts } from '../place-identities.js';
 import { chooseRelatedIntroductions } from '../related-place-selection.js';
-import { normalizePeerScenes } from '../peer-quota-profiles.js';
+import { normalizePeerScenes, effectivePeerQuota, isAdultPeerCategory } from '../peer-quota-profiles.js';
+import { extractLivingAreaStems, compareAreaStemCandidates } from '../living-area-stems.js';
+import { channelVenueIntents, boostedCategorySetFromIntents } from '../generic-venue-intents.js';
 import { normalizePeerPlaceQuotas } from '../peer-place-selection.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from '../place-favorites.js';
 import { matchPlaceExclusiveEntry, mergePlaceExclusiveMaps, normalizePlaceExclusiveEntry, normalizePlaceExclusiveMap, PLACE_EXCLUSIVE_STORAGE_KEY } from '../place-exclusive-entries.js';
@@ -1976,13 +1978,14 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         found = datedFound;
         reason = 'date_conditional_direct';
       }
-      if (found) {
+      function addPlaceMatch(found, reason) {
         result.push({
           item: item,
           trigger: found.trigger,
           reason: reason,
           ...(spatialQualifier(found) ? {matchedSpatialParent:true} : {}),
           ...(found.cascadedChain ? {cascadedChain:found.cascadedChain} : {}),
+          ...(found.derivedAreaFallback ? {derivedAreaFallback:true} : {}),
           entry: entry,
           position: found.index,
           triggerEnd: found.end,
@@ -1990,6 +1993,10 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
           triggerTier: found === fullFound ? 'full' : (namedIdentity ? 'alias' : 'standard')
         });
       }
+      if (found) addPlaceMatch(found, reason);
+      // The same station can be written twice: first its full name, then its district in a new scene.
+      if (cascade?.areaFallback && (!found || cascade.areaFallback.index >= found.end))
+        addPlaceMatch(cascade.areaFallback, 'direct');
     });
     var sharedRegionalAliases = {};
     result.forEach(function (match) {
@@ -2123,7 +2130,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
   function resolvePairedLocations(result, administrative) {
     var matches = result.matches;
     for (const match of matches) {
-      match.locationStrength = (Boolean(match.cascadedChain) || match.triggerTier === 'full' || match.triggerTier === 'standard' || match.reason === 'composite_location')
+      match.locationStrength = (Boolean(match.derivedAreaFallback || match.cascadedChain) || match.triggerTier === 'full' || match.triggerTier === 'standard' || match.reason === 'composite_location')
         && !administrative.isAddressFragment(match.entry, match.position, match.triggerEnd) ? 2 : 1;
     }
     // LJ-R30-NAMESAKE: test the adjacent parent written by the map before preferring a deeper homonym.
@@ -2139,6 +2146,13 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       return explicitParents.get(match);
     }
     const compareLocationPriority = (left, right) => {
+      if (left.entry === right.entry && Boolean(left.derivedAreaFallback) !== Boolean(right.derivedAreaFallback)) {
+        const area = left.derivedAreaFallback ? left : right;
+        const concrete = left.derivedAreaFallback ? right : left;
+        const newAddress = administrative.startsNewAddress(area.entry, concrete.triggerEnd, area.position, false);
+        const preferred = newAddress ? area : concrete;
+        return preferred === left ? -1 : 1;
+      }
       if (left.entry === right.entry && left.item.id !== right.item.id) {
         if (left.position === right.position && left.triggerEnd === right.triggerEnd) {
           const parentPriority = Number(hasAdjacentParent(right)) - Number(hasAdjacentParent(left));
@@ -2153,7 +2167,8 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     };
     var eligible = matches.filter(function (match) {
       return !(match.position < (match.entry.locationSceneStart || 0)) && !administrative.isAdministrativeFragment(match.entry, match.position, match.triggerEnd) && !matches.some(function (other) {
-        return other !== match && other.entry === match.entry && other.triggerTier === 'full' &&
+        return other !== match && other.entry === match.entry &&
+          (other.triggerTier === 'full' || (Boolean(other.derivedAreaFallback) && Boolean(match.derivedAreaFallback))) &&
           other.position <= match.position && other.triggerEnd >= match.triggerEnd &&
           (other.position < match.position || other.triggerEnd > match.triggerEnd);
       });
@@ -2539,12 +2554,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       if (!tier) continue;
       const forms = new Set(mentionedForms(completePlaceNames(item)));
       if (item.livingAreaRole) {
-        const core = String(item.displayName || '').replace(/(?:周边|一带|周辺|一帯)$/u, '').trim();
-        if (core.length >= 2 && !/[·・]/u.test(core)) {
-          for (const v of expandVariants(core)) {
-            if (texts.some(t => t.includes(normalizeText(v)))) forms.add(v);
-          }
-        }
+        for (const form of mentionedForms(extractLivingAreaStems(item).map(stem => stem.term))) forms.add(form);
       }
       if (!forms.size) continue;
       entryList.forEach((entry, eIdx) => {
@@ -2803,6 +2813,92 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       });
     }
 
+    // LJ-R37-AREA-FALLBACK: register deduplicated bare neighborhood stems for living belts / stations
+    // so scenes like '川崎市中原区元住吉一户建' land on enclosing '元住吉一带' when no finer child venue matches.
+    const exactOwnedByAdmin = new Map();
+    for (const item of transient) {
+      const aid = item.adminNodeId || '';
+      if (!aid) continue;
+      const forms = item.inputDirectForms || mentionedForms(completePlaceNames(item));
+      if (!forms.length) continue;
+      let owned = exactOwnedByAdmin.get(aid);
+      if (!owned) { owned = new Set(); exactOwnedByAdmin.set(aid, owned); }
+      for (const form of forms) owned.add(normalizeText(form));
+    }
+    const derivedAreaBuckets = new Map();
+    for (const item of transient) {
+      if (!usesSurfaceNames(item) || !item.adminNodeId) continue;
+      const stems = extractLivingAreaStems(item);
+      if (!stems.length) continue;
+      const owned = exactOwnedByAdmin.get(item.adminNodeId);
+      const adminNode = adminNodes[item.adminNodeId];
+      const adminSelfNames = new Set(mentionedForms([adminNode?.name, adminNode?.label]).map(normalizeText));
+      for (const { term, kind: stemKind } of stems) {
+        for (const variant of mentionedForms([term])) {
+          const nv = normalizeText(variant);
+          if (owned?.has(nv) || adminSelfNames.has(nv)) continue;
+          const bKey = item.adminNodeId + '||' + nv;
+          let list = derivedAreaBuckets.get(bKey);
+          if (!list) { list = []; derivedAreaBuckets.set(bKey, list); }
+          if (!list.some(c => c.item.id === item.id)) {
+            list.push({
+              item,
+              stemKind,
+              nv,
+              variant,
+              hasProse: hasUniqueProse(item),
+              isStarred: isStarredPlace(item),
+            });
+          }
+        }
+      }
+    }
+    for (const list of derivedAreaBuckets.values()) {
+      list.sort(compareAreaStemCandidates);
+      const top = list[0];
+      if (list.length > 1) {
+        const second = list[1];
+        const tied = top.stemKind === second.stemKind &&
+          top.item.livingAreaRole === second.item.livingAreaRole &&
+          top.hasProse === second.hasProse &&
+          top.isStarred === second.isStarred;
+        if (tied) continue;
+      }
+      const winnerItem = top.item;
+      const nv = top.nv;
+      const isAsciiTerm = /^[a-z0-9.&'\- ]+$/iu.test(nv);
+      entryList.forEach((entry, eIdx) => {
+        const normTxt = texts[eIdx];
+        let pos = normTxt.indexOf(nv);
+        while (pos >= 0) {
+          const end = pos + nv.length;
+          const prevCh = pos > 0 ? normTxt[pos - 1] : '';
+          const nextCh = end < normTxt.length ? normTxt[end] : '';
+          const boundaryOk = !isAsciiTerm || (!/[a-z0-9]/iu.test(prevCh) && !/[a-z0-9]/iu.test(nextCh));
+          const coveredByExact = prelimFullSpans.some(span =>
+            span.entry === entry && span.position <= pos && span.end >= end &&
+            span.item?.adminNodeId === winnerItem.adminNodeId &&
+            (span.end - span.position > nv.length || span.item.id !== winnerItem.id)
+          );
+          if (boundaryOk && !coveredByExact && !prelimAdminMatcher.isAdministrativeFragment(entry, pos, end)) {
+            winnerItem.cascadedDirectMatches ??= new Map();
+            const registered = winnerItem.cascadedDirectMatches.get(entry) || {};
+            if (!registered.areaFallback || end > registered.areaFallback.end || (end === registered.areaFallback.end && nv.length > registered.areaFallback.length)) {
+              registered.areaFallback = {
+                trigger: top.variant,
+                index: pos,
+                end,
+                length: nv.length,
+                derivedAreaFallback: true,
+              };
+              winnerItem.cascadedDirectMatches.set(entry, registered);
+            }
+          }
+          pos = normTxt.indexOf(nv, pos + Math.max(1, nv.length));
+        }
+      });
+    }
+
     // If a trailing parenthetical container in the same entry qualified a cascaded child (e.g. '进了罗森（歌舞伎町）'),
     // prevent that enclosing container from displacing the child venue it just qualified.
     var result = resolveNonTimeChannel(entryList, 'EX', storyState || null, transient);
@@ -2946,6 +3042,31 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       }
     }
   }
+  function collectGenericVenueFallbackMatches(intents, settings, livingExpansion, placeMatch, directKeywords, recognized, recognizedDetails) {
+    const categories = DATA.materialLibrary?.categories || {};
+    const fallbackIds = new Set((placeMatch?.matches || []).filter(m=>m.derivedAreaFallback).map(m=>m.id));
+    const blockedLayers = new Set();
+    function spatialReference(row) {
+      return row?.livingAreaRole || row?.kind === 'life_area' || row?.isAdministrative || row?.type === '行政区' || fallbackIds.has(row?.id);
+    }
+    for (const e of livingExpansion?.entries || []) {
+      if (e.entity && !e.administrativePlace && !spatialReference(e.entity)) blockedLayers.add(placeChannelLayer(e.entity));
+    }
+    if (!livingExpansion) for (const p of recognized.values()) {
+      if (!p.placeId || p.materialFragmentId || recognizedDetails[p.id]?.linkedFromId) continue;
+      const row = canonicalPlaceContext(p.placeId, DATA) || DATA.materialLibrary?.places?.[p.materialEntityId || p.placeId]
+        || DATA.places.find(place=>place.placeId===p.placeId);
+      if (!spatialReference(row)) {
+        const classified = row?.materialTypeId || row?.classificationId || row?.typeId || row?.typePathIds?.length;
+        blockedLayers.add(classified ? placeChannelLayer(row) : p.layer);
+      }
+    }
+    const directIds = new Set(directKeywords.map(hit => hit.categoryId));
+    return intents.filter(hit=>categories[hit.categoryId] && !directIds.has(hit.categoryId) &&
+      !blockedLayers.has(hit.layer) && (!isAdultPeerCategory(hit.categoryId) || effectivePeerQuota(settings,hit.categoryId)))
+      .map(hit=>({...hit,source:sourceSummary(hit.entry),genericFallback:true}));
+  }
+
   function collectMaterialKeywordMatches(rawMessages, settings, requestType) {
     prepareMaterialKeywordGroups();
     var matches = [];
@@ -3072,6 +3193,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       trigger: match.administrativePair.evidence?.trigger || null, source: sourceSummary(match.administrativePair.evidence?.entry)
     };
     if (match.cascadedChain) result.cascadedChain = Object.assign({}, match.cascadedChain);
+    if (match.derivedAreaFallback) result.derivedAreaFallback = true;
     if (match.referenceTrigger) {
       result.referenceTrigger = match.referenceTrigger;
       result.referenceSource = sourceSummary(match.referenceEntry);
@@ -3513,8 +3635,20 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     var calendarSandbox = options?.calendarSandbox === true;
     var settings = calendarSandbox ? rawSettings : normalizeSettings(rawSettings);
     var textOverrides = calendarSandbox ? options.textOverrides : normalizeTextOverrides(options && options.textOverrides);
+    var requestTypeEarly = options && options.requestType ? options.requestType : 'normal';
+    let venueIntents = options?.livingExpansion?.genericVenueIntents;
+    function readVenueIntents() {
+      if (!venueIntents) {
+        const entries = layer => settings.layers?.[layer] === false ? [] : collectNormalizedChannelEntries(rawMessages,layer,settings.historyDepth,requestTypeEarly,settings);
+        venueIntents = channelVenueIntents(entries('IN'), entries('EX'));
+      }
+      return venueIntents;
+    }
     var livingExpansion = options && Array.isArray(options.directPlaceIds)
-      ? options.livingExpansion || createLivingAreaExpansion(DATA, options.directPlaceIds, settings, options) : null;
+      ? options.livingExpansion || (function () {
+        const boostedPeerCategories = options.boostedPeerCategories || boostedCategorySetFromIntents(readVenueIntents());
+        return createLivingAreaExpansion(DATA, options.directPlaceIds, settings, { ...options, boostedPeerCategories });
+      })() : null;
     var requestPlaces = new Map((livingExpansion?.entries || []).map(entry => [entry.entity.id, entry.entity]));
     function placeAwareBlockReason(item) {
       var placeId = item.placeId && (canonicalPlaceContext(item.placeId, DATA)?.id || item.placeId);
@@ -4129,12 +4263,19 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       return matchSummary(matchDetails[item.id] || { item: item, trigger: null, reason: null, entry: null });
     });
     var materialKeywordMatches = collectMaterialKeywordMatches(rawMessages, settings, requestType);
+    materialKeywordMatches.push(...collectGenericVenueFallbackMatches(readVenueIntents(), settings, livingExpansion, diagnostics.placeMatch, materialKeywordMatches, recognized, recognizedDetails));
     var materialResult = selectMaterialFragments({ data: DATA, settings: settings,
       eventStoryState: eventTimeState,
       eventVenueIds: (eventTimeState?.date || eventTimeState?.weekday) ? matchCurrentEventVenues(rawMessages, settings, requestType, diagnostics.placeMatch, livingExpansion?.materialContexts) : undefined,
       keywordMatches: materialKeywordMatches.map(function (match) { var { entry, ...evidence } = match; return evidence; }),
       recognizedPackages: livingExpansion ? [] : Array.from(recognized.values()),
-      placeContexts: livingExpansion ? livingExpansion.materialContexts : [], storyState: restoredTimeState,
+      placeContexts: livingExpansion ? (function () {
+        const fallbackIds = new Set((diagnostics.placeMatch?.matches || []).filter(m => m.derivedAreaFallback).map(m => m.id));
+        if (!fallbackIds.size) return livingExpansion.materialContexts;
+        return livingExpansion.materialContexts.map(ctx =>
+          fallbackIds.has(ctx.entity?.id) && ctx.entity?.kind === 'station' ? { ...ctx, areaFallbackOnly: true } : ctx
+        );
+      })() : [], storyState: restoredTimeState,
       resolveBody: bodyForRun,
       blockReason: placeAwareBlockReason, bodyPlan:calendarPlan ? null : bodyPlan, phaseBodyIds,
       replacedEventIds:new Set(exclusiveEval.diagnostics.selected.flatMap(row=>row.supersededEventIds || [])) });

@@ -81,7 +81,7 @@ export function introducedPlaceIds(data, settings = {}, textOverrides = {}, save
   return ids;
 }
 
-export function selectPeerPlaces(rows, { quotas, favoritePlaceIds, hiddenPlaceIds, settings, internalLimit, totalLimit = Infinity, introducedOnly = false, data = {}, contentIds, usedByCategory, capacityOnly=false, cache = {}, random = Math.random } = {}) {
+export function selectPeerPlaces(rows, { quotas, favoritePlaceIds, hiddenPlaceIds, settings, internalLimit, totalLimit = Infinity, introducedOnly = false, data = {}, contentIds, usedByCategory, boostedCategories, capacityOnly=false, cache = {}, random = Math.random } = {}) {
   const amounts = normalizePeerPlaceQuotas(quotas), favorites = new Set(normalizeFavoritePlaceIds(favoritePlaceIds));
   const hidden = new Set(normalizeHiddenPlaceIds(hiddenPlaceIds)), categories = new Map(), copies = new Map();
   const records = [], candidateIds=[], adultIds=[], unintroducedIds=[];
@@ -98,37 +98,55 @@ export function selectPeerPlaces(rows, { quotas, favoritePlaceIds, hiddenPlaceId
     if (copy) copies.set(copy, (copies.get(copy) || 0) + 1);
     records.push({ row, marked, summary, copy });
   }
-  const ranks = new Map();
+  const boosted = boostedCategories instanceof Set ? boostedCategories : Array.isArray(boostedCategories) ? new Set(boostedCategories) : null;
+  function isBoostedCategory(id) {
+    if (!boosted?.size) return false;
+    while (id) {
+      if (boosted.has(id)) return true;
+      const end = id.lastIndexOf('.');
+      if (end < 0) break;
+      id = id.slice(0,end);
+    }
+    return false;
+  }
+  const ranks = new Map(), poolRanks = new Map();
   for (const { row, marked, summary, copy } of records) {
-    const rank = marked ? (summary ? 0 : 1) : !summary ? 4 : copy && copies.get(copy) > 1 ? 3 : 2;
-    ranks.set(row.id, rank);
+    const baseRank = marked ? (summary ? 0 : 1) : !summary ? 4 : copy && copies.get(copy) > 1 ? 3 : 2;
     const id = peerPlaceCategoryId(row);
+    const catBoost = isBoostedCategory(id);
+    // Relative priority boost across categories when competing for totalLimit, while preserving per-category quotas.
+    const poolRank = catBoost ? (baseRank <= 2 ? baseRank : baseRank + 2)
+      : (baseRank <= 1 ? baseRank + 3 : baseRank + 5);
+    ranks.set(row.id, baseRank);
+    poolRanks.set(row.id, boosted?.size ? poolRank : baseRank);
     if (!categories.has(id)) categories.set(id, []);
     categories.get(id).push(row);
   }
+  const maxPoolRank = boosted?.size ? 9 : 4;
   const groups = [...categories].map(([categoryId, candidates]) => ({
     categoryId, quota: Math.max(0,(settings ? effectivePeerQuota(settings, categoryId, internalLimit) : amounts[categoryId] ?? DEFAULT_PEER_PLACE_QUOTA) - (usedByCategory?.get(categoryId) || 0)),
     candidateIds: candidates.map(row => row.id), favoriteIds: candidates.filter(row => ranks.get(row.id) < 2).map(row => row.id),
   }));
   if(capacityOnly)return groups.reduce((total,group)=>total+Math.min(group.quota,group.candidateIds.length),0);
-  const key = JSON.stringify([totalLimit, groups.map(group => [group.categoryId, group.quota,
+  const boostKey = boosted?.size ? [...boosted].sort() : null;
+  const key = JSON.stringify([totalLimit, boostKey, groups.map(group => [group.categoryId, group.quota,
     group.candidateIds.map(id => [id, ranks.get(id)]).sort(([a], [b]) => a.localeCompare(b))
   ]).sort(([a], [b]) => a.localeCompare(b))]);
-  function rankedDraw(candidates, limit) {
+  function rankedDraw(candidates, limit, rankMap = ranks, maxRank = 4) {
     const selected = [];
-    for (let rank = 0; rank <= 4 && selected.length < limit; rank++) {
-      selected.push(...draw(candidates.filter(row => ranks.get(row.id) === rank), limit - selected.length, random));
+    for (let rank = 0; rank <= maxRank && selected.length < limit; rank++) {
+      selected.push(...draw(candidates.filter(row => rankMap.get(row.id) === rank), limit - selected.length, random));
     }
     return selected;
   }
   let chosen = cache.key === key ? cache.chosen : cache.prediction?.key === key ? cache.prediction.chosen : null;
   if (!chosen) {
-    const chosenByType = groups.map(group => rankedDraw(categories.get(group.categoryId), group.quota));
-    const retained = new Set(rankedDraw(chosenByType.flat(), totalLimit).map(row => row.id));
+    const chosenByType = groups.map(group => rankedDraw(categories.get(group.categoryId), group.quota, ranks, 4));
+    const retained = new Set(rankedDraw(chosenByType.flat(), totalLimit, poolRanks, maxPoolRank).map(row => row.id));
     chosen = Object.fromEntries(groups.map((group, index) => [group.categoryId, chosenByType[index].map(row => row.id).filter(id => retained.has(id))]));
   }
   cache.key = key; cache.chosen = chosen;
   const byId = new Map(rows.map(row => [row.id, row]));
-  return { candidateIds, adultIds, unintroducedIds, rows: Object.values(chosen).flat().sort((a,b) => ranks.get(a) - ranks.get(b)).map(id => byId.get(id)),
+  return { candidateIds, adultIds, unintroducedIds, rows: Object.values(chosen).flat().sort((a,b) => poolRanks.get(a) - poolRanks.get(b) || ranks.get(a) - ranks.get(b)).map(id => byId.get(id)),
     groups: groups.map(group => ({ ...group, selectedIds: [...chosen[group.categoryId]] })) };
 }

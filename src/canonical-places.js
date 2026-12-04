@@ -1,5 +1,6 @@
 import { reconcileCanonicalPlaceTaxonomy } from './place-taxonomy-v3.js';
 import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
+import { extractLivingAreaStems } from './living-area-stems.js';
 import { placeCategoryPath, unpackCategoryItem } from './place-category-search.js';
 import {displayPlaceName,placeQueryIntent,registerAdministrativeName} from './place-ranking.js';
 import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf } from './place-surface-names.js';
@@ -275,15 +276,19 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
         childrenByParent.get(node.parentId).push(node.id);
       }
     }
-    const addAdminTree = id => {
-      if (!id || activeAdminIds.has(id)) return;
-      activeAdminIds.add(id);
-      for (const childId of childrenByParent.get(id) || []) addAdminTree(childId);
+    const addAdminTree = (id, target) => {
+      if (!id || target.has(id)) return;
+      target.add(id);
+      for (const childId of childrenByParent.get(id) || []) addAdminTree(childId, target);
     };
+    const directSubPrefAdminIds = new Set();
     for (const node of admin.values()) {
       if (node.kind === 'country') continue;
       const forms = [node.name, node.label, ...(node.searchAliases || []), ...(node.aliases || [])].filter(Boolean);
-      if (forms.some(f => scanner.hasMatch(f))) addAdminTree(node.id);
+      if (forms.some(f => scanner.hasMatch(f))) {
+        addAdminTree(node.id, activeAdminIds);
+        if (node.kind !== 'prefecture') addAdminTree(node.id, directSubPrefAdminIds);
+      }
     }
 
     const prefixes = [...wanted];
@@ -304,6 +309,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
 
     const isContainerKind = row => Boolean(row.livingAreaRole || ['street', 'neighborhood', 'station', 'facility'].includes(row.kind));
     const deferredBrandRows = [];
+    const containerAdminIds = new Set();
     const mergeFound = row => {
       const previous = found.get(row.id);
       found.set(row.id, { ...row, ...(previous || {}), fullNames: [...new Set([...(previous?.fullNames || []), ...(row.fullNames || [row.name])])] });
@@ -317,18 +323,39 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
         const baseTerms = row.chainBrand
           ? [row.name, ...aliasTerms]
           : [...new Set([...(row.lookupTerms || row.fullNames || [row.name]), ...aliasTerms])];
-        const beltCore = row.livingAreaRole ? String(row.name || '').replace(/(?:周边|一带|周辺|一帯)$/u, '').trim() : '';
+        const stems = extractLivingAreaStems(row);
         const directHit = baseTerms.some(term => term && scanner.hasMatch(term))
-          || (beltCore.length >= 2 && scanner.hasMatch(beltCore));
+          || stems.some(s => scanner.hasMatch(s.term));
         if (directHit) {
           mergeFound(row);
-          if (isContainerKind(row) && row.adminNodeId) activeAdminIds.add(row.adminNodeId);
+          if (isContainerKind(row) && row.adminNodeId) {
+            activeAdminIds.add(row.adminNodeId);
+            containerAdminIds.add(row.adminNodeId);
+          }
           continue;
         }
         if (row.chainBrand) {
           const brandTerms = [row.chainBrand, ...(row.chainBrandAliases || [])];
           if (brandTerms.some(bt => bt && scanner.hasMatch(bt))) {
             deferredBrandRows.push(row);
+          }
+        }
+      }
+    }
+
+    // Pass 1b: Recall dual-core / second-segment living belts in active municipalities (e.g. '御茶之水' -> '神保町·御茶之水')
+    const areaScopeIds = directSubPrefAdminIds.size ? directSubPrefAdminIds : containerAdminIds;
+    if (areaScopeIds.size && spec.livingAreaIndex?.parts?.length) {
+      const areaParts = spec.livingAreaIndex.parts.filter(p => p.adminNodeIds?.some(id => areaScopeIds.has(id)));
+      for (let start = 0; start < areaParts.length; start += 8) {
+        const areaPayloads = await Promise.all(areaParts.slice(start, start + 8).map(p => block(p.path)));
+        for (const payload of areaPayloads) {
+          for (const areaRow of payload?.rows || []) {
+            if (!areaScopeIds.has(areaRow.adminNodeId) || found.has(areaRow.id) || excludePlaceRow(areaRow)) continue;
+            const stems = extractLivingAreaStems(areaRow);
+            if (scanner.hasMatch(areaRow.name) || stems.some(s => scanner.hasMatch(s.term))) {
+              mergeFound(hydrate(areaRow, true));
+            }
           }
         }
       }

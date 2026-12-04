@@ -13,6 +13,8 @@ import { createLivingAreaExpansion, placeListPolicy, placeTextGroupBlockReason, 
 import { expandInternalPlaces, logicalRelatives, isAreaBoundary, nearbyPlacesEnabled, normalizePlaceExpansion, namedFloorParts } from './place-expansion-options.js';
 import {selectPeerPlaces} from './peer-place-selection.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from './place-favorites.js';
+import { isHiddenPlace, normalizeHiddenPlaceIds } from './place-hidden.js';
+import { channelVenueIntents, boostedCategorySetFromIntents } from './generic-venue-intents.js';
 import { mergePlaceExclusiveMaps } from './place-exclusive-entries.js';
 import { compactBrandKey, completePersonalMatchParents, guardPersonalActivationNames, surfaceNameOf } from './place-surface-names.js';
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value))];
@@ -195,7 +197,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
   }
 
   // LJ-MACRO-PEER-20261119: request context never enters the persistent editing graph.
-  async function prepareLivingRequest(directIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace = null, focusedPlace = null, normalizedSettings = false) {
+  async function prepareLivingRequest(directIds, settings, engine, peerPlaceSelectionCache, explicitAdministrativePlace = null, focusedPlace = null, normalizedSettings = false, boostedPeerCategories = null) {
     const compiled = engine.data || data, stable = compiled.canonicalPlaceContexts || contexts;
     const requestRows = Object.create(null);
     if (explicitAdministrativePlace) requestRows[explicitAdministrativePlace.id] = explicitAdministrativePlace;
@@ -243,31 +245,43 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
     }
 
     const up = row => logicalRelatives(row, parents, listPolicy.shell);
-    const loadedOwners = [new Set(),new Set()];
+    const loadedOwners = [new Set(), new Set(), new Set(), new Set()];
+    const hiddenSet = new Set(normalizeHiddenPlaceIds(selectionSettings.hiddenPlaceIds));
     const ancestry = new Set(queue);
-    async function retainChildren(owner,allowTenants=true) {
+    async function retainChildren(owner,allowTenants=true,ownMembers=false) {
       const promote=allowTenants && expansion.onlyIntroducedOrFavorite;
-      const expandedOwners=loadedOwners[Number(promote)];
+      const penetrateSubAreas = Boolean(ownMembers && owner?.livingAreaRole === 'large' && expansion.members === 'all');
+      const directSubAreaIds = penetrateSubAreas ? new Set((owner.related || []).filter(e => e.kind === 'contains').map(e => e.id)) : null;
+      const terminalBelts = new Set();
+      const expandedOwners=loadedOwners[Number(promote) + (penetrateSubAreas ? 2 : 0)];
       let frontier = [owner];
       while (frontier.length) {
-        const groups = new Map(), candidateIds = new Set();
+        const groups = new Map(), candidateIds = new Set(), expandableIds = new Set();
         for (const subject of frontier) {
           if (!subject || expandedOwners.has(subject.id)) continue;
           expandedOwners.add(subject.id);
           const key = subject.adminNodeId || subject.regionCode;
-          if (!groups.has(key)) groups.set(key,{owner:subject, ids:new Set()});
+          const mayExpand = !terminalBelts.has(subject.id);
+          const topology = mayExpand && (promote || penetrateSubAreas && subject === owner);
+          if (!groups.has(key)) groups.set(key,{owner:subject, ids:new Set(), topology});
+          else if (topology) groups.get(key).topology = true;
           for (const edge of subject.related || []) if (edge.kind === 'contains') {
             candidateIds.add(edge.id);
-            if (!requestRows[edge.id]) groups.get(key).ids.add(edge.id);
+            if (mayExpand) expandableIds.add(edge.id);
+            if (!requestRows[edge.id] || (penetrateSubAreas && subject === owner && !requestRows[edge.id].listedMemberIds && !full.has(edge.id))) {
+              groups.get(key).ids.add(edge.id);
+            }
           }
         }
         for (const group of groups.values()) {
           const ids = [...group.ids].filter(id=>!moved.has(id));
           const rows = !ids.length ? [] : catalog.requestPeerRows
-            ? await catalog.requestPeerRows(ids,group.owner,{memberTopology:promote})
+            ? await catalog.requestPeerRows(ids,group.owner,{memberTopology:group.topology})
             : catalog.resolveLights ? await catalog.resolveLights(ids) : await Promise.all(ids.map(id=>catalog.resolveLight?.(id) || catalog.resolve(id)));
-          for (const row of rows) if (eligible(row)) requestRows[row.id] ||= movedInto.has(row.id)
-            ? {...row,related:currentEdges(row.id,row.related || [])} : {...row};
+          for (const row of rows) if (eligible(row)) {
+            const nextRow = movedInto.has(row.id) ? {...row,related:currentEdges(row.id,row.related || [])} : {...row};
+            requestRows[row.id] = requestRows[row.id] ? {...nextRow, ...requestRows[row.id], ...(nextRow.listedMemberIds ? {listedMemberIds: nextRow.listedMemberIds} : {})} : nextRow;
+          }
         }
         for (const id of candidateIds) if (!requestRows[id] && moved.has(id)) requestRows[id]=moved.get(id);
         const candidates = [...candidateIds].map(id=>requestRows[id]).filter(eligible);
@@ -282,8 +296,10 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
         else if(namedFloors.size) await hydrateIntros([...namedFloors.values()]);
         frontier = [];
         for (const row of candidates) {
-          if (expandedOwners.has(row.id)) continue;
-          if (!listPolicy.shell(row) && (!promote || ancestry.has(row.id) || !listPolicy.promote(row))) continue;
+          if (!expandableIds.has(row.id) || expandedOwners.has(row.id)) continue;
+          const stepIntoSmallBelt = Boolean(directSubAreaIds?.has(row.id) && row.livingAreaRole === 'small' && !isHiddenPlace(row, hiddenSet, requestData) && !placeTextGroupBlockReason(selectionSettings, row));
+          if (!stepIntoSmallBelt && !listPolicy.shell(row) && (!promote || ancestry.has(row.id) || !listPolicy.promote(row))) continue;
+          if (stepIntoSmallBelt) terminalBelts.add(row.id);
           const known = new Set((row.related || []).filter(edge=>edge.kind==='contains').map(edge=>edge.id));
           if (full.has(row.id)) frontier.push(row);
           else if (row.listedMemberIds) {
@@ -315,7 +331,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       if (placeTextGroupBlockReason(selectionSettings,subject))continue;
       const {venues,areas,regions,outer}=spatialScopes(subject,up);
       const ownChildren=expandInternalPlaces(subject, expansion) && expansion.memberLimit>0;
-      if (ownChildren) await retainChildren(subject);
+      if (ownChildren) await retainChildren(subject,true,true);
       if (expansion.peerLimit && nearbyPlacesEnabled(subject, expansion)) {
         for (const parent of venues) await retainChildren(parent);
         // A physical room may satisfy the entire quota. Count only known direct siblings so an unseen floor can never prevent fallback.
@@ -364,7 +380,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
     }
     await hydrateIntros(Object.values(requestRows));
     return createLivingAreaExpansion(requestData, directIds, selectionSettings, {
-      peerPlaceSelectionCache, listPolicy, topAreasByAdmin, explicitAdministrativePlaceIds: explicitAdministrativePlace ? [explicitAdministrativePlace.id] : [],
+      peerPlaceSelectionCache, listPolicy, topAreasByAdmin, boostedPeerCategories, explicitAdministrativePlaceIds: explicitAdministrativePlace ? [explicitAdministrativePlace.id] : [],
     });
   }
   const prepare = async container => {
@@ -501,7 +517,11 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       }
       placeMatchDiagnostics.stayDirectLocations = stayDirectLocations;
     }
-    const livingExpansion=await prepareLivingRequest(directPlaceIds,settings,engine,peerPlaceSelectionCache,explicitAdministrativePlace);
+    const inEntries = settings.layers?.IN === false ? [] : engine.collectChannelEntries(messages, 'IN', settings.historyDepth, requestType, settings);
+    const genericVenueIntents = channelVenueIntents(inEntries, settings.layers?.EX === false ? [] : entries);
+    const boostedPeerCategories = boostedCategorySetFromIntents(genericVenueIntents);
+    const livingExpansion=await prepareLivingRequest(directPlaceIds,settings,engine,peerPlaceSelectionCache,explicitAdministrativePlace,null,false,boostedPeerCategories);
+    livingExpansion.genericVenueIntents = genericVenueIntents;
     const current = !timeNode && entries[0]?.source === 'current_user' ? messages[entries[0].messageIndex] : null;
     if (current && storyDatesIn(String(current.mes ?? current.content ?? current.text ?? ''),2).length === 2) {
       timeEntries ||= engine.collectChannelEntries(messages,'TN',settings.historyDepth,requestType,settings);
