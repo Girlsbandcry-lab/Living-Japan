@@ -6,8 +6,9 @@ export function normalizeFavoritePlaceIds(value) {
 }
 
 export function effectiveFavoritePlaceIds(settings = {}, data = {}) {
+  // LJ-R40-DEFAULT-STARS: the current release owns built-ins; explicit personal additions and removals survive upgrades.
   const builtin = normalizeFavoritePlaceIds(
-    settings?.builtinFavoritePlaceIds ?? data?.defaultSettings?.builtinFavoritePlaceIds ?? []
+    data?.defaultSettings?.builtinFavoritePlaceIds ?? settings?.builtinFavoritePlaceIds ?? []
   );
   const manual = normalizeFavoritePlaceIds(settings?.favoritePlaceIds);
   const unfavorited = new Set(normalizeFavoritePlaceIds(settings?.unfavoritedPlaceIds));
