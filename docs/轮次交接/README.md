@@ -2,7 +2,9 @@
 
 资料基准为 2026-11-29 的公开安装版 `v20261126.8`，日本地区资料为 `SDQ20261126.3`。本目录交接给继续开发、复核和收稿的 AI。历史里的「Round 2 交接包」指已经交给 Gemini 的那批附件；演进设计里的 `WP-R2-*` 是新工单。编号相近，时间和验收范围各自独立。
 
-[最新正式版 v20261204.9](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261204.9) 可下载配套世界书，小山雀能提示缺项并支持缩放。[验收与截图](./41_Round41_配套世界书与山雀巡检.md)。
+[最新正式版 v20261204.10](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261204.10) 修好时间地点栏字段和真实店名混淆。[验收记录](./42_Round42_时间栏与真实店名.md)。
+
+[上一版 v20261204.9](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261204.9) 可下载配套世界书，小山雀能提示缺项并支持缩放。[验收与截图](./41_Round41_配套世界书与山雀巡检.md)。
 
 [上一版 v20261204.8](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261204.8) 取消 1,223 家一句话店铺的默认收藏，保留 580 处有独立正文的收藏。[出厂与个人收藏验收](./40_Round40_默认收藏与一句话店铺.md)。
 
