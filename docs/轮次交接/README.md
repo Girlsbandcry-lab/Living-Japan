@@ -2,9 +2,9 @@
 
 资料基准为 2026-11-29 的公开安装版 `v20261126.8`，日本地区资料为 `SDQ20261126.3`。本目录交接给继续开发、复核和收稿的 AI。历史里的「Round 2 交接包」指已经交给 Gemini 的那批附件；演进设计里的 `WP-R2-*` 是新工单。编号相近，时间和验收范围各自独立。
 
-Round 39 补接酒馆管理列表的单项更新按钮。[原生更新与刷新实测](./39_Round39_酒馆原生更新与整页刷新.md)。
+[最新正式版 v20261204.7](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261204.7) 已接通酒馆管理列表的单项更新按钮。[原生更新与刷新实测](./39_Round39_酒馆原生更新与整页刷新.md)。
 
-最新正式版 [v20261204.6 已公开发布并标为 Latest](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261204.6)。山雀、扩展栏、工作区和地区资料页的更新提醒已通过验收。[测试与发布回执](./38_Round38_更新提醒与更新后刷新.md)。
+上一版 [v20261204.6 已公开发布](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261204.6)。山雀、扩展栏、工作区和地区资料页的更新提醒已通过验收。[测试与发布回执](./38_Round38_更新提醒与更新后刷新.md)。
 
 上一版 [v20261204.5 已公开发布](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261204.5)。已装 .4 的用户可在酒馆里直接更新。两版共用一份[街区定位、自建地点与发布验收记录](./37_Round37_上级生活带落点穿透与泛称场所兜底.md)。
 
