@@ -35,21 +35,28 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
   let registry = emptyRegistry(), loaded = false, catalog = null, operation = null, controller = null, busy = false, resourceReader = null;
   let registryHash = null, registryTag = null, registryToken, writeQueue = Promise.resolve();
   const unreadable = new Map();
-  let legacyMetroCleanupError = '', loading;
+  let legacyMetroCleanupError = '', loading, readingRegistry;
   // LJ-BODY-INTERNAL-UPDATE-20261102: lightweight update checks never download content or write personal saves.
   const listeners = new Set(), updateListeners = new Set(), verifiedLocalChunks = new Set();
   let checking = false, checkedAt = null, checkError = null, catalogCheck = null, lastUpdateSignature = '';
+  let explicitCatalogCheck = false;
   function getUpdateSummary() {
     const entries = new Map((catalog?.packages || []).map(entry => [entry.id, entry]));
-    const downloads = {}, items = [];
+    const downloads = {}, items = [], pendingBlocks = new Map();
+    let totalDownloadBytes = 0;
+    const missingBytes = chunk => {
+      const saved = registry.chunks[chunk.sha256];
+      return saved?.bytes === chunk.bytes && (saved.verified !== false || verifiedLocalChunks.has(chunk.sha256)) ? 0 : chunk.bytes;
+    };
     for (const entry of entries.values()) {
       if (!publicPack(entry)) continue;
-      const seen = new Set(), blocks = new Map(), changes = new Set(); let knownSize = true;
+      const seen = new Set(), blocks = new Map(), changes = new Set(), revisions = []; let knownSize = true;
       function visit(id) {
         if (seen.has(id)) return; seen.add(id);
         const current = entries.get(id), before = registry.packages[id]?.installed?.manifest;
         if (!current) { knownSize = false; return; }
         if (contentChanged(before, current)) {
+          revisions.push([id, current.contentSha256 || current.version]);
           let named = false;
           for (const key of ['places', 'indexes']) {
             const oldPart = before?.components?.[key], nextPart = current.components?.[key];
@@ -62,13 +69,15 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
         current.dependencies.forEach(visit);
       }
       visit(entry.id);
-      downloads[entry.id] = knownSize ? [...blocks.values()].reduce((sum, chunk) => {
-        const saved = registry.chunks[chunk.sha256];
-        return sum + (saved?.bytes === chunk.bytes && (saved.verified !== false || verifiedLocalChunks.has(chunk.sha256)) ? 0 : chunk.bytes);
-      }, 0) : null;
-      if (registry.packages[entry.id]?.installed && changes.size) items.push({ id: entry.id, name: entry.name || entry.id, version: entry.version, changes: [...changes], downloadBytes: downloads[entry.id] });
+      downloads[entry.id] = knownSize ? [...blocks.values()].reduce((sum, chunk) => sum + missingBytes(chunk), 0) : null;
+      if (registry.packages[entry.id]?.installed && changes.size) {
+        items.push({ id: entry.id, name: entry.name || entry.id, version: entry.version, changes: [...changes], downloadBytes: downloads[entry.id], revisions });
+        if (!knownSize) totalDownloadBytes = null;
+        for (const [hash, chunk] of blocks) pendingBlocks.set(hash, chunk);
+      }
     }
-    return clone({ checking, checkedAt, error: checkError, available: items.length > 0, items, downloads, notice: catalog?.notice || '', changelog: catalog?.changelog || [] });
+    if (totalDownloadBytes !== null) for (const chunk of pendingBlocks.values()) totalDownloadBytes += missingBytes(chunk);
+    return clone({ checking, checkedAt, error: checkError, available: items.length > 0, items, downloads, totalDownloadBytes, notice: catalog?.notice || '', changelog: catalog?.changelog || [] });
   }
   const headers = () => ({ 'Content-Type': 'application/json', ...(typeof requestHeaders === 'function' ? requestHeaders() : requestHeaders) });
   // LJ-REQUIRED-METRO-20261102: readiness uses installed blocks; downloading an optional region does not activate it.
@@ -199,7 +208,10 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
     registryHash = sha256; registryTag = response.headers.get('etag');
     registry = next; resourceReader?.clear(); resourceReader = null; emit();
   }
-  async function readRegistry() {
+  function readRegistry() {
+    return readingRegistry ||= readRegistryFile().finally(() => { readingRegistry = null; });
+  }
+  async function readRegistryFile() {
     const response = await fetcher(REGISTRY_URL, registryRequest);
     if (response.status === 404) { registry = emptyRegistry(); registryHash = null; registryTag = null; }
     else {
@@ -261,23 +273,26 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
     })().finally(() => { loading = null; });
     return loading;
   }
-  function refreshCatalog() {
+  function refreshCatalog({ silent = false } = {}) {
+    if (!silent) explicitCatalogCheck = true;
     if (catalogCheck) return catalogCheck;
-    checking = true; checkError = null; emit();
+    checking = true; if (!silent) checkError = null; emit();
     catalogCheck = Promise.resolve().then(async () => {
       try {
         if (!sourceUrl) throw new Error('地区下载源尚未配置');
+        // A non-Japan workspace may not have opened the pack manager yet. Reading its registry is enough to compare versions.
+        if (!loaded) await (loading || readRegistry());
         const response = await fetcher(sourceUrl, { cache: 'no-store' });
         if (!response.ok) throw new Error(`地区下载目录读取失败（${response.status}）`);
         const value = await response.json();
         if (value.schemaVersion !== 1 || !Array.isArray(value.packages) || value.packages.some(p => !p.id || !p.version || !p.manifestUrl || !Array.isArray(p.dependencies) || (p.chunks !== undefined && (!Array.isArray(p.chunks) || p.chunks.some(c => !/^[a-f0-9]{64}$/.test(c.sha256) || !Number.isSafeInteger(c.bytes) || c.bytes < 0))))) throw new Error('地区下载目录格式无效');
         catalog = value;
-        for (const [hash, chunk] of Object.entries(registry.chunks)) if (chunk.verified === false && !chunk.problem && !verifiedLocalChunks.has(hash)) {
+        if (explicitCatalogCheck) for (const [hash, chunk] of Object.entries(registry.chunks)) if (chunk.verified === false && !chunk.problem && !verifiedLocalChunks.has(hash)) {
           try { await checkPackBytes(await readBytes(chunk.url), chunk); verifiedLocalChunks.add(hash); } catch { /* An unfinished block still needs downloading. */ }
         }
-        checkedAt = new Date().toISOString(); return clone(catalog);
-      } catch (error) { checkError = error.message; throw error; }
-      finally { checking = false; catalogCheck = null; emit(); }
+        checkError = null; checkedAt = new Date().toISOString(); return clone(catalog);
+      } catch (error) { if (explicitCatalogCheck) checkError = error.message; throw error; }
+      finally { checking = false; explicitCatalogCheck = false; catalogCheck = null; emit(); }
     });
     return catalogCheck;
   }

@@ -21,12 +21,12 @@ export function ensureEntryStyles(document) {
   (document.head || document.documentElement).appendChild(link);
 }
 
-export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, getQuotaDrafts, getMapId = () => store.read().boardId || 'japan', document = globalThis.document, window = globalThis.window } = {}) {
+export function createFloatingEntry({ store, open, onMenuOpen, onProgramUpdate, onPackUpdate, mapPreferences, getQuotaDrafts, getMapId = () => store.read().boardId || 'japan', document = globalThis.document, window = globalThis.window } = {}) {
   if (!document?.body || !store?.read || !store?.update) throw new TypeError('悬浮入口需要页面与用户存储');
   instances.get(document)?.();
   window ||= document.defaultView || globalThis;
   ensureEntryStyles(document);
-  const cleanup = [], timers = { idle: null, press: null, click: null, pulse: null };
+  const cleanup = [], timers = { idle: null, press: null, click: null, pulse: null, speech: null };
   const now = () => window.performance?.now() ?? Date.now();
   const later = (fn, ms) => window.setTimeout(fn, ms);
   const clear = key => { if (timers[key] !== null) window.clearTimeout(timers[key]); timers[key] = null; };
@@ -40,12 +40,22 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   button.setAttribute('aria-haspopup', 'menu'); button.setAttribute('aria-expanded', 'false');
 
   const menu = make('div'); menu.id = 'living-japan-floating-menu'; menu.hidden = true; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Living Japan 快捷开关');
-  control.append(button, menu);
+  const dot = make('span', 'lj-shima-update-dot');
+  dot.hidden = true; dot.setAttribute('aria-hidden', 'true');
+  const bubble = make('div', 'lj-shima-speech-bubble');
+  bubble.hidden = true;
+  const announcement = make('button', 'lj-shima-speech-action');
+  announcement.type = 'button';
+  const dismiss = make('button', 'lj-shima-speech-dismiss', '×');
+  dismiss.type = 'button'; dismiss.setAttribute('aria-label', '收起提醒');
+  bubble.append(announcement, dismiss);
+  control.append(button, bubble, menu);
   document.body.append(control);
 
   let destroyed = false, isOpen = false, hovered = false, focused = false, gesture = null, suppressUntil = 0, errorText = '';
   let saved = store.read(), mapId = getMapId(), savedPoint, savedEdge;
   let ambient = { season: 'none', daypart: 'none', weather: 'none' }, lastSvgSignature;
+  let update = { kind: 'none', signature: '' }, pendingSpeech = false, dismissed = false;
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
 
   const controls = mountQuickControls(menu, {
@@ -63,6 +73,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
         return store.update(draft => { (draft.extensionUi ||= {}).interfaceMode = id; });
       },
       openPanel: requestOpen,
+      update: activateNotice,
     },
   });
 
@@ -98,6 +109,73 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     control.style.left = ''; control.style.top = '';
     control.style.right = ''; control.style.bottom = '';
   }
+  function positionSpeech() {
+    if (bubble.hidden) return;
+    const view = box(), rect = control.getBoundingClientRect();
+    const leftRoom = rect.left - view.left - 12;
+    const rightRoom = view.left + view.width - rect.right - 12;
+    const right = rect.left - view.left < Math.min(220, view.width / 2);
+    control.dataset.bubbleSide = right ? 'right' : 'left';
+    control.style.setProperty('--lj-bubble-space', Math.max(1, right ? rightRoom : leftRoom) + 'px');
+    const height = bubble.offsetHeight;
+    const top = rect.top - view.top < 48 ? 0 : (rect.height - height) / 2;
+    const offset = Math.min(view.top + view.height - height - rect.top - 3, Math.max(view.top - rect.top + 3, top));
+    control.style.setProperty('--lj-bubble-top', offset + 'px');
+    control.style.setProperty('--lj-tail-top', Math.min(height - 9, Math.max(6, rect.height / 2 - offset - 3)) + 'px');
+  }
+  function hideSpeech() {
+    clear('speech');
+    bubble.hidden = true;
+    delete bubble.dataset.timed;
+  }
+  function showSpeech(automatic) {
+    if ((!update.program?.available && !update.packs?.available) || update.kind === 'reloading' ||
+        dismissed || gesture?.dragging || !menu.hidden || (isOpen && !control.hasAttribute('data-keep-with-panel'))) return;
+    reveal();
+    pendingSpeech = false;
+    clear('speech');
+    bubble.hidden = false;
+    positionSpeech();
+    if (automatic) {
+      bubble.dataset.timed = 'true';
+      timers.speech = later(() => { hideSpeech(); scheduleIdle(); }, 8000);
+    } else {
+      delete bubble.dataset.timed;
+    }
+  }
+  function activateNotice() {
+    if (update.program?.updating || update.kind === 'reloading') return;
+    const action = update.program?.available ? onProgramUpdate : update.packs?.available ? onPackUpdate : null;
+    if (!action) return;
+    hideSpeech(); closeMenu();
+    try { Promise.resolve(action()).catch(setError); } catch (error) { setError(error); }
+  }
+  function setUpdateSummary(next) {
+    const changed = next.signature !== update.signature;
+    const previousKind = update.kind;
+    update = next;
+    control.dataset.updateTrack = next.kind;
+    dot.hidden = next.kind === 'none';
+    const count = next.packs?.items?.length || 0;
+    const pack = count === 1 ? next.packs.items[0].name : null;
+    const text = next.kind === 'both' ? '啾！本体和资料包都有更新啦 ✦' :
+      next.kind === 'program' ? '啾！本体有新版本，点我更新 ↻' :
+      next.kind === 'packs' ? (pack ? '啾！' + pack + '资料有更新 ✦' : '啾！' + count + ' 个资料包有更新 ✦') : '';
+    announcement.textContent = next.program?.updating ? '正在更新…' : text;
+    announcement.disabled = Boolean(next.program?.updating);
+    controls.setUpdateSummary(next);
+    if (!text) {
+      hideSpeech(); pendingSpeech = false; dismissed = false;
+      if (previousKind !== next.kind) scheduleIdle();
+      return;
+    }
+    if (changed) { dismissed = false; pendingSpeech = true; showSpeech(true); }
+    else if (!bubble.hidden) positionSpeech();
+  }
+  on(announcement, 'click', activateNotice);
+  on(dismiss, 'click', () => {
+    dismissed = true; pendingSpeech = false; hideSpeech(); button.focus({preventScroll:true}); scheduleIdle();
+  });
   function restorePosition() {
     const position = mapPreferences?.read(mapId) || legacyEntryPosition(saved);
     savedPoint = position?.position || null;
@@ -115,13 +193,13 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   }
   function scheduleIdle() {
     reveal();
-    if (destroyed || gesture || hovered || focused || isOpen || !menu.hidden) return;
+    if (destroyed || gesture || hovered || focused || isOpen || !menu.hidden || !bubble.hidden) return;
     const initialEdge = savedEdge || nearestEdge();
     if (!initialEdge) return;
     timers.idle = later(() => {
       timers.idle = null;
       const edge = savedEdge || nearestEdge();
-      if (edge && !gesture && !hovered && !focused && !isOpen && menu.hidden) {
+      if (edge && !gesture && !hovered && !focused && !isOpen && menu.hidden && bubble.hidden) {
         control.setAttribute('data-edge-hidden', edge);
         render();
       }
@@ -142,6 +220,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     const signature = [active, edge, season, daypart, weather, uiTheme].join('|');
     if (lastSvgSignature === signature) return;
     button.innerHTML = buildShimaEnagaSvg({ enabled: active, showBadge: true, edge, season, daypart, weather, uiTheme });
+    button.append(dot);
     lastSvgSignature = signature;
   }
   // LJ-ENTRY-WITH-PANEL: the host owns the floating bird while the workspace lives in an iframe.
@@ -149,7 +228,8 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     const keep = mapPreferences?.getKeepBirdWithPanel?.() ?? (saved.extensionUi?.keepBirdWithPanel === true);
     if (control.hasAttribute('data-keep-with-panel') === keep) return;
     control.toggleAttribute('data-keep-with-panel', keep);
-    if (!keep && isOpen && !menu.hidden) closeMenu();
+    if (!keep && isOpen) { hideSpeech(); if (!menu.hidden) closeMenu(); }
+    else if (pendingSpeech) showSpeech(true);
   }
   function setError(error) {
     errorText = error ? String(error.message || error) : '';
@@ -170,12 +250,13 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     control.setAttribute('data-menu-open', 'false');
     button.setAttribute('aria-expanded', 'false');
     if (restoreFocus && (!isOpen || control.hasAttribute('data-keep-with-panel'))) button.focus();
+    if (pendingSpeech) showSpeech(true);
     scheduleIdle();
   }
   function openMenu({prepareMap = true} = {}) {
     clear('click'); clear('press'); reveal();
     if (!menu.hidden) return;
-    menu.hidden = false;
+    hideSpeech(); menu.hidden = false;
     controls.render();
     control.setAttribute('data-menu-open', 'true');
     button.setAttribute('aria-expanded', 'true');
@@ -241,7 +322,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     if (gesture.long) { event.preventDefault(); return; }
     const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
     if (!gesture.dragging && Math.hypot(dx, dy) < 8) return;
-    if (!gesture.dragging) { gesture.dragging = true; clear('press'); clear('click'); closeMenu(); control.setAttribute('data-dragging', 'true'); }
+    if (!gesture.dragging) { gesture.dragging = true; hideSpeech(); clear('press'); clear('click'); closeMenu(); control.setAttribute('data-dragging', 'true'); }
     gesture.point = applyPosition({ x: gesture.left + dx, y: gesture.top + dy }); event.preventDefault();
   });
   function finish(event) {
@@ -258,17 +339,18 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     } else if (done.long || event.type !== 'pointerup') {
       clear('click'); suppressUntil = now() + 500;
     }
+    if (pendingSpeech) showSpeech(true);
     scheduleIdle();
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(button, type, finish);
   for (const type of ['pointerup', 'pointercancel']) on(document, type, finish);
-  on(control, 'pointerenter', () => { hovered = true; reveal(); });
-  on(control, 'pointerleave', () => { hovered = false; scheduleIdle(); });
-  on(control, 'focusin', () => { focused = true; reveal(); });
-  on(control, 'focusout', event => { focused = control.contains(event.relatedTarget); scheduleIdle(); });
+  on(control, 'pointerenter', () => { hovered = true; reveal(); showSpeech(false); });
+  on(control, 'pointerleave', () => { hovered = false; if (!focused) hideSpeech(); scheduleIdle(); });
+  on(control, 'focusin', () => { focused = true; reveal(); showSpeech(false); });
+  on(control, 'focusout', event => { focused = control.contains(event.relatedTarget); if (!focused && !hovered) hideSpeech(); scheduleIdle(); });
   on(document, 'pointerdown', event => { if (!menu.hidden && !control.contains(event.target)) closeMenu(); });
   on(window, 'blur', () => { if (isOpen && control.hasAttribute('data-keep-with-panel') && !menu.hidden) closeMenu(); });
-  function viewportChanged() { positionInViewport(); if (!menu.hidden) positionMenu(); scheduleIdle(); }
+  function viewportChanged() { positionInViewport(); positionSpeech(); if (!menu.hidden) positionMenu(); scheduleIdle(); }
   on(window, 'resize', viewportChanged); on(window.visualViewport, 'resize', viewportChanged); on(window.visualViewport, 'scroll', viewportChanged);
   on(media, 'change', render);
   const unsubscribePreferences = mapPreferences?.subscribe?.(key => {
@@ -300,7 +382,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   }
   instances.set(document, destroy);
   return {
-    button, control, destroy, setError, openMenu, setWrapperChoices: controls.setWrapperChoices,
+    button, control, destroy, setError, openMenu, setUpdateSummary, setWrapperChoices: controls.setWrapperChoices,
     setAmbientState(state) {
       const season = SEASONS.has(state?.season) ? state.season : 'none';
       const daypart = DAYPARTS.has(state?.daypart) ? state.daypart : 'none';
@@ -313,6 +395,8 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     setOpen(value) {
       isOpen = Boolean(value);
       control.setAttribute('data-panel-open', String(isOpen));
+      if (isOpen && !control.hasAttribute('data-keep-with-panel')) hideSpeech();
+      else if (pendingSpeech) showSpeech(true);
       if (isOpen && !menu.hidden) closeMenu(false);
       else scheduleIdle();
     },

@@ -438,7 +438,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const file = '<input type="file" accept="application/json,.json" data-settings-file hidden>';
     const download = backupDownload ? `<a class="lj-update-link" data-settings-backup-download href="${esc(backupDownload.url)}" download="${esc(backupDownload.filename)}">保存备份文件</a>` : '';
     const exportControls = button('export', '导出用户备份') + download;
-    const updateButtons = button('check-update', '检查程序更新') + button('update', '更新程序', false, !updateResult?.available ? 'disabled' : '');
+    const updateButtons = button('check-update', '检查程序更新') + button('update', '更新并刷新', true, !updateResult?.available ? 'disabled' : '');
     function backupRow(label, note, controls, guide = false) {
       return `<div class="lj-backup-row"><div class="lj-backup-copy"><strong>${esc(label)}</strong>${note}</div><div class="lj-backup-actions${guide ? ' lj-backup-guide' : ''}">${controls}</div></div>`;
     }
@@ -468,24 +468,30 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     if (header) {
       if (packUpdates.available || updateResult?.available) {
         if (!header.querySelector('[data-settings-action="open-update-section"]')) {
-          header.innerHTML = '<button type="button" class="lj-update-link" data-settings-action="open-update-section">有可用更新</button>';
+          header.innerHTML = '<button type="button" class="lj-update-pill" data-settings-action="open-update-section">✦ 发现可用更新 · 点击查看</button>';
         }
+        const pill = header.querySelector('[data-settings-action="open-update-section"]');
+        pill.dataset.updateTrack = updateResult?.available ? (packUpdates.available ? 'both' : 'program') : 'packs';
         header.hidden = false;
-      } else if (desktop) {
-        header.textContent = status || '';
-        header.hidden = !status;
       } else {
         header.textContent = status || '';
         header.hidden = !status;
       }
     }
+    for (const [type, selector, available] of [['program','[data-program-update-note]',updateResult?.available], ['packs','[data-package-update-note]',packUpdates.available]]) {
+      const row = content.querySelector(selector)?.closest('.lj-backup-row');
+      if (row) row.dataset.updateTrack = available ? type : 'none';
+    }
     const put = (selector, text) => { const node = content.querySelector(selector); if (node) node.textContent = text; };
-    const programNote = updateResult?.checking ? '正在检查程序更新…' : updateResult?.error ? '程序更新检查未完成，请重试。' : updateResult?.reloadRequired ? '程序已更新，刷新页面后应用。' : updateResult?.supported === false ? '当前安装不支持内部更新，请用原安装方式更新程序。' : updateResult?.available ? '有可用程序更新' : updateResult?.supported ? '程序已是最新版本' : '通过酒馆检查程序更新';
+    const programNote = updateResult?.reloadRequired ? '程序已更新，正在刷新酒馆页面…' : updateResult?.updating ? '正在更新…' : updateResult?.checking ? '正在检查程序更新…' : updateResult?.error ? '程序更新检查未完成，请重试。' : updateResult?.supported === false ? '当前安装不支持内部更新，请用原安装方式更新程序。' : updateResult?.available ? '有可用程序更新' : updateResult?.supported ? '程序已是最新版本' : '通过酒馆检查程序更新';
     const programVersion = updateVersion(updateResult?.version);
     put('[data-program-update-note]', programNote + (programVersion ? ` · 当前版本 ${programVersion}` : ''));
     const programCheck = content.querySelector('[data-settings-action="check-update"]'), programInstall = content.querySelector('[data-settings-action="update"]');
-    if (programCheck) programCheck.disabled = Boolean(updateResult?.checking);
-    if (programInstall) programInstall.disabled = !updateResult?.available;
+    if (programCheck) programCheck.disabled = Boolean(updateResult?.checking || updateResult?.updating || updateResult?.reloadRequired);
+    if (programInstall) {
+      programInstall.disabled = !updateResult?.available || Boolean(updateResult?.updating);
+      programInstall.textContent = updateResult?.updating ? '正在更新…' : '更新并刷新';
+    }
     const parts = packUpdates.items || [];
     const packNote = packUpdates.checking ? '正在检查资料更新…' : packUpdates.error ? '资料更新检查未完成，请重试。' : packUpdates.available ? parts.map(item => `${item.name || '地区资料'} · ${updateVersion(item.version) ? `版本 ${updateVersion(item.version)} · ` : ''}本次下载 ${updateBytes(item.downloadBytes)}`).join('；') : packUpdates.checkedAt ? '已安装资料已是最新版本' : '检查已安装地区资料的更新';
     put('[data-package-update-note]', packNote);
@@ -521,7 +527,9 @@ export function mountSettings(ui,{renderInitially=true}={}) {
 
   function openUpdateSection() {
     openTab('backup');
-    content.querySelector(packUpdates.available ? '[data-package-update-note]' : '[data-program-update-note]')?.scrollIntoView({ block: 'center' });
+    const target = content.querySelector(updateResult?.available ? '[data-settings-action="update"]' : '[data-settings-action="region-packs"]');
+    target?.closest('.lj-backup-row')?.scrollIntoView({block:'center'});
+    target?.focus({preventScroll:true});
   }
 
   const heading = document.getElementById('set12Headnote');
@@ -1001,14 +1009,13 @@ export function mountSettings(ui,{renderInitially=true}={}) {
         content.querySelector('[data-settings-backup-download]')?.click();
         message('备份已生成。若未自动下载，请点“保存备份文件”。');
       } else if (action === 'import') content.querySelector('[data-settings-file]').click();
-      else if (action === 'region-packs') { await ui.bridge.openPackages(); }
+      else if (action === 'region-packs') { if (packUpdates.available && ui.bridge.updateNotices) await ui.bridge.updateNotices.openPackUpdates(); else await ui.bridge.openPackages(); }
       else if (action === 'open-update-section') { openUpdateSection(); }
       else if (action === 'check-pack-updates') { await packManager?.refreshCatalog(); packUpdates = packManager?.getUpdateSummary?.() || packUpdates; patchUpdateStatus(); }
       else if (action === 'update-log') { openUpdateLog(); }
       else if (action === 'check-update') { if (!updates) throw new Error('当前预览未连接酒馆更新接口'); updateResult = await updates.check(); patchUpdateStatus(); }
       else if (action === 'update') {
-        const choice = await ui.ask({ title: '更新扩展', message: '更新程序框架，个人保存保留。更新后需刷新网页。', choices: [{ id: 'cancel', label: '取消' }, { id: 'update', label: '开始更新', primary: true }] });
-        if (choice === 'update') { target.disabled = true; const result = await updates.update(); message(result.reloadRequired ? '扩展已更新；请刷新页面应用' : '当前扩展已是最新版'); updateResult = updates.getState?.() || { supported: true, available: false, reloadRequired: result.reloadRequired }; patchUpdateStatus(); }
+        await ui.bridge.updateNotices.updateProgram();
       } else if (action.startsWith('workflow-')) {
         await ui.bridge.workflowTour?.start(action === 'workflow-all' ? 'all' : content.querySelector('[data-workflow-chapter]').value);
       } else if (action.startsWith('guide-')) {

@@ -10,6 +10,8 @@ import { currentMetroNames } from './metro-names.js';
 import { composeRegionIndex, createRuntimeFetcher, createBoardRegionIndex, createBoardResourceFetcher } from './region-pack-runtime.js';
 import { createRegionPackPanel } from './region-pack-panel.js';
 import { createUpdateManager } from './updates.js';
+import { createUpdateNotices } from './update-notices.js';
+import { runExtensionUpdateAndReload } from './extension-update-flow.js';
 import { BOARD_DEFINITIONS, JAPAN_BOARD_ID, loadBoardDefinition } from './boards.js';
 import { createBoardProfiles, createLauncherStore } from './board-profiles.js';
 import { createBoardRuntime } from './board-runtime.js';
@@ -69,7 +71,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
   ]);
   let active = initialProfile;
   const launcherStore = createLauncherStore(active.store);
-  let workspace, ready, manager, panel, core, emptyRuntime, updates;
+  let workspace, ready, manager, panel, core, emptyRuntime, updates, updateNotices;
   let pending = Promise.resolve(), disposed = false;
   const isJapan = () => active.board.id === JAPAN_BOARD_ID;
   function serialize(task) {
@@ -86,7 +88,9 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
   const prepareMapFromMenu = () => {
     void ready.then(() => pending).then(() => { if (!disposed) workspace?.prepareFirstMap(); }).catch(() => {});
   };
-  const entry = createFloatingEntry({store:launcherStore,open,onMenuOpen:prepareMapFromMenu,mapPreferences,getMapId:()=>active.board.mapId || active.board.id});
+  const onProgramUpdate = () => updateNotices?.updateProgram();
+  const onPackUpdate = () => updateNotices?.openPackUpdates();
+  const entry = createFloatingEntry({store:launcherStore,open,onProgramUpdate,onPackUpdate,onMenuOpen:prepareMapFromMenu,mapPreferences,getMapId:()=>active.board.mapId || active.board.id});
   if (positionError) entry.setError(positionError);
   const openPackages = async(options={}) => {
     await ready;
@@ -97,7 +101,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     }
     throw new Error('当前为完整资料开发目录，请使用轻框架分包候选预览');
   };
-  const unregister = registerHostEntries({context,open,openPackages});
+  const unregister = registerHostEntries({context,open,openPackages,onProgramUpdate,onPackUpdate,store:launcherStore});
   const packages = {get manager(){return manager;},open:openPackages,
     get required(){return Boolean(isJapan() && manager && !manager.getState().ready);}};
   let cacheMigration;
@@ -163,7 +167,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     const officialJapan = isJapan() && board.mapId===JAPAN_BOARD_ID;
     workspace = await mount({baseUrl:root,context,store:active.store,board,entry,fetcher,readAuthorBody:library.readAuthorBody,sharedMaterialTransportFor:transportFor,interfacePreferences:mapPreferences,localWorks:contentFiles,
       usesOfficialJapanEvents:officialJapan,usesOfficialJapanVenues:officialJapan,
-      packSnapshot:snapshot,startupThread,placeCacheFormat:waitingForMetro ? undefined : PLACE_CACHE_FORMAT,packages:manager?packages:undefined,metroNames:names,updates,resolvedContent:waitingForMetro?undefined:resolvedContent});
+      packSnapshot:snapshot,startupThread,placeCacheFormat:waitingForMetro ? undefined : PLACE_CACHE_FORMAT,packages:manager?packages:undefined,metroNames:names,updates,updateNotices,resolvedContent:waitingForMetro?undefined:resolvedContent});
     entry.setError?.(null);
   }
   function bind(profile) {
@@ -263,11 +267,24 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
         boards:choices(),getBoard:()=>active.board.mapId,isJapanBoard:isJapan,onSelectBoard:selectBoard});
     } else if(response.status!==404) throw new Error('程序框架配置读取失败：'+response.status);
     updates=createUpdateManager({context,extensionName:root.pathname.split('/').filter(Boolean).at(-1)||'Living-Japan',version:await readProgramVersion()});
+    updateNotices=createUpdateNotices({updates,manager,
+      updateProgram:()=>runExtensionUpdateAndReload({updates,checkUnsaved:()=>workspace?.canLeave() ?? true,document,window,baseUrl:root}),
+      openPackUpdates:async focusId=>{
+        if (manager && !manager.getState().loaded) await manager.load();
+        return openPackages({focusId,updatesOnly:true});
+      },
+    });
+    const showUpdateSummary = summary => {
+      entry.setUpdateSummary?.(summary);
+      unregister.setUpdateSummary?.(summary);
+    };
+    updateNotices.subscribe(showUpdateSummary);
+    showUpdateSummary(updateNotices.getState());
     return buildWorkspace();
   })();
   try {await ready;} catch(error) {
     startupThread.active?.terminate();
-    panel?.destroy(); unregister(); workspace?.destroy(); entry.destroy(); launcherStore.destroy(); throw error;
+    updateNotices?.destroy(); panel?.destroy(); unregister(); workspace?.destroy(); entry.destroy(); launcherStore.destroy(); throw error;
   } finally {
     startupThread.parked?.terminate();
     startupThread = null;
@@ -280,14 +297,14 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
       entry.openMenu({prepareMap:false});
     }
   }
-  // Update checks start at the user's update controls or the explicitly opened download panel.
+  if (globalThis.SillyTavern?.getContext) updateNotices.startAutomaticChecks({document, window});
   return new Proxy({}, {get(_target,key){
     if(key==='open')return open;if(key==='openPackages')return openPackages;
     if(key==='contentFiles')return contentFiles;
     if(key==='packManager')return manager;
     if(key==='currentBoard')return active.board;
     if(key==='selectBoard')return selectBoard;
-    if(key==='destroy')return ()=>{disposed=true;panel?.destroy();unregister();workspace?.destroy();entry.destroy();launcherStore.destroy();};
+    if(key==='destroy')return ()=>{disposed=true;updateNotices?.destroy();panel?.destroy();unregister();workspace?.destroy();entry.destroy();launcherStore.destroy();};
     return workspace?.[key];
   }});
 }

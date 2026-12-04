@@ -1,23 +1,29 @@
-// LJ-UPDATE-INDICATOR-20261102: pending updates add a decorative corner mark without changing the original header action.
+// LJ-UPDATE-INDICATOR: the dots annotate each layout's existing controls and preserve their actions.
 export function mountUpdateIndicator(ui) {
-  const manager = ui.bridge.packages?.manager, updates = ui.bridge.updates;
-  let data = manager?.getUpdateSummary?.() || {}, program = updates?.getState?.() || {};
-  const badges = [...document.querySelectorAll('.brand7,.top .lily')].map(host => {
-    const badge = document.createElement('span');
-    badge.className = 'lj-update-indicator'; badge.textContent = 'NEW';
-    badge.setAttribute('data-lj-update-indicator', ''); badge.setAttribute('aria-hidden', 'true');
-    badge.style.position = 'absolute'; badge.style.pointerEvents = 'none';
-    host.append(badge); return badge;
+  const notices = ui.bridge.updateNotices;
+  const hosts = document.querySelectorAll('.brand7,.top .lily,#settingsButton,.tools7 button[title="设置"]');
+  const badges = Array.from(hosts, host => {
+    const dot = document.createElement('span');
+    dot.className = 'lj-update-indicator';
+    dot.setAttribute('data-lj-update-indicator', '');
+    dot.setAttribute('aria-hidden', 'true');
+    host.append(dot);
+    return {host, dot};
   });
-  function render() {
-    const available = Boolean(data.available || program.available);
-    for (const badge of badges) badge.hidden = !available;
+  function render({kind = 'none'} = {}) {
+    const label = {program:'本体程序可更新', packs:'地区资料包可更新', both:'本体与地区资料包均可更新', reloading:'本体已更新，正在刷新页面'}[kind];
+    for (const {host, dot} of badges) {
+      dot.hidden = !label;
+      dot.dataset.updateTrack = kind;
+      dot.title = label || '';
+      if (label) host.setAttribute('aria-description', label);
+      else host.removeAttribute('aria-description');
+    }
   }
-  const unsubscribeData = manager?.subscribeUpdates?.(value => { data = value; render(); });
-  const unsubscribeProgram = updates?.subscribe?.(value => { program = value; render(); });
-  render();
-  return { destroy() {
-    unsubscribeData?.(); unsubscribeProgram?.();
-    for (const badge of badges) badge.remove();
-  } };
+  render(notices?.getState());
+  const stop = notices?.subscribe(render);
+  return {destroy() {
+    stop?.();
+    for (const {host, dot} of badges) { host.removeAttribute('aria-description'); dot.remove(); }
+  }};
 }

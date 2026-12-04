@@ -2,7 +2,9 @@
 export function createUpdateManager({ context, fetcher = globalThis.fetch, extensionName = 'Living-Japan', global: isGlobal, version } = {}) {
   const release = /^v?(\d{8}(?:\.\d+)?)$/i.exec(version || '');
   let scope, discovery, checking = null, state = { checking: false, available: false, supported: null, error: null, version: release ? 'v' + release[1] : null };
+  let reportCheckErrors = false;
   const listeners = new Set(), getState = () => structuredClone(state);
+  let updating;
   function publish(value) { state = { ...state, ...value }; for (const fn of listeners) { try { fn(getState()); } catch (error) { console.error('[Living Japan] 程序更新状态订阅失败', error); } } }
   async function installationScope() {
     if (typeof isGlobal === 'boolean') return isGlobal ? 'global' : 'local';
@@ -32,25 +34,37 @@ export function createUpdateManager({ context, fetcher = globalThis.fetch, exten
   return {
     getState,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    check() {
+    check({ silent = false } = {}) {
+      if (state.updating || state.reloadRequired) return Promise.resolve(getState());
+      if (!silent) reportCheckErrors = true;
       if (checking) return checking;
-      publish({ checking: true, error: null });
+      publish(silent ? { checking: true } : { checking: true, error: null });
       checking = Promise.resolve().then(async () => {
         try {
           const result = await installationScope() ? await request('version') : {};
           const supported = Boolean(result.currentCommitHash && result.remoteUrl);
-          publish({ ...result, supported, available: supported && result.isUpToDate === false });
-        } catch (error) { publish({ error: error.message }); throw error; }
-        finally { checking = null; publish({ checking: false }); }
+          publish({ ...result, supported, error: null, available: supported && result.isUpToDate === false });
+        } catch (error) { if (reportCheckErrors) publish({ error: error.message }); throw error; }
+        finally { checking = null; reportCheckErrors = false; publish({ checking: false }); }
         return getState();
       });
       return checking;
     },
-    async update() {
-      const result = await request('update');
-      if (!result.shortCommitHash || typeof result.isUpToDate !== 'boolean') throw new Error('服务器未确认扩展更新结果');
-      publish({ available: false, error: null, reloadRequired: result.isUpToDate === false });
-      return { ...result, reloadRequired: result.isUpToDate === false };
+    update() {
+      if (updating) return updating;
+      updating = Promise.resolve().then(async () => {
+        if (checking) await checking.catch(() => {});
+        const result = await request('update');
+        if (!result.shortCommitHash || typeof result.isUpToDate !== 'boolean') throw new Error('服务器未确认扩展更新结果');
+        const reloadRequired = !result.isUpToDate;
+        publish({ available: false, error: null, reloadRequired });
+        return { ...result, reloadRequired };
+      }).finally(() => {
+        updating = null;
+        publish({ updating: false });
+      });
+      publish({ updating: true, error: null });
+      return updating;
     },
   };
 }

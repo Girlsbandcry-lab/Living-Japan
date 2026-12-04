@@ -67,8 +67,14 @@ export function mountQuickControls(menu, {
     wrappers: new Map(),
     modes: new Map(),
   };
-  let subtitle, openPanel;
+  let subtitle, openPanel, notice, noticeText, noticeAction;
   if (host) {
+    notice = make('div', 'lj-entry-update-row');
+    notice.hidden = true;
+    noticeText = make('span');
+    noticeAction = makeButton('lj-entry-update-action', 'menuitem', '');
+    notice.append(noticeText, noticeAction);
+    menu.append(notice);
     const head = make('div', 'lj-entry-head');
     const copy = make('div', 'lj-entry-head-copy');
     subtitle = make('div', 'lj-entry-menu-note');
@@ -217,6 +223,7 @@ export function mountQuickControls(menu, {
     event.stopPropagation();
     const row = event.target.closest?.('button');
     if (!row || !menu.contains(row)) return;
+    if (row === noticeAction) { host.update(); return; }
     if (row === openPanel) { host.openPanel(); return; }
     if (row.dataset.interfaceMode) {
       const id = row.dataset.interfaceMode;
@@ -248,7 +255,7 @@ export function mountQuickControls(menu, {
       return;
     }
     if (event.target === select) return;
-    let choices = items;
+    let choices = items.filter(item => !item.disabled && !item.closest('[hidden]'));
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const keyed = event.target.closest?.('[data-wrapper-mode],[data-interface-mode]');
       if (!keyed) return;
@@ -274,6 +281,16 @@ export function mountQuickControls(menu, {
   render();
   return {
     render, setError, setWrapperChoices,
+    setUpdateSummary(summary) {
+      if (!notice) return;
+      notice.hidden = !['program', 'packs', 'both'].includes(summary.kind);
+      notice.dataset.updateTrack = summary.kind;
+      noticeText.textContent = summary.kind === 'both' ? '本体和资料包有更新' :
+        summary.kind === 'packs' ? '地区资料有更新' : '本体有新版本';
+      noticeAction.textContent = summary.program?.updating ? '正在更新…' :
+        summary.program?.available ? '立即更新刷新' : '更新资料包';
+      noticeAction.disabled = Boolean(summary.program?.updating);
+    },
     focusFirst: () => buttons.switches.get('masterEnabled').focus(),
     destroy() {
       unsubscribe?.();
