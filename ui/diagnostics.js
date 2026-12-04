@@ -121,7 +121,8 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
   function rowData(record) {
     const data = ui.engine.data;
     if (record !== previousRecord || data !== previousData) {
-      previousRows = diagnosticEntries(record,{data,packageById,placeById:id=>catalog.get?.(id)});
+      previousRows = ['macro_dropped','aborted_by_user','error'].includes(record?.status) ? [] :
+        diagnosticEntries(record,{data,packageById,placeById:id=>catalog.get?.(id)});
       previousRecord = record; previousData = data;
     }
     return previousRows;
@@ -133,7 +134,8 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     if (!record) return recordKind === 'preview' ? '尚未试算当前聊天' : '尚无本聊天的实际宏记录';
     if (record.status === 'preview') return record.diagnostics?.previewInput === 'draft' ? '按输入框草稿试算' : '按当前聊天试算';
     if(view.changedAt && new Date(record.completedAt || record.startedAt || 0).getTime()<view.changedAt)return '上一轮实际记录 · 设置已变更，可切到预览查看';
-    return ({expanded:'上一轮实际发送结果',pending:'正在准备这一轮资料',macro_not_expanded:'上一轮没有使用提示注入',rejected:'上一轮没有请求资料',error:'上一轮读取资料时出错'})[record.status] || '上一轮实际发送结果';
+    if (record.diagnostics?.reason === 'generation_interrupted') return '酒馆本轮生成中断';
+    return ({expanded:'上一轮实际发送结果',pending:'正在准备这一轮资料',macro_not_expanded:'上一轮没有调用背景宏',macro_dropped:'背景已展开，未随请求送达',aborted_by_user:'已手动停止本轮生成',rejected:'上一轮没有请求资料',error:'上一轮读取资料时出错'})[record.status] || '上一轮实际发送结果';
   }
 
   function sourceText(source, diagnostic = currentRecord()?.diagnostics) {
@@ -263,7 +265,9 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
         return `<div data-diag-row-id="${esc(item.id)}" data-diag-kind="${esc(item.kind || '')}" class="check11-row check11-row-v4 is-status-${esc(item.status)}"><button type="button" class="check11-row-open" ${rowTarget}><span class="check11-name"><strong${placeName}>${esc(item.name)}</strong>${layerBadge(item)}</span><span class="check11-status ${item.status}">${esc(badgeText)}</span><span class="check11-source" title="${esc(item.source)}">${esc(item.source)}</span><span class="check11-reason" title="${esc(reasonBody)}"><span>${esc(reasonBody || '')}</span></span></button><span class="check11-fix-cell">${fixBtn}</span></div>`;
       }
       return `<div data-diag-row-id="${esc(item.id)}" data-diag-kind="${esc(item.kind || '')}" class="li lj-diagnostic-result lj-diag-row-v4 is-status-${esc(item.status)}${!desktop ? ' mobile-diag-result' : ''}"><button type="button" class="lj-diag-open-btn" ${rowTarget}><span class="lj-diag-title-line"><span class="name"${placeName}>${esc(item.name)}</span>${layerBadge(item)}</span><span class="meta">${esc(item.source)}</span>${reasonBody ? `<span class="reason"><span>${esc(reasonBody)}</span></span>` : ''}</button><div class="lj-diag-side-col"><span class="tag ${['closed', 'empty'].includes(item.status) ? 'warn' : item.status === 'injected' ? 'ok' : ''}">${esc(badgeText)}</span>${fixBtn}</div></div>`;
-    }).join('') : `<p class="${desktop ? 'check11-empty' : 'search-empty'}">${record ? (filter !== 'all' || query.trim() ? '没有符合当前筛选的内容。' : '这轮没有需要显示的内容。') : statusText(record)}</p>`;
+    }).join('') : `<p class="${desktop ? 'check11-empty' : 'search-empty'}">${record?.diagnostics?.reason === 'macro_expanded_but_dropped'
+      ? '酒馆已展开 {{livingjapan}}，但最终发送内容里没有这段背景。请在当前预设启用 World Info (↑Char / 角色定义之前)。自建世界书条目请打开蓝灯常驻，并勾选「忽略预算（Ignore Budget）」。'
+      : record ? (filter !== 'all' || query.trim() ? '没有符合当前筛选的内容。' : '这轮没有需要显示的内容。') : statusText(record)}</p>`;
   }
 
   let scopeData,scopePlaces=new Map();
@@ -362,7 +366,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     const at = record?.completedAt || record?.startedAt;
     const date = at && new Date(at);
     const recordTime = at ? (Number.isFinite(date.getTime()) ? date.toLocaleTimeString('zh-CN', { hour12:false,hour:'2-digit',minute:'2-digit' }) : at) : '';
-    const dotTone = !record ? 'idle' : record.error ? 'warn' : (record.packageIds?.length || record.prompt) ? 'ok' : 'warn';
+    const dotTone = !record ? 'idle' : record.status === 'aborted_by_user' ? 'idle' : record.status === 'macro_dropped' || record.status === 'error' ? 'warn' : (record.packageIds?.length || record.prompt) ? 'ok' : 'warn';
     const sources=[['actual','上一轮实际记录'],['preview','当前聊天预览']];
     if(snapshots.calendar)sources.push(['calendar','日历沙盘试算']);
     records.innerHTML=sources.map(([kind,label])=>`<button type="button" data-lj-diag-record="${kind}" class="${recordKind===kind?'on':''}" aria-pressed="${recordKind===kind}">${label}</button>`).join('');
@@ -650,6 +654,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       if(previewing)queuedPreview=true;else void runPreview(true);
     },
     openCalendarTrial,
+    openActual:()=>openResult('actual'),
     openChatPreview:()=>openResult('preview'),
     onShow,
     async refreshPreviewOnReturn() {

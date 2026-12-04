@@ -1,4 +1,5 @@
 import { userPackageId } from './baseline.js';
+import { injectionGuardKind } from './guard-diagnostics.js';
 import { normalizeSurfacePlaceEntity } from './place-surface-names.js';
 import { projectLoadedText } from './text-resources.js';
 import { refreshPlaceReadingBody } from './place-reading.js';
@@ -36,6 +37,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
   let requestSerial = 0;
   let lastDiagnostics = null;
   let lastActualInjection = null;
+  let guardKind = 'none';
   let lastPreview = null;
   const diagnosticSnapshotSources = new WeakMap();
   let previewSerial = 0;
@@ -45,7 +47,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
   const readContext = () => (typeof context === 'function' ? context() : context) || {};
   const messages = () => (readContext().chat || []).slice();
   const now = () => new Date().toISOString();
-  const notify = (type, error) => onChange({ type, error, runtime, engine });
+  const notify = (type, error) => onChange({ type, error, runtime, engine, guardKind });
 
   function refreshCaches(rebuild = false) {
     let state = store.read();
@@ -180,9 +182,10 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
 
   async function handleGeneration(type = 'normal', options = {}, dryRun = false) {
     if (dryRun && currentRequest && !currentRequest.dryRun) return;
+    if (currentRequest?.ended) finishRequest(currentRequest);
     refreshCaches();
     const gate = engine.requestGate(type, options, dryRun);
-    currentRequest = { id: ++requestSerial, type, gate, dryRun: Boolean(dryRun), macroExpanded: false, parentStationSelectionCache: {}, interestSelectionCache: {}, peerPlaceSelectionCache: peerCache(settings) };
+    currentRequest = { id: ++requestSerial, type, gate, dryRun: Boolean(dryRun), parentStationSelectionCache: {}, interestSelectionCache: {}, peerPlaceSelectionCache: peerCache(settings) };
     if (!dryRun) lastActualInjection = {
       kind: 'actual', status: gate.allowed ? 'pending' : 'rejected', requestId: currentRequest.id,
       startedAt: now(), completedAt: gate.allowed ? null : now(), prompt: '', packageIds: [],
@@ -231,7 +234,6 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
   async function onUserMessageSent(index) {
     const request = currentRequest;
     if (request?.type === 'normal' && !request.dryRun && request.gate.allowed && !request.outbound && !request.preparationError && readContext().chat?.[index]?.is_user) {
-      request.macroExpanded = false;
       request.expansion = null;
       await prepareCurrentChat(request);
     }
@@ -243,7 +245,6 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     if (!request.gate.allowed) return '';
     if (request.preparingText || request.preparationError || textResources?.isGenerationReady && !textResources.isGenerationReady()) return '';
     try {
-      if (currentRequest) currentRequest.macroExpanded = true;
       const placeOptions = prepareUserData?.prepareRequest ? { directPlaceIds: request.directPlaceIds || [], placeMatchDiagnostics: request.placeMatchDiagnostics, livingExpansion: request.livingExpansion } : {};
       const result = engine.runEngine(request.chat || messages(), settings, { ...placeOptions, placeExclusiveEntries: store.read()?.[PLACE_EXCLUSIVE_STORAGE_KEY], requestType: request.type, textOverrides, parentStationSelectionCache: request.parentStationSelectionCache, interestSelectionCache: request.interestSelectionCache, peerPlaceSelectionCache: request.peerPlaceSelectionCache });
       lastDiagnostics = { ...result.diagnostics, route: 'macro', macro: '{{' + engine.data.macroName + '}}', gate: request.gate, packageIds: result.packageIds, actualPrompt: result.prompt };
@@ -276,23 +277,76 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     const contains = value => typeof value === 'string' ? value.includes(text)
       : Array.isArray(value) ? value.some(contains) : value && contains(value.content ?? value.text);
     if (text && !contains(payload?.prompt ?? payload?.input ?? payload?.messages)) {
-      request.macroExpanded = false;
+      request.droppedAfterExpansion = true;
       return;
     }
     lastActualInjection = expanded;
     notify('actual');
   }
 
-  function resetRequest() {
-    if (currentRequest && !currentRequest.dryRun && lastActualInjection?.status === 'pending') {
-      lastDiagnostics = { route: 'macro', macro: '{{' + engine.data.macroName + '}}', requestType: currentRequest.type, gate: currentRequest.gate, packageIds: [], reason: 'macro_not_expanded' };
-      lastActualInjection = { ...lastActualInjection, status: 'macro_not_expanded', completedAt: now(), diagnostics: clone(lastDiagnostics) };
-    }
+  function onReplyReceived(index, type) {
+    const request = currentRequest;
+    if (!request || type === 'first_message') return;
+    if (request.awaitingReplyId != null && index !== request.awaitingReplyId) return;
+    request.replyReceived = true;
+    if (request.ended && !request.endTimer) request.endTimer = setTimeout(() => finishRequest(request), 0);
+  }
+
+  function finishRequest(request, stopped = false) {
+    if (!request || currentRequest !== request) return;
+    clearTimeout(request.endTimer);
     currentRequest = null;
+    const permitted = !request.dryRun && request.gate.allowed;
+    if (permitted && lastActualInjection?.status !== 'error') {
+      const base = request.expansion || lastActualInjection;
+      let status = 'expanded', reason;
+      if (stopped) status = reason = 'aborted_by_user';
+      else if (request.streamFailed || (readContext().eventTypes?.MESSAGE_RECEIVED && !request.replyReceived)) {
+        status = 'error';
+        reason = 'generation_interrupted';
+      } else if (!request.expansion) status = reason = 'macro_not_expanded';
+      else if (request.droppedAfterExpansion) {
+        status = 'macro_dropped';
+        reason = 'macro_expanded_but_dropped';
+      } else if (!request.outbound && readContext().eventTypes?.GENERATE_AFTER_DATA) {
+        status = 'error';
+        reason = 'generation_interrupted';
+      }
+      if (reason) {
+        lastDiagnostics = { ...base.diagnostics, actualPrompt: '', reason };
+        lastActualInjection = { ...base, status, prompt: '', completedAt: now(), diagnostics: lastDiagnostics };
+      }
+      if (started && settings.masterEnabled !== false && !stopped && status !== 'error') {
+        guardKind = injectionGuardKind(lastActualInjection);
+        notify('generation-guard');
+      }
+    }
     notify('generation-ended');
   }
 
+  function onGenerationEnded() {
+    const request = currentRequest;
+    if (!request || request.ended) return;
+    request.ended = true;
+    const target = readContext(), stream = target.streamingProcessor;
+    request.streamFailed = !!(stream?.isStopped || stream?.abortController?.signal?.aborted);
+    // ST unlocks the UI before dispatching a successful stream's MESSAGE_RECEIVED.
+    if (target.eventTypes?.MESSAGE_RECEIVED && !request.replyReceived && !request.streamFailed &&
+        stream?.isFinished && Number.isInteger(stream.messageId) && stream.messageId >= 0) {
+      request.awaitingReplyId = stream.messageId;
+      return;
+    }
+    // A manual stop dispatches ENDED followed by STOPPED in the same turn.
+    request.endTimer = setTimeout(() => finishRequest(request), 0);
+  }
+
+  function onGenerationStopped() {
+    finishRequest(currentRequest, true);
+  }
+
   function onChatChanged() {
+    clearTimeout(currentRequest?.endTimer);
+    guardKind = 'none';
     previewSerial++;
     fixedPeers = {};
     previewPeers = {};
@@ -407,17 +461,24 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     refreshCaches(Boolean(await prepareUserData?.(store.read())));
     await capturePersonalPlaces();
     const target = readContext();
-    for (const [name, callback] of [['GENERATION_AFTER_COMMANDS', handleGeneration], ['MESSAGE_SENT', onUserMessageSent], ['GENERATE_AFTER_DATA', onOutgoingPrompt], ['GENERATION_ENDED', resetRequest], ['GENERATION_STOPPED', resetRequest], ['CHAT_CHANGED', onChatChanged]]) {
+    for (const [name, callback] of [['GENERATION_AFTER_COMMANDS', handleGeneration], ['MESSAGE_SENT', onUserMessageSent], ['GENERATE_AFTER_DATA', onOutgoingPrompt], ['MESSAGE_RECEIVED', onReplyReceived], ['GENERATION_ENDED', onGenerationEnded], ['GENERATION_STOPPED', onGenerationStopped], ['CHAT_CHANGED', onChatChanged]]) {
       const event = target.eventTypes?.[name] || name;
-      if (target.eventSource?.on) { target.eventSource.on(event, callback); listeners.push([target.eventSource, event, callback]); }
+      if (target.eventSource?.on) {
+        if (['MESSAGE_RECEIVED', 'GENERATION_ENDED', 'GENERATION_STOPPED'].includes(name) && target.eventSource.makeFirst) target.eventSource.makeFirst(event, callback);
+        else target.eventSource.on(event, callback);
+        listeners.push([target.eventSource, event, callback]);
+      }
     }
     started = true;
     try {
       if (initialEngine.data.regionPackageMode) clearImportSlots = store.setImportSlots?.(
         container => (initialEngine.withUserData ? initialEngine.withUserData(container) : engine).data.editableTextSlots.slots);
-      if (typeof target.registerMacro === 'function') {
+      if (typeof target.macros?.register === 'function' && target.powerUserSettings?.experimental_macro_engine !== false) {
+        target.macros.register(engine.data.macroName, { handler: expandMacro, description: 'Living Japan 背景资料锚点' });
+        macroContext = () => target.macros.registry?.unregisterMacro?.(engine.data.macroName);
+      } else if (typeof target.registerMacro === 'function') {
         target.registerMacro(engine.data.macroName, expandMacro, 'Living Japan 背景资料锚点');
-        macroContext = target;
+        macroContext = () => target.unregisterMacro?.(engine.data.macroName);
       }
     } catch (error) { stop(); throw error; }
     notify('ready');
@@ -594,7 +655,9 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     previewSerial++;
     clearImportSlots?.();
     clearImportSlots = null;
-    if (macroContext) macroContext.unregisterMacro?.(engine.data.macroName);
+    clearTimeout(currentRequest?.endTimer);
+    guardKind = 'none';
+    macroContext?.();
     macroContext = null;
     for (const [source, event, callback] of listeners.splice(0)) {
       if (source.removeListener) source.removeListener(event, callback);
@@ -659,6 +722,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     isMacroRegistered: () => Boolean(macroContext),
     getLastDiagnostics: () => clone(lastDiagnostics),
     getLastActualInjection: () => clone(lastActualInjection),
+    getGuardKind: () => guardKind,
     getLastPreview: () => clone(lastPreview),
     readDiagnosticRecord(kind, previousSnapshot) {
       const source = kind === 'preview' ? lastPreview : lastActualInjection;

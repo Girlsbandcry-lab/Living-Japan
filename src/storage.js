@@ -1,3 +1,4 @@
+import { normalizeBirdScale } from './ui-preferences.js';
 import { normalizeMaterialLibrary } from './material-library.js';
 import { normalizePlaceEdits } from './place-edits.js';
 import { normalizeRailLineEdits } from './rail-line-edits.js';
@@ -165,9 +166,9 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
     queue = operation.catch(() => {});
     return operation;
   }
-  function notify() {
+  function notify(changed) {
     for (const listener of listeners) {
-      try { listener(clone(confirmed)); } catch (error) { console.error('[Living Japan] 保存状态订阅失败', error); }
+      try { listener(clone(confirmed), changed); } catch (error) { console.error('[Living Japan] 保存状态订阅失败', error); }
     }
   }
   async function load() {
@@ -182,7 +183,7 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
     });
   }
   function read() { return clone(confirmed); }
-  function update(mutator, { expectedRevision } = {}) {
+  function update(mutator, { expectedRevision, changed } = {}) {
     return serial(() => withFileWriteLock(transport.filename || `living-japan-user-${mapId || boardId || 'data'}.json`, async () => {
       if (!loaded) throw storageError('NOT_LOADED', '请先读取用户资料，再保存');
       if (expectedRevision !== undefined && expectedRevision !== confirmed.revision) throw storageError('SAVE_CONFLICT', '资料已在其他操作中更新。此次更改未保存；请先保留未保存的内容，再刷新页面后重试。');
@@ -197,7 +198,7 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
       if (!equal(readback, next)) throw storageError('READBACK_MISMATCH', '保存后服务器读回不一致，尚未确认保存完成；请保留当前输入');
       serverSnapshot = clone(readback);
       confirmed = normalizeContainer(readback);
-      notify();
+      notify(changed);
       return read();
     }));
   }
@@ -211,8 +212,10 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
     confirmed = normalizeContainer(confirmed);
     return read();
   }
-  function exportBackup() {
-    return JSON.stringify({ format: BACKUP_FORMAT, formatVersion: 1, ...(boardId ? { boardId } : {}), ...(mapId ? { mapId } : {}), productId: PRODUCT_ID, exportedAt: new Date().toISOString(), data: read() }, null, 2);
+  function exportBackup(preferences) {
+    const data = read();
+    if (preferences?.getBirdScale) (data.extensionUi ||= {}).birdScale = preferences.getBirdScale(data.extensionUi?.birdScale);
+    return JSON.stringify({ format: BACKUP_FORMAT, formatVersion: 1, ...(boardId ? { boardId } : {}), ...(mapId ? { mapId } : {}), productId: PRODUCT_ID, exportedAt: new Date().toISOString(), data }, null, 2);
   }
 
   function importBackup(value) {
@@ -378,13 +381,21 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
       if (item.placeId) item.placeName = placeName(item.placeId);
     }
     const preview = { format: parsed.format, summary, changes, baseRevision: confirmed.revision };
+    if (parsed.format === BACKUP_FORMAT && Object.hasOwn(parsed.data.extensionUi || {}, 'birdScale')) {
+      next.extensionUi.birdScale = normalizeBirdScale(next.extensionUi.birdScale);
+      preview.birdScale = next.extensionUi.birdScale;
+    }
     previews.set(preview, next);
     return preview;
   }
-  function applyImport(preview) {
+  function applyImport(preview, preferences) {
     const next = previews.get(preview);
     if (!next) return Promise.reject(storageError('INVALID_BACKUP', '请先预览此备份，再确认导入'));
-    return update(() => clone(next), { expectedRevision: preview.baseRevision }).then(result => { previews.delete(preview); return result; });
+    return update(() => clone(next), { expectedRevision: preview.baseRevision }).then(async result => {
+      previews.delete(preview);
+      if (Object.hasOwn(preview, 'birdScale')) await preferences?.setBirdScale?.(next.extensionUi.birdScale);
+      return result;
+    });
   }
   return { load, read, update, setKnownSlots, setImportSlots, setNormalizer, exportBackup, importBackup, previewImport: importBackup, applyImport, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
 }

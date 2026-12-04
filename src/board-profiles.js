@@ -47,7 +47,7 @@ export function createBoardProfiles({ definitions, transportFor }) {
 export function createLauncherStore(initial) {
   let active = initial;
   const listeners = new Set();
-  const notify = value => { for (const listener of listeners) listener(value); };
+  const notify = (value, changed) => { for (const listener of listeners) listener(value, changed); };
   let detach = active.subscribe(notify);
   return {
     read: () => active.read(),
