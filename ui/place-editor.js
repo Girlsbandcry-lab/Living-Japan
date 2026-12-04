@@ -168,9 +168,9 @@ export function createPlaceEditor(ui) {
     return readerReturn;
   }
 
-  async function requestLeave({ returnToSource = false } = {}) {
+  async function requestLeave({ returnToSource = false, ask = ui.ask } = {}) {
     if (busy) return false; if (!current()) return true;
-    const answer = dirty() ? await confirmTextDraftExit(ui, current().materials?.pending?.length) : 'discard';
+    const answer = dirty() ? await confirmTextDraftExit(ui, current().materials?.pending?.length, ask) : 'discard';
     if (answer === 'save') return save({ navigate: returnToSource });
     if (answer !== 'discard') return false;
     const readerReturn = discard();

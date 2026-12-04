@@ -19,7 +19,7 @@ import { createMapContentLibrary } from './map-content-library.js';
 import { copyPublicationsFromRuntime } from './publication-copy.js';
 
 // LJ-BOARD-SELECTION-20261118: use a single scoped workspace, retaining the installed Japanese packs and original save.
-export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}={}) {
+export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,onDestroy}={}) {
   const context=givenContext || globalThis.SillyTavern?.getContext?.();
   if(!context) throw new Error('请在 SillyTavern 中启用扩展，或打开独立预览入口');
   const root = new URL('./',baseUrl);
@@ -304,7 +304,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     if(key==='packManager')return manager;
     if(key==='currentBoard')return active.board;
     if(key==='selectBoard')return selectBoard;
-    if(key==='destroy')return ()=>{disposed=true;updateNotices?.destroy();panel?.destroy();unregister();workspace?.destroy();entry.destroy();launcherStore.destroy();};
+    if(key==='destroy')return ()=>{disposed=true;onDestroy?.();updateNotices?.destroy();panel?.destroy();unregister();workspace?.destroy();entry.destroy();launcherStore.destroy();};
     return workspace?.[key];
   }});
 }

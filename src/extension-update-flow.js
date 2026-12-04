@@ -41,8 +41,26 @@ function confirmUpdate(doc, win) {
   });
 }
 
+export function hostDraftChoice(doc, win, {title, message, choices}) {
+  return new Promise(resolve => {
+    const {dialog, button, show} = updateDialog(doc, win, title, message);
+    for (const choice of choices) button(choice.label, () => dialog.close(choice.id));
+    dialog.addEventListener('close', () => { const answer = dialog.returnValue; dialog.remove(); resolve(answer); }, {once:true});
+    show();
+  });
+}
+
+const completions = new WeakMap();
+export function finishProgramUpdate(options, commit) {
+  const prior = completions.get(options.document);
+  if (prior) return prior;
+  const done = finishUpdate(options, commit);
+  completions.set(options.document, done);
+  return done;
+}
+
 function finishUpdate({document: doc, window: win, baseUrl}, commit) {
-  const {dialog, button, buttons, show} = updateDialog(doc, win, '✓ Living Japan 已更新完成', '（#' + commit + '）正在刷新页面载入新版本…');
+  const {dialog, button, buttons, show} = updateDialog(doc, win, '✓ Living Japan 已更新完成', (commit ? '（#' + commit + '）' : '') + '正在刷新页面载入新版本…');
   dialog.dataset.phase = 'reloading';
   dialog.addEventListener('cancel', event => event.preventDefault());
   const progress = doc.createElement('div');
@@ -75,7 +93,7 @@ export function runExtensionUpdateAndReload(options) {
     if (!await confirmUpdate(doc, win)) return false;
     if (checkUnsaved && await checkUnsaved() === false) return false;
     const result = await updates.update();
-    if (result.reloadRequired) await finishUpdate(options, result.shortCommitHash);
+    if (result.reloadRequired) await finishProgramUpdate(options, result.shortCommitHash);
     else if (options.notify) options.notify('当前扩展已是最新版');
     else win.toastr?.info('当前扩展已是最新版');
     return result;

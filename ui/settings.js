@@ -773,10 +773,10 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     }, '附近与下辖地点分类名额已保存');
   }
 
-  async function requestLeave() {
+  async function requestLeave(ask = ui.ask) {
     if (!hasUnsaved()) return true;
     rememberScroll();
-    const choice = await ui.ask({
+    const choice = await ask({
       title: '设置还有未保存修改',
       message: `尚未保存：${dirtyScopeLabels().join('、')}。`,
       choices: [

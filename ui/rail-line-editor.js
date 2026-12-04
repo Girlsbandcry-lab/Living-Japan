@@ -157,9 +157,9 @@ export async function openRailLineEditor({ ui, service, afterSave }) {
     if (section) renderStopsOnly();
   }
 
-  async function discard() {
+  async function discard(choose = ask) {
     if (!changed) return true;
-    const answer = await ask({
+    const answer = await choose({
       title: '放弃未保存的线路修改？',
       message: '已保存的线路保持原状。',
       choices: [
@@ -170,8 +170,8 @@ export async function openRailLineEditor({ ui, service, afterSave }) {
     return answer?.id === 'discard' || answer?.choice === 'discard' || answer === 'discard';
   }
 
-  async function close() {
-    if (saving || !(await discard())) return false;
+  async function close(choose = ask) {
+    if (saving || !(await discard(choose))) return false;
     ++searchTicket;
     dialog.close();
     dialog.remove();
