@@ -10,9 +10,11 @@ body[data-layout="desktop"] #loc10DetailBody > .lj-place-editor{inset:0!importan
 .lj-place-number{display:inline-flex;align-items:center;margin-inline-start:6px;padding:1px 6px;border-radius:4px;background:var(--panel);border:1px solid var(--line);font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap;user-select:text}
 .lj-place-number span{font-variant-numeric:tabular-nums;user-select:all}
 
+.lj-place-editor header button.is-danger{color:var(--origin,#ad4338);border-color:color-mix(in srgb,var(--origin,#ad4338) 45%,var(--control-line))}
+.lj-place-editor header button.is-danger:hover:not(:disabled){border-color:var(--origin,#ad4338);color:var(--origin,#ad4338);background:color-mix(in srgb,var(--origin,#ad4338) 10%,var(--panel))}
 .lj-place-editor nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:5px 10px;background:var(--surface-alt,#f5faf9);border-bottom:1px solid var(--line)}
 .lj-place-editor button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;font:inherit;font-size:var(--lj-action-font,12.5px);line-height:1.25;color:inherit;background:var(--panel,#fff);border:1px solid var(--control-line,#6f8f99);padding:3px 8px;border-radius:4px;cursor:pointer;min-height:var(--lj-action-size,28px);white-space:nowrap}
-.lj-place-editor button:not(.primary):not([aria-pressed=true]):hover:not(:disabled){background:var(--hover,#edf6f7);color:var(--accent)}
+.lj-place-editor button:not(.primary,.is-danger):not([aria-pressed=true]):hover:not(:disabled){background:var(--hover,#edf6f7);color:var(--accent)}
 .lj-place-editor nav button{min-width:0;min-height:30px;padding-inline:4px;flex-wrap:wrap;row-gap:0;font-size:12.5px;font-weight:600;border-color:var(--line);color:var(--muted)}
 body[data-layout="desktop"] .lj-place-editor nav button{column-gap:2px}
 .lj-place-editor nav button[aria-pressed=true],.lj-place-editor button.primary{background:linear-gradient(180deg,color-mix(in srgb,var(--accent,#1b5c9e) 90%,#fff) 0%,var(--accent-dark,#13467a) 100%)!important;color:var(--on-accent,#fff)!important;border-color:var(--accent-dark,#13467a)!important;}

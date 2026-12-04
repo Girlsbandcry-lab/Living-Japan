@@ -1,7 +1,7 @@
 import { normalizeMaterialLibrary } from './material-library.js';
 import { normalizePlaceEdits } from './place-edits.js';
 import { normalizeRailLineEdits } from './rail-line-edits.js';
-import { normalizePlaceBodyOverrides,normalizePersonalPlaceSnapshots } from './personal-place-data.js';
+import { clearPersonalPlaceShortcuts, normalizePlaceBodyOverrides, normalizePersonalPlaceSnapshots } from './personal-place-data.js';
 import { normalizePlaceExclusiveOverlayMap } from './place-exclusive-entries.js';
 import { mergePlaceNumberCursor, isPlaceNumber } from './place-numbers.js';
 import { withFileWriteLock } from './file-write-lock.js';
@@ -70,15 +70,10 @@ function keepNumberedPlaces(source) {
   if (settings) for (const key of ['favoritePlaceIds','unfavoritedPlaceIds','hiddenPlaceIds'])
     if (Array.isArray(settings[key])) settings[key] = settings[key].filter(onlyNumbers);
   if(settings?.placeSwitches)settings.placeSwitches=filter(settings.placeSwitches,onlyNumbers);
-  function clearOldShortcuts(list) {
-    return list.map(slot => {
-      const id = slot?.entityId || slot?.endpoint?.id;
-      return id && !isPlaceNumber(id) ? {slotId:slot.slotId,displayName:slot.displayName || ''} : slot;
-    });
-  }
-  if (Array.isArray(source.extensionUi?.favorites)) source.extensionUi.favorites = clearOldShortcuts(source.extensionUi.favorites);
-  const favoritePlaces = source.livingJapanUIPreferences?.transitFavoritePlaces;
-  if (Array.isArray(favoritePlaces?.slots)) favoritePlaces.slots = clearOldShortcuts(favoritePlaces.slots);
+  clearPersonalPlaceShortcuts(source, slot => {
+    const id = slot?.entityId || slot?.endpoint?.id;
+    return id && !isPlaceNumber(id);
+  });
   const removed = new Set(Object.keys(slots).filter(id => !Object.hasOwn(source.customSlots,id)).map(id => 'LJ_USER_' + encodeURIComponent(id)));
   const obsolete = id => {
     if (typeof id !== 'string') return false;

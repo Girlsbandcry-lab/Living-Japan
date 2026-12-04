@@ -1,3 +1,4 @@
+import { userPackageId } from './baseline.js';
 import { normalizeSurfacePlaceEntity } from './place-surface-names.js';
 import { projectLoadedText } from './text-resources.js';
 import { refreshPlaceReadingBody } from './place-reading.js';
@@ -8,7 +9,7 @@ import { applyPlaceEdit, isEditableRailStationType, normalizePlaceEdits, placeEd
 import { canonicalPlaceContext, placeIdentityIds, placeBindingGroups } from './place-identities.js';
 import { placeIntroduction } from './place-metadata.js';
 import { reservePlaceNumber,isPlaceNumber } from './place-numbers.js';
-import { personalPlaceReferenceIds, capturePersonalPlace, migratePlaceBodyRecords, placeBodyTarget, updateSparseSettings,stripProjectedPlaceRecords,prunePersonalPlaces,placeBodyRecord } from './personal-place-data.js';
+import { removeCreatedPlaceData, personalPlaceReferenceIds, capturePersonalPlace, migratePlaceBodyRecords, placeBodyTarget, updateSparseSettings,stripProjectedPlaceRecords,prunePersonalPlaces,placeBodyRecord } from './personal-place-data.js';
 
 // LJ-EXT-SESSION
 const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -435,6 +436,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     const existingCreated = edits.created[id], draftNew = isNew && !existingCreated;
     if (!draftNew) { await prepareUserData?.(state); refreshCaches(); }
     let builtinEntity = await prepareUserData?.resolveBuiltin?.(id);
+    const canDeletePersonalPlace = Boolean(existingCreated && !builtinEntity);
     if (!builtinEntity && !existingCreated && !draftNew) builtinEntity = canonicalPlaceContext(id, initialEngine.data) || (initialEngine.data.places || []).find(row => row.placeId === id);
     builtinEntity = builtinEntity ? { ...builtinEntity, id: builtinEntity.id || builtinEntity.placeId, name: builtinEntity.name || builtinEntity.label } : null;
     const resolved = !draftNew ? await prepareUserData?.resolve?.(id) : null;
@@ -469,7 +471,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     const overriddenFields = Object.keys(record?.fields || {});
     if (placeIdentityIds(resolved || entity, engine.data).some(key => Object.hasOwn(state.materialLibrary?.places?.[key] || {}, 'summary')) && !overriddenFields.includes('summary')) overriddenFields.push('summary');
     if (bindings.length && !overriddenFields.includes('bindings')) overriddenFields.push('bindings');
-    return { id, hasBuiltin:Boolean(builtinEntity && !builtinEntity.personalPlace && !draftNew && !existingCreated), personalPlace:Boolean(source.personalPlace), administrativeReferenceOnly: !engine.data.isolatedBoardRuntime && Boolean(source.isAdministrative || source.type === '行政区'), editOwnerId: record?.id || id, identityIds: [...ids], isNew: draftNew, values, builtin, permissions: placeEditPermissions(builtinEntity || source, Boolean(existingCreated || draftNew)), bodyVariants, overriddenFields, bindings };
+    return { id, canDeletePersonalPlace, hasBuiltin:Boolean(builtinEntity && !builtinEntity.personalPlace && !draftNew && !existingCreated), personalPlace:Boolean(source.personalPlace), administrativeReferenceOnly: !engine.data.isolatedBoardRuntime && Boolean(source.isAdministrative || source.type === '行政区'), editOwnerId: record?.id || id, identityIds: [...ids], isNew: draftNew, values, builtin, permissions: placeEditPermissions(builtinEntity || source, Boolean(existingCreated || draftNew)), bodyVariants, overriddenFields, bindings };
   }
 
   async function savePlaceEdit(id, options = {}) {
@@ -571,6 +573,23 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     return placeEditModel(model.id);
   }
 
+  async function deletePlaceEdit(id) {
+    const targetId = String(id || '').trim();
+    if (!targetId || !isPlaceNumber(targetId)) throw new Error('无效点位编号');
+    const before = store.read();
+    const createdRecord = before.placeEdits?.created?.[targetId];
+    if (!createdRecord || await prepareUserData?.resolveBuiltin?.(targetId)) throw new Error('只能删除个人自建点位');
+    let result;
+    const saved = await store.update(draft => {
+      result = removeCreatedPlaceData(engine.data, draft, targetId, userPackageId);
+    }, { expectedRevision: before.revision });
+    newPlaceDrafts.delete(targetId);
+    await prepareUserData?.(saved);
+    refreshCaches(true);
+    notify('place-edited');
+    return result;
+  }
+
   function stop() {
     previewSerial++;
     clearImportSlots?.();
@@ -635,6 +654,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       });
     },
     restorePlaceEdit: (id, fields) => savePlaceEdit(id, fields ? { restoreFields: fields } : { restoreAll: true }),
+    deletePlaceEdit,
     isBooted: () => started,
     isMacroRegistered: () => Boolean(macroContext),
     getLastDiagnostics: () => clone(lastDiagnostics),

@@ -9,6 +9,33 @@ import { createPlaceMaterialsPanel, commitPendingMaterials } from './place-mater
 import { placeProsePill } from './place-prose-pill.js';
 import { interfaceMode } from './interface-mode.js';
 
+// LJ-R37-PERSONAL-DELETE: both entry points use the saved personal creation as their authority.
+export async function canDeletePersonalPlace(ui, id) {
+  return interfaceMode(ui) !== 'simple' && Object.hasOwn(ui.bridge.store.read().placeEdits?.created || {}, id)
+    && !await ui.bridge.catalog.resolveBuiltin(id);
+}
+export async function confirmPersonalPlaceDeletion(ui, id) {
+  if (interfaceMode(ui) === 'simple') return false;
+  const edits = ui.bridge.store.read().placeEdits || {};
+  const saved = edits.created?.[id];
+  if (!saved) return false;
+  const children = new Set();
+  for (const table of [edits.created, edits.overrides]) {
+    for (const [otherId, row] of Object.entries(table || {})) {
+      if (otherId !== id && row.parentId === id) children.add(otherId);
+    }
+  }
+  const title = saved.name || id;
+  const message = [
+    `将永久删除个人自建点位「${title}」（#${id}），并一并清理其常驻正文、专属条件词条、附加公共词条挂接与收藏记录。`,
+    children.size ? `该点位下现有的 ${children.size} 处下属点位将自动上移归属至上一级。` : '',
+    '删除后不可撤销。',
+  ].filter(Boolean).join('\n');
+  const answer = await ui.ask({title:`删除自建点位「${title}」？`, message,
+    choices:[{id:'cancel',label:'取消'},{id:'delete',label:'确认删除',primary:true}]});
+  return answer === 'delete' && interfaceMode(ui) !== 'simple';
+}
+
 // LJ-BINDING-TYPE-GROUP-20261102: display-only partition; selections and macro rules keep their existing identities.
 
 const copy = value => value == null ? value : JSON.parse(JSON.stringify(value));
@@ -489,7 +516,12 @@ export function createPlaceEditor(ui) {
       ? (v.name?.trim() ? `新增点位：${esc(v.name.trim())}` : `新增点位${parentName !== '无上级' ? `（上级：${esc(parentName)}）` : ''}`)
       : `${esc(v.name || d.snapshot.values?.name || d.id)}`;
     const backBtn = `<button type="button" class="lj-place-back lj-nav-back-accent" data-place-edit="cancel" title="返回详情（未改动时直接退出，有改动时弹出保存确认）">‹ 返回详情</button>`;
-    const defaultHeader = `${backBtn}<strong><span data-place-header-title>${titleName}</span>${number}</strong>${d.snapshot.hasBuiltin ? '<button type="button" data-place-edit="restore-all">恢复内置</button>' : ''}`;
+    const headerAction = d.snapshot.hasBuiltin
+      ? '<button type="button" data-place-edit="restore-all">恢复内置</button>'
+      : d.snapshot.canDeletePersonalPlace
+        ? '<button type="button" class="is-danger" data-place-edit="delete-place" title="永久删除此自建点位及其关联正文与专属词条">删除点位</button>'
+        : '';
+    const defaultHeader = `${backBtn}<strong><span data-place-header-title>${titleName}</span>${number}</strong>${headerAction}`;
     const bodyChars = bodyTotal(d);
     const tabs = `<nav aria-label="地点编辑分页"><button type="button" data-place-edit="tab" data-tab="data" aria-pressed="${d.tab === 'data'}">点位资料</button><button type="button" data-place-edit="tab" data-tab="bindings" aria-pressed="${d.tab === 'bindings'}">附加词条 <span>(${d.bindings.length})</span></button><button type="button" data-place-edit="tab" data-tab="text" aria-pressed="${d.tab === 'text'}">正文与介绍 <span data-place-tab-body-count ${bodyChars ? '' : 'hidden'}>(${bodyChars}字)</span></button></nav>`;
     wasDirty = dirty();
@@ -604,7 +636,16 @@ export function createPlaceEditor(ui) {
       const exBtn = event.target.closest('[data-exclusive-action]');
       if (exBtn && !busy) {
         event.stopPropagation();
-        void handlePlaceExclusiveAction(ui, exBtn, draftExclusiveEntity(d)).catch(error => ui.notify(error.message, 'error'));
+        void handlePlaceExclusiveAction(ui, exBtn, draftExclusiveEntity(d))
+          .then(updated => {
+            if (!updated) return;
+            if (current() === d) render();
+            const action = CSS.escape(exBtn.dataset.exclusiveAction);
+            const entry = exBtn.dataset.entryId;
+            const replacement = host?.querySelector(`[data-exclusive-action="${action}"]${entry ? `[data-entry-id="${CSS.escape(entry)}"]` : ''}`);
+            if (current() === d) (replacement || host?.querySelector('[data-exclusive-action="create"]'))?.focus({preventScroll:true});
+          })
+          .catch(error => ui.notify(error.message, 'error'));
         return;
       }
       const n = event.target.closest('[data-place-edit],[data-pm-action]');
@@ -643,6 +684,18 @@ export function createPlaceEditor(ui) {
         if (!d.restoreBodies.includes(d.bodyKey)) d.restoreBodies.push(d.bodyKey);
       }
       render();
+    }
+    if (cmd === 'delete-place') {
+      if (!d.snapshot.canDeletePersonalPlace) return;
+      if (!await confirmPersonalPlaceDeletion(ui, d.id)) return;
+      busy = true; render();
+      let deleted;
+      try { deleted = await runtime().deletePlaceEdit(d.id); }
+      catch (error) { ui.notify(error.message, 'error'); return; }
+      finally { busy = false; if (!deleted && current()) render(); }
+      discard();
+      await ui.returnAfterPlaceDeletion(deleted);
+      return;
     }
     if (cmd === 'restore-all') {
       const latest = await runtime().readPlaceEdit(d.id), labels = { name: d.values.nameSurfaceVersion === 1 ? '表面名' : '点位名称', originalName: '原名', searchAliases: '著名中文别名', type: '点位类型', fullNames: '完整激活词', parentId: '直接上级', coordinates: '地图位置', mapStationId: '对应地图车站', summary: '一句话介绍' };

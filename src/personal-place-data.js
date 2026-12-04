@@ -111,6 +111,93 @@ export function hasPersonalPlaceWork(container, id) {
   );
 }
 
+export function clearPersonalPlaceShortcuts(container, shouldClear) {
+  const shortcuts = [container.extensionUi?.favorites, container.livingJapanUIPreferences?.transitFavoritePlaces?.slots];
+  for (const slots of shortcuts) {
+    if (!Array.isArray(slots)) continue;
+    slots.forEach((slot, index) => {
+      if (shouldClear(slot)) slots[index] = { slotId: slot.slotId, displayName: slot.displayName || '' };
+    });
+  }
+}
+
+// LJ-R37-PERSONAL-PLACE-DELETE: apply the deletion and all directly related changes to one store draft.
+export function removeCreatedPlaceData(data, container, targetId, packageIdForSlot) {
+  const createdRecord = container.placeEdits.created[targetId];
+  const fallbackParent = {
+    parentId: createdRecord.parentId ?? createdRecord.adminNodeId ?? null,
+    parentIsNavigation: Boolean(createdRecord.parentIsNavigation),
+    parentMembershipKind: createdRecord.parentMembershipKind ?? null,
+    adminNodeId: createdRecord.adminNodeId ?? null,
+    adminPath: clone(createdRecord.adminPath || []),
+    adminNodes: clone(createdRecord.adminNodes || []),
+    regionCode: createdRecord.regionCode || data.boardId || '00',
+  };
+  const reparented = new Set();
+  for (const table of [container.placeEdits.created, container.placeEdits.overrides, container.personalPlaces, container.materialLibrary?.places, container.customSlots]) {
+    for (const [key, record] of Object.entries(table || {})) {
+      const placeId = record.entityId || key;
+      if (placeId === targetId) continue;
+      if (record.parentId === targetId) {
+        Object.assign(record, clone(fallbackParent));
+        reparented.add(placeId);
+      }
+      if (record.mapStationId === targetId) delete record.mapStationId;
+      if (record.activationParentIds?.includes(targetId)) record.activationParentIds = record.activationParentIds.filter(value => value !== targetId);
+    }
+  }
+  delete container.placeEdits.created[targetId];
+  delete container.placeEdits.overrides?.[targetId];
+  delete container.personalPlaces?.[targetId];
+  delete container.placeBodyOverrides?.[targetId];
+  delete container.placeExclusiveEntries?.[targetId];
+  delete container.materialLibrary?.places?.[targetId];
+  for (const [key, binding] of Object.entries(container.materialLibrary?.bindings || {})) {
+    if (binding.entityId === targetId) delete container.materialLibrary.bindings[key];
+  }
+  const removedPackages = new Set([placeEditPackageId(targetId)]);
+  for (const [key, slot] of Object.entries(container.customSlots || {})) {
+    if (slot.entityId !== targetId && key !== placeEditSlotId(targetId)) continue;
+    removedPackages.add(packageIdForSlot(key));
+    delete container.customSlots[key];
+  }
+  const texts = container[data.textOverrideKey];
+  if (texts) {
+    for (const table of ['records', 'orphans']) {
+      for (const [key, record] of Object.entries(texts[table] || {})) {
+        if (record?.placeId === targetId || removedPackages.has(record?.packageId)) delete texts[table][key];
+      }
+    }
+  }
+  const settings = container[data.settingsKey];
+  if (settings) {
+    for (const key of ['favoritePlaceIds', 'unfavoritedPlaceIds', 'hiddenPlaceIds']) {
+      if (Array.isArray(settings[key])) settings[key] = settings[key].filter(value => value !== targetId);
+    }
+    if (settings.placeSwitches) delete settings.placeSwitches[targetId];
+    for (const packageId of removedPackages) delete settings.packages?.[packageId];
+  }
+  clearPersonalPlaceShortcuts(container, slot => slot?.entityId === targetId || slot?.endpoint?.id === targetId);
+  for (const line of Object.values(container.railLineEdits || {})) {
+    delete line.stations?.[targetId];
+    for (const station of Object.values(line.stations || {})) {
+      if (station.placeId === targetId) delete station.placeId;
+      if (station.aliases?.includes(targetId)) station.aliases = station.aliases.filter(alias => alias !== targetId);
+    }
+    for (const section of line.sections) {
+      for (const pair of Object.keys(section.minutes || {})) {
+        // Rail intervals store a JSON pair of station IDs, including intervals removed in earlier edits.
+        if (pair.includes(JSON.stringify(targetId))) delete section.minutes[pair];
+      }
+      if (section.stops.includes(targetId)) {
+        section.stops = section.stops.filter(stop => stop !== targetId);
+        if (section.stops.length < 3) section.closed = false;
+      }
+    }
+  }
+  return { id: targetId, removed: true, reparentedCount: reparented.size, parentId: fallbackParent.parentId };
+}
+
 export function prunePersonalPlaces(container) {
   for (const id of Object.keys(container.personalPlaces || {}))
     if (!hasPersonalPlaceWork(container, id)) delete container.personalPlaces[id];
