@@ -1,10 +1,27 @@
 import {capitalMapBaseName} from './capital-map-quota.js';
 export {capitalMapBaseName};
+// LJ-R29-MAP-NAME-TAIL: keep the part that distinguishes neighbouring buildings within the same label budget.
+const buildingNameTail = /(?:[0-9０-９]{1,4}(?:[号號][馆館楼樓栋棟]|[馆館栋棟])?|[A-ZＡ-Ｚ][馆館栋棟]|[东東西南北]{1,2}(?:街[区區]|[馆館栋棟翼])|[本主新别別][馆館棟栋]|(?<![a-z])(?:(?:east|west|north|south)[ -]+)?(?:annexe?|tower|wing))$/iu;
 export function cutMapName(value, max = 10) {
+  const name = String(value || '');
+  const unit = char => char.charCodeAt(0) > 0x2e7f ? 1 : 0.56;
   let units = 0, output = '';
-  for (const char of String(value || '')) {
-    units += char.charCodeAt(0) > 0x2e7f ? 1 : 0.56;
-    if (units > max) return output.trim() + '…';
+  for (const char of name) {
+    units += unit(char);
+    if (units > max) {
+      const suffix = name.match(buildingNameTail)?.[0];
+      if (!suffix) return output.trimEnd() + '…';
+      const suffixWidth = Array.from(suffix).reduce((sum,c)=>sum+unit(c),0);
+      const tail = suffixWidth + 1 <= max ? suffix : '';
+      const prefixBudget = max - 1 - (tail ? suffixWidth : 0);
+      let prefix = '', used = 0;
+      for (const c of output) {
+        used += unit(c);
+        if (used > prefixBudget) break;
+        prefix += c;
+      }
+      return prefix.trimEnd() + '…' + tail;
+    }
     output += char;
   }
   return output;
@@ -344,10 +361,8 @@ export function capitalStationAnchors(stations, bounds, mode, scale, railways) {
 
 // LJ-R23-M2: a building is admitted by its own significance or its strongest tenant.
 export function isCapitalCompassLandmark(row) {
-  if (!row || row.kind !== 'facility') return false;
-  const type = formalPlaceType(row);
-  return /\.(?:airport-terminal|palace-villa-heritage)$/.test(type) ||
-    (row.anchorRole || row.mapPriority) === 'landmark' && type.endsWith('.outdoor-tower-monument');
+  if (row?.kind !== 'facility' || (row.anchorRole || row.mapPriority) !== 'landmark') return false;
+  return /\.(?:airport-terminal|palace-villa-heritage|outdoor-tower-monument)$/.test(formalPlaceType(row));
 }
 function formalPlaceType(row) {
   const fields = [row.typeId,row.typePathIds?.at(-1),row.materialTypeId,row.classificationId,row.categoryCode];
@@ -362,11 +377,12 @@ function buildingClass(row) {
 }
 const outdoorStage = /^ex\.(?:historic-sando|parks-gardens|waterfront-coast|mountains-rural|commercial-street|nightlife-alley)(?:\.|$)/;
 const culturalStage = /^in\.(?:religion\.(?:shrine|temple|church-cemetery)|culture-leisure\.(?:museum-gallery|library-workshop|zoo-theme-tower)|entertainment\.cinema-stage)(?:\.|$)/;
-const publicVenue = /\.(?:soccer-stadium|baseball-dome|civic-gym-budokan|ball-court-ground|kominkan|convention-expo|airport-terminal|ferry-waterbus)$/;
+const publicVenue = /\.(?:soccer-stadium|baseball-dome|civic-gym-budokan|ball-court-ground|convention-expo|airport-terminal|ferry-waterbus)$/;
 const localAmenity = /\.playground-dog-park(?:\.|$)|\.(?:animal-cafe|temple-office|shamusho)$/;
 const shopType = /^in\.(?:dining|drinking|retail|specialty|subculture|stalls-vendors)\.|\.animal-cafe$/;
 const mallType = /^in\.complex-amenities\.mall-building\./;
 const officeType = /\.office-mice\.(?!convention-expo)|\.zakkyo-biru$/;
+const civicHallType = 'in.public-welfare.civic-welfare.kominkan';
 const buildingRole = row => row.kind === 'facility' || (row.anchorRole || row.mapPriority) === 'facility';
 function publicStage(row,type) {
   if (localAmenity.test(type)) return false;
@@ -387,9 +403,9 @@ export function capitalBuildingKind(row) {
   if (row?.kind!=='facility') return '';
   const type = formalPlaceType(row);
   if (outdoorStage.test(type)) return 'open';
-  if (publicStage(row,type)) return 'venue';
+  if (publicStage(row,type) || type === civicHallType) return 'venue';
   if (officeType.test(type)) return 'ordinary';
-  if (mallType.test(type)) return row.childCount >= 50 ? 'venue' : 'ordinary';
+  if (mallType.test(type) || /^in\.living-work\.hotel-lodging(?:\.|$)|^in\.adult\.love-hotel(?:\.|$)/.test(type)) return 'venue';
   return '';
 }
 export function capitalTenantTier(row, written=false, favorite=false) {
@@ -419,7 +435,9 @@ export function compareCapitalStreetPoints(a,b) {
   return b.tier-a.tier || b.rank-a.rank || String(a.id).localeCompare(String(b.id));
 }
 export function capitalOrdinaryVisible(row,scale) {
-  return scale >= (isGenericCommercialOrOfficeBuilding(row) ? 35 : 5.2);
+  const type = formalPlaceType(row);
+  const daily = shopType.test(type) || /^in\.(?:medical-life\.daily-service|living-work\.hotel-lodging)(?:\.|$)/.test(type);
+  return scale >= (isGenericCommercialOrOfficeBuilding(row) || daily && capitalShopTier(row) < 2 ? 35 : 5.2);
 }
 
 // LJ-R26-MAP-CANDIDATES: rank named, geolocated records by their actual content and registered place type.
@@ -440,12 +458,16 @@ export function capitalCandidateProfile(row,{scale,written=false,favorite=false,
   const regional = /^in\.education\.university-vocational\.|\.general-hospital$/.test(type);
   const importantParent = container && !office && (!mall || childCount >= 50) &&
     (row.capitalFavoriteContainer || row.capitalNotableMemberCount > 0);
+  // LJ-R28-LOCAL-BUILDINGS: a landmark role or independent content distinguishes a destination from a small building.
+  const localBuilding = container && childCount < 50 && (row.categoryCode === '建' || type.endsWith('.palace-villa-heritage'));
+  if (scale < 2.9 && localBuilding && role !== 'landmark' && !hasBody && !hasStar && !importantParent) return null;
   const rank = hasBody ? 600 : hasStar ? 500 : importantParent ? 400 : venue ? 300 : 0;
   if (rank) return {layer:shop ? 3 : 2,rank,childCount};
   if (area) return area === 'large' && scale >= 0.85 || scale >= 5.2 ? {layer:2,rank:15,childCount} : null;
   if (container && !office && !shop && !regional && childCount >= 50) return {layer:2,rank:250,childCount};
   if (regional) return {layer:scale >= 2.9 ? 2 : 4,rank:200,childCount};
   if (hasIntro && !office) return {layer:3,rank:100,childCount};
+  if (type === civicHallType) return {layer:4,rank:45,childCount,emptyDetail:true};
   const outdoorCourse = row.subtype==='golf_course' || row.typePathIds?.some(id=>id.endsWith('.golf_course'));
   const portTown = type === 'ex.center-work.port-industrial-zone.fishing-port-town';
   if (scale < 5.2 && (/\.(?:sento|super-sento)$/.test(type) || outdoorCourse || portTown && childCount>1))
@@ -456,7 +478,7 @@ export function capitalCandidateProfile(row,{scale,written=false,favorite=false,
       (shoppingCentre && childCount >= 5 || /^in\.specialty\.books-craft-music\.|\.food-hall$/.test(type) || row.materialTypeId === 'in.food.food-hall'))
     return {layer:3,rank:75,childCount};
   if (scale >= 35 && !container && capitalStreetSelection(row)) return {layer:3,rank:70,childCount};
-  if (scale >= (office ? 35 : 5.2)) return {layer:4,rank:0,childCount};
+  if (capitalOrdinaryVisible(row,scale)) return {layer:4,rank:0,childCount};
   return null;
 }
 export function capitalModeAllows(row,mode,scale,written,favorite) {

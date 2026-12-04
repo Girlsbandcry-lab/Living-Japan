@@ -1,8 +1,9 @@
+import { WRAPPER_IDS } from '../src/wrapper-modes.js';
 import { clampPlaceCount } from '../src/place-expansion-options.js';
 import { MAP_POINT_CATEGORIES, MAP_POINT_GROUPS, normalizeMapPointVisibility } from '../src/map-point-categories.js';
 import { METRO_POINT_CATEGORIES, METRO_POINT_GROUPS, normalizeMetroPointVisibility } from '../src/metro-point-categories.js';
 import { MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
-import { configuredQuota, peerScenes, quotaDifferences, sceneQuota } from '../src/peer-quota-profiles.js';
+import { configuredQuota, peerScenes, quotaDifferences, sceneQuota, switchQuotaScene } from '../src/peer-quota-profiles.js';
 import { placeExpansionCard, syncExpansionCount } from './place-expansion-settings.js';
 import { mountQuotaActions, quotaGroupControls, quotaSceneControls } from './peer-quota-controls.js';
 import { PEER_PLACE_CATEGORIES, PEER_PLACE_GROUPS } from '../src/peer-place-selection.js';
@@ -150,6 +151,8 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     if(hint){hint.textContent=label;hint.classList.toggle('is-ok',bound);}
   }
   const quotaDrafts = new Map();
+  const pendingQuotaFields = new Map();
+  let writingQuotaFields = null;
   const scrolls = {};
 
   const savedCategoryView = store.read().extensionUi?.placeCategoryView || {};
@@ -194,7 +197,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   const dirtyScopeLabels = () => [
     readingDirty ? '读取设置' : '',
     favoritesDirty ? '常用地点' : '',
-    quotaDrafts.size > 0 ? '同级配额' : '',
+    quotaDrafts.size > 0 ? '附近配额' : '',
   ].filter(Boolean);
   const hasUnsaved = () => readingDirty || favoritesDirty || quotaDrafts.size > 0;
 
@@ -246,19 +249,35 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     }
   }
 
+  let pendingBirdChoice;
+  function keepBirdWithPanel() {
+    return pendingBirdChoice?.enabled ?? ui.bridge.interfacePreferences?.getKeepBirdWithPanel?.() ?? (store.read().extensionUi?.keepBirdWithPanel === true);
+  }
+  function syncBirdSwitch() {
+    const field = content.querySelector('[data-settings-common="keepBirdWithPanel"]');
+    const on = keepBirdWithPanel();
+    if (field && field.getAttribute('aria-pressed') !== String(on)) {
+      field.classList.toggle('on', on);
+      field.setAttribute('aria-pressed', String(on));
+    }
+  }
+
   function commonHtml() {
     const saved = store.read(), value = settings();
     const modes = '<select class="input" data-settings-common="interfaceMode" aria-label="界面模式">' +
       [['simple', '用户模式（日常游玩）'], ['author', '作者模式（建库修稿）']].map(([id, label]) => '<option value="' + id + '"' + (id === interfaceMode(ui) ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>';
-    const interfaceRows = row('界面模式', modes) +
+    const bird = '<label class="lj-entry-setting"><span>打开面板时<wbr>同时保留小山雀</span>' +
+      toggle('keepBirdWithPanel', keepBirdWithPanel(), '打开面板时同时保留小山雀') + '</label>';
+    const interfaceRows = row('界面模式', '<div class="lj-interface-controls">' +
+      (desktop ? bird + modes : modes + bird) + '</div>') +
       (ui.bridge.localWorks ? row('本地地图与地点作品', button('load-local-work', '载入文件') + button('choose-local-work', '选择作品')) : '') +
       (ui.bridge.phoneLayoutOnly ? row('界面布局', '手机竖屏') : row('横版／竖版／手机版', controlButtons([['desktop', '横版'], ['portrait', '竖版'], ['mobile', '手机版']]))) +
       row('界面主题', select('theme', readThemePreference(saved), [['auto', '跟随系统'], ['day', '日间'], ['night', '夜间']])) +
       row('锁定界面', toggle('pinned', saved.extensionUi?.pinned ?? saved.livingJapanUIPreferences?.panelPinned, '锁定界面'), '锁定后点击面板外部不关闭，位置仍可调整。', true) +
       row('提示注入', toggle('masterEnabled', value.masterEnabled, '提示注入'), '控制自动读取；手动追加地点名称与路线独立。', true) +
       row('跳过用户输入', toggle('skipUserLocationInput', value.skipUserLocationInput === true, '跳过用户输入'), '开启后只读取回看范围内的 AI 回复。', true) +
-      row('具名地点正文', toggle('namedPlaceBodiesEnabled', value.namedPlaceBodiesEnabled, '具名地点正文'), '', true) +
-      row('详细诊断', toggle('diagnostics', value.diagnostics, '详细诊断'), '', true);
+      row('具名地点正文', toggle('namedPlaceBodiesEnabled', value.namedPlaceBodiesEnabled, '具名地点正文'), '总控具体地点的常驻正文、专属词条、介绍及周边和下辖名录。时令与公共同类词条仍按各自开关带出。单处停用可去「地区」页。', true) +
+      row('详细诊断', toggle('diagnostics', value.diagnostics, '详细诊断'), '保留每轮读取来源、未命中原因与展开明细，供你在「诊断」页查看。这些记录不会发给 AI。', true);
     const channelRows = CHANNELS.map(([key, name]) => desktop
       ? `<div class="set12-row"><div class="set12-copy"><strong><i class="lj-layer-chip" data-layer="${key}">${esc(LAYER_SHORT[key] || key)}</i>${esc(name)}</strong></div><div class="set12-control">${toggle(`layer:${key}`, value.layers[key], name)}</div></div>`
       : `<div class="set-row"><div class="set-label"><b><i class="lj-layer-chip" data-layer="${key}">${esc(LAYER_SHORT[key] || key)}</i>${esc(name)}</b>${toggle(`layer:${key}`, value.layers[key], name)}</div></div>`).join('');
@@ -323,7 +342,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const peerMode = config.peerSelectionMode;
     const scene = peerScenes.find(([id])=>id===config.peerQuotaScene)?.[1] || config.peerQuotaProfiles.find(p=>p.id===config.peerQuotaScene)?.name;
     return `<details class="lj-settings-fold-card lj-quota-group" data-settings-card="quotas" ${cardOpen.quotas ? 'open' : ''}>` +
-      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>附近与同级分类名额</strong><small>选择写作场景，调整各类附近地点出现的数量</small></span><span class="lj-fold-badge">${esc(scene)} · ${peerMode === 'redraw' ? '每轮重抽' : '固定名单'}</span></summary>` +
+      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>附近与下辖地点分类名额</strong><small>选择写作场景，调整各类附近场所的数量。开启场景分配时也用于下辖地点</small></span><span class="lj-fold-badge">${esc(scene)} · ${peerMode === 'redraw' ? '每轮重抽' : '固定名单'}</span></summary>` +
       `<div class="lj-map-point-settings lj-peer-quota-mode" data-cat-panel="quotas">` + quotaSceneControls(config,esc) +
       `<div class="lj-map-point-search"><label class="lj-quota-mode-inline">抽取方式<select data-settings-common="peerSelectionMode"><option value="fixed" ${peerMode !== 'redraw' ? 'selected' : ''}>固定名单</option><option value="redraw" ${peerMode === 'redraw' ? 'selected' : ''}>每轮重新抽</option></select></label><input type="search" data-cat-card="quotas" data-quota-card-search value="${esc(quotaCard.query)}" placeholder="搜索要调整名额的地点分类" autocomplete="off">${mapPointButton('清空', `data-cat-card="quotas" data-map-point-clear-search${quotaCard.query ? '' : ' hidden'}`)}</div>` +
       `<div data-cat-browser="quotas">${renderCategoryBrowser('quotas', visibility)}</div>` +
@@ -365,7 +384,9 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   }
 
   function readingHtml() {
-    const wrapperChoices = Object.entries(ui.engine.data.wrappers || {}).map(([id, value]) => [id, value.label || id]);
+    const wrappers = ui.engine.data.wrappers || {};
+    const wrapperChoices = [...new Set([...WRAPPER_IDS, ...Object.keys(wrappers)])]
+      .filter(id => Object.hasOwn(wrappers, id)).map(id => [id, wrappers[id].label || id]);
     const text = select('textScript', reading.textScript, [['simplified', '简体中文'], ['traditional', '繁體中文（港台）']], 'reading');
     const wrapper = select('wrapperMode', reading.wrapperMode, wrapperChoices, 'reading');
     const history = `<input${desktop ? '' : ' class="input grow"'} type="number" min="0" max="${maxHistoryDepth}" step="1" data-settings-reading="historyDepth" value="${esc(reading.historyDepth)}" aria-label="回看 AI 回复层数">`;
@@ -522,7 +543,14 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     syncSaveBar();
     scroller().scrollTop = scrolls[tab] || 0;
     restoreBrowserScrolls();
-    content.querySelectorAll('button,select,input').forEach(node => { if (busy) node.disabled = true; });
+    if (busy) content.querySelectorAll('button,select,input').forEach(node => {
+      if (!node.hasAttribute('data-quota-field')) node.disabled = true;
+    });
+    for (const input of content.querySelectorAll('[data-quota-field]')) {
+      const field=input.dataset.quotaField;
+      const intended=pendingQuotaFields.get(field) ?? writingQuotaFields?.get(field);
+      if (intended !== undefined) input.value=intended;
+    }
     patchUpdateStatus();
   }
 
@@ -566,10 +594,39 @@ export function mountSettings(ui,{renderInitially=true}={}) {
         if (field && retainedValue!==null) field.value=retainedValue;
         field?.focus({preventScroll:true});
       }
+      if (pendingQuotaFields.size) queueMicrotask(flushQuotaFields);
     }
   }
 
-  mountQuotaActions({content,settings,groups:PEER_PLACE_GROUPS,esc,notify:message,
+  // LJ-R28-QUOTA-LAST-CHOICE: keep at most the last input for each live quota field while the store is writing.
+  function changeQuotaField(field,value) {
+    pendingQuotaFields.set(field,value);
+    void flushQuotaFields();
+  }
+  async function flushQuotaFields() {
+    if (busy || !pendingQuotaFields.size) return;
+    const fields=new Map(pendingQuotaFields);
+    pendingQuotaFields.clear();
+    writingQuotaFields=fields;
+    await saving(async () => {
+      let current=settings();
+      const scene=fields.get('peerQuotaScene');
+      const leavingScene=scene !== undefined && scene !== current.peerQuotaScene;
+      const drafts=leavingScene ? new Map(quotaDrafts) : new Map();
+      if (leavingScene) {
+        current.peerPlaceQuotas=quotaDifferences(current, Object.fromEntries([...drafts].map(([id,raw])=>
+          [id,clampPlaceCount(raw,20,configuredQuota(current,id))])));
+        current=switchQuotaScene(current,scene);
+      }
+      for (const [field,value] of fields) if (field !== 'peerQuotaScene') current[field]=value;
+      try {
+        await session.runtime.saveSettings(current);
+        for (const [id,raw] of drafts) if (quotaDrafts.get(id) === raw) quotaDrafts.delete(id);
+      } finally { writingQuotaFields=null; }
+    }, '设置已即时生效');
+  }
+
+  mountQuotaActions({content,settings,groups:PEER_PLACE_GROUPS,esc,changeField:changeQuotaField,notify:message,
     async save(change,notice) {
       if (busy) return false;
       const edits = validateQuotas();
@@ -644,7 +701,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     return saving(async () => {
       const written = [], failed = [];
       if (needReading || needQuota) {
-        const labels = [needReading && '读取设置', needQuota && '附近与同级分类名额'].filter(Boolean);
+        const labels = [needReading && '读取设置', needQuota && '附近与下辖地点分类名额'].filter(Boolean);
         let nextSettings = { ...store.read().livingJapanSettings };
         if (needReading) nextSettings = { ...nextSettings, ...clone(reading) };
         if (needQuota) nextSettings.peerPlaceQuotas = quotaDifferences(settings(),quotaPatch);
@@ -684,15 +741,28 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     ui.notify('已放弃未保存的设置更改');
   }
 
+  // LJ-R28-QUOTA-ENTER: a native change after saving must not resurrect a committed quota.
+  let writingPeerQuota=null;
+  function trackPeerQuota(input){
+    const id=input.dataset.peerPlaceQuota;
+    const sameAsSaved=input.value!=='' && input.valueAsNumber===configuredQuota(settings(),id);
+    const replacingValue=writingPeerQuota?.id===id && writingPeerQuota.value!==input.valueAsNumber;
+    if(sameAsSaved && !replacingValue) quotaDrafts.delete(id);
+    else quotaDrafts.set(id,input.value);
+  }
+
   async function commitPeerQuota(id) {
     if (!quotaDrafts.has(id)) return true;
     const raw = quotaDrafts.get(id);
     const value = clampPlaceCount(raw, 20, configuredQuota(settings(), id));
     return saving(async () => {
       const current = settings();
-      await session.runtime.saveSettings({ ...current, peerPlaceQuotas: quotaDifferences(current,{[id]:value}) });
-      if (quotaDrafts.get(id) === raw) quotaDrafts.delete(id);
-    }, '附近与同级分类名额已保存');
+      writingPeerQuota={id,value};
+      try {
+        await session.runtime.saveSettings({ ...current, peerPlaceQuotas: quotaDifferences(current,{[id]:value}) });
+        if (quotaDrafts.get(id) === raw) quotaDrafts.delete(id);
+      } finally { writingPeerQuota=null; }
+    }, '附近与下辖地点分类名额已保存');
   }
 
   async function requestLeave() {
@@ -746,6 +816,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const details = event.target;
     if (!details.matches?.('details[data-settings-card]')) return;
     const kind = details.dataset.settingsCard;
+    if (cardOpen[kind] === details.open) return;
     cardOpen[kind] = details.open;
     void persistCategoryView().catch(() => {});
   }, true);
@@ -758,7 +829,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     }
     if (input.hasAttribute('data-peer-place-quota')) {
       if (input.value !== '') input.value = clampPlaceCount(input.value,20);
-      quotaDrafts.set(input.dataset.peerPlaceQuota, input.value);
+      trackPeerQuota(input);
       input.closest('label')?.classList.toggle('has-quota-edit',input.value !== '' && input.valueAsNumber !== sceneQuota(settings(),input.dataset.peerPlaceQuota));
       syncSaveBar();
       return;
@@ -793,6 +864,19 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       return;
     }
     if (key === 'layout') { if (await requestLeave()) await ui.bridge.setLayout(value); return; }
+    if (key === 'keepBirdWithPanel') {
+      const choice = pendingBirdChoice = {enabled:value};
+      syncBirdSwitch();
+      try {
+        if (ui.bridge.interfacePreferences?.setKeepBirdWithPanel) await ui.bridge.interfacePreferences.setKeepBirdWithPanel(value);
+        else await store.update(draft => { (draft.extensionUi ||= {}).keepBirdWithPanel = value; });
+      } catch (error) {
+        if (choice === pendingBirdChoice) message(error.message, 'error');
+      } finally {
+        if (choice === pendingBirdChoice) { pendingBirdChoice = null; syncBirdSwitch(); }
+      }
+      return;
+    }
     const succeeded = await saving(async () => {
       if (key === 'theme' || key === 'pinned') await store.update(draft => { draft.extensionUi ||= {}; draft.extensionUi[key] = value; });
       else {
@@ -822,7 +906,8 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     if (input.hasAttribute('data-peer-place-quota')) {
       const id=input.dataset.peerPlaceQuota;
       input.value=clampPlaceCount(input.value,20,configuredQuota(settings(),id));
-      quotaDrafts.set(id,input.value);
+      trackPeerQuota(input);
+      syncSaveBar();
       return;
     }
     if (input.hasAttribute('data-map-point-group-select')) {
@@ -935,18 +1020,40 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   content.addEventListener('click', handleActionClick);
   narrowSaveBar?.addEventListener('click', handleActionClick);
 
+  let observedQuotaScene = settings().peerQuotaScene;
+  // LJ-R31-QUOTA-SYNC: quick switches carry unsaved single-category edits to the scene being left.
+  function quotaEditsForScene(scene) {
+    if (!quotaDrafts.size || scene !== observedQuotaScene) return;
+    const current = settings();
+    return Object.fromEntries([...quotaDrafts].map(([id, raw]) =>
+      [id, clampPlaceCount(raw, 20, configuredQuota(current, id))]));
+  }
   let observedWrapperMode = settings().wrapperMode;
   const syncLocationInput = () => {
-    const current = settings(), on = current.skipUserLocationInput === true;
-    content.querySelectorAll('[data-settings-common="skipUserLocationInput"]').forEach(node => {
+    const current = settings();
+    content.querySelectorAll('[data-settings-common][aria-pressed]').forEach(node => {
+      const key = node.dataset.settingsCommon;
+      if (!['masterEnabled', 'namedPlaceBodiesEnabled', 'skipUserLocationInput'].includes(key) && !key.startsWith('layer:')) return;
+      const on = key.startsWith('layer:') ? current.layers[key.slice(6)] !== false : Boolean(current[key]);
       node.setAttribute('aria-pressed', String(on)); node.classList.toggle('on', on);
     });
+    if (current.peerQuotaScene !== observedQuotaScene) {
+      observedQuotaScene = current.peerQuotaScene;
+      quotaDrafts.clear();
+      const card = content.querySelector('[data-settings-card="quotas"]');
+      if (card && !busy) {
+        rememberBrowserScrolls();
+        card.outerHTML = peerQuotaCardHtml(store.read().extensionUi?.mapPointVisibility);
+        restoreBrowserScrolls();
+      }
+      syncSaveBar();
+    }
     if (current.wrapperMode !== observedWrapperMode) {
+      if (reading && (!readingDirty || reading.wrapperMode === observedWrapperMode)) reading.wrapperMode = current.wrapperMode;
       observedWrapperMode = current.wrapperMode;
       if (reading) {
-        reading.wrapperMode = current.wrapperMode;
-        readingDirty = READING_KEYS.some(key => JSON.stringify(reading[key]) !== JSON.stringify(current[key]));
-        content.querySelectorAll('[data-settings-reading="wrapperMode"]').forEach(node => { node.value = current.wrapperMode; });
+        if (readingDirty) readingDirty = READING_KEYS.some(key => JSON.stringify(reading[key]) !== JSON.stringify(current[key]));
+        content.querySelectorAll('[data-settings-reading="wrapperMode"]').forEach(node => { node.value = reading.wrapperMode; });
         syncSaveBar();
       }
     }
@@ -954,10 +1061,13 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   let subscriptions = null;
   function activateLayout() {
     if (subscriptions) return;
+    syncLocationInput();
+    syncBirdSwitch();
     packUpdates = packManager?.getUpdateSummary?.() || packUpdates;
     updateResult = updates?.getState?.() || updateResult;
     subscriptions = [
       ui.bridge.subscribe?.(syncLocationInput),
+      ui.bridge.interfacePreferences?.subscribe?.(key => { if (key === 'keepBirdWithPanel') syncBirdSwitch(); }),
       packManager?.subscribeUpdates?.(value => { packUpdates = value; patchUpdateStatus(); }),
       updates?.subscribe?.(value => { updateResult = value; patchUpdateStatus(); }),
     ];
@@ -977,5 +1087,5 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   }
   document.defaultView?.addEventListener('unload', destroy, { once: true });
   if (renderInitially) render();
-  return { render, requestLeave, openTab, destroy, hasUnsaved, activateLayout, suspendLayout };
+  return { render, requestLeave, openTab, destroy, hasUnsaved, activateLayout, suspendLayout, quotaEditsForScene };
 }

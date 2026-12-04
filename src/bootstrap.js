@@ -213,10 +213,24 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     profiles.registerMaps(authorIndex.maps);
     panel?.setBoards?.(choices());
   }
+  // LJ-R28-WORK-LIST: the chooser waits for confirmed edits, including the map registration that follows the write.
+  const pendingWorkChanges = new Set();
+  function trackWorkChange(operation, refreshSelection = false) {
+    const change = operation.then(async result => {
+      if (refreshSelection || result === true) await refreshMaps();
+      return result;
+    });
+    pendingWorkChanges.add(change);
+    return change.finally(() => pendingWorkChanges.delete(change));
+  }
   const contentFiles={...library, selectBoard,
-    async install(file, options){const result=await library.install(file, options);if(result===true)await refreshMaps();return result;},
-    async installDownloaded(...args){const result=await library.installDownloaded(...args);if(result===true)await refreshMaps();return result;},
-    async select(...args){const result=await library.select(...args);await refreshMaps();return result;}
+    async list() {
+      await Promise.allSettled([...pendingWorkChanges]);
+      return library.list();
+    },
+    install: (...args) => trackWorkChange(library.install(...args)),
+    installDownloaded: (...args) => trackWorkChange(library.installDownloaded(...args)),
+    select: (...args) => trackWorkChange(library.select(...args), true)
   };
   function selectBoard(id) {
     return serialize(async () => {

@@ -972,6 +972,13 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     }
     await rowsAtDirectoryRefs(lightRefs, chosen, remaining);
     for (const row of remaining.length ? await resolveLights(remaining) : []) chosen.set(row.id, row);
+    if (owner.memberTopology) for (const [id,row] of chosen) {
+      const node = nodes.get(id);
+      if (!node || !Number.isInteger(node.childCount)) continue;
+      const physical = !row.livingAreaRole && !['area','life_area','street','neighborhood'].includes(row.kind);
+      const local = node.childCount && physical ? await facilityMemberIds(id,owner) : null;
+      chosen.set(id,{...row,childCount:node.childCount,...(local ? {listedMemberIds:local} : {})});
+    }
     return requested.map(id => chosen.get(id)).filter(Boolean);
   }
   // LJ-FACILITY-MEMBERS-20261122: the members of a building as its own district directory names them, each node by

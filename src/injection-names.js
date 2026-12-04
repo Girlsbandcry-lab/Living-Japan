@@ -3,7 +3,8 @@ import { placeDetailPackageIds } from './place-metadata.js';
 import { chainPlaceIdentity } from './chain-place-names.js';
 import { isRailStation, presentStation } from './station-presentation.js';
 import { isSpatialPlace, placeAdministrativeIdentity } from './place-admin-context.js';
-import { directSpaceParentIds, surfaceNameOf, usesSurfaceNames } from './place-surface-names.js';
+import { directSpaceParentIds, resolveSpatialParentChain, surfaceNameOf, usesSurfaceNames } from './place-surface-names.js';
+import { isLivingArea } from './living-area-map.js';
 
 // LJ-INJECTION-NAME-Q09: UI activation text shares identity-aware names without registering new macro triggers.
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value.trim()).map(value => value.trim()))];
@@ -53,10 +54,37 @@ export function qualifiedInjectionName(entity, data = {}, name = injectionName(e
   const admin = name && placeAdministrativeIdentity(entity, data);
   const administrative = !isSpatialPlace(entity, data.canonicalPlaceContexts?.adminNodes);
   if (usesSurfaceNames(entity) && !administrative) {
-    const parent = [entity.injectionParent, ...directSpaceParentIds(entity).map(id => canonicalPlaceContext(id,data))]
-      .find(row => isSpatialPlace(row, data.canonicalPlaceContexts?.adminNodes));
-    const labels = [admin?.label, surfaceNameOf(parent), name].filter(Boolean);
-    return labels.filter((label,index) => !index || key(label) !== key(labels[index - 1])).join(' ');
+    const parents = entity.injectionParents || [];
+    if (!entity.injectionParents) {
+      const seen = new Set([entity.id]);
+      let current = entity;
+      while (current) {
+        current = directSpaceParentIds(current).filter(id => !seen.has(id)).map(id => canonicalPlaceContext(id, data))
+          .find(row => isSpatialPlace(row, data.canonicalPlaceContexts?.adminNodes) && !row.browseOnly && !seen.has(row.id));
+        if (!current) break;
+        seen.add(current.id);
+        parents.push(current);
+        if (isLivingArea(current)) break;
+      }
+    }
+    // LJ-R30-ADDRESS: retain floor and building identities, eliding a technical wrapper or a separately repeated name.
+    const labels = [name];
+    let child = entity;
+    for (const parent of parents) {
+      const label = surfaceNameOf(parent);
+      if (!label || parent.technicalShell || ['technical_shell', 'wrapper'].includes(parent.kind)) continue;
+      const childName = surfaceNameOf(child).normalize('NFKC').toLowerCase();
+      const parentName = label.normalize('NFKC').toLowerCase();
+      const included = !isLivingArea(parent) && !child.surfaceNeedsContext &&
+        childName.startsWith(parentName) && /^\s/u.test(childName.slice(parentName.length));
+      if (!included) labels.push(label);
+      child = parent;
+    }
+    const distinct = new Map();
+    for (const label of [...labels, admin?.label]) {
+      if (label && !distinct.has(key(label))) distinct.set(key(label), label);
+    }
+    return [...distinct.values()].reverse().join(' ');
   }
   return admin?.label && !administrative ? admin.label + ' ' + name : name;
 }
@@ -64,11 +92,8 @@ export function qualifiedInjectionName(entity, data = {}, name = injectionName(e
 export async function prepareInjectionPlace(entity, catalog) {
   if (!usesSurfaceNames(entity) || !catalog) return entity;
   const selected = await catalog.resolve(entity.id) || entity;
-  for (const id of directSpaceParentIds(selected)) {
-    const parent = await catalog.resolveLight(id);
-    if (isSpatialPlace(parent)) return { ...selected, injectionParent:parent };
-  }
-  return selected;
+  const injectionParents = await resolveSpatialParentChain(selected, catalog, isLivingArea);
+  return injectionParents.length ? { ...selected, injectionParents } : selected;
 }
 
 export async function prepareInjectionEndpoints(endpoints, selection, data, catalog) {

@@ -70,6 +70,12 @@ export function fillCapitalMapQuota(candidates, scale, maxLayer, place, occupied
   }
 
   const ranked = candidates.filter(capitalMapBaseName).sort(comparePlaces);
+  // LJ-R29-CIVIC-VACANCY: a neighbourhood hall can stand alone, after the cell's stronger destinations.
+  const emptyDetail = ranked.filter(row => row.emptyDetail), strongestInCell = new Map();
+  if (emptyDetail.length && lastLayer >= 3) for (const row of ranked) {
+    const key = keyOf(row,pitch);
+    if (!strongestInCell.has(key)) strongestInCell.set(key,row.rank);
+  }
   const waiting = new Set();
   for (let layer = 2; layer <= lastLayer; layer++) {
     // LJ-R27-CELL-SATURATION: an empty but physically blocked cell also has a finite trial budget.
@@ -79,9 +85,11 @@ export function fillCapitalMapQuota(candidates, scale, maxLayer, place, occupied
       // Give manuscripts, favorites and one-line shops their normal turn before a local substitute.
       offers = [...offers.filter(row=>!row.detailReserve), ...ranked.filter(row=>row.layer===2 && waiting.has(row.id)), ...offers.filter(row=>row.detailReserve)];
     }
+    if (layer===3) offers.push(...emptyDetail);
     for (const row of offers) {
       if (inherited.has(row.id) || placed.has(row.id)) continue;
       const key = keyOf(row, pitch), parent = keyOf(row, 2 * pitch);
+      if (layer===3 && row.emptyDetail && (counts.has(key) || strongestInCell.get(key)>row.rank)) continue;
       if (misses.get(key) >= 3) {
         if (broad && layer<4) waiting.add(row.id);
         continue;

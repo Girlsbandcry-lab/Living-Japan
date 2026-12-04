@@ -3,6 +3,7 @@ import { addUserSlotsToData } from './baseline.js';
 import { isPlaceNumber } from './place-numbers.js';
 import { normalizeSurfacePlaceEntity, surfaceNameOf } from './place-surface-names.js';
 import { normalizePlaceExclusiveEntry } from './place-exclusive-entries.js';
+import { mergePlaceTopology } from './place-topology.js';
 
 // One selected author record per map place. Batch composition returns a new runtime and never rewrites text as references.
 export function applyAuthorPlaces(source, { places = [], defaultSettings, withdrawnIds = [] } = {}) {
@@ -118,19 +119,17 @@ export function applyAuthorPlaces(source, { places = [], defaultSettings, withdr
     }
     const bodyId = bodyIds.get(row.id);
     const { body, authorBodyRef, bodyId: articleId, bodySha256, defaultEnabled, exclusiveEntries, ...entity } = row;
-    contexts.rows[row.id] = {
+    const base = contexts.rows[row.id];
+    contexts.rows[row.id] = mergePlaceTopology(base && {...base,packageIds:(base.packageIds || []).filter(id=>!removed.has(id))}, {
       ...entity,
       nameSurfaceVersion: 1,
       name: surfaceNameOf(row),
       type: row.type || '地点',
       kind: row.kind || 'content_object',
       canonicalPlace: true,
-      related: row.related || (row.parentId ? [{ id: row.parentId, kind: 'within' }] : []),
-      packageIds: [
-        ...(contexts.rows[row.id]?.packageIds || []).filter((id) => !removed.has(id)),
-        ...(bodyId ? [bodyId] : []),
-      ],
-    };
+      ...(!base || base.canonicalIndexOnly || base.kind==='content_object' ? {needsCatalogTopology:true} : {}),
+      packageIds: [...(row.packageIds || []), ...(bodyId ? [bodyId] : [])],
+    });
     contexts.aliases[row.id] = row.id;
   }
   return data;

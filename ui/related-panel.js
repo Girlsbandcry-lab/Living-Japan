@@ -76,11 +76,11 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
     if (!page) return initialFailure ? '<div class="lj-related-status">相关地点读取失败 ' + button('retry', '重试') + '</div>' : '';
     const number = Math.floor(view.offset / size) + 1, pages = Math.max(1, Math.ceil(page.total / size));
     const ownerName=view.owner?.name || view.owner?.label;
-    const title = ownerName ? '<span class="lj-directory-owner-name">'+escape(ownerName)+'</span>的下级地点' : page.ownChildren ? '下级地点' : '同级地点';
-    const label = page.total ? title : view.owner ? title + '（暂无）' : '暂无同级地点';
-    const count = page.total ? `<small> · ${page.total}</small>` : '';
+    const title = ownerName ? '<span class="lj-directory-owner-name">'+escape(ownerName)+'</span>的下辖地点' : page.ownChildren ? '下辖地点' : '附近地点';
+    const label = page.total ? title : view.owner ? title + '（暂无）' : '暂无附近地点';
+    const count = page.total ? `<small>·${page.total}</small>` : '';
     const pager = !mapUnifiedRows && pages > 1 ? `<div class="lj-related-pager" role="group" aria-label="地点分页">${number > 1 ? button('prev','‹','','上一页') : ''}<span>${number} / ${pages}</span>${number < pages ? button('next','›','','下一页') : ''}</div>` : '';
-    const switchList = page.ownChildren ? button('peers','看同级','','查看当前地点的同级地点') : view.peers ? button('own','看下级','','返回当前地点的下级地点') : '';
+    const switchList = page.ownChildren ? button('peers','看附近','','查看当前地点的附近地点') : view.peers ? button('own','看下辖','','返回当前地点的下辖地点') : '';
     const head = `<div class="lj-related-toolbar">${stack.length ? button('back','‹ 返回') : ''}<b>${label}${count}</b>${switchList}${pager}</div>`;
     if (!page.items.length) return head;
     const marks=placeMarks?.();
@@ -92,19 +92,21 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
       if(mapUnifiedRows) {
         const id=escape(row.id),entityName=escape(labelText);
         const count=Number(row.childCount);
-        const detail=count>0?button('children',escape(count)+'›',row.id,'查看下级（'+count+' 处）')
+        const detail=count>0?button('children',escape(count)+'›',row.id,'查看下辖（'+count+' 处）')
           :showDetailButton?button('detail','详',row.id,'打开'+name+'详情'):'';
         const endpoint=kind=>'<button type="button" data-related-action="'+kind+'" data-related-id="'+id+'" data-list-endpoint="'+kind+'" data-row-id="'+id+'">'+(kind==='origin'?'起':'终')+'</button>';
         const hint=note || row.floorLabel || row.floor || '';
+        const selected=Boolean(subject?.id && row.id===subject.id);
+        const currentMark=selected?'<span class="lj-map-pick-current" aria-hidden="true">✓ 当前</span>':'';
         const icon='<span class="lj-map-pick-icon-wrap"><canvas class="lj-map-pick-icon" data-related-icon="'+id+'" aria-hidden="true"></canvas>'+placeMarkIcon(state?.favorite,state?.hasContent)+'</span>';
         const introType=note?' data-map-intro-type="'+escape(typeTag || '地点')+'"':'';
-        const copy='<span class="lj-map-pick-copy"'+introType+'><span class="lj-map-pick-name">'+entityName+'</span><span class="lj-map-pick-meta"><i class="lj-place-chip">'+escape(typeTag || '地点')+'</i>'+(hint?'<span class="lj-map-row-secondary">'+escape(hint)+'</span>':'')+'</span></span>';
-        return '<div class="lj-related-item lj-map-list-row" role="listitem"><button type="button" class="lj-related-open lj-map-row-main" data-related-action="choose" data-related-id="'+id+'" title="'+entityName+'">'+icon+copy+'</button><div class="lj-related-actions lj-map-row-actions">'+detail+endpoint('origin')+endpoint('destination')+button('append','＋',row.id,'追加'+name+'到输入框')+'</div></div>';
+        const copy='<span class="lj-map-pick-copy"'+introType+'><span class="lj-map-pick-name">'+entityName+'</span><span class="lj-map-pick-meta"><i class="lj-place-chip">'+escape(typeTag || '地点')+'</i>'+currentMark+(hint?'<span class="lj-map-row-secondary">'+escape(hint)+'</span>':'')+'</span></span>';
+        return '<div class="lj-related-item lj-map-list-row" role="listitem"><button type="button" class="lj-related-open lj-map-row-main" data-related-action="choose" data-related-id="'+id+'"'+(selected?' aria-current="true"':'')+' title="'+entityName+'">'+icon+copy+'</button><div class="lj-related-actions lj-map-row-actions">'+detail+endpoint('origin')+endpoint('destination')+button('append','＋',row.id,'追加'+name+'到输入框')+'</div></div>';
       }
       const titleLine = `<span class="lj-related-titleline lj-place-heading">${listHeading(typeTag,labelText,state?.favorite,state?.hasContent,'lj-map-list-name')}</span>`;
       const open = `<button type="button" class="lj-related-open" data-related-action="choose" data-related-id="${escape(row.id)}" title="${escape([labelText, typeTag].filter(Boolean).join(' · '))}">${titleLine}${note ? `<small data-map-intro-type="${escape(typeTag)}" title="${escape(note)}">${escape(note)}</small>` : ''}</button>`;
-      const childLabel = Number(row.childCount) > 0 ? `${row.childCount} ›` : '下级 ›';
-      const children = row.hasChildren ? button('children', escape(childLabel), row.id, '进入' + name + '并查看下级地点') : '';
+      const childLabel = Number(row.childCount) > 0 ? `${row.childCount} ›` : '下辖 ›';
+      const children = row.hasChildren ? button('children', escape(childLabel), row.id, '进入' + name + '并查看下辖地点') : '';
       return `<div class="lj-related-item" role="listitem">${open}<div class="lj-related-actions">${children}${button('append','＋追加',row.id,'追加' + name + '到输入框')}</div></div>`;
     }).join('');
     const footer=mapUnifiedRows && pages>1 ? '<div class="lj-related-pager">'+mapPagerMarkup({page:number,pages})+'</div>' : '';
@@ -159,7 +161,7 @@ export function createRelatedPanel({ catalog, summaries, favoriteIds, summary, m
   }
   function directory(opened = false) {
     if (!opened || !page) return subjectDirectory;
-    return {total:page.total, own:Boolean(view.owner || page.ownChildren)};
+    return {total:page.total, own:Boolean(view.owner || page.ownChildren), ...(view.owner && {nested:true})};
   }
   function bookmark(host) {
     const trim = item => ({...item, owner:item.owner ? {id:item.owner.id, name:item.owner.name || item.owner.label} : null});

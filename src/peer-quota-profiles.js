@@ -86,15 +86,16 @@ export function configuredQuota(settings,id) {
   const override = settings.peerPlaceQuotas?.[id];
   return typeof override === 'number' ? clampPlaceCount(override, 20) : sceneQuota(settings,id);
 }
+export const isAdultPeerCategory = id => id === '风' || id === 'in.adult' || id.startsWith('in.adult.') || id === 'ex.nightlife-alley.neon-entertainment.fuzoku-district';
 export function effectivePeerQuota(settings,id,internalLimit) {
-  const adult = id === '风' || id === 'in.adult' || id.startsWith('in.adult.') || id === 'ex.nightlife-alley.neon-entertainment.fuzoku-district';
+  const adult = isAdultPeerCategory(id);
   if (!adult && internalLimit !== undefined && !settings.placeExpansion?.memberSceneQuotas) return internalLimit;
   let amount = configuredQuota(settings,id);
   if (adult) {
     if (!settings.adultPlacesMode || settings.adultPlacesMode === 'hidden') return 0;
     if (settings.adultPlacesMode === 'night_open' && !amount) amount = /love-hotel|fuzoku-annai/.test(id) ? 2 : 1;
   }
-  return internalLimit === undefined ? amount : Math.min(amount,internalLimit);
+  return internalLimit === undefined || settings.placeExpansion?.memberSceneQuotas ? amount : Math.min(amount,internalLimit);
 }
 export function quotaDifferences(settings, edits) {
   const deltas = {...settings.peerPlaceQuotas};

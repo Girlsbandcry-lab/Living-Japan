@@ -1,6 +1,6 @@
 import { compactSourceId } from './material-identifiers.js';
 import { japaneseSolarTermDay } from './japan-solar-terms.js';
-import { localDayPeriods, normalizeWeekdays, weekdayMatches, WEEKDAY_ORDER } from './material-conditions.js';
+import { evaluateConditionWindow, localDayPeriods, normalizeWeekdays, weekdayMatches, WEEKDAY_ORDER } from './material-conditions.js';
 import { packSha256 } from './region-pack-resources.js';
 import { BUILTIN_MATERIAL_CATEGORIES, MATERIAL_REGIONS } from './material-catalog.js';
 // LJ-MATERIAL-LEAVES: retain author folders and translate both legacy headers and unified pure-text return drafts
@@ -343,6 +343,37 @@ export function eventPlanningWindow(rule, fragment, story = {}, occurrence = fal
   return occurrence ? phase : Boolean(phase);
 }
 
+// LJ-R30-CALENDAR-EVENT: one occurrence and its applicability for both the calendar and ordinary activation.
+export function eventOccurrence(fragment,state={},segments=[],{venue=false,keyword=false,overview=false}={}) {
+  let calendar=fragment.calendar;
+  let conditions=fragment.conditions || {};
+  if(overview && !state.clockEndpoint) {
+    if(calendar?.dayPart || calendar?.timeWindows) calendar={...calendar,dayPart:null,timeWindows:null};
+    if(conditions.startTime || conditions.endTime)conditions={...conditions,startTime:null,endTime:null};
+  }
+  const scheduled=calendar && materialCalendarPhase(calendar,state,segments,fragment.title,Boolean(fragment.eventPreview || calendar.leadDays),true);
+  const rule=venue && fragment.eventPreview?.planning;
+  const planning=rule && eventPlanningWindow(rule,fragment,state,true);
+  let phase=scheduled;
+  if(!calendar?.start && planning && (!calendar || scheduled)) {
+    const occurrence=planning===true?{startOffset:0,endOffset:0}:planning;
+    phase={...occurrence,stage:'planning',label:'会期参考'};
+  }
+  if((calendar || rule) && !phase || rule && !planning && phase?.stage!=='before')return {reason:'calendar_mismatch'};
+  if(rule?.floatingSession && planning && planning.endOffset-planning.startOffset+1>14 && !keyword)
+    return {reason:'floating_session',phase,planning};
+  if(phase?.stage==='before'){
+    return {phase,planning,window:{matched:true}};
+  }
+  const window=evaluateConditionWindow(conditions,state,{allowPartialDate:true,allowUnknownWeather:true});
+  return {phase,planning,window,reason:window.matched?null:window.reason};
+}
+
+export function eventPhaseParagraphs(phase, body) {
+  if(phase?.stage!=='before' && phase?.stage!=='after')return null;
+  return phase.paragraphs ?? (typeof body==='string'?phaseParagraphs(body)[phase.stage]:null);
+}
+
 // LJ-R22-OFFICIAL-CALENDAR: specific celebrations and venue entries take precedence on their shared day.
 export function supersededCalendarEvents(ids, date, replacedEventIds = []) {
   const muted = new Set();
@@ -419,7 +450,7 @@ export function phaseParagraphs(body) {
     if(closing&&!atEvent)after.push(i);
     if(!preparation&&!closing&&!atEvent)neutral.push(i);
   }
-  return {before:before.length?before:neutral,after:after.length?after:neutral};
+  return {before,after:after.length?after:neutral};
 }
 // Authored three-hour slots use an exclusive end; the engine compares inclusive clock minutes.
 const slotStarts = new Map(['午夜至三点','三点至六点','六点至九点','九点至正午','正午至十五点','十五点至十八点','十八点至二十一点','二十一点至午夜'].map((label,i)=>[label,i]));

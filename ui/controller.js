@@ -1,6 +1,7 @@
-import { $, $$, esc, ask, status, applyTheme, flashActionFeedback, pulseCue } from './dom.js';
+import { $, $$, esc, ask, status, applyTheme, flashActionFeedback } from './dom.js';
 import { ambiguousAreaMessage } from './diagnostic-reasons.js';
 import { createStoryCalendar } from './story-calendar.js';
+import { createHeaderQuickControls } from './header-quick-controls.js';
 import { createReader } from './reader.js';
 import { mountBrowser } from './browse.js';
 import { mountMaterials } from './materials.js';
@@ -46,67 +47,32 @@ function renderPageNavigation(page){
 }
 
 function mountHeaderControls() {
-  if (layout === 'desktop') {
-    for (const tools of $$('.top7 .tools7')) {
-      if (tools.querySelector('.lj-mode-seg')) continue;
-      const scan = tools.querySelector('.auto-scan7');
-      let anchor = scan;
-      if (scan) {
-        const peek = document.createElement('button');
-        peek.type = 'button';
-        peek.className = 'lj-story-peek-btn';
-        peek.dataset.storyPeekToggle = 'true';
-        peek.setAttribute('aria-expanded', 'false');
-        peek.title = '打开故事小日历，查看日期、天气与近期活动';
-        peek.setAttribute('aria-label', '打开故事小日历');
-        peek.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v5m10-5v5M3 10h18"/></svg><span>日历 ▾</span>';
-        scan.after(peek);
-        anchor = peek;
-      }
-      const seg = document.createElement('div');
-      seg.className = 'lj-mode-seg';
-      seg.setAttribute('role', 'group');
-      seg.setAttribute('aria-label', '界面模式');
-      seg.innerHTML =
-        '<button type="button" data-mode-switch="simple" title="用户模式：隐藏建库与编辑入口，清爽游玩">用户</button>' +
-        '<button type="button" data-mode-switch="author" title="作者模式：完整显示新建、编辑与挂接入口">作者</button>';
-      if (anchor) anchor.after(seg);
-      else tools.prepend(seg);
-    }
-  } else {
-    for (const win of $$('.top .win')) {
-      if (win.querySelector('[data-mode-cycle]')) continue;
-      // LJ-R11-NARROW-CALENDAR: keep the injection switch and calendar separate touch targets.
-      const scan = document.createElement('button');
-      scan.type = 'button';
-      scan.id = 'autoScanToggle';
-      scan.className = 'lj-top-scan-pill';
-      scan.dataset.action = 'master-toggle';
-      scan.title = '切换自动提示注入（不影响手动追加与路线）';
-      scan.setAttribute('aria-label', '切换自动提示注入');
-      scan.innerHTML = '<i aria-hidden="true"></i><span>注</span>';
-
+  if (layout !== 'desktop') return;
+  for (const tools of $$('.top7 .tools7')) {
+    if (tools.querySelector('.lj-mode-seg')) continue;
+    const scan = tools.querySelector('.lj-injection-pair');
+    let anchor = scan;
+    if (scan) {
       const peek = document.createElement('button');
       peek.type = 'button';
-      peek.className = 'lj-story-peek-btn is-narrow';
+      peek.className = 'lj-story-peek-btn';
       peek.dataset.storyPeekToggle = 'true';
       peek.setAttribute('aria-expanded', 'false');
       peek.title = '打开故事小日历，查看日期、天气与近期活动';
       peek.setAttribute('aria-label', '打开故事小日历');
-      peek.textContent = '日历';
-
-      const cycle = document.createElement('button');
-      cycle.type = 'button';
-      cycle.className = 'lj-mode-cycle';
-      cycle.dataset.modeCycle = 'true';
-      cycle.textContent = '作者';
-      const status = document.createElement('div');
-      status.className = 'lj-header-status';
-      status.setAttribute('role', 'group');
-      status.setAttribute('aria-label', '注入、日历与界面模式');
-      status.append(scan, peek, cycle);
-      win.prepend(status);
+      peek.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v5m10-5v5M3 10h18"/></svg><span>日历 ▾</span>';
+      scan.after(peek);
+      anchor = peek;
     }
+    const seg = document.createElement('div');
+    seg.className = 'lj-mode-seg';
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', '界面模式');
+    seg.innerHTML =
+      '<button type="button" data-mode-switch="simple" title="用户模式：隐藏建库与编辑入口，清爽游玩">用户</button>' +
+      '<button type="button" data-mode-switch="author" title="作者模式：完整显示新建、编辑与挂接入口">作者</button>';
+    if (anchor) anchor.after(seg);
+    else tools.prepend(seg);
   }
 }
 
@@ -140,6 +106,7 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
       ui.clearContextReturn?.();
       if(page!=='package'&&ui.state.placeMaterialReturn)delete ui.state.placeMaterialReturn;
     }
+    ui.headerQuick?.close();
     closeStoryPeek(Boolean(calendarTrial));
     ui.reader.suspend();
     if(ui.state.page==='map'&&page!=='map')modules.map?.focusIntent();
@@ -308,6 +275,10 @@ if (hostFrame?.hidden) {
   }
 }
 mountHeaderControls();
+const headerQuick = ui.headerQuick = createHeaderQuickControls(ui, {
+  closeCalendar: () => closeStoryPeek(),
+  getQuotaDrafts: id => modules.settings?.quotaEditsForScene(id),
+});
 Object.assign(ui,createPlaceMaterialNavigation(ui));
 Object.assign(ui,createContextReturn(ui));
 ui.reader=createReader(ui);
@@ -324,7 +295,7 @@ ui.guide=mountGuide(ui,{settings:modules.settings});
 
 const PEEK_WEATHER = {
   clear: '晴朗', cloudy: '阴天／多云', rain: '下雨', light_rain: '小雨', steady_rain: '持续降雨',
-  heavy_rain: '大雨／雷雨', light_snow: '小雪', heavy_snow: '大雪', snow: '降雪', snow_cover: '积雪',
+  heavy_rain: '大雨／雷雨', rainstorm: '暴雨', light_snow: '小雪', heavy_snow: '大雪', snow: '降雪', snow_cover: '积雪',
   strong_wind: '强风', typhoon: '台风', typhoon_approach: '台风前夕', post_typhoon: '台风过后', not_raining: '雨停',
 };
 const PEEK_STOP_REASONS = {
@@ -482,6 +453,7 @@ async function refreshStoryPeek(silent = false) {
   }
 }
 async function toggleStoryPeek(triggerBtn = null) {
+  headerQuick.close();
   if (!storyPeekNode) {
     storyPeekNode = document.createElement('aside');
     storyPeekNode.className = 'lj-story-peek-pop';
@@ -519,7 +491,7 @@ function renderTools(){
   showInterfaceMode(ui);
   const data=bridge.store.read(),settings=ui.engine.normalizeSettings(data.livingJapanSettings),prefs=data.extensionUi||{};
   applyTheme(readThemePreference(data));
-  for(const n of $$('.auto-scan7,#autoScanToggle,[data-action="master-toggle"]')){n.setAttribute('aria-pressed',String(settings.masterEnabled!==false));n.classList.toggle('on',settings.masterEnabled!==false);}
+  headerQuick.render(settings);
   const pinned=(prefs.pinned??data.livingJapanUIPreferences?.panelPinned)!==false;
   for(const n of $$('#lockButton,.tools7 button[title^="锁定界面"]')){n.setAttribute('aria-pressed',String(pinned));n.classList.toggle('active',pinned);n.classList.toggle('on',pinned);}
   renderStoryPeek();
@@ -538,6 +510,7 @@ document.addEventListener('change',event=>{
 document.addEventListener('click',async event=>{
   const n=event.target.closest('button');if(!n)return;
   try{
+    if(headerQuick.handleClick(event,n))return;
     if(n.dataset.storyPeekToggle){await toggleStoryPeek(n);return;}
     if(n.closest('[data-story-peek-popover]') && await storyCalendar.action(n))return;
     if(n.dataset.storyPeekAction){
@@ -578,7 +551,7 @@ document.addEventListener('click',async event=>{
     if(n.dataset.windowClose||title==='关闭')await bridge.close();
     if(title.startsWith('切换横版'))await bridge.setLayout(layout==='desktop'?'portrait':'desktop');
     if(title==='切换到横版')await bridge.setLayout('desktop');
-    if(n.matches('.auto-scan7,#autoScanToggle,[data-action="master-toggle"]')){const settings=ui.engine.normalizeSettings(bridge.store.read().livingJapanSettings);settings.masterEnabled=!settings.masterEnabled;await bridge.session.runtime.saveSettings(settings);ui.notify(settings.masterEnabled?'自动提示注入已开启':'自动提示注入已暂停');renderTools();pulseCue(n);}
+
   }catch(error){ui.notify(error.message,'error');}
 });
 document.addEventListener('living-japan-settings-tab',event=>{ui.openSettings(event.detail?.tab||event.detail||'reading',event.detail?.channel).catch(error=>ui.notify(error.message,'error'));});
@@ -595,6 +568,7 @@ function suspendLayout(){
   unsubscribe(); unsubscribe=null;
   ui.updateIndicator?.destroy(); ui.updateIndicator=null;
   clearTimeout(revisionTimer);
+  headerQuick.close();
   closeStoryPeek(true); storyCalendar.suspendLayout(); modules.diagnostic?.suspendLayout?.(); ui.guide.close();
   modules.settings?.suspendLayout?.();
   modules.map?.suspendLayout();
@@ -656,6 +630,7 @@ function dispose(){
   disposed=true;
   suspendLayout();
   unmountWindowDrags.forEach(unmount=>unmount());
+  headerQuick.destroy();
   ui.guide.destroy();
   modules.settings.destroy?.();
   modules.map?.destroy?.();

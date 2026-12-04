@@ -333,21 +333,9 @@ export function createMaterialEditor(ui) {
       ? materialCategoryNodeId(category.parentId, category.layer === 'TN' ? regionId || defaultMaterialRegion(lib) : '')
       : (category.layer === 'TN' && regionId ? 'material-region:' + regionId : 'layer:' + category.layer);
 
-    for (const cid of toRemove) {
-      delete value.categories[cid];
-      for (const r of materialRegionRows(lib)) {
-        const ownPkg = materialPackageId(materialOwnFragmentId(cid, category.layer === 'TN' ? r.id : ''));
-        try { await ui.bridge.session.runtime.removeTextOverride(ownPkg, null); } catch { /* ignore */ }
-      }
-    }
-    for (const fid of fragIds) {
-      delete value.fragments[fid];
-      try { await ui.bridge.session.runtime.removeTextOverride(materialPackageId(fid), null); } catch { /* ignore */ }
-    }
-    for (const bid of bindIds) delete value.bindings[bid];
-
+    await ui.bridge.session.runtime.deletePersonalMaterials({categoryIds: [...toRemove]});
     if (ui.reader?.isOpen?.()) await ui.reader.close();
-    await persist(value);
+    await ui.refresh();
     await ui.locateMaterialNode(parentNodeId);
     ui.notify('已删除自建分类');
     return true;
@@ -434,11 +422,9 @@ export function createMaterialEditor(ui) {
     const parentNodeId = category
       ? materialCategoryNodeId(category.id, category.layer === 'TN' ? fragment.regionId || defaultMaterialRegion(lib) : '')
       : null;
-    const value = raw();
-    delete value.fragments[fragmentId];
-    try { await ui.bridge.session.runtime.removeTextOverride(materialPackageId(fragmentId), null); } catch { /* ignore */ }
+    await ui.bridge.session.runtime.deletePersonalMaterials({fragmentIds: [fragmentId]});
     if (ui.reader?.isOpen?.()) await ui.reader.close();
-    await persist(value);
+    await ui.refresh();
     if (parentNodeId) await ui.locateMaterialNode(parentNodeId);
     ui.notify('已删除自建片段');
     return true;

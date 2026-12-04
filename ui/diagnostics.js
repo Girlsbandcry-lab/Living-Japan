@@ -48,6 +48,24 @@ const administrativePlaceReasons = {
 };
 const userInputLabel = diagnostic => diagnostic?.previewInput === 'draft' ? '输入框草稿' : '本轮用户输入';
 
+// LJ-R30-PLACE-READING: describe two genuine mentions separately from names used within an address.
+export function diagnosticPlaceTrace(match,{esc,sourceText}) {
+  function row(item) {
+    const name='「'+item.displayName+'」', kept='「'+item.keptDisplayName+'」';
+    const from=sourceText(item.source), to=sourceText(item.keptSource);
+    let note;
+    if(item.suppressionReason==='older_floor_place') note=from+'的'+name+'已由'+to+'的'+kept+'替代。';
+    else if(item.suppressionReason==='later_valid_place') note=from+'先写'+name+'，后写'+kept+'，采用后者。';
+    else if(item.suppressionReason==='address_prefix') note=from+'的'+name+'用于定位'+kept+'。';
+    else return '';
+    return '<div><small data-place-reason="'+esc(item.suppressionReason)+'" data-place-id="'+esc(item.id)+'">'+esc(note)+'</small></div>';
+  }
+  const prior=(match?.displacedPlaces || []).map(row).filter(Boolean);
+  const prefixes=(match?.addressPrefixes || []).map(row).filter(Boolean);
+  const more=(title,items)=>items.length?'<details><summary>'+title+'（'+items.length+'）</summary>'+items.join('')+'</details>':'';
+  return (prior[0] || '')+more('其他先前地点',prior.slice(1))+more('地址中的上级地点',prefixes);
+}
+
 export function storyDateDiagnosticText(diagnostic = {}, recordKind) {
   const date = (diagnostic.restoredStoryState || diagnostic.channels?.TN?.state)?.date;
   if (!date) return '本记录未读到有效日期';
@@ -172,7 +190,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     const endpoint = clock(state?.clockEndpoint ?? state?.timeRange?.endPoint);
     const start = clock(state?.timeRange?.start);
     const time = start && endpoint ? `${start}–${endpoint}（取 ${endpoint}）` : endpoint;
-    const weatherLabels = { clear: '晴朗', cloudy: '阴天／多云', rain: '下雨', light_rain: '小雨', steady_rain: '持续降雨', heavy_rain: '大雨／雷雨', light_snow: '小雪', heavy_snow: '大雪', snow: '降雪', snow_cover: '积雪', strong_wind: '强风', typhoon: '台风', typhoon_approach:'台风前夕', post_typhoon:'台风过后', not_raining: '雨停' };
+    const weatherLabels = { clear: '晴朗', cloudy: '阴天／多云', rain: '下雨', light_rain: '小雨', steady_rain: '持续降雨', heavy_rain: '大雨／雷雨', rainstorm: '暴雨', light_snow: '小雪', heavy_snow: '大雪', snow: '降雪', snow_cover: '积雪', strong_wind: '强风', typhoon: '台风', typhoon_approach:'台风前夕', post_typhoon:'台风过后', not_raining: '雨停' };
     const weather = state?.weather, weatherText = weatherLabels[weather?.type] || weather?.trigger || (weather?.type ? '已识别天气' : '');
     const tile = (kind, label, value, source, recordedValue) => {
       const muted = !value || diagnostic.reason === 'master_off';
@@ -181,9 +199,10 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       return `<div class="lj-diag-tile is-${kind}${muted ? ' is-empty' : ''}"><dt>${label}</dt><dd><strong>${esc(display)}</strong>${value && !muted ? `<small>${esc(readingSource(source))}</small>` : ''}</dd></div>`;
     };
     const stopAction = place.stopCode ? `<button type="button" class="lj-diag-fix-btn is-warn" data-lj-diag-settings="common" data-diag-control="${place.stopCode === 'master_off' ? 'masterEnabled' : 'layer:EX'}">去设置开启 ›</button>` : '';
-    const locations = place.entries.length ? place.entries.map(item =>
+    const matched = place.entries.length ? place.entries.map(item =>
       `<div class="lj-diag-matched-place"><span class="lj-diag-place-copy"><strong>${esc(item.name)}</strong>${item.trigger ? `<kbd class="lj-trig-chip">词「${esc(item.trigger)}」</kbd>` : ''}<small>${esc(readingSource(item.source))}</small></span>${item.id ? `<button type="button" class="lj-diag-fix-btn" data-lj-diag-place="${esc(item.id)}">${simple ? '去地区查看 ›' : '去地区管理 ›'}</button>` : ''}</div>`
     ).join('') : `<div class="lj-diag-matched-place"><strong class="is-muted">${esc(place.message)}</strong>${stopAction}</div>`;
+    const locations = matched+diagnosticPlaceTrace(diagnostic.placeMatch,{esc,sourceText});
     const recordedClock = state?.clockEndpoint === undefined ? state?.timeRange : state.clockEndpoint;
     return `<section class="lj-diagnostic-reading-summary" aria-label="本次读到"><div class="lj-diag-summary-head"><h3><span class="lj-diag-section-dot"></span>${recordKind==='calendar'?'这次日历沙盘读到了什么':'这轮从聊天里读到了什么'}</h3><button type="button" class="lj-diag-fix-btn" data-lj-diag-settings="TN">读取范围设置 ›</button></div><dl class="lj-diag-tiles">${tile('date', '故事日期', dateText, sources?.date ?? sources?.weekday, date ?? wk)}${tile('time', '当前时刻', time, sources?.clockEndpoint ?? sources?.timeRange, recordedClock)}${tile('weather', '天气状态', weatherText, sources?.weather, weather)}<div class="lj-diag-tile is-place lj-diagnostic-reading-place"><dt>所在地点</dt><dd>${locations}</dd></div></dl></section>`;
   }
@@ -199,6 +218,7 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     const e = value => esc(value || '');
     const place = (id, dest='') => `data-lj-diag-place="${e(id)}" data-diag-destination="${e(dest)}" data-diag-entry="${e(item.exclusiveId)}" data-diag-category="${e(item.bindingCategoryId)}"`;
     const section = (key,control) => `data-lj-diag-settings="${key}" data-diag-control="${e(control)}"`;
+    if (item.kind==='expansion') return [section('expansion',item.expansionControl),'去看设置 ›'];
     if (!primary && item.isMaterial) return [`data-lj-diag-package="${e(item.id)}"`,'去查看 ›'];
     if (item.rawBlocker==='master_off') return [section('common','masterEnabled'),'去开启 ›'];
     if (item.rawBlocker==='named_places_off') return [section('common','namedPlaceBodiesEnabled'),'去开启全组 ›'];
@@ -237,11 +257,12 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       const [rowTarget]=actionFor(item),[attrs,label]=actionFor(item,true);
       const fixBtn=`<button type="button" class="lj-diag-fix-btn${item.status==='closed'?' is-warn':''}" ${attrs}>${label}</button>`;
       const reasonBody = item.reason;
+      const badgeText=item.statusLabel || statusLabel(item.status);
       const placeName=item.kind==='place'?' data-diagnostic-place-name':'';
       if (desktop) {
-        return `<div class="check11-row check11-row-v4 is-status-${esc(item.status)}"><button type="button" class="check11-row-open" ${rowTarget}><span class="check11-name"><strong${placeName}>${esc(item.name)}</strong>${layerBadge(item)}</span><span class="check11-status ${item.status}">${statusLabel(item.status)}</span><span class="check11-source" title="${esc(item.source)}">${esc(item.source)}</span><span class="check11-reason" title="${esc(reasonBody)}"><span>${esc(reasonBody || '')}</span></span></button><span class="check11-fix-cell">${fixBtn}</span></div>`;
+        return `<div data-diag-row-id="${esc(item.id)}" data-diag-kind="${esc(item.kind || '')}" class="check11-row check11-row-v4 is-status-${esc(item.status)}"><button type="button" class="check11-row-open" ${rowTarget}><span class="check11-name"><strong${placeName}>${esc(item.name)}</strong>${layerBadge(item)}</span><span class="check11-status ${item.status}">${esc(badgeText)}</span><span class="check11-source" title="${esc(item.source)}">${esc(item.source)}</span><span class="check11-reason" title="${esc(reasonBody)}"><span>${esc(reasonBody || '')}</span></span></button><span class="check11-fix-cell">${fixBtn}</span></div>`;
       }
-      return `<div class="li lj-diagnostic-result lj-diag-row-v4 is-status-${esc(item.status)}${!desktop ? ' mobile-diag-result' : ''}"><button type="button" class="lj-diag-open-btn" ${rowTarget}><span class="lj-diag-title-line"><span class="name"${placeName}>${esc(item.name)}</span>${layerBadge(item)}</span><span class="meta">${esc(item.source)}</span>${reasonBody ? `<span class="reason"><span>${esc(reasonBody)}</span></span>` : ''}</button><div class="lj-diag-side-col"><span class="tag ${['closed', 'empty'].includes(item.status) ? 'warn' : item.status === 'injected' ? 'ok' : ''}">${statusLabel(item.status)}</span>${fixBtn}</div></div>`;
+      return `<div data-diag-row-id="${esc(item.id)}" data-diag-kind="${esc(item.kind || '')}" class="li lj-diagnostic-result lj-diag-row-v4 is-status-${esc(item.status)}${!desktop ? ' mobile-diag-result' : ''}"><button type="button" class="lj-diag-open-btn" ${rowTarget}><span class="lj-diag-title-line"><span class="name"${placeName}>${esc(item.name)}</span>${layerBadge(item)}</span><span class="meta">${esc(item.source)}</span>${reasonBody ? `<span class="reason"><span>${esc(reasonBody)}</span></span>` : ''}</button><div class="lj-diag-side-col"><span class="tag ${['closed', 'empty'].includes(item.status) ? 'warn' : item.status === 'injected' ? 'ok' : ''}">${esc(badgeText)}</span>${fixBtn}</div></div>`;
     }).join('') : `<p class="${desktop ? 'check11-empty' : 'search-empty'}">${record ? (filter !== 'all' || query.trim() ? '没有符合当前筛选的内容。' : '这轮没有需要显示的内容。') : statusText(record)}</p>`;
   }
 
@@ -355,7 +376,11 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
     if (!desktop) { main.hidden = tab !== 'results'; report.hidden = tab === 'results'; queryHost.hidden = tab !== 'results'; }
     const target = tab === 'results' ? main : report;
     if (tab === 'results') renderResults(record, place, rows);
-    else if (tab === 'channels') target.innerHTML = channelsHtml(record);
+    else if (tab === 'channels') {
+      const match=record?.diagnostics?.placeMatch;
+      const trace=match?.displacedPlaces?.length || match?.addressPrefixes?.length;
+      target.innerHTML=(trace ? readingSummary(record,place) : '')+channelsHtml(record);
+    }
     else target.innerHTML = diagnosticReadingHtml(record,{tab,recordKind,desktop,expandedRawRecord,esc});
     document.querySelectorAll('[data-lj-diag-action="preview"]').forEach(node => {
       node.disabled = previewing;
@@ -565,7 +590,12 @@ export function mountDiagnostics(ui,{renderInitially=true}={}) {
       }
       else if (target.dataset.ljDiagSettings) {
         const sec = target.dataset.ljDiagSettings;
-        if (sec === 'common') {
+        if (sec === 'expansion') {
+          await ui.openSettings('favorites');
+          const card=[...document.querySelectorAll('details[data-settings-card="expansion"]')].find(el=>el.getClientRects().length);
+          if (card) card.open=true;
+          focusControl(`[data-place-expansion="${CSS.escape(target.dataset.diagControl)}"]`);
+        } else if (sec === 'common') {
           await ui.openSettings('common');
           if(target.dataset.diagControl)focusControl(`[data-settings-common="${CSS.escape(target.dataset.diagControl)}"]`);
         }

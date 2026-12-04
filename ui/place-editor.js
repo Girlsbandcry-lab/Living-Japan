@@ -479,7 +479,7 @@ export function createPlaceEditor(ui) {
       const exEntity = !d.isNew ? draftExclusiveEntity(d) : null;
       const exclusiveHTML = exEntity ? renderPlaceExclusiveSection(ui, exEntity, { context: 'editor', simple: false }) : '';
       content = `${d.snapshot.administrativeReferenceOnly ? '<p class="lj-place-note">行政区的一句话介绍与备注仅供自己查阅，不会注入 AI。</p>' : ''}` +
-        `<section class="lj-place-card">${field('summary', '一句话介绍（展示于地图卡片与同级列表）', v.summary || '', { multiline: true, rows: 2, extra: 'placeholder="简明概括点位特征，可留空"' })}</section>` +
+        `<section class="lj-place-card">${field('summary', '一句话介绍（展示于地图卡片与附近列表）', v.summary || '', { multiline: true, rows: 2, extra: 'placeholder="简明概括点位特征，可留空"' })}</section>` +
         `<section class="lj-place-card lj-place-body-card"><div class="lj-place-field lj-place-body"><div class="lj-place-label"><label for="lj-place-body">常驻正文 ${bodyPill(d,variant)}</label><span class="lj-place-body-actions">${comparison}${bodyRestoreControl(variant)}</span></div>${variants.length > 1 ? `<select data-place-body-select aria-label="选择正文">${variants.map(row => `<option value="${esc(row.slotKey)}" ${row.slotKey === d.bodyKey ? 'selected' : ''}>${esc(row.title || '正文')}</option>`).join('')}</select>` : ''}${bodyField}</div></section>` +
         `${exclusiveHTML}`;
     }

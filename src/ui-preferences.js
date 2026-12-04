@@ -27,7 +27,7 @@ export function legacyEntryPosition(data) {
 // LJ-FLOATING-MAP-POSITION-20261119: preferences use the installed map ID, shared by its sheets.
 export function createFloatingMapPreferences(transport) {
   let saved = {schemaVersion:1, positions:{}}, queue = Promise.resolve();
-  const modeListeners = new Set();
+  const listeners = new Set();
   async function readSaved() {
     const value = await transport.read();
     if (value && (value.schemaVersion !== 1 || !value.positions || typeof value.positions !== 'object' || Array.isArray(value.positions))) {
@@ -66,9 +66,18 @@ export function createFloatingMapPreferences(transport) {
   async function setMode(mode) {
     if (!['simple','author'].includes(mode)) throw new Error('界面模式无效');
     await change(current => ({...current, interfaceMode:mode}), confirmed => confirmed.interfaceMode === mode, '界面模式未能保存，请再试一次');
-    for (const listener of modeListeners) {
-      try { listener(); } catch (error) { console.error('[Living Japan] 界面模式刷新失败', error); }
+    publish('interfaceMode');
+  }
+  function publish(key) {
+    for (const listener of listeners) {
+      try { listener(key); } catch (error) { console.error('[Living Japan] 界面偏好刷新失败', error); }
     }
   }
-  return { load, read, save, getMode, setMode, subscribe(listener) { modeListeners.add(listener); return () => modeListeners.delete(listener); } };
+  const getKeepBirdWithPanel = () => saved.keepBirdWithPanel === true;
+  async function setKeepBirdWithPanel(enabled) {
+    await change(current => ({...current, keepBirdWithPanel:enabled}), confirmed => confirmed.keepBirdWithPanel === enabled, '小山雀显示设置未能保存，请再试一次');
+    publish('keepBirdWithPanel');
+  }
+  return { load, read, save, getMode, setMode, getKeepBirdWithPanel, setKeepBirdWithPanel,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
 }

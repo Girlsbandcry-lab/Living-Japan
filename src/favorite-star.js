@@ -94,11 +94,13 @@ export function placeMarkLayers(favorite, content, micro = false) {
   ];
 }
 
-export function placeMarkGeometry(favorite, content, x, y, markerR, { centered = false } = {}) {
+export function placeMarkGeometry(favorite, content, x, y, markerR, { centered = false, standalone = false } = {}) {
   if (!favorite && !content) return null;
-  const radius = centered ? 4.35 : Math.min(6.05, 3.55 + markerR * 0.205);
+  centered ||= standalone;
+  // LJ-R29-MAP-MEDAL: the small rim scales its ink; a standalone favourite keeps a readable silhouette.
+  const radius = standalone ? 3.3 : centered ? 4.35 : Math.min(6.05, markerR * .46);
   const micro = radius < 4.8;
-  const stroke = micro ? 1.15 : 1.45;
+  const stroke = micro ? Math.min(1.15,radius*.30) : 1.45;
   const bx = centered ? x : x - markerR * 0.74;
   const by = centered ? y : y - markerR * 0.74;
   const reach = radius * 1.16 + stroke * 0.65;

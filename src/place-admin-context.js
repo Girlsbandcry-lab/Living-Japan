@@ -145,7 +145,8 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
     const text = normalize(entry.text);
     const destinations = [...text.matchAll(/(?:离开了?[^。！？;；\n]{1,40}?|(?:随后|然后|接着|转而)(?:乘[^。！？;；\n]{0,12}?)?|(?:乘坐?|搭乘?)(?:地铁|电车|列车|公交|巴士|出租车|火车|新干线))(?:来到了?|到达|到了?|去了|抵达|前往|转到)/gu)];
     const known = [...occurrenceLists[index], ...fullNameSpans.filter(span => span.entry === entry)];
-    return destinations.map(match => match.index + match[0].length).filter(start => known.some(hit => hit.position >= start)).at(-1) || 0;
+    const proseStart = destinations.map(match => match.index + match[0].length).filter(start => known.some(hit => hit.position >= start)).at(-1) || 0;
+    return Math.max(entry.locationSceneStart || 0, proseStart);
   });
   function movedToIncompatiblePlace(index, entity) {
     const start = travelBoundaries[index];
@@ -175,7 +176,7 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
     return { ids, evidence: event };
   };
   const ends = [];
-  const isLocationBoundary = entry => entry.hasPriorityTags && entry.locationBoundary != null;
+  const isLocationBoundary = entry => entry.locationBoundary != null;
   const addressNumber = /(?:\d{1,4}|[一二三四五六七八九十百〇零]{1,5})\s*(?:丁目|番(?:地|号)?|[-‐−]\s*\d)/u;
   let context = null;
   for (let index = entries.length - 1; index >= 0; index--) {
@@ -216,7 +217,25 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
   }));
   return {
     isHardLocationBoundary: entry => hardBoundaries.has(entry),
+    // Read only administrative evidence already available at this position, including earlier floors.
+    hasLocalAddress(index, position, item) {
+      const prior = occurrenceLists[index].filter(event => event.end <= position);
+      const earlier = isLocationBoundary(entries[index]) ? null : ends[index+1];
+      const state = prior.reduce(advance, earlier);
+      return state?.ids.length === 1 && state.ids[0] === item.adminNodeId;
+    },
     sceneStart: index => travelBoundaries[index] || 0,
+    startsNewAddress(entry, previousEnd, nextStart, previousFull) {
+      if(nextStart<previousEnd)return false;
+      const index=entries.indexOf(entry);
+      const between=normalize(entry.text).slice(previousEnd,nextStart), inQualifier=/\([^()]*$/u;
+      if(inQualifier.test(between))return false;
+      const travel=travelBoundaries[index];
+      if(travel>previousEnd && travel<=nextStart || /(?:回到|返回|走回)了?\s*$/u.test(between))return true;
+      if(previousFull && /^[\s。！？!?；;]*[\n。！？!?；;][\s。！？!?；;]*$/u.test(between))return true;
+      return occurrenceLists[index]?.some(e=>e.position>=previousEnd && e.end<=nextStart &&
+        !inQualifier.test(between.slice(0,e.position-previousEnd)));
+    },
     hasIncompatibleArea(index,id) {
       return occurrenceLists[index].length && !ends[index]?.ids.some(area => pathFor(id).includes(area) || pathFor(area).includes(id));
     },

@@ -8,7 +8,7 @@ export { sheetId, boardCoordinateLabel, positionOnSheet, coordinatesInSheet } fr
 const maximumZoom = 4096;
 const limitZoom = value => Math.max(.6, Math.min(maximumZoom, value));
 
-export function createBoardMap(surface, {board, baseUrl, catalog, interactionViewport, onSelect, onAppend, onEmptyClick, onPickPosition, onViewChange}) {
+export function createBoardMap(surface, {board, baseUrl, catalog, interactionViewport, getPickObstacles, onSelect, onAppend, onEmptyClick, onPickPosition, onViewChange}) {
   const doc = surface.ownerDocument, win = doc.defaultView;
   const layer = doc.createElement('div'), artwork = doc.createElement('div'), marks = doc.createElement('div');
   const source = doc.createElement('a'), error = doc.createElement('p');
@@ -17,6 +17,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   let dimensions = [1000,700], base = null, raster = null, revision = 0, frameId = 0, layoutActive = true;
   let alignWhenLoaded = null;
   let gesture = null, picking = false, picked = null, selected = null, results = [], hidden = new Set(), pins = [];
+  let sourceLayoutDirty=true;
 
   layer.className = 'lj-board-viewport';
   Object.assign(layer.style,{position:'absolute',inset:'0',overflow:'hidden',touchAction:'none',background:'#e6efee',cursor:'grab'});
@@ -62,13 +63,23 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
       node.hidden = x < -12 || x > f.width+12 || y < -12 || y > f.height+12;
       if (!node.hidden) { node.style.left = x+'px'; node.style.top = y+'px'; }
     }
-    if (!source.hidden) source.style.bottom = Math.max(0,layer.clientHeight-f.height)+2+'px';
+    if (!source.hidden && sourceLayoutDirty) {
+      sourceLayoutDirty=false;
+      const blocks=getPickObstacles?.(layer.clientWidth,layer.clientHeight,layer,node=>resize.observe(node)) || [];
+      const position=boardSourcePosition(f.width,f.height,source.offsetWidth,source.offsetHeight,blocks);
+      source.style.visibility=position?'':'hidden';
+      if(position) {
+        source.style.right=(layer.clientWidth-position.right)+'px';
+        source.style.bottom=(layer.clientHeight-position.bottom)+'px';
+      }
+    }
   }
   function schedule() {
     if (layoutActive && !frameId) frameId = win.requestAnimationFrame(() => { frameId = 0; render(); });
   }
   let favoriteMarks=new Set(), contentMarks=new Set(), readingFilter=false, hasContent=null;
   function markers() {
+    sourceLayoutDirty=true;
     pins = []; marks.replaceChildren();
     const all = new Map([...catalog.mapPlaces(),...results,...(selected?[selected]:[])].map(e=>[e.id,e]));
     if (picking && picked) all.set('@pick',{id:'@pick',name:'所选位置',coordinates:picked});
@@ -205,7 +216,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
   };
   layer.onpointercancel = () => { gesture=null; };
   layer.addEventListener('wheel', e => { e.preventDefault(); magnify(e.deltaY>0?.85:1.18,pointer(e)); },{passive:false});
-  const resize=new win.ResizeObserver(schedule);
+  const resize=new win.ResizeObserver(()=>{sourceLayoutDirty=true;schedule();});
   resize.observe(surface); resize.observe(layer);
   if (interactionViewport) resize.observe(interactionViewport);
   show(sheetId(sheet));
@@ -213,6 +224,7 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
     getView:view,
     paintLayout({measure=false}={}) {
       if (!measure || !layoutActive) return;
+      sourceLayoutDirty=true;
       win.cancelAnimationFrame(frameId);
       frameId=0;
       render();
@@ -249,4 +261,20 @@ export function createBoardMap(surface, {board, baseUrl, catalog, interactionVie
     setRegion(){},setMode(){},setTheme(){},setPointVisibility(){},setRoute(){},releaseLivingFocus(){},
     destroy(){++revision;resize.disconnect();win.cancelAnimationFrame(frameId);clearLayers();layer.remove();}
   };
+}
+
+// LJ-R28-BOARD-SOURCE: keep the attribution in the nearest clear part of the visible map.
+export function boardSourcePosition(width,height,linkWidth,linkHeight,blocks) {
+  const rightEdge=width-4,bottomEdge=height-2;
+  const rights=[rightEdge,...blocks.map(r=>r.left-4)];
+  const bottoms=[bottomEdge,...blocks.map(r=>r.top-4)];
+  let best=null,bestDistance=Infinity;
+  for(const right of rights)for(const bottom of bottoms) {
+    const left=right-linkWidth,top=bottom-linkHeight;
+    if(left<2 || top<2 || right>rightEdge || bottom>bottomEdge)continue;
+    const distance=(rightEdge-right)**2+(bottomEdge-bottom)**2;
+    if(distance>=bestDistance || blocks.some(r=>left<r.right&&right>r.left&&top<r.bottom&&bottom>r.top))continue;
+    best={right,bottom};bestDistance=distance;
+  }
+  return best;
 }

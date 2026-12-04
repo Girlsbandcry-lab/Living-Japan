@@ -15,6 +15,12 @@ export const PLACE_EDIT_TYPES = [...METRO_POINT_CATEGORIES, ...MAP_POINT_CATEGOR
 const editableRailStations = new Set(['in.transport.rail-station.mega-terminal','in.transport.rail-station.commuter-station','in.transport.rail-station.unmanned-station']);
 export const isEditableRailStationType = id => editableRailStations.has(resolveCanonicalTypeId(id));
 const typeById = new Map(PLACE_EDIT_TYPES.map(row => [row.id, row]));
+function beltRole(typeId) {
+  for(let row=typeById.get(resolveCanonicalTypeId(typeId));row;row=typeById.get(row.parentId)){
+    if(row.id==='ex.living-belt.large-belt')return 'large';
+    if(row.id==='ex.living-belt.small-belt')return 'small';
+  }
+}
 export const placeEditSlotId = id => 'place-edit:' + id;
 export const placeEditPackageId = id => 'LJ_USER_' + encodeURIComponent(placeEditSlotId(id));
 export const placeEditIdentityIds = entity => {const id=typeof entity==='string'?entity:entity?.id;return isPlaceNumber(id)?[id]:[];};
@@ -87,7 +93,10 @@ export function permitsPlaceField(permission, key) {
 export function applyPlaceEdit(builtin, state = {}) {
   if (!builtin) return builtin;
   const record = placeEditRecord(builtin, state);
-  if (!record) return builtin;
+  if (!record) {
+    const role = !builtin.livingAreaRole && beltRole(builtin.typeId || builtin.materialTypeId);
+    return role ? {...builtin,livingAreaRole:role} : builtin;
+  }
   const allowed = placeEditPermissions(builtin, record.isNew), patch = record.fields;
   const applied = Object.fromEntries(Object.entries(patch).filter(([key]) => key !== 'bindings' && permitsPlaceField(allowed, key)));
   const result = { ...builtin, ...clone(applied), personalEdited: true, builtinStationLocked: allowed.builtinStation, ...(record.isNew ? { personalPlace: true, userCreated: true, canonicalPlace: true } : {}) };
@@ -97,6 +106,9 @@ export function applyPlaceEdit(builtin, state = {}) {
     const selected = typeById.get(applied.typeId) || typeById.get(resolveCanonicalTypeId(applied.typeId)) || PLACE_EDIT_TYPES.find(row => row.label === result.type);
     if (selected) {
       result.typeId = selected.id; result.materialTypeId = selected.id; result.type = selected.label; result.displayType = selected.label;
+      const role=beltRole(selected.id);
+      if(role)result.livingAreaRole=role;
+      else if(own(applied,'type') || own(applied,'typeId'))delete result.livingAreaRole;
       if (selected.id.includes('.')) {
         const path = [], seen = new Set(); let current = selected;
         while (current && !seen.has(current.id)) { seen.add(current.id); path.unshift(current.id); current = typeById.get(current.parentId); }

@@ -16,7 +16,7 @@ export const WORKFLOW_CHAPTERS = [
       step('read', '看看这句话被读懂了多少', '「诊断」里先看地点、时间和天气。看到木窗咖啡店、傍晚和小雨，就知道这句话里的线索用上了。', 'diagnostic.preview'),
       step('assembled', '看看 AI 写之前会读到什么', '打开「提示词全文」，找找咖啡店的描写。这是按眼前这句聊天准备的资料，真写完一轮也可以回来查看当时用了什么。', 'diagnostic.show', { tab: 'prompt' }),
       step('pages', '平时想找什么，就去那一页', '找地方和路线去「地图」，读一处地点去「地区」，想知道这轮用了什么去「诊断」。现在打开的是可以调布局和主题的「常用设置」。', 'settings.open', { tab: 'common' }),
-      step('entry', '下次从达摩回来', '单击达摩打开工作区。电脑右键、手机长按会打开快捷菜单。框住的「提示注入」是总开关，想暂时不带背景资料时，可在这里关掉。', 'host.quickMenu', {}, { surface: 'host' }),
+      step('entry', '下次从小山雀回来', '单击小山雀打开工作区，双击可暂停或恢复提示注入。想看当前开关，电脑右键点小山雀，手机长按。', 'host.quickMenu', {}, { surface: 'host' }),
     ],
   },
   {
@@ -40,7 +40,7 @@ export const WORKFLOW_CHAPTERS = [
     summary: '沿着地点的归属找店，看看正文和地图上的收藏标记。',
     steps: [
       step('hall', '先看店开在哪座会馆', '「地区」里选到的是庭院会馆。看名称上方的路径，知道这座会馆在林荫庭院里。', 'browse.locate', { entity: 'hall' }),
-      step('children', '打开会馆里有哪些地方', '点「下级」，会馆里两家咖啡店就会列出来。写楼里的一处店或房间时，也可以这样一层层进去找。', 'browse.children', { entity: 'hall' }),
+      step('children', '打开会馆里有哪些地方', '点「下辖」，会馆里两家咖啡店就会列出来。写楼里的一处店或房间时，也可以这样一层层进去找。', 'browse.children', { entity: 'hall' }),
       step('cafe', '这家就是木窗咖啡店', '看店名旁的归属，确认它就在刚才那座会馆里。遇到同名店，也可以用这行信息分清是哪一家。', 'browse.locate', { entity: 'cafe' }),
       step('read', '写进门的场景前，先读读这家店', '这里能看到入口、长桌和座位的安排。地图上的一句话帮你认地点，店铺正文才有这些可以写进故事的细节。', 'place.read', { entity: 'cafe' }),
       step('return', '读完回到会馆看看', '沿着路径点回庭院会馆，还能继续看同一座楼里的另一家店。', 'browse.locate', { entity: 'hall' }),
@@ -55,7 +55,7 @@ export const WORKFLOW_CHAPTERS = [
     summary: '从一个空白地点开始，放上地图，再写下平时能用的描写。',
     steps: [
       step('new', '我们来给会馆添一间小书屋', '在作者模式的「地区」里打开新地点。这是空白草稿。可以在画面里亲手试，也可以用小窗的蓝色按钮操作。看完结果再点「下一步」。', 'place.open', { isNew: true, tab: 'data' }),
-      step('identity', '书屋叫什么，开在什么地方', '名字写「临街小书屋」，类型选书店，把庭院会馆选作「直接上级」。保存后就能从会馆的「下级」找到它。', 'place.fill', { fields: { name: '临街小书屋', fullNames: '临街小书屋' }, parent: 'hall', type: '书店' }),
+      step('identity', '书屋叫什么，开在什么地方', '名字写「临街小书屋」，类型选书店，把庭院会馆选作「直接上级」。保存后就能从会馆的「下辖」找到它。', 'place.fill', { fields: { name: '临街小书屋', fullNames: '临街小书屋' }, parent: 'hall', type: '书店' }),
       step('pick', '把书屋的位置指给地图', '在「地图落点」点「选点」。放大看清临街的一侧，再落一个点。选偏了可以重新点。', 'place.pick'),
       step('back', '把刚选的位置带回草稿', '点「确认此位置」回到书屋，看看「地图落点」是不是填上了。刚才写好的名字和归属会随草稿保留。', 'place.confirmPosition', { longitude: 139.7042, latitude: 35.6899 }, { practice: true }),
       step('text', '给自己留一句介绍，再写进门会看到什么', '一句话可写「临街、靠窗有座」。平时一直能看到的书架、走道、桌子，可以放进「常驻正文」，写到这里时就能取用。', 'place.fill', { fields: { summary: '会馆临街一侧的小书屋，靠窗设有阅读座位。', body: '临街小书屋在会馆一层，书架沿墙排开，中央留出通道。玻璃窗旁放着两张阅读桌，门口与会馆走廊相接。' }, tab: 'text' }),
@@ -97,8 +97,8 @@ export const WORKFLOW_CHAPTERS = [
       step('reader', '这次给「雨天檐下」定个出现的时机', '长桌的描写平时就能用，雨天那段要看天气。在词条页找到「雨天檐下」，先读一眼标题和正文，认准要改的那一份。', 'material.reader', { material: 'rain' }),
       step('keyword', '给这段文字一个好找的名字', '把「雨天檐下」登记为「有效词」。以后在聊天中写到它，也能找到这段文字，地点原来挂好的词条照样用。', 'material.keywords', { keywords: ['雨天檐下'] }),
       step('open', '打开「编辑适用条件」', '从「资料信息」打开这张表。它管什么时候用这段话，正文要另存。', 'conditions.open'),
-      step('fill', '这段写的是四月傍晚的小雨', '在条件里选 4 月和小雨，时刻填 15:00 到 20:59，地域不限。想贴合特定剧情，也可以用具体月日，或直接把时间写到分钟。', 'conditions.fill', { applicability: 'conditional', months: [4], startTime: '15:00', endTime: '20:59', weatherTypes: ['light_rain'], regionId: 'unrestricted' }),
-      step('save', '把这几条条件保存下来', '保存后，月份、时刻和天气都合适才会用这段文字。一年到头都用得上的常见写景，也可以选「通用」。', 'conditions.save'),
+      step('fill', '这段写的是四月傍晚的小雨', '在条件里选 4 月和小雨，时刻填 15:00 到 20:59，地域不限。想贴合特定剧情，也可以用具体月日，或直接把时间写到分钟。', 'conditions.fill', { months: [4], startTime: '15:00', endTime: '20:59', weatherTypes: ['light_rain'], regionId: 'unrestricted' }),
+      step('save', '把这几条条件保存下来', '保存后，月份、时刻和天气都合适才会用这段文字。一年四季都能用的描写，可以把月份、时刻和天气留空。', 'conditions.save'),
       step('match', '先写四月那场小雨', '示例里，人走到雨天檐下，故事时间是四月 18:00，天气是小雨。来看看这段描写会不会跟着出现。', 'host.chat', { text: rainScene }, { surface: 'host' }),
       step('included', '这一次雨天描写用上了', '「词条结果」里可以看到「雨天檐下」被选中，全文也会带上它。', 'diagnostic.preview', { material: 'rain', matched: true }),
       step('change', '把故事挪到七月的晴天', '聊天还写着「雨天檐下」。这次改了月份和天气，可以对照同一段资料的结果。', 'host.chat', { text: dryScene }, { surface: 'host' }),
@@ -111,9 +111,9 @@ export const WORKFLOW_CHAPTERS = [
     steps: [
       step('scene', '还是木窗咖啡店，先看默认会带什么', '聊天里的地点、时间和天气都照旧。接下来只改一项设置，好在全文里看清变化。', 'host.chat', { text: scene }, { surface: 'host' }),
       step('before', '全文里顺带提到了另一家店', '找「石阶咖啡角」。和木窗咖啡店同在一个会馆，它在这里露个名字，再带一句介绍。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '邻店', text: '石阶咖啡角' }] }),
-      step('zero', '这段剧情用不上邻店，先设成 0', '在「地点设置 → 附近与同级分类名额」找到咖啡馆一类，把数量改成 0，收藏也占这里的名额。若只是想让地图少显示一类，去「地图显示」。', 'settings.set', { scope: 'quota', key: 'in.dining.cafe-sweets.boutique-cafe', value: 0 }),
+      step('zero', '这段剧情用不上邻店，先设成 0', '在「地点设置 → 附近与下辖地点分类名额」找到咖啡馆一类，把数量改成 0，收藏也占这里的名额。若只是想让地图少显示一类，去「地图显示」。', 'settings.set', { scope: 'quota', key: 'in.dining.cafe-sweets.boutique-cafe', value: 0 }),
       step('result', '邻店收起来了，咖啡店自己的描写还在', '再看同一段聊天的全文，「石阶咖啡角」已经收起来了。木窗咖啡店自己的资料照旧按它的条件来。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '店里的常驻描写', text: '木窗咖啡店开在庭院会馆临街的一侧' }] }),
-      step('quick', '同样一份资料，也可以请 AI 写得更细', '快捷菜单的「外围提示词强度」有背景、简写、标准和细写。想暂停各个地点自己的描写，可用同一菜单里的「具名地点正文」。', 'host.quickMenu', {}, { surface: 'host', target: '#living-japan-floating-menu .lj-entry-wrapper' }),
+      step('quick', '同样一份资料，也可以请 AI 写得更细', '「外围提示词强度」有背景、简写、标准、细写、引导五档。「引导」允许借周边去处或活动推进剧情。「周边倾向」另选附近地点的名额方案。', 'host.quickMenu', {}, { surface: 'host', target: '#living-japan-floating-menu .lj-entry-wrapper' }),
       step('detailed', '给这场戏选「细写」', '改成「细写」会当场记住。用的还是这段剧情挑出的资料，给 AI 的写法会更细。', 'host.quickMode', { mode: 'detailed' }, { surface: 'host' }),
       step('sync', '在设置里也能找到刚才选的「细写」', '「读取设置」显示同一个选择。想把输出改为简体或繁体，或者调整要读几轮前文，也是在这里。', 'settings.open', { tab: 'reading' }, { target: '[data-settings-reading="wrapperMode"]' }),
       step('history', '让它多看一点前面的故事', '把「回看 AI 回复」设为 2，就会往前看两条 AI 回复。填 0 就停止回看。', 'settings.set', { scope: 'reading', key: 'historyDepth', value: 2 }),
@@ -133,7 +133,7 @@ export const WORKFLOW_CHAPTERS = [
       step('retry', '再看一次，这回认到咖啡店了', '「当前聊天预览」里可以先确认地点，再看背景资料。真正写完一轮，想核对当时用过的资料，就看「上一轮实际记录」。', 'diagnostic.preview'),
       step('text', '从结果里打开那段描写', '点「木窗与长桌」，就能读到具体的文字。碰到词条有名字却没有正文，也可以这样找回是哪一份。', 'diagnostic.openResult', { material: 'wood' }),
       step('whole', '最后确认这段文字真的进了全文', '从词条正文点「返回」，再看「提示词全文」。这里把这一轮准备的文字放在一起，需要别人帮忙看时可以复制。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '木窗与长桌', text: '木窗和长桌构成靠窗一侧的连续座位' }] }),
-      step('macro', '第一次用自己的酒馆，把资料接到写作里', '在当前启用的写作提示词或世界书条目里找 {{livingjapan}}。找到了就能直接用，缺了再加一次。以后正常聊天就行。', 'illustration', { kind: 'macro', title: '怎么知道资料真的交给了 AI', stages: [ { title: '把位置留给地点资料', text: '在会随每轮发送的提示词或世界书条目里放入 {{livingjapan}}，保存并启用。酒馆会把这一处换成本轮的背景文字。' }, { title: '照常写一轮', text: '点达摩确认「提示注入」开着，写清人物在哪儿，再让 AI 回复。' }, { title: '回来看这一轮', text: '打开「诊断 → 上一轮实际记录」。想核对酒馆实际发送的文字，再打开这一轮的完整提示词，找一句地点描写。' } ] }, { surface: 'illustration' }),
+      step('macro', '第一次用自己的酒馆，把资料接到写作里', '在当前启用的写作提示词或世界书条目里找 {{livingjapan}}。找到了就能直接用，缺了再加一次。以后正常聊天就行。', 'illustration', { kind: 'macro', title: '怎么知道资料真的交给了 AI', stages: [ { title: '把位置留给地点资料', text: '在会随每轮发送的提示词或世界书条目里放入 {{livingjapan}}，保存并启用。酒馆会把这一处换成本轮的背景文字。' }, { title: '照常写一轮', text: '看看小山雀是否醒着，确认「提示注入」已开启，写清人物在哪儿，再让 AI 回复。' }, { title: '回来看这一轮', text: '打开「诊断 → 上一轮实际记录」。想核对酒馆实际发送的文字，再打开这一轮的完整提示词，找一句地点描写。' } ] }, { surface: 'illustration' }),
     ],
   },
   {
@@ -178,7 +178,7 @@ const introChapters = [
     demoChat: introScene,
     steps: [
       step('story', '下雨了，我们先到咖啡店坐坐', '地点、时间和天气可以顺着剧情写。遇到要动手的地方，可以点标出的控件，也可以用小窗的蓝色按钮。看完结果再点「下一步」。想让它自己往下演，再点顶栏的「自动播放」。设置和改稿只保存在这次练习里。', 'host.chat', { text: introScene }, { actionLabel: '显示示例剧情', surface: 'host' }),
-      step('switch', '想让它帮你找背景，先看这个开关', '电脑右键点达摩，手机长按，就会打开这个菜单。框住的「提示注入」就是总开关。这里只认位置，平时开着，需要暂时停用背景资料才关。', 'host.quickMenu', {}, { actionLabel: '打开快捷菜单', surface: 'host', target: '#living-japan-floating-menu [data-setting="masterEnabled"]' }),
+      step('switch', '想让它帮你找背景，先看这个开关', '电脑右键点小山雀，手机长按，就会打开这个菜单。框住的「提示注入」是总开关。回到聊天时，双击小山雀也能暂停或恢复。', 'host.quickMenu', {}, { actionLabel: '打开快捷菜单', surface: 'host', target: '#living-japan-floating-menu [data-setting="masterEnabled"]' }),
     ],
   },
   {
@@ -194,7 +194,7 @@ const introChapters = [
       step('tag', '让它从回复里放地点的那一段找店名', '示例回复用 <场景> 和 </场景> 圈出了人物所在的地方。在「场馆与店铺」的「优先标签」填「场景」。自己的回复没有这种分段，就沿用原设置。', 'settings.set', { scope: 'priority', key: 'IN', value: '场景' }, { actionLabel: '填入「场景」', practice: true }),
       step('save', '点「保存修改」，让刚才的选择生效', '点设置页的「保存修改」，或点小窗的「保存练习设置」。保存后会停在这里。看好结果，点「下一步」去找店名的出处。', 'settings.save', { scope: 'reading' }, { actionLabel: '保存练习设置', practice: true }),
       step('source', '看它从哪一条回复找回了店名', '读取设置已保存。看「读取通道」里展开的这条旧回复。你只写了「在窗边坐下」，标出来的上一条 AI 回复里才有「木窗咖啡店」。回看上限填了 2，这里有 1 条可读。', 'diagnostic.preview', { tab: 'channels', expectedPlace: 'cafe', expectedWrapper: 'detailed', historyTag: '场景' }, { actionLabel: '查看店名出处', target: '.lj-channel-card:has([data-lj-diag-settings="IN"]) > details > ul > li:last-child' }),
-      step('result', '再看刚才选的「细写」去了哪里', '打开「提示词全文」。开头写着可以从光线、空气和声音里挑细节，下面接着咖啡店的资料。你改的是给 AI 的写法提醒。', 'diagnostic.show', { tab: 'prompt' }, { actionLabel: '打开提示词全文', practice: true }),
+      step('result', '再看刚才选的「细写」去了哪里', '打开「提示词全文」。开头请 AI 结合人物的视线和活动范围，挑选天气光线、空间布局和周围日常细节，下面接着咖啡店的资料。', 'diagnostic.show', { tab: 'prompt' }, { actionLabel: '打开提示词全文', practice: true }),
     ],
   },
   {

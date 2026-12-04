@@ -1,6 +1,6 @@
 import { METRO_POINT_CATEGORIES, METRO_POINT_GROUPS, metroPointCategoryIds } from './metro-point-categories.js';
 import { MAP_POINT_CATEGORIES, MAP_POINT_GROUPS, mapPointCategoryIds } from './map-point-categories.js';
-import { effectivePeerQuota, normalizeQuotaValues } from './peer-quota-profiles.js';
+import { effectivePeerQuota, isAdultPeerCategory, normalizeQuotaValues } from './peer-quota-profiles.js';
 import { placeIntroduction } from './place-metadata.js';
 import { chainPlaceIdentity } from './chain-place-names.js';
 import { isFavoritePlace, normalizeFavoritePlaceIds } from './place-favorites.js';
@@ -43,14 +43,56 @@ function draw(rows, limit, random) {
   return rows.filter(row => selected.has(row.id));
 }
 
-export function selectPeerPlaces(rows, { quotas, favoritePlaceIds, hiddenPlaceIds, settings, internalLimit, totalLimit = Infinity, introducedOnly = false, data = {}, cache = {}, random = Math.random } = {}) {
+export function introducedPlaceIds(data, settings = {}, textOverrides = {}, saved = {}) {
+  const ids = new Set();
+  const overrides = {...textOverrides, ...data.personalTextOverrides};
+  const branchBodies = new Set(Object.entries(overrides)
+    .filter(([key, record]) => key.startsWith('V/') && record.body?.trim())
+    .map(([, record]) => record.packageId));
+  for (const item of data.packages || []) {
+    const id = item.canonicalPlaceId || item.placeId;
+    if (!id || item.materialAnchor || item.materialFragmentId || settings.placeSwitches?.[id] === false ||
+      settings.layers?.[item.layer] === false || settings.packages?.[item.id] === false ||
+      (item.controlGroupIds || []).some(group => settings.groups?.[group] === false)) continue;
+    const body = overrides['P/'+item.id]?.body ?? item.body;
+    const hasText = body == null
+      ? item.hasBody || item.authorBodyRef?.hasText || item.authorBodyRef?.length > 0 || data.runtimeTextManifest?.bodies?.[item.id]
+      : Boolean(body.trim());
+    if (hasText || branchBodies.has(item.id)) ids.add(id);
+  }
+  const bodyIds = new Set([...Object.keys(data.placeBodyOverrides || {}), ...Object.keys(saved.placeBodyOverrides || {})]);
+  for (const id of bodyIds) {
+    const branches = {...data.placeBodyOverrides?.[id], ...saved.placeBodyOverrides?.[id]};
+    if (settings.placeSwitches?.[id] !== false && Object.values(branches).some(record => record?.body?.trim())) ids.add(id);
+  }
+  const sources = [data.authorPlaceExclusiveEntries, data.placeExclusiveEntries, saved.placeExclusiveEntries].filter(Boolean);
+  const exclusiveIds = new Set(sources.flatMap(source => Object.keys(source)));
+  for (const id of exclusiveIds) {
+    const entries = new Map();
+    for (const source of sources) for (const entry of Object.values(source[id] || {})) {
+      const key = entry.id || entry;
+      if (entry.withdrawn) entries.delete(key);
+      else if (entry.stateOnly) {
+        if (entries.has(key)) entries.set(key, {...entries.get(key), enabled:entry.enabled !== false});
+      } else entries.set(key,entry);
+    }
+    if ([...entries.values()].some(entry => entry.enabled !== false && entry.body?.trim())) ids.add(id);
+  }
+  return ids;
+}
+
+export function selectPeerPlaces(rows, { quotas, favoritePlaceIds, hiddenPlaceIds, settings, internalLimit, totalLimit = Infinity, introducedOnly = false, data = {}, contentIds, usedByCategory, capacityOnly=false, cache = {}, random = Math.random } = {}) {
   const amounts = normalizePeerPlaceQuotas(quotas), favorites = new Set(normalizeFavoritePlaceIds(favoritePlaceIds));
   const hidden = new Set(normalizeHiddenPlaceIds(hiddenPlaceIds)), categories = new Map(), copies = new Map();
-  const records = [];
+  const records = [], candidateIds=[], adultIds=[], unintroducedIds=[];
+  if (introducedOnly) contentIds ??= introducedPlaceIds(data,settings);
   for (const row of rows) {
     if (isHiddenPlace(row, hidden, data)) continue;
+    const category=peerPlaceCategoryId(row);
+    if(settings && isAdultPeerCategory(category) && !effectivePeerQuota(settings,category)) {adultIds.push(row.id);continue;}
+    candidateIds.push(row.id);
     const summary = placeIntroduction(row, data).trim(), marked = isFavoritePlace(row, favorites, data);
-    if (introducedOnly && !marked && !summary) continue;
+    if (introducedOnly && !marked && !summary && !contentIds.has(row.id)) {unintroducedIds.push(row.id);continue;}
     const brand = chainPlaceIdentity(row, data)?.chainBrand;
     const copy = brand && summary ? JSON.stringify([brand, summary]) : null;
     if (copy) copies.set(copy, (copies.get(copy) || 0) + 1);
@@ -65,9 +107,10 @@ export function selectPeerPlaces(rows, { quotas, favoritePlaceIds, hiddenPlaceId
     categories.get(id).push(row);
   }
   const groups = [...categories].map(([categoryId, candidates]) => ({
-    categoryId, quota: settings ? effectivePeerQuota(settings, categoryId, internalLimit) : amounts[categoryId] ?? DEFAULT_PEER_PLACE_QUOTA,
+    categoryId, quota: Math.max(0,(settings ? effectivePeerQuota(settings, categoryId, internalLimit) : amounts[categoryId] ?? DEFAULT_PEER_PLACE_QUOTA) - (usedByCategory?.get(categoryId) || 0)),
     candidateIds: candidates.map(row => row.id), favoriteIds: candidates.filter(row => ranks.get(row.id) < 2).map(row => row.id),
   }));
+  if(capacityOnly)return groups.reduce((total,group)=>total+Math.min(group.quota,group.candidateIds.length),0);
   const key = JSON.stringify([totalLimit, groups.map(group => [group.categoryId, group.quota,
     group.candidateIds.map(id => [id, ranks.get(id)]).sort(([a], [b]) => a.localeCompare(b))
   ]).sort(([a], [b]) => a.localeCompare(b))]);
@@ -86,6 +129,6 @@ export function selectPeerPlaces(rows, { quotas, favoritePlaceIds, hiddenPlaceId
   }
   cache.key = key; cache.chosen = chosen;
   const byId = new Map(rows.map(row => [row.id, row]));
-  return { rows: Object.values(chosen).flat().sort((a,b) => ranks.get(a) - ranks.get(b)).map(id => byId.get(id)),
+  return { candidateIds, adultIds, unintroducedIds, rows: Object.values(chosen).flat().sort((a,b) => ranks.get(a) - ranks.get(b)).map(id => byId.get(id)),
     groups: groups.map(group => ({ ...group, selectedIds: [...chosen[group.categoryId]] })) };
 }

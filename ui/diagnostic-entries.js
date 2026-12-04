@@ -6,6 +6,63 @@ const listById = (rows = []) => new Map(rows.map(row => {
   return [detail.packageId || detail.id, detail];
 }));
 
+const expansionLayers = {in:'下辖地点',out:'附近场所',p1:'附近片区',p2:'附近区域',outer:'附近大圈'};
+const expansionControls = {in:'members',out:'peers',p1:'parentPeersEnabled',p2:'grandparentPeersEnabled',outer:'outerAreaEnabled'};
+const expansionControlNames = {members:'列出下辖地点',peers:'列出附近场所',containerPeers:'街区、车站与商场也列附近',
+  parentEnabled:'显示所属片区',parentPeersEnabled:'列出附近片区',grandparentEnabled:'显示上级区域',
+  grandparentPeersEnabled:'列出附近区域',outerAreaEnabled:'附周边大圈'};
+
+function contextDetails(block) {
+  const counts = new Map((block.lists || []).map(list=>[list.label,list.count]));
+  const pieces = [block.hasBody && '地点正文', block.hasIntroduction && '本层介绍'].filter(Boolean);
+  if (block.isFocus) {
+    pieces.push('下辖 '+(counts.get('下辖地点') || 0)+' 处');
+    const nearby = [...counts].reduce((n,[name,count])=>n+(name.startsWith('附近')?count:0),0);
+    pieces.push('附近 '+nearby+' 处');
+  } else {
+    for (const [name,count] of counts) pieces.push(name+' '+count+' 处');
+  }
+  return pieces.length ? pieces.join(' · ') : '地点标题';
+}
+
+// LJ-R30-DIAGNOSTIC-OUTPUT: describe the rendered lists and decisions from this run.
+function expansionDecisions(expansion,groupLabels,adminNodes,blockedPlaces) {
+  const rows = [];
+  for (const info of expansion?.sections || []) {
+    const why=info.hiddenReason, reasons=[];
+    const name=expansionLayers[info.layer], subject=info.ownerName || info.sourceName;
+    if (!name || !subject) continue;
+    if (why==='blocked' && !info.enabled && blockedPlaces.has(info.sourceId)) continue;
+    if (why==='disabled') {
+      const control=expansionControlNames[info.disabledControl];
+      reasons.push(info.disabledValue==='areas'?'只展开街区与园区，此地点不在范围内':control?'「'+control+'」开关已关闭':'本层展开或附近名录开关已关闭');
+    }
+    if (why==='zero_limit') reasons.push('本层数量上限为 0');
+    if (why==='quota_exhausted') reasons.push('本层或该分类的可用名额已用完');
+    if (info.filteredByIntroducedOnly) reasons.push('「只列有介绍或已收藏」筛除 '+info.filteredByIntroducedOnly+' 处');
+    if (info.adultFiltered) reasons.push('成人场所设置筛除 '+info.adultFiltered+' 处');
+    for (const [code,count] of Object.entries(info.blockers || {})) {
+      const id=code.replace(/^control_group_off:/,'');
+      const label=groupLabels.get(id) || adminNodes?.[id.replace(/^LJ_ADMIN_PLACE_/,'')]?.name;
+      const reason=label ? '「'+label+'」开关' : ({hidden:'隐藏地点',layer_off:'词条层开关',named_places_off:'具名地点正文开关',master_off:'总开关',administrative_focus:'行政区焦点不列空间名录'}[code] || '地点开关');
+      reasons.push(reason+'挡下 '+count+' 处');
+    }
+    if (why==='all_filtered' && !reasons.length) {
+      if (info.wrongLevelFiltered) reasons.push('层级不同');
+      if (info.alreadyListed) reasons.push('已在其他位置列出');
+      if (!reasons.length) reasons.push('没有满足名额与分类条件的候选');
+    }
+    if (!reasons.length) continue;
+    const count=info.outputIds?.length || 0;
+    reasons.push(count?'实际列出 '+count+' 处':'实际 0 处，此名录已收起');
+    const closed=why==='disabled' || why==='zero_limit' || (why==='blocked' && !info.blockers?.administrative_focus) || Boolean(info.controlFiltered && !count);
+    rows.push({id:['expansion',info.sourceId,info.layer,info.ownerId].join(':'),kind:'expansion',name:subject+' · '+name,
+      source:'周边与下辖地点展开',reason:reasons.join('；'),placeId:info.ownerId,expansionControl:info.disabledControl || (info.filteredByIntroducedOnly?'onlyIntroducedOrFavorite':expansionControls[info.layer]),
+      status:closed?'closed':'unmet',statusLabel:closed?null:count?'部分筛除':why==='quota_exhausted'?'名额已满':'筛选后收起'});
+  }
+  return rows;
+}
+
 function firstClosedSwitch(row, snapshot) {
   const {kind, layer, rawBlocker, path, placeId, id} = row;
   const place = kind === 'place' || kind === 'exclusive';
@@ -26,13 +83,15 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
   const d = record.diagnostics || {}, snapshot = d.switchSnapshot || {};
   if (snapshot.masterEnabled === false || d.reason === 'master_off' || d.placeMatch?.stopReason === 'master_disabled') {
     return [{id:'master_off',name:'自动提示注入（总开关）',status:'closed',source:'开关设置',
-      reason:'顶栏「提示注入」总开关已关闭，本轮未自动带出资料',rawBlocker:'master_off',count:1}];
+      reason:'「提示注入」总开关已关闭，本轮未自动带出资料',rawBlocker:'master_off',count:1}];
   }
 
   const pipeline = d.materialPipeline || {};
   const contexts = listById((pipeline.contexts || []).map(row => ({...row,id:row.entityId})));
   const direct = listById(d.placeMatch?.matches);
+  const actualIds = Array.isArray(record.packageIds) ? new Set(record.packageIds) : null;
   const injected = listById(d.injectedPackages);
+  if (actualIds) for (const id of injected.keys()) if (!actualIds.has(id)) injected.delete(id);
   const timed = new Map();
   for (const node of d.timeNodes || []) {
     for (const id of node.addedPackageIds || []) timed.set(id,node.label);
@@ -45,6 +104,8 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
   const selected = listById(pipeline.selected);
   const exclusives = listById(d.placeExclusiveEntries?.evaluated);
   const emitted = new Map((d.emittedPlaces || []).map(point=>[point.placeId,point]));
+  const expansion=d.livingAreaExpansion, blocks=listById(expansion?.outputContexts);
+  const owners = new Map((expansion?.placedMaterials || []).map(hit=>[hit.packageId,hit.entityId]));
   const points = listById((d.blockedPlaces || []).map(row=>({...row,id:row.placeId})));
   const evidence = new Map();
   for (const row of pipeline.evaluated || []) {
@@ -57,7 +118,7 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
   const place = id => data.canonicalPlaceContexts?.rows?.[id] || placeById?.(id);
   const placeName = id => contexts.get(id)?.name || direct.get(id)?.displayName || place(id)?.name || '';
   const rows = [], branches = new Map(), bodyPlaces = new Set(), closedPoints = new Set();
-  const recordKind = record.status === 'preview' || record.kind === 'preview' ? 'preview' : 'actual';
+  const recordKind = record.kind==='calendar' ? 'calendar' : record.status === 'preview' || record.kind === 'preview' ? 'preview' : 'actual';
 
   function emit(row, detail, ev = {}, fragment, selection) {
     if (row.kind === 'place' && row.status === 'injected' && row.placeId) {
@@ -103,16 +164,30 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
       evidence:ev,fragment,storyState:d.restoredStoryState || d.channels?.TN?.state,originName,
       recordKind,previewInput:d.previewInput,selected:selection,conditionReason:ev.conditionReason,layer:row.layer});
     const output = row.kind === 'place' && row.status === 'injected' && emitted.get(row.placeId);
-    if (output) {
+    const block = row.kind==='place' && row.status==='injected' && blocks.get(row.placeId);
+    if (block && Array.isArray(block.lists)) {
+      row.name=block.name;
+      wording.reason=contextDetails(block);
+      wording.source=block.isFocus?'焦点地点':block.role || '关联地点';
+    } else if (output) {
       const parts = [];
       if (output.hasBody) parts.push('地点正文');
       if (output.hasIntroduction) parts.push('地点介绍');
       if (output.hasReferences) parts.push('周边参考');
-      if (parts.length) wording.reason = (recordKind === 'preview' ? '这轮会附上' : '这轮已附上')+parts.join('、');
+      if (parts.length) wording.reason = (recordKind === 'actual' ? '这轮已附上' : '这轮会附上')+parts.join('、');
+    }
+    if (row.status==='injected' && row.kind==='exclusive') wording.source='地点专属 · '+wording.source;
+    if (row.status==='injected' && row.kind==='material') {
+      const tags=[];
+      if (ev.universal===true) tags.push('全局词条');
+      else if (ev.universal===false) tags.push('限定词条');
+      if (owners.has(row.id) && selection?.typeReference) tags.push('同类参考');
+      if (selection?.bindingIds?.some(id=>!id.startsWith('auto:'))) tags.push('地点挂接');
+      if (tags.length) wording.source=tags.join(' · ')+' · '+wording.source;
     }
     if (row.status === 'injected' && timed.get(row.id)) {
       wording.source = '按聊天里的「'+timed.get(row.id)+'」匹配';
-      wording.reason = '符合这个时段的条件，'+(recordKind==='preview'?'会附上':'已附上')+'该时段的参考';
+      wording.reason = '符合这个时段的条件，'+(recordKind==='actual'?'已附上':'会附上')+'该时段的参考';
     }
     rows.push({...row,...wording});
   }
@@ -127,7 +202,8 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
     const fragment = data.materialLibrary?.fragments?.[item.materialFragmentId || all[0]?.id];
     const kind = exclusive || item.placeExclusive ? 'exclusive' : (fragment || all.length || item.materialFragmentId || id.startsWith('LJ_FRAGMENT_') || id.startsWith('LJ_MAT_')) ? 'material' :
       (item.placeId || detail.placeId) ? 'place' : 'legacy';
-    const selection = selected.get(id);
+    const owner=owners.get(id);
+    const selection = (owner && (pipeline.selected || []).find(hit=>hit.packageId===id && hit.entityId===owner && hit.attached)) || selected.get(id);
     const relevant = all.filter(e => e.attached || e.keyword || e.conditionsMatched === true);
     const directEvidence = relevant.find(e => e.keyword) || relevant.find(e => e.attached);
     const eligibleBlock = relevant.find(e => e.blocker && e.reason !== 'alternate_version');
@@ -172,6 +248,12 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
         path:point.controlGroupIds || [],rawBlocker:point.blocker || ''}, {...point,...match},match);
     }
   }
+  for (const block of blocks.values()) {
+    if (bodyPlaces.has(block.id)) continue;
+    rows.push({id:'place:'+block.id,kind:'place',placeId:block.id,name:block.name,status:'injected',
+      source:block.isFocus?'焦点地点':block.role || '关联地点',reason:contextDetails(block)});
+  }
+  rows.push(...expansionDecisions(expansion,groupLabels,data.canonicalPlaceContexts?.adminNodes,points));
   for (const branch of branches.values()) {
     branch.count = branch.affected.size;
     if (branch.adminId || branch.rawBlocker === 'named_places_off') {
@@ -184,5 +266,7 @@ export function diagnosticEntries(record, {data = {}, packageById, placeById} = 
     }
     delete branch.affected; delete branch.matched; delete branch.names; delete branch.label;
   }
-  return rows;
+  if (!blocks.size) return rows;
+  const includedPlaces = new Map(rows.filter(row=>row.kind==='place' && row.status==='injected' && blocks.has(row.placeId)).map(row=>[row.placeId,row]));
+  return [...Array.from(blocks.keys(),id=>includedPlaces.get(id)).filter(Boolean),...rows.filter(row=>includedPlaces.get(row.placeId)!==row)];
 }

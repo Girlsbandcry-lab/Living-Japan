@@ -8,7 +8,7 @@ import { VENUE_MATERIAL_CATEGORIES } from './venue-material-catalog.js';
 import { LEGACY_CATEGORY_REDIRECTS } from './place-taxonomy-v3.js';
 import { canonicalPlaceContext, placeIdentityIds, personalPlaceRecord } from './place-identities.js';
 import { chainPlaceIdentity, chainPlaceTriggers } from './chain-place-names.js';
-import { materialCalendarPhase, eventPlanningWindow, phaseParagraphs, cleanMaterialFragment, supersededCalendarEvents } from './material-leaf-import.js';
+import { materialCalendarPhase, eventOccurrence, eventPhaseParagraphs, cleanMaterialFragment, supersededCalendarEvents } from './material-leaf-import.js';
 
 // LJ-MATERIAL-PIPELINE-20261030: empty taxonomy, explicit place tags and regional fragments share the existing macro route.
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -418,7 +418,7 @@ function selectionIndex(data, library) {
     if (!byCategory.has(f.categoryId)) byCategory.set(f.categoryId, []);
     byCategory.get(f.categoryId).push(f);
     if (tnIds.has(f.categoryId)) regional.push(f);
-    if (f.dateTrigger || f.eventPreview?.placeNames?.length) dated.push(f);
+    if (f.dateTrigger || f.eventPreview?.placeNames?.length || f.eventPreview?.venueScopes?.length) dated.push(f);
   }
   const packages = new Map(), placePackages = new Map();
   for (const item of data.packages) {
@@ -525,7 +525,7 @@ function bindingsForContexts(contexts, table) {
   return byContext;
 }
 
-export function selectMaterialFragments({ data, settings, eventVenueIds, eventStoryState, recognizedPackages = [], placeContexts = [], keywordMatches = [], storyState = {}, resolveBody, blockReason, bodyPlan, replacedEventIds }) {
+export function selectMaterialFragments({ data, settings, eventVenueIds, eventStoryState, recognizedPackages = [], placeContexts = [], keywordMatches = [], storyState = {}, resolveBody, blockReason, bodyPlan, phaseBodyIds, replacedEventIds }) {
   const library = data.materialLibrary;
   // LJ-MATERIAL-STATUS-20261103: permission and applicability are recorded independently of selection.
   const diagnostics = { contexts: [], keywordMatches, evaluated: [], selected: [], skipped: [], legacyClimateSkipped: [] };
@@ -633,23 +633,16 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       if (emptyOwn && ((!attached && !keyword) || !regionMatches)) continue;
       if (emptyOwn && hasCategoryText(category.id)) continue;
       const state = fragment.officialJapanEvent ? eventStoryState || storyState : storyState;
-      const plan = fragment.eventPreview?.planning;
-      const planning = plan && eventVenueIds?.has(fragment.id) && eventPlanningWindow(plan, fragment, state || {},true);
-      if (localEvent && plan?.floatingSession && planning && planning.endOffset-planning.startOffset+1>14 && !keywordsByCategory.has(category.id)) continue;
-      const scheduled = fragment.calendar ? materialCalendarPhase(fragment.calendar, state, data.calendarSegments, fragment.title, Boolean(fragment.eventPreview)) : null;
-      const phase = planning ? {stage:'planning',label:'会期参考',matchedSpan:scheduled?.matchedSpan} : scheduled;
+      const event = category.layer==='EV' && eventOccurrence(fragment,state || {},data.calendarSegments,{venue:eventVenueIds?.has(fragment.id),keyword:keywordsByCategory.has(category.id)});
+      if(event?.reason==='floating_session')continue;
+      const phase = event ? event.phase : fragment.calendar && materialCalendarPhase(fragment.calendar,state,data.calendarSegments,fragment.title);
       const blocker = blockReason(item) || ((attached && (context.canonical || fragment.categoryId === matchedCatId ? links.some(b => b.enabled === false) : !links.some(b => b.enabled !== false))) ? 'binding_off' : null);
       if (localEvent && !fragment.dateTrigger && phase?.stage === 'after') continue;
-      const advanceNotice = phase?.daysUntil > 0 || planning;
-      const conditionState = category.layer === 'EV' && keyword && !state?.weather?.type && fragment.conditions?.weatherTypes?.includes('clear')
-        ? { ...(state || {}), weather:{type:'clear'} } : state || {};
-      const window = advanceNotice ? {matched:true} : evaluateConditionWindow(fragment.conditions, conditionState, {
-        allowPartialDate: true,
-      });
+      const window = event ? event.window || {matched:false,reason:event.reason} : evaluateConditionWindow(fragment.conditions,state || {},{allowPartialDate:true});
       const reason = fragment.pendingCondition ? 'pending_condition' : !regionMatches ? 'region_mismatch' :
-        (localEvent && plan && !planning || fragment.calendar && !phase || !window.matched) ? 'time_or_weather_mismatch' : null;
+        (fragment.calendar && !phase || !window.matched) ? 'time_or_weather_mismatch' : null;
       const conditionReason = fragment.pendingCondition ? 'pending_condition' : !regionMatches ? 'region_mismatch'
-        : (localEvent && plan && !planning || fragment.calendar && !phase) ? 'calendar_mismatch' : !window.matched ? window.reason : null;
+        : (fragment.calendar && !phase) ? 'calendar_mismatch' : !window.matched ? window.reason : null;
       const evidence = { id: fragment.id, packageId: item.id, entityId: context.entityId, regionId: fragment.regionId,
         layer: category.layer, controlGroupIds: item.controlGroupIds || [], ...(conditionReason ? {conditionReason} : {}),
         attached, regional, keyword, calendar, matchMode: window.matchMode, overnightFromPreviousDay: window.overnightFromPreviousDay, ...(keyword ? { trigger: keywordMatch.trigger, source: keywordMatch.source } : {}),
@@ -682,8 +675,15 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
       const reason = evidence.blocker;
       if (reason) { diagnostics.skipped.push({ id: fragment.id, entityId: context.entityId, reason }); continue; }
       const effective = ownBodies.get(fragment.id) || resolveBody(item);
-      if (library.categories[fragment.categoryId]?.layer==='EV' && (effective.body?.trim() || !effective.custom && item.sharedBodyRef?.hasText)) eligibleEvents.set(fragment.officialEventSourceId || fragment.id,fragment.id);
-      if (bodyPlan && item.sharedBodyRef?.hasText && !effective.custom) { bodyPlan.add(item.id); continue; }
+      const eventSource=library.categories[fragment.categoryId]?.layer==='EV' && (fragment.officialEventSourceId || fragment.id);
+      const phased=phase?.stage==='before' || phase?.stage==='after';
+      const cold=!effective.custom && item.sharedBodyRef?.hasText;
+      if(eventSource && cold && !phased)eligibleEvents.set(eventSource,fragment.id);
+      if (bodyPlan && cold) {
+        bodyPlan.add(item.id);
+        if(eventSource && phased && eventPhaseParagraphs(phase,effective.body || undefined)?.length)eligibleEvents.set(eventSource,fragment.id);
+        continue;
+      }
       if (!effective.body?.trim()) {
         const blank = !hasCategoryText(fragment.categoryId);
         if (blank && reportedBlank.has(fragment.categoryId)) {
@@ -696,16 +696,18 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
         continue;
       }
       let body = effective.body;
-      if (!effective.custom && (phase?.stage === 'before' || phase?.stage === 'after')) {
-        const selected = phase.paragraphs ?? (effective.metadataOnly ? [0] : phaseParagraphs(body)[phase.stage]);
-        const paragraphs = body.split(/\r?\n\s*\r?\n/).map(p=>p.trim()).filter(Boolean);
-        body = effective.metadataOnly && selected.length ? body : selected.map(n=>paragraphs[n]).filter(Boolean).join('\n\n');
+      if (phase?.stage === 'before' || phase?.stage === 'after') {
+        const selected = eventPhaseParagraphs(effective.custom?{stage:phase.stage}:phase,effective.metadataOnly?undefined:body);
+        if(!selected && effective.metadataOnly)phaseBodyIds?.add(item.id);
+        const paragraphs = effective.metadataOnly ? [] : body.split(/\r?\n\s*\r?\n/).map(p=>p.trim()).filter(Boolean);
+        body = effective.metadataOnly && selected?.length ? body : (selected || []).map(n=>paragraphs[n]).filter(Boolean).join('\n\n');
         if (!body) {
           evidence.reason='no_phase_text';
           diagnostics.skipped.push({id:fragment.id,entityId:context.entityId,reason:evidence.reason});
           continue;
         }
       }
+      if(eventSource)eligibleEvents.set(eventSource,fragment.id);
       if (!picked.has(item.id)) picked.set(item.id, { ...item, body, materialFragmentId: fragment.id,
         ...(phase?.matchedSpan ? {matchedCalendarSpan:phase.matchedSpan} : {}),
         ...(phase?.stage === 'before' && phase.startLabel ? {eventPreviewDate:phase.startLabel} : {}),
