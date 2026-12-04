@@ -104,7 +104,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     knownSlots: container => addUserDataToData(baseline.data, container).editableTextSlots.slots,
   });
   if (!suppliedStore) await store.load();
-  const entry = suppliedEntry || createFloatingEntry({store, open: () => open()});
+  const entry = suppliedEntry || createFloatingEntry({store, mapPreferences:interfacePreferences, open: () => open()});
   entry.setWrapperChoices?.(baseline.data.wrappers, baseline.data.defaultSettings?.wrapperMode);
   const button = entry.button;
   const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, startupThread, programVersion, onChunkError:packages?.manager?.reportChunkError });
@@ -114,7 +114,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const listeners = new Set();
   let viewRevision = 0, layoutWrite, splitHeightWrite;
   const emit = () => { ++viewRevision; listeners.forEach(fn => fn()); };
-  const unsubscribeInterface = interfacePreferences?.subscribe?.(emit);
+  const unsubscribeInterface = interfacePreferences?.subscribe?.(key => { if (key !== 'keepBirdWithPanel') emit(); });
   // Compiled once, after the pack mode, shared materials and the save's place contexts are all in the data.
   baseline.engine = createBaselineEngine(baseline.data);
   const readContext = () => suppliedContext || globalThis.SillyTavern.getContext();

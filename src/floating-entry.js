@@ -144,6 +144,13 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     button.innerHTML = buildShimaEnagaSvg({ enabled: active, showBadge: true, edge, season, daypart, weather, uiTheme });
     lastSvgSignature = signature;
   }
+  // LJ-ENTRY-WITH-PANEL: the host owns the floating bird while the workspace lives in an iframe.
+  function syncPanelPreference() {
+    const keep = mapPreferences?.getKeepBirdWithPanel?.() ?? (saved.extensionUi?.keepBirdWithPanel === true);
+    if (control.hasAttribute('data-keep-with-panel') === keep) return;
+    control.toggleAttribute('data-keep-with-panel', keep);
+    if (!keep && isOpen && !menu.hidden) closeMenu();
+  }
   function setError(error) {
     errorText = error ? String(error.message || error) : '';
     controls.setError(error);
@@ -162,7 +169,7 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     menu.hidden = true;
     control.setAttribute('data-menu-open', 'false');
     button.setAttribute('aria-expanded', 'false');
-    if (restoreFocus && !isOpen) button.focus();
+    if (restoreFocus && (!isOpen || control.hasAttribute('data-keep-with-panel'))) button.focus();
     scheduleIdle();
   }
   function openMenu({prepareMap = true} = {}) {
@@ -174,10 +181,11 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
     button.setAttribute('aria-expanded', 'true');
     positionMenu();
     controls.focusFirst();
-    if (prepareMap) onMenuOpen?.();
+    if (prepareMap && !isOpen) onMenuOpen?.();
   }
   function requestOpen() {
     closeMenu();
+    if (isOpen) return;
     try { Promise.resolve(open?.()).catch(setError); } catch (error) { setError(error); }
   }
   function toggleInjection() {
@@ -259,12 +267,16 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
   on(control, 'focusin', () => { focused = true; reveal(); });
   on(control, 'focusout', event => { focused = control.contains(event.relatedTarget); scheduleIdle(); });
   on(document, 'pointerdown', event => { if (!menu.hidden && !control.contains(event.target)) closeMenu(); });
+  on(window, 'blur', () => { if (isOpen && control.hasAttribute('data-keep-with-panel') && !menu.hidden) closeMenu(); });
   function viewportChanged() { positionInViewport(); if (!menu.hidden) positionMenu(); scheduleIdle(); }
   on(window, 'resize', viewportChanged); on(window.visualViewport, 'resize', viewportChanged); on(window.visualViewport, 'scroll', viewportChanged);
   on(media, 'change', render);
-  const unsubscribeMode = mapPreferences?.subscribe?.(() => controls.render());
+  const unsubscribePreferences = mapPreferences?.subscribe?.(key => {
+    syncPanelPreference();
+    if (key !== 'keepBirdWithPanel') controls.render();
+  });
   const unsubscribe = store.subscribe?.(value => {
-    saved = value; render();
+    saved = value; syncPanelPreference(); render();
     const nextMap = getMapId();
     if (nextMap !== mapId) {
       mapId = nextMap;
@@ -280,9 +292,9 @@ export function createFloatingEntry({ store, open, onMenuOpen, mapPreferences, g
       if ((position?.edge || null) !== savedEdge || position?.position?.x !== savedPoint?.x || position?.position?.y !== savedPoint?.y) restorePosition();
     }
   });
-  render(); restorePosition();
+  syncPanelPreference(); render(); restorePosition();
   function destroy() {
-    if (destroyed) return; destroyed = true; Object.keys(timers).forEach(clear); unsubscribe?.(); unsubscribeMode?.(); controls.destroy();
+    if (destroyed) return; destroyed = true; Object.keys(timers).forEach(clear); unsubscribe?.(); unsubscribePreferences?.(); controls.destroy();
     cleanup.forEach(fn => fn()); control.remove();
     if (instances.get(document) === destroy) instances.delete(document);
   }

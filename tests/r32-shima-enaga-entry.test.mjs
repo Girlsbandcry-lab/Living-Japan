@@ -40,7 +40,7 @@ test('山雀的指针与键盘手势、动画连续性和四边精确命中', sy
       async update(write) { write(settings); for (const receive of listeners) receive(settings); return settings; },
       subscribe(receive) { listeners.add(receive); return () => listeners.delete(receive); },
     };
-    const {button, control, setAmbientState, destroy} = createFloatingEntry({
+    const {button, control, setAmbientState, setOpen, destroy} = createFloatingEntry({
       document, window: clockWindow, store, open: () => opens++, onMenuOpen: () => menus++,
     });
     const css = document.getElementById('living-japan-entry-styles');
@@ -148,8 +148,45 @@ test('山雀的指针与键盘手势、动画连续性和四边精确命中', sy
     tick(10); check(opens === 3 && settings.livingJapanSettings.masterEnabled, '第二击只按下未在窗口内松手，首击不应被吞');
     pointer('pointerup', x+5,y+5); click(2); tick(220);
     check(opens === 4 && settings.livingJapanSettings.masterEnabled, '超窗松手应按独立单击处理');
+    const footprint = button.getBoundingClientRect();
+    const atBird = () => document.elementFromPoint(footprint.x+footprint.width/2, footprint.y+footprint.height/2);
+    setOpen(true);
+    under.focus(); button.focus();
+    check(!button.getClientRects().length && atBird() === under && document.activeElement === under,
+      '面板未覆盖的原位也应能点穿，隐藏山雀不能取得焦点');
+    const guide = document.createElement('div');
+    guide.dataset.ljGuide = 'true'; body.append(guide);
+    check(atBird() === button, '默认互斥仍需允许导览展示山雀');
+    guide.remove();
+    under.style.zIndex = '30001';
+    const unchanged = button.firstElementChild;
+    await store.update(s => { s.extensionUi.keepBirdWithPanel = true; });
+    check(atBird() === button && button.firstElementChild === unchanged, '共显后山雀应可点击且动效连续');
+    click(); tick(220); check(opens === 4, '已打开的面板不应重复打开');
+    click(); tick(100); click(2); await Promise.resolve();
+    check(!settings.livingJapanSettings.masterEnabled && opens === 4 && atBird() === button, '共显双击应只切注入');
+    key('ContextMenu'); check(!menu.hidden, '共显应能打开快捷菜单');
+    menu.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}));
+    check(menu.hidden && document.activeElement === button, '共显按 Escape 应回到山雀');
+    key('ContextMenu');
+    await store.update(s => { s.extensionUi.keepBirdWithPanel = false; });
+    check(menu.hidden && atBird() === under && !button.getClientRects().length, '关掉共显应立刻收起菜单与入口');
+    setOpen(false); under.style.zIndex = '29000';
+    check(atBird() === button, '关闭面板后山雀应回到原位');
     click(); destroy(); tick(1200);
     check(opens === 4 && timers.size === 0, '销毁后遗留定时事件');
+
+    let shared = true, publish;
+    const mapPreferences = {
+      read: () => null, getKeepBirdWithPanel: () => shared,
+      subscribe(fn) { publish = fn; return () => {}; },
+    };
+    const entry = createFloatingEntry({document, window:clockWindow, store, mapPreferences});
+    entry.setOpen(true);
+    check(getComputedStyle(entry.control).visibility === 'visible', '全局共显应优先于当前板块关闭值');
+    shared = false; publish();
+    check(!entry.button.getClientRects().length, '全局偏好变动应即时同步');
+    entry.destroy();
   });
   assert.deepEqual(results, layouts.map(() => 'ok'));
 });

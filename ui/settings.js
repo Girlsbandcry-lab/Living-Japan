@@ -249,11 +249,27 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     }
   }
 
+  let pendingBirdChoice;
+  function keepBirdWithPanel() {
+    return pendingBirdChoice?.enabled ?? ui.bridge.interfacePreferences?.getKeepBirdWithPanel?.() ?? (store.read().extensionUi?.keepBirdWithPanel === true);
+  }
+  function syncBirdSwitch() {
+    const field = content.querySelector('[data-settings-common="keepBirdWithPanel"]');
+    const on = keepBirdWithPanel();
+    if (field && field.getAttribute('aria-pressed') !== String(on)) {
+      field.classList.toggle('on', on);
+      field.setAttribute('aria-pressed', String(on));
+    }
+  }
+
   function commonHtml() {
     const saved = store.read(), value = settings();
     const modes = '<select class="input" data-settings-common="interfaceMode" aria-label="界面模式">' +
       [['simple', '用户模式（日常游玩）'], ['author', '作者模式（建库修稿）']].map(([id, label]) => '<option value="' + id + '"' + (id === interfaceMode(ui) ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>';
-    const interfaceRows = row('界面模式', modes) +
+    const bird = '<label class="lj-entry-setting"><span>打开面板时<wbr>同时保留小山雀</span>' +
+      toggle('keepBirdWithPanel', keepBirdWithPanel(), '打开面板时同时保留小山雀') + '</label>';
+    const interfaceRows = row('界面模式', '<div class="lj-interface-controls">' +
+      (desktop ? bird + modes : modes + bird) + '</div>') +
       (ui.bridge.localWorks ? row('本地地图与地点作品', button('load-local-work', '载入文件') + button('choose-local-work', '选择作品')) : '') +
       (ui.bridge.phoneLayoutOnly ? row('界面布局', '手机竖屏') : row('横版／竖版／手机版', controlButtons([['desktop', '横版'], ['portrait', '竖版'], ['mobile', '手机版']]))) +
       row('界面主题', select('theme', readThemePreference(saved), [['auto', '跟随系统'], ['day', '日间'], ['night', '夜间']])) +
@@ -848,6 +864,19 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       return;
     }
     if (key === 'layout') { if (await requestLeave()) await ui.bridge.setLayout(value); return; }
+    if (key === 'keepBirdWithPanel') {
+      const choice = pendingBirdChoice = {enabled:value};
+      syncBirdSwitch();
+      try {
+        if (ui.bridge.interfacePreferences?.setKeepBirdWithPanel) await ui.bridge.interfacePreferences.setKeepBirdWithPanel(value);
+        else await store.update(draft => { (draft.extensionUi ||= {}).keepBirdWithPanel = value; });
+      } catch (error) {
+        if (choice === pendingBirdChoice) message(error.message, 'error');
+      } finally {
+        if (choice === pendingBirdChoice) { pendingBirdChoice = null; syncBirdSwitch(); }
+      }
+      return;
+    }
     const succeeded = await saving(async () => {
       if (key === 'theme' || key === 'pinned') await store.update(draft => { draft.extensionUi ||= {}; draft.extensionUi[key] = value; });
       else {
@@ -1033,10 +1062,12 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   function activateLayout() {
     if (subscriptions) return;
     syncLocationInput();
+    syncBirdSwitch();
     packUpdates = packManager?.getUpdateSummary?.() || packUpdates;
     updateResult = updates?.getState?.() || updateResult;
     subscriptions = [
       ui.bridge.subscribe?.(syncLocationInput),
+      ui.bridge.interfacePreferences?.subscribe?.(key => { if (key === 'keepBirdWithPanel') syncBirdSwitch(); }),
       packManager?.subscribeUpdates?.(value => { packUpdates = value; patchUpdateStatus(); }),
       updates?.subscribe?.(value => { updateResult = value; patchUpdateStatus(); }),
     ];
