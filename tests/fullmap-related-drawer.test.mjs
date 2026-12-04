@@ -54,7 +54,7 @@ test('全图收起的地点卡用本地点数量直接开合目录，浏览其�
   const source=await readFile(new URL('../ui/map.js',import.meta.url),'utf8');
   const start=source.indexOf('  function renderRelated()');
   const method=source.slice(start,source.indexOf('\n  }',start)+4);
-  const button=()=>({setAttribute(key,value){this[key]=value;}});
+  const button=()=>({dataset:{},setAttribute(key,value){this[key]=value;}});
   const count=button(),detail=button(),list={replaceChildren(){}},drawer={contains:()=>false};
   const nodes={'#mapRelated':list,'#fullMapRelated':drawer,'#placeDock [data-lj-map="details"]':detail,'#placeDock [data-lj-map="dock-count"]':count};
   const local={full:true,fullRelatedOpen:false};
@@ -72,6 +72,12 @@ test('全图收起的地点卡用本地点数量直接开合目录，浏览其�
   collapsed=false;render();assert.equal(count.hidden,true);assert.equal(detail.textContent,'附近 16 ▾');
   collapsed=true;local.full=false;render();assert.equal(count.hidden,true);
   local.full=true;selected=null;render();assert.equal(count.hidden,true);
+  selected={id:'owner'};
+  for (const [total,digits] of [[2,'1'],[27,'2'],[147,'3'],[992,'3'],[1347,'4']]) {
+    subject={own:true,total};render();
+    assert.equal(count.textContent,String(total));
+    assert.equal(count.dataset.digits,digits);
+  }
   selected={id:'empty'};subject={own:false,total:0};render();assert.equal(count.hidden,true);assert.equal(count.textContent,'');
 });
 test('进入另一份下级目录仅给当前本尊标记，同名另一个ID不获标；返回撤回嵌套状态',async()=>{

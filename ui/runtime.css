@@ -4845,22 +4845,35 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collaps
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"]{overflow:visible!important}
 .lj-dock-corner-medal{position:absolute;left:1.5px;top:1px;width:12.5px;height:12.5px;z-index:3;pointer-events:none;line-height:0}
 .lj-dock-corner-medal>.lj-place-medal{width:100%;height:100%;display:block}
-body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] :is([data-dock-hud] button,#dockToggle){
+body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] :where([data-dock-hud] button),
+body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] #dockToggle{
   box-sizing:border-box;flex:0 0 24px!important;width:24px!important;min-width:24px!important;
   height:24px!important;min-height:24px!important;padding:0!important;font-size:11.5px!important;border-radius:4px!important;
 }
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] #dockToggle{
   margin-inline-start:2px;background:var(--surface-alt)!important;color:var(--ink)!important;border:1px solid var(--control-line)!important;
 }
-/* LJ-R30-DOCK-COUNT: three digits share the 24px dock controls. */
+/* LJ-R30-DOCK-COUNT: scale the numerals inside the compact dock; only four digits need a wider control. */
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] [data-lj-map="dock-count"]{
-  appearance:none;background:var(--surface-alt)!important;color:var(--ink)!important;
+  appearance:none;background:var(--surface-alt)!important;color:var(--accent-dark)!important;
   border:1px solid var(--control-line)!important;box-shadow:none;
-  font-family:Arial,sans-serif!important;font-size:10.5px!important;font-weight:650!important;
+  font-family:Arial,sans-serif!important;font-size:11px!important;font-weight:650!important;
   font-variant-numeric:tabular-nums;line-height:1;letter-spacing:0;
 }
-body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] [data-lj-map="dock-count"][aria-expanded="true"]{
-  background:var(--soft)!important;color:var(--accent)!important;border-color:var(--accent)!important;
+body[data-layout] #placeDock[data-collapsed="true"] [data-lj-map="dock-count"]:is([data-digits="3"],[data-digits="4"]){
+  font-size:9.5px!important;letter-spacing:-.03em;
+}
+body[data-layout] #placeDock[data-collapsed="true"] [data-lj-map="dock-count"][data-digits="4"]{
+  flex:0 0 auto!important;width:auto!important;min-width:28px!important;padding-inline:2.5px!important;
+}
+body[data-layout] #placeDock[data-collapsed="true"] [data-lj-map="dock-count"][aria-expanded="true"]{
+  background:var(--accent)!important;color:var(--on-accent)!important;border-color:var(--accent-dark)!important;
+}
+body[data-theme="night"] #placeDock[data-collapsed="true"] [data-lj-map="dock-count"][aria-expanded="false"]{
+  color:var(--ink)!important;
+}
+body[data-theme="night"] #placeDock[data-collapsed="true"] [data-lj-map="dock-count"][aria-expanded="true"]{
+  background:color-mix(in srgb,var(--accent) 28%,var(--panel))!important;color:#fff!important;border-color:var(--accent)!important;
 }
 body[data-layout] #placeDock [data-lj-map="dock-count"][hidden]{display:none!important}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock #dockActions{
@@ -5207,6 +5220,10 @@ body[data-layout] .lj-map-list-row .lj-map-row-actions>button{
  box-sizing:border-box;display:inline-flex!important;align-items:center;justify-content:center;flex:none;width:24px!important;min-width:24px!important;
  max-width:24px;height:24px!important;min-height:24px!important;padding:0!important;margin:0!important;border-radius:4px!important;
  border:1px solid var(--control-line)!important;color:var(--ink)!important;background:var(--surface-alt)!important;font-size:11.5px!important;line-height:1!important;
+}
+body[data-layout] .lj-map-list-row .lj-map-row-actions>button:is(.lj-map-pick-members,[data-related-action="children"]){
+ width:max-content!important;max-width:none;padding-inline:2.5px!important;
+ font-size:10.5px!important;font-variant-numeric:tabular-nums;white-space:nowrap;
 }
 body[data-layout] .lj-map-list-row [data-list-endpoint="origin"]:not(:disabled){color:var(--origin)!important;border-color:color-mix(in srgb,var(--origin) 60%,var(--line))!important}
 body[data-layout] .lj-map-list-row [data-list-endpoint="destination"]:not(:disabled){color:var(--ok)!important;border-color:color-mix(in srgb,var(--ok) 60%,var(--line))!important}

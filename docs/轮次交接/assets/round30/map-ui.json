@@ -1785,7 +1785,6 @@
     },
     "assets": [
       {
-        "file": "手机全图-三位数精修992-日.png",
         "theme": "day",
         "width": 390,
         "height": 844,
@@ -1796,10 +1795,10 @@
           ],
           9.5,
           "ultra"
-        ]
+        ],
+        "note": "候选阶段仅保留实测数字，此前截图已按要求更新为最终打开态，见 threeDigitsFinal.assets。"
       },
       {
-        "file": "手机全图-三位数精修992-夜.png",
         "theme": "night",
         "width": 390,
         "height": 844,
@@ -1810,7 +1809,8 @@
           ],
           9.5,
           "ultra"
-        ]
+        ],
+        "note": "候选阶段仅保留实测数字，此前截图已按要求更新为最终打开态，见 threeDigitsFinal.assets。"
       }
     ],
     "performanceMethod": "在真实地图首次完整显示后点开／关闭／再打开，读取Worker前后计数的差值，并在每次至少430毫秒的观察窗内记录实际完整绘制。计时由桌面click、手机pointerdown到下一帧开始及再下一帧开始，含浏览器调度，不能直接当作纯绘制耗时。桌面与电脑竖版并发实跑，手机另在隔离上下文补测。",
@@ -2818,6 +2818,2007 @@
           ],
           "spokenLabel": "查看下辖 992 处"
         }
+      }
+    ]
+  },
+  "threeDigitsRowBefore": {
+    "id": "05NB8",
+    "name": "京王百货店新宿店",
+    "inDirectory": "05N05 新宿西口商圈，992个下辖",
+    "method": "从全图目录第1页实点第二行的127›，读取选定对象及实际目录，再点‹返回。每个字符用独立Range测宽，并检查字符圆心仍命中原按钮。",
+    "conclusion": "原字框24.09px，24px按钮内框22px。左右伸入边框约1.05px，overflow:visible，箭头中心仍在按钮内并可点。",
+    "runs": [
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "button": [
+          356,
+          379.5,
+          24,
+          24
+        ],
+        "range": [
+          -0.046875,
+          24.046875
+        ],
+        "innerMargin": [
+          -1.046875,
+          -1.046875
+        ],
+        "digits": [
+          [
+            "1",
+            6.796875,
+            true
+          ],
+          [
+            "2",
+            6.796875,
+            true
+          ],
+          [
+            "7",
+            6.796875,
+            true
+          ],
+          [
+            "›",
+            3.75,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "11.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "desktop",
+        "theme": "night",
+        "button": [
+          356,
+          379.5,
+          24,
+          24
+        ],
+        "range": [
+          -0.046875,
+          24.046875
+        ],
+        "innerMargin": [
+          -1.046875,
+          -1.046875
+        ],
+        "digits": [
+          [
+            "1",
+            6.796875,
+            true
+          ],
+          [
+            "2",
+            6.796875,
+            true
+          ],
+          [
+            "7",
+            6.796875,
+            true
+          ],
+          [
+            "›",
+            3.75,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "11.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "portrait",
+        "theme": "day",
+        "button": [
+          307,
+          202.5,
+          24,
+          24
+        ],
+        "range": [
+          -0.046875,
+          24.046875
+        ],
+        "innerMargin": [
+          -1.046875,
+          -1.046875
+        ],
+        "digits": [
+          [
+            "1",
+            6.796875,
+            true
+          ],
+          [
+            "2",
+            6.796875,
+            true
+          ],
+          [
+            "7",
+            6.796875,
+            true
+          ],
+          [
+            "›",
+            3.75,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "11.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "button": [
+          307,
+          202.5,
+          24,
+          24
+        ],
+        "range": [
+          -0.046875,
+          24.046875
+        ],
+        "innerMargin": [
+          -1.046875,
+          -1.046875
+        ],
+        "digits": [
+          [
+            "1",
+            6.796875,
+            true
+          ],
+          [
+            "2",
+            6.796875,
+            true
+          ],
+          [
+            "7",
+            6.796875,
+            true
+          ],
+          [
+            "›",
+            3.75,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "11.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "mobile",
+        "theme": "day",
+        "button": [
+          226,
+          202.5,
+          24,
+          24
+        ],
+        "range": [
+          -0.046875,
+          24.046875
+        ],
+        "innerMargin": [
+          -1.046875,
+          -1.046875
+        ],
+        "digits": [
+          [
+            "1",
+            6.796875,
+            true
+          ],
+          [
+            "2",
+            6.796875,
+            true
+          ],
+          [
+            "7",
+            6.796875,
+            true
+          ],
+          [
+            "›",
+            3.75,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "11.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "button": [
+          226,
+          202.5,
+          24,
+          24
+        ],
+        "range": [
+          -0.046875,
+          24.046875
+        ],
+        "innerMargin": [
+          -1.046875,
+          -1.046875
+        ],
+        "digits": [
+          [
+            "1",
+            6.796875,
+            true
+          ],
+          [
+            "2",
+            6.796875,
+            true
+          ],
+          [
+            "7",
+            6.796875,
+            true
+          ],
+          [
+            "›",
+            3.75,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "11.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      }
+    ]
+  },
+  "threeDigitsFinal": {
+    "status": "主审定稿已装入8964；另保留初版及候选版的样式和数值。",
+    "css": "6FE76D9AA234",
+    "ui": "0CF109BBDE30",
+    "objects": [
+      "04CK4 银座八丁目（运行目录147处）",
+      "05N05 新宿西口商圈（992处）",
+      "05FW5 神乐坂一带（手机日间，1347处）"
+    ],
+    "colors": {
+      "day": {
+        "closed": {
+          "ink": "rgb(19, 70, 122)",
+          "bg": "rgb(245, 242, 234)",
+          "border": "rgb(163, 178, 193)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "open": {
+          "ink": "rgb(255, 255, 255)",
+          "bg": "rgb(27, 92, 158)",
+          "border": "rgb(19, 70, 122)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "append": {
+          "ink": "rgb(22, 78, 135)",
+          "bg": "rgb(232, 241, 251)",
+          "border": "rgb(74, 130, 189)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "expand": {
+          "ink": "rgb(27, 44, 61)",
+          "bg": "rgb(245, 242, 234)",
+          "border": "rgb(163, 178, 193)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        }
+      },
+      "night": {
+        "closed": {
+          "ink": "rgb(235, 229, 217)",
+          "bg": "rgb(19, 33, 52)",
+          "border": "rgb(54, 82, 112)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "open": {
+          "ink": "rgb(255, 255, 255)",
+          "bg": "color(srgb 0.183529 0.289255 0.393098)",
+          "border": "rgb(126, 194, 250)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "append": {
+          "ink": "rgb(150, 208, 255)",
+          "bg": "rgba(126, 194, 250, 0.13)",
+          "border": "rgba(126, 194, 250, 0.52)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "expand": {
+          "ink": "rgb(235, 229, 217)",
+          "bg": "rgb(19, 33, 52)",
+          "border": "rgb(54, 82, 112)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        }
+      }
+    },
+    "assets": [
+      {
+        "file": "手机全图-三位数精修992-日-收起.png",
+        "theme": "day",
+        "opened": false,
+        "width": 390,
+        "height": 844,
+        "camera": [
+          [
+            429.3276302195154,
+            388.6854051848495
+          ],
+          9.5,
+          "ultra"
+        ],
+        "recent": [
+          "新宿西口商圈",
+          "新宿西口商圈"
+        ],
+        "sha256": "0c1ad9bf3f5d044fcdcbd67636b09e8e54a17075350073a73521293d9187604c"
+      },
+      {
+        "file": "手机全图-三位数精修992-日.png",
+        "theme": "day",
+        "opened": true,
+        "width": 390,
+        "height": 844,
+        "camera": [
+          [
+            429.3276302195154,
+            388.6854051848495
+          ],
+          9.5,
+          "ultra"
+        ],
+        "recent": [
+          "新宿西口商圈",
+          "新宿西口商圈"
+        ],
+        "sha256": "03f5c820bce143730b8290fd6df3eb728b8046caba3b84dfb37506f9b1506c24"
+      },
+      {
+        "file": "手机全图-三位数精修992-夜-收起.png",
+        "theme": "night",
+        "opened": false,
+        "width": 390,
+        "height": 844,
+        "camera": [
+          [
+            429.3276302195154,
+            388.6854051848495
+          ],
+          9.5,
+          "ultra"
+        ],
+        "recent": [
+          "新宿西口商圈",
+          "新宿西口商圈"
+        ],
+        "sha256": "dd2a85b0c4dadf35fa572f5d99d7988c170ab729bfd1bba5890227ca5701fc87"
+      },
+      {
+        "file": "手机全图-三位数精修992-夜.png",
+        "theme": "night",
+        "opened": true,
+        "width": 390,
+        "height": 844,
+        "camera": [
+          [
+            429.3276302195154,
+            388.6854051848495
+          ],
+          9.5,
+          "ultra"
+        ],
+        "recent": [
+          "新宿西口商圈",
+          "新宿西口商圈"
+        ],
+        "sha256": "5246a0256a4c2a91af59d6d66a4d16f0be3e401f4dd5322a5bd3acf3f629d002"
+      }
+    ],
+    "performanceMethod": "在真实地图首次完整显示后点开／关闭／再打开，读取Worker前后计数的差值，并在每次至少430毫秒的观察窗内记录实际完整绘制。计时由桌面click、手机pointerdown到下一帧开始及再下一帧开始，含浏览器调度，不能直接当作纯绘制耗时。桌面与电脑竖版并发实跑，手机另在隔离上下文补测。",
+    "summary": {
+      "layoutThemeObjects": 13,
+      "toggles": 39,
+      "viewportRequests": 0,
+      "viewportRecalculations": 0,
+      "spatialFileReads": 0,
+      "mediumTileReads": 0,
+      "noWorkerTimeBecauseNoViewportRequest": true,
+      "onePaint": 39,
+      "twoPaints": 0,
+      "firstFrameMs": [
+        3.6,
+        53.7
+      ],
+      "nextFrameMs": [
+        13.6,
+        69.7
+      ],
+      "observationMs": [
+        452,
+        506
+      ]
+    },
+    "cases": [
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            38.7,
+            51.7,
+            [
+              10
+            ],
+            498,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            7.7,
+            18.6,
+            [
+              9.3
+            ],
+            460,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            17.5,
+            27.8,
+            [
+              7.9
+            ],
+            468,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            53.7,
+            69.7,
+            [
+              13.4
+            ],
+            506,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            8.3,
+            29.1,
+            [
+              16.8
+            ],
+            481,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            18.4,
+            30.1,
+            [
+              9.4
+            ],
+            476,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "layout": "desktop",
+        "theme": "night",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            39.9,
+            47.4,
+            [
+              5.3
+            ],
+            494,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            9,
+            14.5,
+            [
+              4.5
+            ],
+            459,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            18,
+            24.4,
+            [
+              4.6
+            ],
+            468,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "layout": "desktop",
+        "theme": "night",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            35.6,
+            47.2,
+            [
+              9.1
+            ],
+            487,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            8.2,
+            19.1,
+            [
+              9.4
+            ],
+            463,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            22.8,
+            33.9,
+            [
+              8.9
+            ],
+            469,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "day",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            22.4,
+            29.5,
+            [
+              5.2
+            ],
+            479,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            3.8,
+            13.6,
+            [
+              8.6
+            ],
+            458,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            14.2,
+            21.4,
+            [
+              5.2
+            ],
+            467,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "computedFont": "9.5px",
+          "computedSpacing": "-0.285px",
+          "appendAndExpand": [
+            [
+              24,
+              24
+            ],
+            [
+              24,
+              24
+            ]
+          ],
+          "rangeWidth": 15,
+          "innerHorizontalMargin": [
+            3.5,
+            3.5
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 147 处"
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "day",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            21,
+            28,
+            [
+              5.2
+            ],
+            475,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            5,
+            19.5,
+            [
+              12.9
+            ],
+            456,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            9.9,
+            16.4,
+            [
+              5
+            ],
+            459,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "computedFont": "9.5px",
+          "computedSpacing": "-0.285px",
+          "appendAndExpand": [
+            [
+              24,
+              24
+            ],
+            [
+              24,
+              24
+            ]
+          ],
+          "rangeWidth": 15,
+          "innerHorizontalMargin": [
+            3.5,
+            3.5
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 992 处"
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            17.9,
+            24.3,
+            [
+              4.7
+            ],
+            469,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            3.6,
+            18.1,
+            [
+              12.5
+            ],
+            457,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            7.9,
+            14.3,
+            [
+              4.7
+            ],
+            460,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "computedFont": "9.5px",
+          "computedSpacing": "-0.285px",
+          "appendAndExpand": [
+            [
+              24,
+              24
+            ],
+            [
+              24,
+              24
+            ]
+          ],
+          "rangeWidth": 15,
+          "innerHorizontalMargin": [
+            3.5,
+            3.5
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 147 处"
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            16.9,
+            23.8,
+            [
+              5.3
+            ],
+            463,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            5.4,
+            23.5,
+            [
+              16.6
+            ],
+            471,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            7.4,
+            13.8,
+            [
+              4.7
+            ],
+            454,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "computedFont": "9.5px",
+          "computedSpacing": "-0.285px",
+          "appendAndExpand": [
+            [
+              24,
+              24
+            ],
+            [
+              24,
+              24
+            ]
+          ],
+          "rangeWidth": 15,
+          "innerHorizontalMargin": [
+            3.5,
+            3.5
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 992 处"
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "day",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            39.4,
+            55.2,
+            [
+              12.6
+            ],
+            498,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            9.3,
+            26.6,
+            [
+              15.5
+            ],
+            466,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            10.6,
+            20.4,
+            [
+              7.4
+            ],
+            456,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "computedFont": "9.5px",
+          "computedSpacing": "-0.285px",
+          "appendAndExpand": [
+            [
+              24,
+              24
+            ],
+            [
+              24,
+              24
+            ]
+          ],
+          "rangeWidth": 15,
+          "innerHorizontalMargin": [
+            3.5,
+            3.5
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 147 处"
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "day",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            18.7,
+            25.3,
+            [
+              4.7
+            ],
+            466,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            6.4,
+            14.2,
+            [
+              6.5
+            ],
+            455,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            22.9,
+            33.1,
+            [
+              8.3
+            ],
+            489,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "computedFont": "9.5px",
+          "computedSpacing": "-0.285px",
+          "appendAndExpand": [
+            [
+              24,
+              24
+            ],
+            [
+              24,
+              24
+            ]
+          ],
+          "rangeWidth": 15,
+          "innerHorizontalMargin": [
+            3.5,
+            3.5
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 992 处"
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "day",
+        "id": "05FW5",
+        "count": 1347,
+        "membershipHash": "873ac724f80715b6e3e0d231518308b64058de67bcff70a04a65aa495d227bad",
+        "lastPage": "57 / 57 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            23,
+            33.6,
+            [
+              7.9
+            ],
+            480,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            6,
+            17.4,
+            [
+              9.9
+            ],
+            463,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            10.6,
+            16.1,
+            [
+              4
+            ],
+            458,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "numericSquare": {
+          "size": [
+            28,
+            24
+          ],
+          "computedFont": "9.5px",
+          "computedSpacing": "-0.285px",
+          "appendAndExpand": [
+            [
+              24,
+              24
+            ],
+            [
+              24,
+              24
+            ]
+          ],
+          "rangeWidth": 20,
+          "innerHorizontalMargin": [
+            3,
+            3
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 1347 处"
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            18,
+            25.1,
+            [
+              5.7
+            ],
+            471,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            6.6,
+            18.3,
+            [
+              10.3
+            ],
+            452,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            9.1,
+            16.3,
+            [
+              5.7
+            ],
+            465,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "computedFont": "9.5px",
+          "computedSpacing": "-0.285px",
+          "appendAndExpand": [
+            [
+              24,
+              24
+            ],
+            [
+              24,
+              24
+            ]
+          ],
+          "rangeWidth": 15,
+          "innerHorizontalMargin": [
+            3.5,
+            3.5
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 147 处"
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": [
+            35.7,
+            48.2,
+            [
+              8.9
+            ],
+            496,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "close": [
+            8.7,
+            23.5,
+            [
+              12.9
+            ],
+            463,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "reopen": [
+            8.5,
+            14.5,
+            [
+              4.2
+            ],
+            469,
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "computedFont": "9.5px",
+          "computedSpacing": "-0.285px",
+          "appendAndExpand": [
+            [
+              24,
+              24
+            ],
+            [
+              24,
+              24
+            ]
+          ],
+          "rangeWidth": 15,
+          "innerHorizontalMargin": [
+            3.5,
+            3.5
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 992 处"
+        }
+      }
+    ],
+    "cascadeRevisions": [
+      {
+        "css": "C2566FA4E9B0",
+        "threeMargin": 1.921875,
+        "fourSize": [
+          24,
+          24
+        ],
+        "reason": "共同尺寸选择器把另一按钮的ID优先级加到了数字键。"
+      },
+      {
+        "css": "CC4408732B90",
+        "threeMargin": 3.5,
+        "fourSize": [
+          28,
+          24
+        ],
+        "expandSize": [
+          24,
+          28
+        ],
+        "reason": "数字键恢复规格，但展开按钮的高度被旧规则取回。最终分开两个选择器并保留共用尺寸。"
+      }
+    ],
+    "performanceFields": [
+      "首次帧回调ms",
+      "再下一次帧回调ms",
+      "完整绘制ms列表",
+      "观察窗ms",
+      "[视口请求数,真实重算,空间分片读取,中景分块读取]"
+    ],
+    "allFourDigitLengths": [
+      {
+        "id": "05N05",
+        "count": "992",
+        "size": [
+          24,
+          24
+        ],
+        "fontSize": "9.5px",
+        "innerMargin": [
+          3.5,
+          3.5
+        ],
+        "append": [
+          24,
+          24
+        ],
+        "expand": [
+          24,
+          24
+        ]
+      },
+      {
+        "id": "05FW5",
+        "count": "1347",
+        "size": [
+          28,
+          24
+        ],
+        "fontSize": "9.5px",
+        "innerMargin": [
+          3,
+          3
+        ],
+        "append": [
+          24,
+          24
+        ],
+        "expand": [
+          24,
+          24
+        ]
+      },
+      {
+        "id": "02XFZ",
+        "count": "3",
+        "size": [
+          24,
+          24
+        ],
+        "fontSize": "11px",
+        "innerMargin": [
+          7.9375,
+          7.9375
+        ],
+        "append": [
+          24,
+          24
+        ],
+        "expand": [
+          24,
+          24
+        ]
+      },
+      {
+        "id": "06HNI",
+        "count": "27",
+        "size": [
+          24,
+          24
+        ],
+        "fontSize": "11px",
+        "innerMargin": [
+          4.875,
+          4.875
+        ],
+        "append": [
+          24,
+          24
+        ],
+        "expand": [
+          24,
+          24
+        ]
+      }
+    ]
+  },
+  "threeDigitsRowFinal": {
+    "id": "05NB8",
+    "name": "京王百货店新宿店",
+    "inDirectory": "05N05 新宿西口商圈，992个下辖",
+    "method": "从全图目录第1页实点第二行的127›，读取选定对象及实际目录，再点‹返回。每个字符用独立Range测宽，并检查字符圆心仍命中原按钮。",
+    "conclusion": "定稿29×24px、1px实线边，字和箭头共22px。减去两侧边框后还有2.5px留白。原位点127›后打开127处的下辖目录，返回恢复992目录原先的24项。",
+    "runs": [
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "button": [
+          351,
+          379.5,
+          29,
+          24
+        ],
+        "range": [
+          3.5,
+          25.5
+        ],
+        "innerMargin": [
+          2.5,
+          2.5
+        ],
+        "digits": [
+          [
+            "1",
+            6.203125,
+            true
+          ],
+          [
+            "2",
+            6.203125,
+            true
+          ],
+          [
+            "7",
+            6.21875,
+            true
+          ],
+          [
+            "›",
+            3.421875,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "10.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "desktop",
+        "theme": "night",
+        "button": [
+          351,
+          379.5,
+          29,
+          24
+        ],
+        "range": [
+          3.5,
+          25.5
+        ],
+        "innerMargin": [
+          2.5,
+          2.5
+        ],
+        "digits": [
+          [
+            "1",
+            6.203125,
+            true
+          ],
+          [
+            "2",
+            6.203125,
+            true
+          ],
+          [
+            "7",
+            6.21875,
+            true
+          ],
+          [
+            "›",
+            3.421875,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "10.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "portrait",
+        "theme": "day",
+        "button": [
+          302,
+          202.5,
+          29,
+          24
+        ],
+        "range": [
+          3.5,
+          25.5
+        ],
+        "innerMargin": [
+          2.5,
+          2.5
+        ],
+        "digits": [
+          [
+            "1",
+            6.203125,
+            true
+          ],
+          [
+            "2",
+            6.203125,
+            true
+          ],
+          [
+            "7",
+            6.21875,
+            true
+          ],
+          [
+            "›",
+            3.421875,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "10.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "button": [
+          302,
+          202.5,
+          29,
+          24
+        ],
+        "range": [
+          3.5,
+          25.5
+        ],
+        "innerMargin": [
+          2.5,
+          2.5
+        ],
+        "digits": [
+          [
+            "1",
+            6.203125,
+            true
+          ],
+          [
+            "2",
+            6.203125,
+            true
+          ],
+          [
+            "7",
+            6.21875,
+            true
+          ],
+          [
+            "›",
+            3.421875,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "10.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "mobile",
+        "theme": "day",
+        "button": [
+          221,
+          202.5,
+          29,
+          24
+        ],
+        "range": [
+          3.5,
+          25.5
+        ],
+        "innerMargin": [
+          2.5,
+          2.5
+        ],
+        "digits": [
+          [
+            "1",
+            6.203125,
+            true
+          ],
+          [
+            "2",
+            6.203125,
+            true
+          ],
+          [
+            "7",
+            6.21875,
+            true
+          ],
+          [
+            "›",
+            3.421875,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "10.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "button": [
+          221,
+          202.5,
+          29,
+          24
+        ],
+        "range": [
+          3.5,
+          25.5
+        ],
+        "innerMargin": [
+          2.5,
+          2.5
+        ],
+        "digits": [
+          [
+            "1",
+            6.203125,
+            true
+          ],
+          [
+            "2",
+            6.203125,
+            true
+          ],
+          [
+            "7",
+            6.21875,
+            true
+          ],
+          [
+            "›",
+            3.421875,
+            true
+          ]
+        ],
+        "computedFont": [
+          "\"LJ Sans\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei UI\", system-ui, sans-serif",
+          "10.5px",
+          "600"
+        ],
+        "overflow": [
+          "visible",
+          "visible"
+        ],
+        "nextButtonGap": 3,
+        "accessibility": "查看下辖（127 处）",
+        "clicked": [
+          "京王百货店新宿店的下辖地点·127",
+          "1 / 6 页 ▴"
+        ],
+        "returned": [
+          "下辖地点·992",
+          "1 / 42 页 ▴",
+          "05N05",
+          true
+        ]
       }
     ]
   }

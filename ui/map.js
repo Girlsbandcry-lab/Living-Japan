@@ -867,6 +867,7 @@ export function mountMap(ui, initialState = ui.state) {
       const subject = relatedSelection.directory(), count = subject?.total || 0;
       countButton.hidden = !(local.full && dockCollapsed() && current() && count);
       countButton.textContent = count ? String(count) : '';
+      countButton.dataset.digits = String(Math.min(4, countButton.textContent.length));
       countButton.title = '查看' + (subject?.own ? '下辖 ' : '附近 ') + count + ' 处';
       countButton.setAttribute('aria-label',countButton.title);
       countButton.setAttribute('aria-expanded',String(opened));
