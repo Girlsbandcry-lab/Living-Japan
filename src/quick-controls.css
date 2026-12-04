@@ -39,3 +39,11 @@
 :is(#living-japan-floating-menu,.lj-quick-controls) .lj-entry-scene-dot{width:6px;height:6px;flex:none;border-radius:50%;background:var(--lj-entry-copper)}
 :is(#living-japan-floating-menu,.lj-quick-controls) .lj-entry-scene-select{box-sizing:border-box;flex:1;min-width:0;max-width:62%;width:auto;height:26px;padding:1px 4px;margin:0;border:1px solid var(--lj-entry-control);border-radius:5px;background-color:var(--lj-entry-surface);color:var(--lj-entry-ink);font:inherit;font-size:12px;text-overflow:ellipsis}
 :is(#living-japan-floating-menu,.lj-quick-controls) .lj-entry-scene-select:focus-visible{outline:2px solid var(--lj-entry-accent);outline-offset:1px}
+
+.lj-quick-controls .lj-entry-update-row {
+  display:flex; align-items:center; justify-content:space-between; gap:6px;
+  padding:5px 7px; border:1px solid var(--lj-update-border); border-radius:5px;
+  color:var(--lj-update-ink); background:var(--lj-update-bg);
+}
+.lj-quick-controls .lj-entry-update-row[hidden] { display:none; }
+.lj-quick-controls .lj-entry-update-action { font:inherit; font-weight:700; color:inherit; border:0; background:none; cursor:pointer; }

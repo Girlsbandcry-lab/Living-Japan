@@ -1,3 +1,4 @@
+@import url("./update-colors.css");
 @font-face{font-family:"LJ Serif";src:url("../ui/fonts/lj-serif-400.woff2") format("woff2");font-weight:300 560;font-style:normal;font-display:swap}
 @font-face{font-family:"LJ Serif";src:url("../ui/fonts/lj-serif-700.woff2") format("woff2");font-weight:561 900;font-style:normal;font-display:swap}
 @font-face{font-family:"LJ Sans";src:url("../ui/fonts/lj-sans-400.woff2") format("woff2");font-weight:300 560;font-style:normal;font-display:swap}
@@ -283,3 +284,10 @@
   #living-japan-region-pack-panel .lj-pack-actions button,
   #living-japan-region-pack-panel .lj-pack-toolbar button{min-width:0;white-space:normal}
 }
+
+#living-japan-region-pack-panel .lj-pack-update-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;padding:10px 12px;border:1px solid var(--lj-update-border);border-left:3.5px solid var(--lj-pack-copper);border-radius:7px;background:var(--lj-update-bg);color:var(--lj-update-ink)}
+#living-japan-region-pack-panel .lj-pack-update-banner p{font-size:12px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+#living-japan-region-pack-panel .lj-pack-update-banner button{flex:none;background:var(--lj-update-packs-ink);color:var(--lj-pack-paper);border-color:transparent}
+#living-japan-region-pack-panel .lj-pack-card[data-has-update="true"]{border-color:var(--lj-update-packs-border)}
+#living-japan-region-pack-panel .lj-pack-card[data-has-update="true"] .lj-pack-badge{background:var(--lj-update-packs-bg);border-color:var(--lj-update-packs-border);color:var(--lj-update-packs-ink)}
+@media(max-width:480px){#living-japan-region-pack-panel .lj-pack-update-banner{flex-wrap:wrap;gap:6px}}

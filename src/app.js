@@ -54,7 +54,7 @@ export function createLayoutFrames(shell, baseUrl) {
 }
 
 // LJ-EXT-COMPOSITION: assemble independent data, storage, session and approved UI modules.
-export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, startupThread, placeCacheFormat, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
+export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, startupThread, placeCacheFormat, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, updateNotices, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
   const context = suppliedContext || globalThis.SillyTavern?.getContext?.();
   if (!context) throw new Error('请在 SillyTavern 中启用扩展，或打开独立预览入口');
   const started = performance.now();
@@ -450,7 +450,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   }
   const workflowTour = workflowDemo ? null : createWorkflowTourHost({ baseUrl, store, layout, onOpen:prepareFirstMap });
   const bridge = {
-    baseline, session, store, catalog, board, updates, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks,
+    baseline, session, store, catalog, board, updates, updateNotices, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks,
     get viewRevision() { return viewRevision; },
     async saveMapSplitHeight(layout, height) {
       try {

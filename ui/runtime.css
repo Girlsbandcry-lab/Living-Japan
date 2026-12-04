@@ -1,3 +1,4 @@
+@import url("../src/update-colors.css");
 @import url("./scrollbars.css");
 @import url("./place-reading.css");
 /* LJ-EXT-APPROVED-LAYOUT: fit the approved workspaces to the extension viewport. */
@@ -366,8 +367,10 @@ body[data-theme="night"] .device .search-results,body[data-theme="night"] .devic
 .lj-package-map-empty{position:absolute;left:12%;right:12%;top:34%;padding:18px 20px;text-align:center;background:var(--panel,#faf9f5);color:var(--ink,#1e2b2f);border:1px solid var(--control-line,#afc0bc);border-radius:10px;z-index:4;box-shadow:0 10px 28px rgba(14,28,34,.20)}.lj-package-map-empty strong{display:block;font-size:15px;font-weight:720;margin-bottom:5px}.lj-package-map-empty p{margin:0 0 12px;color:var(--muted,#55676c);font-size:13px;line-height:1.6}
 .check11-outcome small[data-lj-diag-place-match]{display:block;min-width:0}
 
-.brand7,.top .lily{position:relative}
-.lj-update-indicator{top:0;left:0;z-index:1;display:grid;place-items:center;box-sizing:border-box;width:18px;height:10px;padding:0;border:0;border-radius:2px;background:#c42e3b;color:#fff;font:700 7px/10px Arial,sans-serif;white-space:nowrap;user-select:none}
+.brand7,.top .lily,#settingsButton,.tools7 button[title="设置"]{position:relative}
+.lj-update-indicator{box-sizing:content-box;position:absolute;z-index:2;top:1px;right:1px;width:9px;height:9px;border:2px solid var(--panel);border-radius:50%;background:var(--lj-update-color);cursor:inherit}
+.lj-update-indicator[hidden]{display:none}
+.top .lily .lj-update-indicator{pointer-events:none}
 .set12-headnote .lj-update-link,.lj-settings-live .lj-update-link{padding:0;border:0;background:transparent;color:var(--origin);font:inherit;font-weight:700;line-height:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .lj-update-link:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .lj-update-log{box-sizing:border-box;width:min(520px,90vw);max-height:80vh;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit}
@@ -792,7 +795,6 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) .top .lily button{width
 body:is([data-layout="portrait"],[data-layout="mobile"]) .top .lily .lj-map-expand{width:20px;height:20px;font-size:11px}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .top .lily .lj-map-expand>svg{width:20px;height:20px}
 body[data-layout="portrait"] .top #brandButton[data-icon="return"]{background:var(--soft);color:var(--accent)}
-body[data-layout="portrait"] .top .lily:has(#brandButton[data-icon="return"]) .lj-update-indicator{display:none!important}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .top .nav{align-self:stretch;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;min-width:0;border-left:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
 body:is([data-layout="portrait"],[data-layout="mobile"]) .top .nav button{min-width:0;min-height:0!important;height:100%;padding:0 4px;border-right:1px solid color-mix(in srgb,var(--line) 65%,transparent)!important;font-size:14px!important;font-weight:650;letter-spacing:.02em;white-space:nowrap}
 body[data-layout="portrait"] .top .win{display:flex;align-items:center;gap:0;padding:0;flex:none}
