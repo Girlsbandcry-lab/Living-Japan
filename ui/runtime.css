@@ -4852,6 +4852,16 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collaps
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] #dockToggle{
   margin-inline-start:2px;background:var(--surface-alt)!important;color:var(--ink)!important;border:1px solid var(--control-line)!important;
 }
+/* LJ-R30-DOCK-COUNT: three digits share the 24px dock controls. */
+body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] [data-lj-map="dock-count"]{
+  appearance:none;background:var(--surface-alt)!important;color:var(--ink)!important;
+  border:1px solid var(--control-line)!important;box-shadow:none;
+  font-family:Arial,sans-serif!important;font-size:10.5px!important;font-weight:650!important;
+  font-variant-numeric:tabular-nums;line-height:1;letter-spacing:0;
+}
+body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] [data-lj-map="dock-count"][aria-expanded="true"]{
+  background:var(--soft)!important;color:var(--accent)!important;border-color:var(--accent)!important;
+}
 body[data-layout] #placeDock [data-lj-map="dock-count"][hidden]{display:none!important}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock #dockActions{
   display:flex!important;align-items:center;gap:4px!important;padding:3px 7px 6px!important;

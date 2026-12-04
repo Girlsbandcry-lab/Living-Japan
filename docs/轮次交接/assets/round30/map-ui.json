@@ -1021,5 +1021,1804 @@
     "id": "06HNI",
     "name": "Urban Dock LaLaport丰洲3",
     "action": "单指点已收起地点卡的27；上方下辖目录直开并显示第1/2页，底栏仍为「展」；数字的aria-expanded=true。"
+  },
+  "threeDigits": {
+    "source": "8964正常地图实际输入地名及点中指定ID，再进入全图，用目录按钮实际开单、翻第二页、页码选末页、上一页、返回第一页、收单；手机用触控。用同一运行目录读取全量成员去重核总数并核对实际所见各页ID。",
+    "connection": "横版通过既有的全称目录按钮；收起态纯数字方块仅用于电脑竖版和手机版。",
+    "ginza": "正式metro含146个直接下辖；当前安装作者包新增中银胶囊塔0F0G7，其parentId为04CK4，所以界面和该目录完整集合都是147。",
+    "observation": "三位数均可辨认，数字的文字排版宽20.36px，24px按钮的旧原生2px边框只留下20px，字框越过内界约0.18px。数字按钮与＋、展的外部间隙为正。展开／关闭时数字键颜色一致，原生outset边框与两侧实线有别。",
+    "preStyleColors": {
+      "day": {
+        "closed": {
+          "ink": "rgb(27, 44, 61)",
+          "bg": "rgb(240, 240, 240)",
+          "border": "rgb(0, 0, 0)",
+          "borderStyle": "outset",
+          "borderWidth": "2px"
+        },
+        "open": {
+          "ink": "rgb(27, 44, 61)",
+          "bg": "rgb(240, 240, 240)",
+          "border": "rgb(0, 0, 0)",
+          "borderStyle": "outset",
+          "borderWidth": "2px"
+        },
+        "append": {
+          "ink": "rgb(22, 78, 135)",
+          "bg": "rgb(232, 241, 251)",
+          "border": "rgb(74, 130, 189)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "expand": {
+          "ink": "rgb(27, 44, 61)",
+          "bg": "rgb(245, 242, 234)",
+          "border": "rgb(163, 178, 193)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        }
+      },
+      "night": {
+        "closed": {
+          "ink": "rgb(235, 229, 217)",
+          "bg": "rgb(107, 107, 107)",
+          "border": "rgb(255, 255, 255)",
+          "borderStyle": "outset",
+          "borderWidth": "2px"
+        },
+        "open": {
+          "ink": "rgb(235, 229, 217)",
+          "bg": "rgb(107, 107, 107)",
+          "border": "rgb(255, 255, 255)",
+          "borderStyle": "outset",
+          "borderWidth": "2px"
+        },
+        "append": {
+          "ink": "rgb(150, 208, 255)",
+          "bg": "rgba(126, 194, 250, 0.13)",
+          "border": "rgba(126, 194, 250, 0.52)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "expand": {
+          "ink": "rgb(235, 229, 217)",
+          "bg": "rgb(19, 33, 52)",
+          "border": "rgb(54, 82, 112)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        }
+      }
+    },
+    "cases": [
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "id": "04CK4",
+        "formalTotal": 146,
+        "actualFullSet": {
+          "total": 147,
+          "unique": 147,
+          "checksum": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763"
+        },
+        "title": "下辖地点·147",
+        "firstPage": "1 / 7 页 ▴",
+        "second": "2 / 7 页 ▴",
+        "lastPage": "7 / 7 页 ▴",
+        "lastIds": [
+          "04CV4",
+          "04DAY",
+          "04CWM"
+        ],
+        "backOne": "6 / 7 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": false
+      },
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "id": "05N05",
+        "formalTotal": 992,
+        "actualFullSet": {
+          "total": 992,
+          "unique": 992,
+          "checksum": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5"
+        },
+        "title": "下辖地点·992",
+        "firstPage": "1 / 42 页 ▴",
+        "second": "2 / 42 页 ▴",
+        "lastPage": "42 / 42 页 ▴",
+        "lastIds": [
+          "05O8E",
+          "05OD5",
+          "05NIW",
+          "05O5C",
+          "05NSA",
+          "05O7W",
+          "05NR0",
+          "05NNC"
+        ],
+        "backOne": "41 / 42 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": false
+      },
+      {
+        "layout": "desktop",
+        "theme": "night",
+        "id": "04CK4",
+        "formalTotal": 146,
+        "actualFullSet": {
+          "total": 147,
+          "unique": 147,
+          "checksum": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763"
+        },
+        "title": "下辖地点·147",
+        "firstPage": "1 / 7 页 ▴",
+        "second": "2 / 7 页 ▴",
+        "lastPage": "7 / 7 页 ▴",
+        "lastIds": [
+          "04CV4",
+          "04DAY",
+          "04CWM"
+        ],
+        "backOne": "6 / 7 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": false
+      },
+      {
+        "layout": "desktop",
+        "theme": "night",
+        "id": "05N05",
+        "formalTotal": 992,
+        "actualFullSet": {
+          "total": 992,
+          "unique": 992,
+          "checksum": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5"
+        },
+        "title": "下辖地点·992",
+        "firstPage": "1 / 42 页 ▴",
+        "second": "2 / 42 页 ▴",
+        "lastPage": "42 / 42 页 ▴",
+        "lastIds": [
+          "05O8E",
+          "05OD5",
+          "05NIW",
+          "05O5C",
+          "05NSA",
+          "05O7W",
+          "05NR0",
+          "05NNC"
+        ],
+        "backOne": "41 / 42 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": false
+      },
+      {
+        "layout": "portrait",
+        "theme": "day",
+        "id": "04CK4",
+        "formalTotal": 146,
+        "actualFullSet": {
+          "total": 147,
+          "unique": 147,
+          "checksum": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763"
+        },
+        "title": "下辖地点·147",
+        "firstPage": "1 / 7 页 ▴",
+        "second": "2 / 7 页 ▴",
+        "lastPage": "7 / 7 页 ▴",
+        "lastIds": [
+          "04CV4",
+          "04DAY",
+          "04CWM"
+        ],
+        "backOne": "6 / 7 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": true,
+        "square": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 20.359375,
+          "innerHorizontalMargin": [
+            -0.171875,
+            -0.1875
+          ],
+          "text": "147",
+          "ariaLabel": "查看下辖 147 处",
+          "order": [
+            [
+              "＋",
+              373,
+              24
+            ],
+            [
+              "147",
+              401,
+              24
+            ],
+            [
+              "展",
+              430,
+              24
+            ]
+          ],
+          "ariaExpanded": [
+            "false",
+            "true",
+            "false"
+          ],
+          "dockCollapsed": true
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "day",
+        "id": "05N05",
+        "formalTotal": 992,
+        "actualFullSet": {
+          "total": 992,
+          "unique": 992,
+          "checksum": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5"
+        },
+        "title": "下辖地点·992",
+        "firstPage": "1 / 42 页 ▴",
+        "second": "2 / 42 页 ▴",
+        "lastPage": "42 / 42 页 ▴",
+        "lastIds": [
+          "05O8E",
+          "05OD5",
+          "05NIW",
+          "05O5C",
+          "05NSA",
+          "05O7W",
+          "05NR0",
+          "05NNC"
+        ],
+        "backOne": "41 / 42 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": true,
+        "square": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 20.359375,
+          "innerHorizontalMargin": [
+            -0.171875,
+            -0.1875
+          ],
+          "text": "992",
+          "ariaLabel": "查看下辖 992 处",
+          "order": [
+            [
+              "＋",
+              373,
+              24
+            ],
+            [
+              "992",
+              401,
+              24
+            ],
+            [
+              "展",
+              430,
+              24
+            ]
+          ],
+          "ariaExpanded": [
+            "false",
+            "true",
+            "false"
+          ],
+          "dockCollapsed": true
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "id": "04CK4",
+        "formalTotal": 146,
+        "actualFullSet": {
+          "total": 147,
+          "unique": 147,
+          "checksum": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763"
+        },
+        "title": "下辖地点·147",
+        "firstPage": "1 / 7 页 ▴",
+        "second": "2 / 7 页 ▴",
+        "lastPage": "7 / 7 页 ▴",
+        "lastIds": [
+          "04CV4",
+          "04DAY",
+          "04CWM"
+        ],
+        "backOne": "6 / 7 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": true,
+        "square": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 20.359375,
+          "innerHorizontalMargin": [
+            -0.171875,
+            -0.1875
+          ],
+          "text": "147",
+          "ariaLabel": "查看下辖 147 处",
+          "order": [
+            [
+              "＋",
+              373,
+              24
+            ],
+            [
+              "147",
+              401,
+              24
+            ],
+            [
+              "展",
+              430,
+              24
+            ]
+          ],
+          "ariaExpanded": [
+            "false",
+            "true",
+            "false"
+          ],
+          "dockCollapsed": true
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "id": "05N05",
+        "formalTotal": 992,
+        "actualFullSet": {
+          "total": 992,
+          "unique": 992,
+          "checksum": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5"
+        },
+        "title": "下辖地点·992",
+        "firstPage": "1 / 42 页 ▴",
+        "second": "2 / 42 页 ▴",
+        "lastPage": "42 / 42 页 ▴",
+        "lastIds": [
+          "05O8E",
+          "05OD5",
+          "05NIW",
+          "05O5C",
+          "05NSA",
+          "05O7W",
+          "05NR0",
+          "05NNC"
+        ],
+        "backOne": "41 / 42 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": true,
+        "square": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 20.359375,
+          "innerHorizontalMargin": [
+            -0.171875,
+            -0.1875
+          ],
+          "text": "992",
+          "ariaLabel": "查看下辖 992 处",
+          "order": [
+            [
+              "＋",
+              373,
+              24
+            ],
+            [
+              "992",
+              401,
+              24
+            ],
+            [
+              "展",
+              430,
+              24
+            ]
+          ],
+          "ariaExpanded": [
+            "false",
+            "true",
+            "false"
+          ],
+          "dockCollapsed": true
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "day",
+        "id": "04CK4",
+        "formalTotal": 146,
+        "actualFullSet": {
+          "total": 147,
+          "unique": 147,
+          "checksum": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763"
+        },
+        "title": "下辖地点·147",
+        "firstPage": "1 / 7 页 ▴",
+        "second": "2 / 7 页 ▴",
+        "lastPage": "7 / 7 页 ▴",
+        "lastIds": [
+          "04CV4",
+          "04DAY",
+          "04CWM"
+        ],
+        "backOne": "6 / 7 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": true,
+        "square": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 20.359375,
+          "innerHorizontalMargin": [
+            -0.171875,
+            -0.1875
+          ],
+          "text": "147",
+          "ariaLabel": "查看下辖 147 处",
+          "order": [
+            [
+              "＋",
+              292,
+              24
+            ],
+            [
+              "147",
+              320,
+              24
+            ],
+            [
+              "展",
+              349,
+              24
+            ]
+          ],
+          "ariaExpanded": [
+            "false",
+            "true",
+            "false"
+          ],
+          "dockCollapsed": true
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "day",
+        "id": "05N05",
+        "formalTotal": 992,
+        "actualFullSet": {
+          "total": 992,
+          "unique": 992,
+          "checksum": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5"
+        },
+        "title": "下辖地点·992",
+        "firstPage": "1 / 42 页 ▴",
+        "second": "2 / 42 页 ▴",
+        "lastPage": "42 / 42 页 ▴",
+        "lastIds": [
+          "05O8E",
+          "05OD5",
+          "05NIW",
+          "05O5C",
+          "05NSA",
+          "05O7W",
+          "05NR0",
+          "05NNC"
+        ],
+        "backOne": "41 / 42 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": true,
+        "square": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 20.359375,
+          "innerHorizontalMargin": [
+            -0.171875,
+            -0.1875
+          ],
+          "text": "992",
+          "ariaLabel": "查看下辖 992 处",
+          "order": [
+            [
+              "＋",
+              292,
+              24
+            ],
+            [
+              "992",
+              320,
+              24
+            ],
+            [
+              "展",
+              349,
+              24
+            ]
+          ],
+          "ariaExpanded": [
+            "false",
+            "true",
+            "false"
+          ],
+          "dockCollapsed": true
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "id": "04CK4",
+        "formalTotal": 146,
+        "actualFullSet": {
+          "total": 147,
+          "unique": 147,
+          "checksum": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763"
+        },
+        "title": "下辖地点·147",
+        "firstPage": "1 / 7 页 ▴",
+        "second": "2 / 7 页 ▴",
+        "lastPage": "7 / 7 页 ▴",
+        "lastIds": [
+          "04CV4",
+          "04DAY",
+          "04CWM"
+        ],
+        "backOne": "6 / 7 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": true,
+        "square": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 20.359375,
+          "innerHorizontalMargin": [
+            -0.171875,
+            -0.1875
+          ],
+          "text": "147",
+          "ariaLabel": "查看下辖 147 处",
+          "order": [
+            [
+              "＋",
+              292,
+              24
+            ],
+            [
+              "147",
+              320,
+              24
+            ],
+            [
+              "展",
+              349,
+              24
+            ]
+          ],
+          "ariaExpanded": [
+            "false",
+            "true",
+            "false"
+          ],
+          "dockCollapsed": true
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "id": "05N05",
+        "formalTotal": 992,
+        "actualFullSet": {
+          "total": 992,
+          "unique": 992,
+          "checksum": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5"
+        },
+        "title": "下辖地点·992",
+        "firstPage": "1 / 42 页 ▴",
+        "second": "2 / 42 页 ▴",
+        "lastPage": "42 / 42 页 ▴",
+        "lastIds": [
+          "05O8E",
+          "05OD5",
+          "05NIW",
+          "05O5C",
+          "05NSA",
+          "05O7W",
+          "05NR0",
+          "05NNC"
+        ],
+        "backOne": "41 / 42 页 ▴",
+        "returnFirstIdsConfirmed": 24,
+        "narrowControl": true,
+        "square": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 20.359375,
+          "innerHorizontalMargin": [
+            -0.171875,
+            -0.1875
+          ],
+          "text": "992",
+          "ariaLabel": "查看下辖 992 处",
+          "order": [
+            [
+              "＋",
+              292,
+              24
+            ],
+            [
+              "992",
+              320,
+              24
+            ],
+            [
+              "展",
+              349,
+              24
+            ]
+          ],
+          "ariaExpanded": [
+            "false",
+            "true",
+            "false"
+          ],
+          "dockCollapsed": true
+        }
+      }
+    ],
+    "photos": {
+      "camera": [
+        [
+          429.3276302195154,
+          388.6854051848495
+        ],
+        9.5,
+        "ultra"
+      ],
+      "selection": "05N05 新宿西口商圈",
+      "page": "1 / 42",
+      "assets": [
+        {
+          "theme": "day",
+          "file": "手机全图-三位数992-日.png",
+          "width": 390,
+          "height": 844,
+          "themeMatches": true
+        },
+        {
+          "theme": "night",
+          "file": "手机全图-三位数992-夜.png",
+          "width": 390,
+          "height": 844,
+          "themeMatches": true
+        }
+      ]
+    }
+  },
+  "threeDigitsReviewed": {
+    "status": "候选样式在8964实测；原样式记录另见 threeDigits。",
+    "css": "B98BEEAD72C4",
+    "objects": [
+      "04CK4 银座八丁目（运行目录147处）",
+      "05N05 新宿西口商圈（992处）"
+    ],
+    "colors": {
+      "day": {
+        "closed": {
+          "ink": "rgb(27, 44, 61)",
+          "bg": "rgb(245, 242, 234)",
+          "border": "rgb(163, 178, 193)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "open": {
+          "ink": "rgb(27, 92, 158)",
+          "bg": "rgb(228, 238, 248)",
+          "border": "rgb(27, 92, 158)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "append": {
+          "ink": "rgb(22, 78, 135)",
+          "bg": "rgb(232, 241, 251)",
+          "border": "rgb(74, 130, 189)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "expand": {
+          "ink": "rgb(27, 44, 61)",
+          "bg": "rgb(245, 242, 234)",
+          "border": "rgb(163, 178, 193)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        }
+      },
+      "night": {
+        "closed": {
+          "ink": "rgb(235, 229, 217)",
+          "bg": "rgb(19, 33, 52)",
+          "border": "rgb(54, 82, 112)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "open": {
+          "ink": "rgb(126, 194, 250)",
+          "bg": "rgba(126, 194, 250, 0.14)",
+          "border": "rgb(126, 194, 250)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "append": {
+          "ink": "rgb(150, 208, 255)",
+          "bg": "rgba(126, 194, 250, 0.13)",
+          "border": "rgba(126, 194, 250, 0.52)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        },
+        "expand": {
+          "ink": "rgb(235, 229, 217)",
+          "bg": "rgb(19, 33, 52)",
+          "border": "rgb(54, 82, 112)",
+          "borderStyle": "solid",
+          "borderWidth": "1px"
+        }
+      }
+    },
+    "assets": [
+      {
+        "file": "手机全图-三位数精修992-日.png",
+        "theme": "day",
+        "width": 390,
+        "height": 844,
+        "camera": [
+          [
+            429.3276302195154,
+            388.6854051848495
+          ],
+          9.5,
+          "ultra"
+        ]
+      },
+      {
+        "file": "手机全图-三位数精修992-夜.png",
+        "theme": "night",
+        "width": 390,
+        "height": 844,
+        "camera": [
+          [
+            429.3276302195154,
+            388.6854051848495
+          ],
+          9.5,
+          "ultra"
+        ]
+      }
+    ],
+    "performanceMethod": "在真实地图首次完整显示后点开／关闭／再打开，读取Worker前后计数的差值，并在每次至少430毫秒的观察窗内记录实际完整绘制。计时由桌面click、手机pointerdown到下一帧开始及再下一帧开始，含浏览器调度，不能直接当作纯绘制耗时。桌面与电脑竖版并发实跑，手机另在隔离上下文补测。",
+    "summary": {
+      "layoutThemeObjects": 12,
+      "toggles": 36,
+      "viewportRequests": 0,
+      "viewportRecalculations": 0,
+      "spatialFileReads": 0,
+      "mediumTileReads": 0,
+      "noWorkerTimeBecauseNoViewportRequest": true,
+      "onePaint": 35,
+      "twoPaints": 1,
+      "firstFrameMs": [
+        3.6,
+        34.1
+      ],
+      "nextFrameMs": [
+        10.9,
+        112.9
+      ],
+      "observationMs": [
+        453,
+        559
+      ]
+    },
+    "cases": [
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "details",
+            "feedbackFrameMs": 33,
+            "afterFrameMs": 80.6,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 524,
+            "completeDraws": [
+              43.2
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "details",
+            "feedbackFrameMs": 7.9,
+            "afterFrameMs": 65.4,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 500,
+            "completeDraws": [
+              55.1
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "details",
+            "feedbackFrameMs": 18.5,
+            "afterFrameMs": 63.2,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 500,
+            "completeDraws": [
+              41.6
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        }
+      },
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "details",
+            "feedbackFrameMs": 29.7,
+            "afterFrameMs": 41.4,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 488,
+            "completeDraws": [
+              9.4
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "details",
+            "feedbackFrameMs": 8.2,
+            "afterFrameMs": 19.7,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 472,
+            "completeDraws": [
+              10.1
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "details",
+            "feedbackFrameMs": 17.5,
+            "afterFrameMs": 28.4,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 477,
+            "completeDraws": [
+              8.5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        }
+      },
+      {
+        "layout": "desktop",
+        "theme": "night",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "details",
+            "feedbackFrameMs": 34.1,
+            "afterFrameMs": 41.3,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 482,
+            "completeDraws": [
+              5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "details",
+            "feedbackFrameMs": 8.5,
+            "afterFrameMs": 14.3,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 464,
+            "completeDraws": [
+              4.9
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "details",
+            "feedbackFrameMs": 18.5,
+            "afterFrameMs": 25.4,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 470,
+            "completeDraws": [
+              4.6
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        }
+      },
+      {
+        "layout": "desktop",
+        "theme": "night",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "details",
+            "feedbackFrameMs": 31.1,
+            "afterFrameMs": 43.1,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 493,
+            "completeDraws": [
+              9.5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "details",
+            "feedbackFrameMs": 8.5,
+            "afterFrameMs": 19.6,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 467,
+            "completeDraws": [
+              9.5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "details",
+            "feedbackFrameMs": 18.2,
+            "afterFrameMs": 29.4,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 473,
+            "completeDraws": [
+              8.7
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "day",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "dock-count",
+            "feedbackFrameMs": 20.4,
+            "afterFrameMs": 97.4,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 549,
+            "completeDraws": [
+              74.5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "dock-count",
+            "feedbackFrameMs": 3.7,
+            "afterFrameMs": 92.7,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 529,
+            "completeDraws": [
+              87.5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "dock-count",
+            "feedbackFrameMs": 7.3,
+            "afterFrameMs": 70.5,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 517,
+            "completeDraws": [
+              61.2
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 19.1875,
+          "innerHorizontalMargin": [
+            1.40625,
+            1.40625
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 147 处"
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "day",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "dock-count",
+            "feedbackFrameMs": 17.9,
+            "afterFrameMs": 24.8,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 473,
+            "completeDraws": [
+              5.3
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "dock-count",
+            "feedbackFrameMs": 3.6,
+            "afterFrameMs": 13.6,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 453,
+            "completeDraws": [
+              8.7
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "dock-count",
+            "feedbackFrameMs": 7,
+            "afterFrameMs": 14.3,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 457,
+            "completeDraws": [
+              5.8
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 19.1875,
+          "innerHorizontalMargin": [
+            1.40625,
+            1.40625
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 992 处"
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "dock-count",
+            "feedbackFrameMs": 18.6,
+            "afterFrameMs": 25.5,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 465,
+            "completeDraws": [
+              4.7
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "dock-count",
+            "feedbackFrameMs": 3.6,
+            "afterFrameMs": 10.9,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 454,
+            "completeDraws": [
+              6.2
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "dock-count",
+            "feedbackFrameMs": 7.5,
+            "afterFrameMs": 13,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 457,
+            "completeDraws": [
+              3.9
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 19.1875,
+          "innerHorizontalMargin": [
+            1.40625,
+            1.40625
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 147 处"
+        }
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "dock-count",
+            "feedbackFrameMs": 17.9,
+            "afterFrameMs": 24.7,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 468,
+            "completeDraws": [
+              5.1
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "dock-count",
+            "feedbackFrameMs": 3.8,
+            "afterFrameMs": 12.8,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 457,
+            "completeDraws": [
+              8
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "dock-count",
+            "feedbackFrameMs": 7,
+            "afterFrameMs": 13.2,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 460,
+            "completeDraws": [
+              4.7
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 19.1875,
+          "innerHorizontalMargin": [
+            1.40625,
+            1.40625
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 992 处"
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "day",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 25.4,
+            "afterFrameMs": 105.8,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 558,
+            "completeDraws": [
+              77.6
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 7.9,
+            "afterFrameMs": 112.9,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 559,
+            "completeDraws": [
+              103.8
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 8.5,
+            "afterFrameMs": 89.1,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 530,
+            "completeDraws": [
+              78.5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 19.1875,
+          "innerHorizontalMargin": [
+            1.40625,
+            1.40625
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 147 处"
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "day",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 28.4,
+            "afterFrameMs": 46.5,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 498,
+            "completeDraws": [
+              14.5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 5.4,
+            "afterFrameMs": 13.3,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 462,
+            "completeDraws": [
+              6.9
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 12.3,
+            "afterFrameMs": 19,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 468,
+            "completeDraws": [
+              4.6
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 19.1875,
+          "innerHorizontalMargin": [
+            1.40625,
+            1.40625
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 992 处"
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "id": "04CK4",
+        "count": 147,
+        "membershipHash": "d2791ba71b779b673d0695f8dba7e5cb1e7372a5ef777614887dad383f9e6763",
+        "lastPage": "7 / 7 页 ▴",
+        "lastRows": 3,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 30.3,
+            "afterFrameMs": 40.5,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 511,
+            "completeDraws": [
+              7.5,
+              16.7
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 6.7,
+            "afterFrameMs": 35.3,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 476,
+            "completeDraws": [
+              13.9
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 22.9,
+            "afterFrameMs": 36.1,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 480,
+            "completeDraws": [
+              11.5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 19.1875,
+          "innerHorizontalMargin": [
+            1.40625,
+            1.40625
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 147 处"
+        }
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "id": "05N05",
+        "count": 992,
+        "membershipHash": "ef4179b7cbdf2ede915d8604e29104c0cef2efa195ced58a5bcdb54abac3b9a5",
+        "lastPage": "42 / 42 页 ▴",
+        "lastRows": 8,
+        "same24OnReturn": true,
+        "performance": {
+          "open": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 22.2,
+            "afterFrameMs": 36.6,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 484,
+            "completeDraws": [
+              12.5
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "close": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 7.7,
+            "afterFrameMs": 16.9,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 453,
+            "completeDraws": [
+              8
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          },
+          "reopen": {
+            "role": "dock-count",
+            "readyAtEnd": true,
+            "inputClock": "pointerdown",
+            "feedbackFrameMs": 8.4,
+            "afterFrameMs": 14.8,
+            "mapViewportWorkerMs": [],
+            "observationWindowMs": 461,
+            "completeDraws": [
+              4.2
+            ],
+            "delta": {
+              "viewportRequests": 0,
+              "viewportRecalculations": 0,
+              "viewportExactHits": 0,
+              "viewportEnvelopeHits": 0,
+              "viewportCanonicalScans": 0,
+              "viewportSpatialFileReads": 0,
+              "viewportMediumTileReads": 0
+            }
+          }
+        },
+        "numericSquare": {
+          "size": [
+            24,
+            24
+          ],
+          "rangeWidth": 19.1875,
+          "innerHorizontalMargin": [
+            1.40625,
+            1.40625
+          ],
+          "adjacentGaps": [
+            4,
+            5
+          ],
+          "spokenLabel": "查看下辖 992 处"
+        }
+      }
+    ]
   }
 }
