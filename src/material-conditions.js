@@ -131,7 +131,7 @@ function shiftedCalendarDates({ year, month, day, monthPart }, storyState, offse
   return days;
 }
 
-export function evaluateConditionWindow(c = {}, storyState = {}, { allowPartialDate = false } = {}) {
+export function evaluateConditionWindow(c = {}, storyState = {}, { allowPartialDate = false, allowUnknownWeather = false } = {}) {
   const sMin = clock(c.startTime), eMin = clock(c.endTime);
   const curMin = Number.isFinite(storyState?.clockEndpoint?.minutes) ? storyState.clockEndpoint.minutes
     : Number.isInteger(storyState?.clockEndpoint?.hour) ? storyState.clockEndpoint.hour * 60 + (storyState.clockEndpoint.minute ?? 0)
@@ -188,7 +188,7 @@ export function evaluateConditionWindow(c = {}, storyState = {}, { allowPartialD
   }
   if (Array.isArray(c.weatherTypes) && c.weatherTypes.length) {
     const curW = String(storyState?.weather?.type ?? storyState?.weather?.id ?? storyState?.weatherType ?? storyState?.weather ?? '').trim();
-    if (!curW || !c.weatherTypes.includes(curW)) return { matched: false, reason: 'weather_mismatch' };
+    if (curW ? !c.weatherTypes.includes(curW) : !allowUnknownWeather) return { matched: false, reason: 'weather_mismatch' };
   }
   let baseWeekday = storyState?.effectiveWeekday ?? storyState?.weekday?.exact ?? (Number.isInteger(storyState?.weekday) ? storyState.weekday : storyState?.date?.weekday);
   if (Number.isInteger(currentDate.year) && Number.isInteger(currentDate.month) && Number.isInteger(currentDate.day)) {

@@ -341,7 +341,8 @@ export function matchPlaceExclusiveEntry(entry, storyState = {}, messageTexts = 
   const c = entry.conditions || {};
   try { validateConditions(c); } catch { return { matched: false, reason: 'invalid_condition' }; }
 
-  const window = evaluateConditionWindow(c, storyState, options);
+  const dated=['months','monthParts','weekdays','daysOfMonth','startDate','endDate'].some(key=>c[key]?.length);
+  const window = evaluateConditionWindow(c, storyState, {...options,allowUnknownWeather:dated});
   if (!window.matched) return window;
   if (Array.isArray(entry.activationKeywords) && entry.activationKeywords.length) {
     const records = (messageTexts || []).map(item =>

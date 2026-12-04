@@ -35,6 +35,7 @@ async function run() {
   const diskHash = async () =>
     hash(Buffer.from(await (await fetch(profileUrl, {cache: 'no-store'})).arrayBuffer()));
   const before = await diskHash();
+  let calendarAcceptance;
   const browser = await chromium.launch({
     args: gate.chromeArgs,
     executablePath: path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
@@ -1126,6 +1127,9 @@ async function run() {
           rejectPeerValue = reject;
         },
       });
+    if(part==='round30-calendar' || part==='round30-calendar-filtered'){
+      calendarAcceptance=await require('./audit-round30-calendar.cjs')({page,f,press,loc,hash,endpoint,filtered:part==='round30-calendar-filtered'});
+    }
     if (part === 'place')
       await require('./audit-settings-places.cjs')({
         c,
@@ -1166,6 +1170,14 @@ async function run() {
     save();
     await gate.close();
     assert.equal(after, before, '宿主文件在测试期间变化');
+    if(calendarAcceptance && !report.errors.length){
+      const proofPath=path.resolve(__dirname,'../docs/轮次交接/assets/round30/calendar.json');
+      fs.mkdirSync(path.dirname(proofPath),{recursive:true});
+      calendarAcceptance.hostSaveUnchanged=before===after;
+      const previous=fs.existsSync(proofPath)?JSON.parse(fs.readFileSync(proofPath,'utf8')):{};
+      const updated=part==='round30-calendar-filtered' ? {...previous,filteredBookstore:calendarAcceptance} : {...calendarAcceptance,...(previous.filteredBookstore?{filteredBookstore:previous.filteredBookstore}:{})};
+      fs.writeFileSync(proofPath,JSON.stringify(updated,null,2)+'\n');
+    }
   }
   const failures = report.checks.filter((check) => !check.ok).map((check) => check.name);
   if (failures.length || report.errors.length) {

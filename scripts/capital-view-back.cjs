@@ -46,7 +46,12 @@ async function measure({out,page,f,aim,setFull,modules,layout}) {
         const t=range.getBoundingClientRect();
         return t.left>=r.left && t.right<=r.right && t.top>=r.top && t.bottom<=r.bottom;
       });
-      return {...common,visible:true,text:b.textContent,bounds,aligned,textContained,visibleNames:frame.labels.length,overlappingNames,css:{background:s.backgroundColor,ink:s.color,line:s.borderTopColor,physicalCssWidth:s.borderTopWidth,shadow:s.boxShadow},hit:b.contains(document.elementFromPoint(x,y)),
+      const glyphs=[...b.querySelector('.lj-back-text').firstChild.textContent].map((_,i)=>{
+        const range=document.createRange(),node=b.querySelector('.lj-back-text').firstChild;
+        range.setStart(node,i);range.setEnd(node,i+1);
+        const glyph=range.getBoundingClientRect();return [glyph.x,glyph.y];
+      });
+      return {...common,visible:true,text:b.textContent,bounds,aligned,textContained,glyphs,visibleNames:frame.labels.length,overlappingNames,css:{background:s.backgroundColor,ink:s.color,line:s.borderTopColor,physicalCssWidth:s.borderTopWidth,shadow:s.boxShadow},hit:b.contains(document.elementFromPoint(x,y)),
         viewportContained:r.left>=0 && r.top>=0 && r.right<=innerWidth+.51 && r.bottom<=innerHeight+.51,
         levelOverlap:level.filter(t=>t.left<r.right&&t.right>r.left&&t.top<r.bottom&&t.bottom>r.top).length,
         controls:level,raw:{left:r.x,right:r.right,top:r.y,bottom:r.bottom},dpr:devicePixelRatio};
@@ -86,7 +91,8 @@ async function measure({out,page,f,aim,setFull,modules,layout}) {
       assert.equal(open.css.background,theme==='day'?'rgb(251, 252, 254)':'rgb(19, 36, 56)');
       assert.equal(open.css.ink,theme==='day'?'rgb(21, 72, 128)':'rgb(191, 224, 255)');
       assert.equal(open.css.line,theme==='day'?'rgb(91, 130, 173)':'rgb(88, 153, 214)');
-      assert.equal(open.text.trim(),'↶ 回上一视野');
+      assert.equal(open.text.trim(),'↶回上一视野');
+      assert.ok(open.glyphs.every(([x,y],i,rows)=>i===0 || x<rows[i-1][0] || (x===rows[i-1][0] && y>rows[i-1][1])),'Characters read down each column and then move left');
       assert.equal(open.textContained,true,'Every character must fit inside the zoom column button');
       let file=null;
       if(layout==='desktop' || full === mobile){

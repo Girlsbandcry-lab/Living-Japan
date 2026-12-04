@@ -7,7 +7,7 @@ function areaNames(entity, data) {
   const nodes = data.canonicalPlaceContexts?.adminNodes || {};
   const path = [...(entity.adminPath || []), entity.adminNodeId].filter(Boolean).map(ref => {
     const node = typeof ref === 'object' ? ref : nodes[ref] || data.adminNodes?.find?.(row => row.id === ref);
-    return node?.name || node?.label;
+    return node?.name || node?.label || (typeof ref==='string' && !ref.startsWith('admin:')?ref:null);
   }).filter(Boolean);
   if (path.length) return path.map(foldSmartKey);
   return entity.isAdministrative ? String(entity.name || '').split(/\s+/).filter(Boolean).map(foldSmartKey) : [];
@@ -35,8 +35,9 @@ export function createEventVenueIndex(library) {
     if (!venue) continue;
     const scoped = new Set();
     for (const rule of venue.venueScopes || []) {
-      for (const name of rule.anchors) { scoped.add(name); add(name, f.id, rule.area, false); }
-      for (const name of rule.names) { scoped.add(name); add(name, f.id, rule.area, true); }
+      if(!rule.anchors?.length && !rule.names?.length && rule.area?.length)add(rule.area.at(-1),f.id,rule.area,true);
+      for (const name of rule.anchors || []) { scoped.add(name); add(name, f.id, rule.area, false); }
+      for (const name of rule.names || []) { scoped.add(name); add(name, f.id, rule.area, true); }
     }
     for (const name of venue.placeNames || []) if (!scoped.has(name)) add(name, f.id, [], false);
   }
@@ -96,7 +97,7 @@ export function matchSceneEventVenues(index, data, entries, placeMatch, spatialC
     if (!row) continue;
     const area = areaNames(row,data);
     const path = area.length ? area : primaryArea;
-    for (const name of [row.name || row.label, ...path]) {
+    for (const name of [row.name || row.label,...(row.activationAliases || []),...(row.searchAliases || []),...path]) {
       for (const rule of index.get(name) || []) if (inArea(rule.area,path,rule.short) && inArea(rule.area,primaryArea,false)) result.add(rule.id);
     }
   }

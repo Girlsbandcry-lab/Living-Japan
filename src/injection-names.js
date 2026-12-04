@@ -67,8 +67,21 @@ export function qualifiedInjectionName(entity, data = {}, name = injectionName(e
         if (isLivingArea(current)) break;
       }
     }
+    // LJ-R30-ADDRESS: retain floor and building identities, eliding a technical wrapper or a separately repeated name.
+    const labels = [name];
+    let child = entity;
+    for (const parent of parents) {
+      const label = surfaceNameOf(parent);
+      if (!label || parent.technicalShell || ['technical_shell', 'wrapper'].includes(parent.kind)) continue;
+      const childName = surfaceNameOf(child).normalize('NFKC').toLowerCase();
+      const parentName = label.normalize('NFKC').toLowerCase();
+      const included = !isLivingArea(parent) && !child.surfaceNeedsContext &&
+        childName.startsWith(parentName) && /^\s/u.test(childName.slice(parentName.length));
+      if (!included) labels.push(label);
+      child = parent;
+    }
     const distinct = new Map();
-    for (const label of [name, ...parents.map(surfaceNameOf), admin?.label]) {
+    for (const label of [...labels, admin?.label]) {
       if (label && !distinct.has(key(label))) distinct.set(key(label), label);
     }
     return [...distinct.values()].reverse().join(' ');

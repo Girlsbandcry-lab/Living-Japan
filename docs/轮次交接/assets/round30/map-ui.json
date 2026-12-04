@@ -1,0 +1,1025 @@
+{
+  "source": "已安装8964首都圈正式资料，浏览器实际鼠标或触控。储存写入隔离到各端独立会话。手机为 Chromium 390×844 触控模式。",
+  "operations": "在三种视口、普通图和全图、日夜配色的12组中，实际双击空白图面形成历史、点返回；点丰洲3圆标，下辖目录或普通图固定详情；点银座两店的同址数字牌，选第二家；两种窄屏全图都分别点27和34直接开关、展开卡片、点地图空白。镜头由测试夹具定位，选择、开关、返回、主题和设置操作走界面。",
+  "scopes": "普通图通过常驻详情展示下辖，不弹重复母楼清单，因此普通图 facilityTitle 留空；附近同址清单12组均真实弹出。0个候选而仍有选中对象的情况另以独立单测验证。",
+  "snapshot": "实际地图绘字的矩形宽与同一字体在独立Canvas重新测量（含实际字距后向上取整）一致；previousTextAdvance是同字体代入旧空格后缀的实测字宽。",
+  "counts": {
+    "mapScenes": 12,
+    "actualReturn": 12,
+    "realFacilityLabels": 12,
+    "realFacilityPopups": 6,
+    "nearbyPopups": 12,
+    "narrowDayNightScenesWith27And34": 4,
+    "settingsOpened": 3
+  },
+  "cases": [
+    {
+      "layout": "desktop",
+      "viewport": {
+        "width": 1360,
+        "height": 850
+      },
+      "theme": "day",
+      "full": false,
+      "returnButton": {
+        "size": [
+          33,
+          45
+        ],
+        "background": "rgb(251, 252, 254)",
+        "glyphs": [
+          [
+            "回",
+            750,
+            295
+          ],
+          [
+            "上",
+            750,
+            305
+          ],
+          [
+            "一",
+            750,
+            315
+          ],
+          [
+            "视",
+            740,
+            300
+          ],
+          [
+            "野",
+            740,
+            310
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": null,
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "desktopNoSquare": true
+    },
+    {
+      "layout": "desktop",
+      "viewport": {
+        "width": 1360,
+        "height": 850
+      },
+      "theme": "day",
+      "full": true,
+      "returnButton": {
+        "size": [
+          33,
+          45
+        ],
+        "background": "rgb(251, 252, 254)",
+        "glyphs": [
+          [
+            "回",
+            1242,
+            295
+          ],
+          [
+            "上",
+            1242,
+            305
+          ],
+          [
+            "一",
+            1242,
+            315
+          ],
+          [
+            "视",
+            1232,
+            300
+          ],
+          [
+            "野",
+            1232,
+            310
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": "Urban Dock LaLaport丰洲3·下辖27处✓ 当前",
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "desktopNoSquare": true
+    },
+    {
+      "layout": "desktop",
+      "viewport": {
+        "width": 1360,
+        "height": 850
+      },
+      "theme": "night",
+      "full": false,
+      "returnButton": {
+        "size": [
+          33,
+          45
+        ],
+        "background": "rgb(19, 36, 56)",
+        "glyphs": [
+          [
+            "回",
+            750,
+            295
+          ],
+          [
+            "上",
+            750,
+            305
+          ],
+          [
+            "一",
+            750,
+            315
+          ],
+          [
+            "视",
+            740,
+            300
+          ],
+          [
+            "野",
+            740,
+            310
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": null,
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "desktopNoSquare": true
+    },
+    {
+      "layout": "desktop",
+      "viewport": {
+        "width": 1360,
+        "height": 850
+      },
+      "theme": "night",
+      "full": true,
+      "returnButton": {
+        "size": [
+          33,
+          45
+        ],
+        "background": "rgb(19, 36, 56)",
+        "glyphs": [
+          [
+            "回",
+            1242,
+            295
+          ],
+          [
+            "上",
+            1242,
+            305
+          ],
+          [
+            "一",
+            1242,
+            315
+          ],
+          [
+            "视",
+            1232,
+            300
+          ],
+          [
+            "野",
+            1232,
+            310
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": "Urban Dock LaLaport丰洲3·下辖27处✓ 当前",
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "desktopNoSquare": true
+    },
+    {
+      "layout": "portrait",
+      "viewport": {
+        "width": 850,
+        "height": 1110
+      },
+      "theme": "day",
+      "full": false,
+      "returnButton": {
+        "size": [
+          35,
+          45
+        ],
+        "background": "rgb(251, 252, 254)",
+        "glyphs": [
+          [
+            "回",
+            450,
+            396
+          ],
+          [
+            "上",
+            450,
+            406
+          ],
+          [
+            "一",
+            450,
+            416
+          ],
+          [
+            "视",
+            440,
+            401
+          ],
+          [
+            "野",
+            440,
+            411
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": null,
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "normalNoSquare": true
+    },
+    {
+      "layout": "portrait",
+      "viewport": {
+        "width": 850,
+        "height": 1110
+      },
+      "theme": "day",
+      "full": true,
+      "returnButton": {
+        "size": [
+          35,
+          45
+        ],
+        "background": "rgb(251, 252, 254)",
+        "glyphs": [
+          [
+            "回",
+            450,
+            328
+          ],
+          [
+            "上",
+            450,
+            338
+          ],
+          [
+            "一",
+            450,
+            348
+          ],
+          [
+            "视",
+            440,
+            333
+          ],
+          [
+            "野",
+            440,
+            343
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": "Urban Dock LaLaport丰洲3·下辖27处✓ 当前",
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "collapsedDock": {
+        "neighborRects": [
+          [
+            "＋",
+            373,
+            872.75,
+            24,
+            24
+          ],
+          [
+            "27",
+            401,
+            872.75,
+            24,
+            24
+          ],
+          [
+            "展",
+            430,
+            872.75,
+            24,
+            24
+          ]
+        ],
+        "labels": [
+          "查看下辖 27 处",
+          "查看附近 34 处"
+        ],
+        "titles": [
+          "查看下辖 27 处",
+          "查看附近 34 处"
+        ],
+        "details": [
+          "下辖 27 ▾",
+          "附近 34 ▾"
+        ],
+        "selectedIds": [
+          "06HNI",
+          "04H1C"
+        ],
+        "ariaExpandedOnClick": [
+          "true",
+          "false"
+        ],
+        "remainedCollapsed": [
+          "true",
+          "true"
+        ],
+        "expandedDockHidesSquare": true,
+        "clearedSquareWidth": 0
+      }
+    },
+    {
+      "layout": "portrait",
+      "viewport": {
+        "width": 850,
+        "height": 1110
+      },
+      "theme": "night",
+      "full": false,
+      "returnButton": {
+        "size": [
+          35,
+          45
+        ],
+        "background": "rgb(19, 36, 56)",
+        "glyphs": [
+          [
+            "回",
+            450,
+            396
+          ],
+          [
+            "上",
+            450,
+            406
+          ],
+          [
+            "一",
+            450,
+            416
+          ],
+          [
+            "视",
+            440,
+            401
+          ],
+          [
+            "野",
+            440,
+            411
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": null,
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "normalNoSquare": true
+    },
+    {
+      "layout": "portrait",
+      "viewport": {
+        "width": 850,
+        "height": 1110
+      },
+      "theme": "night",
+      "full": true,
+      "returnButton": {
+        "size": [
+          35,
+          45
+        ],
+        "background": "rgb(19, 36, 56)",
+        "glyphs": [
+          [
+            "回",
+            450,
+            328
+          ],
+          [
+            "上",
+            450,
+            338
+          ],
+          [
+            "一",
+            450,
+            348
+          ],
+          [
+            "视",
+            440,
+            333
+          ],
+          [
+            "野",
+            440,
+            343
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": "Urban Dock LaLaport丰洲3·下辖27处✓ 当前",
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "collapsedDock": {
+        "neighborRects": [
+          [
+            "＋",
+            373,
+            872.75,
+            24,
+            24
+          ],
+          [
+            "27",
+            401,
+            872.75,
+            24,
+            24
+          ],
+          [
+            "展",
+            430,
+            872.75,
+            24,
+            24
+          ]
+        ],
+        "labels": [
+          "查看下辖 27 处",
+          "查看附近 34 处"
+        ],
+        "titles": [
+          "查看下辖 27 处",
+          "查看附近 34 处"
+        ],
+        "details": [
+          "下辖 27 ▾",
+          "附近 34 ▾"
+        ],
+        "selectedIds": [
+          "06HNI",
+          "04H1C"
+        ],
+        "ariaExpandedOnClick": [
+          "true",
+          "false"
+        ],
+        "remainedCollapsed": [
+          "true",
+          "true"
+        ],
+        "expandedDockHidesSquare": true,
+        "clearedSquareWidth": 0
+      }
+    },
+    {
+      "layout": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "theme": "day",
+      "full": false,
+      "returnButton": {
+        "size": [
+          35,
+          45
+        ],
+        "background": "rgb(251, 252, 254)",
+        "glyphs": [
+          [
+            "回",
+            369,
+            330
+          ],
+          [
+            "上",
+            369,
+            340
+          ],
+          [
+            "一",
+            369,
+            350
+          ],
+          [
+            "视",
+            359,
+            335
+          ],
+          [
+            "野",
+            359,
+            345
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": null,
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "normalNoSquare": true
+    },
+    {
+      "layout": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "theme": "day",
+      "full": true,
+      "returnButton": {
+        "size": [
+          35,
+          45
+        ],
+        "background": "rgb(251, 252, 254)",
+        "glyphs": [
+          [
+            "回",
+            369,
+            328
+          ],
+          [
+            "上",
+            369,
+            338
+          ],
+          [
+            "一",
+            369,
+            348
+          ],
+          [
+            "视",
+            359,
+            333
+          ],
+          [
+            "野",
+            359,
+            343
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": "Urban Dock LaLaport丰洲3·下辖27处✓ 当前",
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "collapsedDock": {
+        "neighborRects": [
+          [
+            "＋",
+            292,
+            738.75,
+            24,
+            24
+          ],
+          [
+            "27",
+            320,
+            738.75,
+            24,
+            24
+          ],
+          [
+            "展",
+            349,
+            738.75,
+            24,
+            24
+          ]
+        ],
+        "labels": [
+          "查看下辖 27 处",
+          "查看附近 34 处"
+        ],
+        "titles": [
+          "查看下辖 27 处",
+          "查看附近 34 处"
+        ],
+        "details": [
+          "下辖 27 ▾",
+          "附近 34 ▾"
+        ],
+        "selectedIds": [
+          "06HNI",
+          "04H1C"
+        ],
+        "ariaExpandedOnClick": [
+          "true",
+          "false"
+        ],
+        "remainedCollapsed": [
+          "true",
+          "true"
+        ],
+        "expandedDockHidesSquare": true,
+        "clearedSquareWidth": 0
+      }
+    },
+    {
+      "layout": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "theme": "night",
+      "full": false,
+      "returnButton": {
+        "size": [
+          35,
+          45
+        ],
+        "background": "rgb(19, 36, 56)",
+        "glyphs": [
+          [
+            "回",
+            369,
+            330
+          ],
+          [
+            "上",
+            369,
+            340
+          ],
+          [
+            "一",
+            369,
+            350
+          ],
+          [
+            "视",
+            359,
+            335
+          ],
+          [
+            "野",
+            359,
+            345
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": null,
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "normalNoSquare": true
+    },
+    {
+      "layout": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "theme": "night",
+      "full": true,
+      "returnButton": {
+        "size": [
+          35,
+          45
+        ],
+        "background": "rgb(19, 36, 56)",
+        "glyphs": [
+          [
+            "回",
+            369,
+            328
+          ],
+          [
+            "上",
+            369,
+            338
+          ],
+          [
+            "一",
+            369,
+            348
+          ],
+          [
+            "视",
+            359,
+            333
+          ],
+          [
+            "野",
+            359,
+            343
+          ]
+        ],
+        "inside": true,
+        "hit": true,
+        "returned": true
+      },
+      "label": {
+        "id": "06HNI",
+        "text": "Urban Dock LaLaport丰洲3·下辖27处",
+        "width": 202,
+        "advance": 202,
+        "previousTextAdvance": 208
+      },
+      "facilityTitle": "Urban Dock LaLaport丰洲3·下辖27处✓ 当前",
+      "choiceTitle": "此处可选·附近2处",
+      "choiceRows": 2,
+      "titleGapPx": 0,
+      "collapsedDock": {
+        "neighborRects": [
+          [
+            "＋",
+            292,
+            738.75,
+            24,
+            24
+          ],
+          [
+            "27",
+            320,
+            738.75,
+            24,
+            24
+          ],
+          [
+            "展",
+            349,
+            738.75,
+            24,
+            24
+          ]
+        ],
+        "labels": [
+          "查看下辖 27 处",
+          "查看附近 34 处"
+        ],
+        "titles": [
+          "查看下辖 27 处",
+          "查看附近 34 处"
+        ],
+        "details": [
+          "下辖 27 ▾",
+          "附近 34 ▾"
+        ],
+        "selectedIds": [
+          "06HNI",
+          "04H1C"
+        ],
+        "ariaExpandedOnClick": [
+          "true",
+          "false"
+        ],
+        "remainedCollapsed": [
+          "true",
+          "true"
+        ],
+        "expandedDockHidesSquare": true,
+        "clearedSquareWidth": 0
+      }
+    }
+  ],
+  "settings": {
+    "desktop": {
+      "heading": "周边与下辖地点展开",
+      "badge": "附近 15·下辖 24",
+      "phrases": [
+        "命中地点及其附近",
+        "列出附近",
+        "附近最多",
+        "下辖地点",
+        "列出下辖场所与点位"
+      ],
+      "taxonomyCard": "附近地点分类名额"
+    },
+    "portrait": {
+      "heading": "周边与下辖地点展开",
+      "badge": "附近 15·下辖 24",
+      "phrases": [
+        "命中地点及其附近",
+        "列出附近",
+        "附近最多",
+        "下辖地点",
+        "列出下辖场所与点位"
+      ],
+      "taxonomyCard": "附近地点分类名额"
+    },
+    "mobile": {
+      "heading": "周边与下辖地点展开",
+      "badge": "附近 15·下辖 24",
+      "phrases": [
+        "命中地点及其附近",
+        "列出附近",
+        "附近最多",
+        "下辖地点",
+        "列出下辖场所与点位"
+      ],
+      "taxonomyCard": "附近地点分类名额"
+    }
+  },
+  "actualWindowTransitions": {
+    "desktop": {
+      "sel": "02XG0",
+      "opened": {
+        "selected": "02XG0",
+        "open": true,
+        "expanded": "true",
+        "width": 52
+      },
+      "normal": {
+        "selected": "02XG0",
+        "open": false,
+        "expanded": "false",
+        "width": 0
+      },
+      "again": {
+        "selected": "02XG0",
+        "open": false,
+        "expanded": "false",
+        "width": 52
+      }
+    },
+    "portrait": {
+      "sel": "02XG0",
+      "opened": {
+        "selected": "02XG0",
+        "open": true,
+        "expanded": "true",
+        "width": 24
+      },
+      "normal": {
+        "selected": "02XG0",
+        "open": false,
+        "expanded": "false",
+        "width": 0
+      },
+      "again": {
+        "selected": "02XG0",
+        "open": false,
+        "expanded": "false",
+        "width": 24
+      }
+    },
+    "mobile": {
+      "sel": "02XG0",
+      "opened": {
+        "selected": "02XG0",
+        "open": true,
+        "expanded": "true",
+        "width": 24
+      },
+      "normal": {
+        "selected": "02XG0",
+        "open": false,
+        "expanded": "false",
+        "width": 0
+      },
+      "again": {
+        "selected": "02XG0",
+        "open": false,
+        "expanded": "false",
+        "width": 24
+      }
+    }
+  },
+  "screenshot": {
+    "file": "手机全图-丰洲3数字27直开下辖.png",
+    "width": 390,
+    "height": 844,
+    "layout": "手机全图、夜间",
+    "id": "06HNI",
+    "name": "Urban Dock LaLaport丰洲3",
+    "action": "单指点已收起地点卡的27；上方下辖目录直开并显示第1/2页，底栏仍为「展」；数字的aria-expanded=true。"
+  }
+}

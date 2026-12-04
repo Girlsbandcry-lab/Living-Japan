@@ -253,7 +253,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     if(step.action==='browse.children'){
       const item=await locate(p.entity||'hall');
       const selector=`.lj-drill-down-btn[data-enter="${item.id}"]`;
-      if(find(selector))return practice(selector,()=>ui().state.browser?.current===item.id,'点下级按钮，进入场所内部。');
+      if(find(selector))return practice(selector,()=>ui().state.browser?.current===item.id,'点下辖按钮，进入场所内部。');
     }
     if(step.action==='browse.favorite'||step.action==='browse.hidden'){
       const item=await locate(p.entity);

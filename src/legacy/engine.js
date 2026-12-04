@@ -1,6 +1,6 @@
 import { createSmartTextScanner, foldSmartKey } from '../smart-name-folding.js';
 import { createEventVenueIndex, matchSceneEventVenues } from '../event-venues.js';
-import { parseCalendarNumberToken, yearToken, writtenDate, writtenMonth, storyDatesIn, storyTimeNodes } from '../story-time-nodes.js';
+import { parseCalendarNumberToken, yearToken, writtenDate, writtenMonth, storyDatesIn, storyTimeNodes, periodWords, storyPeriodClock, broadStoryClocks } from '../story-time-nodes.js';
 import { trafficChannelText } from '../traffic-comment.js';
 import { localDayPeriods } from '../material-conditions.js';
 // LJ-EXT-LEGACY-ENGINE
@@ -438,13 +438,24 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
   function parseTimeRangeState(value) {
     var text = normalizeText(value);
     var candidates = [];
-    var rangePattern = /([01]?\d|2[0-3])[:：]([0-5]\d)\s*(?:->|→|—>|—|-|至|到|～|~)\s*([01]?\d|2[0-3])[:：]([0-5]\d)/g;
+    const toHour = (hour,period) => {
+      if(!period || hour>12)return hour;
+      const base=storyPeriodClock(period);
+      if(base===1380 && hour<=5)return hour;
+      if((base>=1200 || base<360) && hour===12)return 0;
+      if(base>=900 && hour<12)return hour+12;
+      if(base===720 && hour<11)return hour+12;
+      return hour;
+    };
+    const clockToken='([01]?\\d|2[0-3])[:：]([0-5]\\d)';
+    const prefix='(?:('+periodWords+')\\s*)?';
+    var rangePattern = new RegExp(prefix+clockToken+'\\s*(?:->|→|—>|—|–|-|至|到|～|~)\\s*'+prefix+clockToken,'gu');
     var match;
     while ((match = rangePattern.exec(text)) !== null) {
-      var startHour = Number(match[1]);
-      var startMinute = Number(match[2]);
-      var endHour = Number(match[3]);
-      var endMinute = Number(match[4]);
+      var startHour = toHour(Number(match[2]),match[1]);
+      var startMinute = Number(match[3]);
+      var endHour = toHour(Number(match[5]),match[4] || match[1]);
+      var endMinute = Number(match[6]);
       candidates.push({
         kind: 'range',
         start: { hour: startHour, minute: startMinute, minutes: startHour * 60 + startMinute },
@@ -454,27 +465,24 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         end: rangePattern.lastIndex
       });
     }
-    var clockPattern = /(?:^|[^\d])([01]?\d|2[0-3])[:：]([0-5]\d)(?!\d)/g;
+    var clockPattern = new RegExp("(?<!\\d)"+prefix+clockToken+"(?!\\d)","gu");
     while ((match = clockPattern.exec(text)) !== null) {
-      var hour = Number(match[1]);
-      var minute = Number(match[2]);
-      var prefixLength = match[0].length - (match[1].length + match[2].length + 1);
+      var hour = toHour(Number(match[2]),match[1]);
+      var minute = Number(match[3]);
       candidates.push({
         kind: 'point',
         start: null,
         endPoint: { hour: hour, minute: minute, minutes: hour * 60 + minute },
         raw: match[0].trim(),
-        index: match.index + prefixLength,
+        index: match.index,
         end: clockPattern.lastIndex
       });
     }
-    var wordPattern = /(?:凌晨|清晨|早晨|上午|中午|下午|傍晚|晚上|夜里|夜间)?\s*(\d{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*(?:点|時|时)(半|(?:[0-5]?\d|[零〇一二三四五六七八九十]{1,3})分)?/g;
+    var wordPattern = new RegExp(prefix+'(\\d{1,2}|[零〇一二两三四五六七八九十]{1,3})\\s*(?:点|時|时)(半|(?:[0-5]?\\d|[零〇一二三四五六七八九十]{1,3})分)?','gu');
     while ((match = wordPattern.exec(text)) !== null) {
       const numeral = token => /^\d+$/.test(token) ? Number(token) : /^[零〇]$/.test(token) ? 0 : parseChineseNumber(token.replace('两','二'));
-      var wordHour = numeral(match[1]);
-      var wordMinute = match[2] === '半' ? 30 : numeral((match[2] || '0').replace('分',''));
-      if (/下午|傍晚|晚上|夜里|夜间/.test(match[0]) && wordHour < 12) wordHour += 12;
-      if (/中午/.test(match[0]) && wordHour < 11) wordHour += 12;
+      var wordHour = toHour(numeral(match[2]),match[1]);
+      var wordMinute = match[3] === '半' ? 30 : numeral((match[3] || '0').replace('分',''));
       if (wordHour >= 0 && wordHour <= 23 && wordMinute >= 0 && wordMinute <= 59) {
         candidates.push({
           kind: 'point',
@@ -485,6 +493,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
           end: wordPattern.lastIndex
         });
       }
+    }
+    const precise=candidates.slice();
+    for(const broad of broadStoryClocks(text)) {
+      const sameClause=precise.some(point=>!/[。！？!?；;\n]/u.test(text.slice(Math.min(broad.end,point.end),Math.max(broad.index,point.index))));
+      if(!sameClause)candidates.push(broad);
     }
     if (!candidates.length) return null;
     candidates.sort(function (left, right) {
@@ -1376,6 +1389,13 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       ? value.namedPlaceBodiesEnabled : defaults.namedPlaceBodiesEnabled;
     defaults.diagnostics = typeof value.diagnostics === 'boolean' ? value.diagnostics : defaults.diagnostics;
     if (value.textScript === 'traditional' || value.textScript === 'simplified') defaults.textScript = value.textScript;
+    // LJ-R30-BACKGROUND: an explicitly saved personal wrapper takes precedence over the framework copy.
+    for (const mode of Object.keys(DATA.wrappers)) {
+      const custom = value.wrappers?.[mode];
+      if (typeof custom?.top === 'string' && typeof custom?.bottom === 'string') {
+        (defaults.wrappers ||= {})[mode] = {top:custom.top, bottom:custom.bottom};
+      }
+    }
     if (Object.prototype.hasOwnProperty.call(DATA.wrappers, value.wrapperMode)) {
       defaults.wrapperMode = value.wrapperMode;
     }
@@ -2171,8 +2191,24 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       match.locationStrength = (Boolean(match.cascadedChain) || match.triggerTier === 'full' || match.triggerTier === 'standard' || match.reason === 'composite_location')
         && !administrative.isAddressFragment(match.entry, match.position, match.triggerEnd) ? 2 : 1;
     }
+    // LJ-R30-NAMESAKE: test the adjacent parent written by the map before preferring a deeper homonym.
+    const explicitParents = new Map();
+    function hasAdjacentParent(match) {
+      if (!explicitParents.has(match)) {
+        const parentId = match.item.activationParentIds?.[0];
+        const text = normalizeText(match.entry.text);
+        explicitParents.set(match, Boolean(parentId && matches.some(parent =>
+          parent.item.id === parentId && parent.entry === match.entry && parent.triggerTier === 'full' &&
+          parent.triggerEnd < match.position && /^\s+$/u.test(text.slice(parent.triggerEnd, match.position)))));
+      }
+      return explicitParents.get(match);
+    }
     const compareLocationPriority = (left, right) => {
       if (left.entry === right.entry && left.item.id !== right.item.id) {
+        if (left.position === right.position && left.triggerEnd === right.triggerEnd) {
+          const parentPriority = Number(hasAdjacentParent(right)) - Number(hasAdjacentParent(left));
+          if (parentPriority) return parentPriority;
+        }
         if (left.item.activationParentIds?.includes(right.item.id)) return -1;
         if (right.item.activationParentIds?.includes(left.item.id)) return 1;
       }
@@ -3471,6 +3507,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
   function runEngine(rawMessages, rawSettings, options) {
     var bodyPlan = options && options.planBodies ? new Set() : null;
     var calendarPlan = Boolean(bodyPlan && options.calendarPlan);
+    const phaseBodyIds=calendarPlan?new Set():null;
     function bodyForRun(item) {
       var effective = resolveEffectiveBody(item, restoredTimeState, textOverrides);
       if (!calendarPlan || effective.custom || effective.body?.trim()) return effective;
@@ -4097,7 +4134,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       recognizedPackages: livingExpansion ? [] : Array.from(recognized.values()),
       placeContexts: livingExpansion ? livingExpansion.materialContexts : [], storyState: restoredTimeState,
       resolveBody: bodyForRun,
-      blockReason: placeAwareBlockReason, bodyPlan:calendarPlan ? null : bodyPlan,
+      blockReason: placeAwareBlockReason, bodyPlan:calendarPlan ? null : bodyPlan, phaseBodyIds,
       replacedEventIds:new Set(exclusiveEval.diagnostics.selected.flatMap(row=>row.supersededEventIds || [])) });
     const blockedMaterialRows = new Map(diagnostics.blockedPackages.filter(row=>getPackageById(row.id)?.materialFragmentId).map(row=>[row.id,row]));
     if (blockedMaterialRows.size) for (const evidence of materialResult.diagnostics.evaluated) {
@@ -4147,11 +4184,11 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     if (livingOutput) {
       if (!calendarPlan) diagnostics.emittedPlaces = livingOutput.emittedPlaces;
       actualPackages = actualPackages.filter(function (item) { return livingOutput.emittedPackageIds.includes(item.id); });
-      diagnostics.livingAreaExpansion = { directPlaceIds: [...livingExpansion.directIds], placedPackageIds: livingOutput.placedPackageIds, placedMaterials: livingOutput.placedMaterials, duplicatePackageIds: livingOutput.duplicatePackageIds, peerSelections: livingExpansion.peerSelections };
+      diagnostics.livingAreaExpansion = { directPlaceIds: [...livingExpansion.directIds], placedPackageIds: livingOutput.placedPackageIds, placedMaterials: livingOutput.placedMaterials, duplicatePackageIds: livingOutput.duplicatePackageIds, peerSelections: livingExpansion.peerSelections, sections:livingOutput.sections, outputContexts:livingOutput.outputContexts };
     }
     if (calendarPlan) {
       diagnostics.materialPipeline = materialResult.diagnostics;
-      return {packageIds:actualPackages.map(item=>item.id),titles:actualPackages.map(item=>item.displayName || DATA.materialLibrary?.fragments?.[item.materialFragmentId]?.title).filter(Boolean),
+      return {phaseBodyIds:[...phaseBodyIds],packageIds:actualPackages.map(item=>item.id),titles:actualPackages.map(item=>item.displayName || DATA.materialLibrary?.fragments?.[item.materialFragmentId]?.title).filter(Boolean),
         hasPlaceStructure:Boolean(livingOutput?.text?.trim()),diagnostics};
     }
     // LJ-054: link diagnostics reflect the same nonempty packages that actually entered the prompt.
@@ -4232,7 +4269,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       }
       if (added.length) timeSections.push(promptObject(node.label + ' · 日期关联参考', '', added));
     }
-    var prompt = outputTextForScript(assemblePrompt(actualPackages, settings.wrapperMode, diagnostics.emittedNamedPlaceInterests, introductions, livingOutput, materialResult.diagnostics, settings.hiddenPlaceIds,timeSections), settings);
+    var prompt = outputTextForScript(assemblePrompt(actualPackages, settings.wrapperMode, diagnostics.emittedNamedPlaceInterests, introductions, livingOutput, materialResult.diagnostics, settings.hiddenPlaceIds,timeSections,settings.wrappers), settings);
     actualPackages = actualPackages.concat(addedPackages);
     return {
       prompt: prompt,
@@ -4246,7 +4283,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     return String(value).split(/\r?\n/).map(function (line) { return '> ' + line; }).join('\n');
   }
 
-  function assemblePrompt(packages = [], wrapperMode, interestNames = [], introductions = {}, livingOutput, materialDiagnostics, hiddenPlaceIds, timeSections = []) {
+  function assemblePrompt(packages = [], wrapperMode, interestNames = [], introductions = {}, livingOutput, materialDiagnostics, hiddenPlaceIds, timeSections = [], customWrappers) {
     const climate = new Map(), spaces = new Map(), generic = new Map(), events = [];
     const selections = materialDiagnostics?.selected || [];
     const contexts = materialDiagnostics?.contexts || [];
@@ -4300,7 +4337,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       const path = row.path?.map(node => node.name).join(' › ');
       if (path) nearby.push(promptObject(row.name, '所属地区', [path]));
     }
-    if (interestNames.length) nearby.push('- 邻近场所：\n' + interestNames.map(item => {
+    if (interestNames.length) nearby.push('- 附近场所：\n' + interestNames.map(item => {
       const row = typeof item === 'string' ? {name:item} : item;
       return '  - ' + formatPlaceReference(row, row.summary);
     }).join('\n'));
@@ -4309,7 +4346,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       promptSection('地点详情', main), promptSection('关联街区与周边', nearby), promptSection('节俗与活动参考', [...events, ...timeSections]),
     ].filter(Boolean);
     if (!sections.length) return '';
-    const wrapper = DATA.wrappers[wrapperMode] || DATA.wrappers.background;
+    const wrapper = customWrappers?.[wrapperMode] || DATA.wrappers[wrapperMode] || DATA.wrappers.background;
     return ['<' + DATA.outputTag + '>', markdownQuote(wrapper.top), '<material>', sections.join('\n\n'),
       '</material>', markdownQuote(wrapper.bottom), '</' + DATA.outputTag + '>'].join('\n\n');
   }

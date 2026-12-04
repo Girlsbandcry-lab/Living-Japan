@@ -327,6 +327,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     if (calendarLocations.get(scope)===spatial && current()) {
       rememberPeerPrediction(predictions,settings);
       spatial.engine.prepareCalendarVocabulary?.(prepared.placeMatchDiagnostics);
+      return prepared.livingExpansion?.materialContexts;
     }
   }
   async function previewCurrent(settingsOverride, { calendarTrial, calendarContext } = {}) {
@@ -344,7 +345,12 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
         if(!settingsOverride)rememberPeerPrediction(peerPlaceSelectionCache,selectedSettings);
         const options = {...places,requestType:'preview',calendarSandbox:true,calendarScope:spatial,calendarFocusId:calendarTrial.placeId,textOverrides,placeExclusiveEntries:saved?.[PLACE_EXCLUSIVE_STORAGE_KEY],
           parentStationSelectionCache:{},interestSelectionCache:{},peerPlaceSelectionCache};
-        const plan = engine.runEngine(chat,selectedSettings,{...options,planBodies:true,calendarPlan:true});
+        const planOptions = {...options,planBodies:true,calendarPlan:true};
+        let plan = engine.runEngine(chat,selectedSettings,planOptions);
+        if(plan.phaseBodyIds?.length){
+          await ensureBodies(plan.phaseBodyIds);
+          plan=engine.runEngine(chat,selectedSettings,planOptions);
+        }
         job = {chat,selectedSettings,options,plan,revision:saved.revision,override:settingsOverride};
         calendarPlans.set(calendarTrial,job);
       }
@@ -504,7 +510,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       while (pending.length) {
         const current = pending.pop();
         if (!current) continue;
-        if (current === model.id) throw new Error('地点不能归属到自己或自己的下级');
+        if (current === model.id) throw new Error('地点不能归属到自己或自己的下辖地点');
         if (seen.has(current)) continue;
         seen.add(current);
         const parent = await prepareUserData?.browseNode?.(current);

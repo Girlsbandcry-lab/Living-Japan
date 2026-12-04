@@ -196,7 +196,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
   const dirtyScopeLabels = () => [
     readingDirty ? '读取设置' : '',
     favoritesDirty ? '常用地点' : '',
-    quotaDrafts.size > 0 ? '同级配额' : '',
+    quotaDrafts.size > 0 ? '附近配额' : '',
   ].filter(Boolean);
   const hasUnsaved = () => readingDirty || favoritesDirty || quotaDrafts.size > 0;
 
@@ -325,7 +325,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const peerMode = config.peerSelectionMode;
     const scene = peerScenes.find(([id])=>id===config.peerQuotaScene)?.[1] || config.peerQuotaProfiles.find(p=>p.id===config.peerQuotaScene)?.name;
     return `<details class="lj-settings-fold-card lj-quota-group" data-settings-card="quotas" ${cardOpen.quotas ? 'open' : ''}>` +
-      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>附近与同级分类名额</strong><small>选择写作场景，调整各类附近地点出现的数量</small></span><span class="lj-fold-badge">${esc(scene)} · ${peerMode === 'redraw' ? '每轮重抽' : '固定名单'}</span></summary>` +
+      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>附近地点分类名额</strong><small>选择写作场景，调整各类附近地点出现的数量</small></span><span class="lj-fold-badge">${esc(scene)} · ${peerMode === 'redraw' ? '每轮重抽' : '固定名单'}</span></summary>` +
       `<div class="lj-map-point-settings lj-peer-quota-mode" data-cat-panel="quotas">` + quotaSceneControls(config,esc) +
       `<div class="lj-map-point-search"><label class="lj-quota-mode-inline">抽取方式<select data-settings-common="peerSelectionMode"><option value="fixed" ${peerMode !== 'redraw' ? 'selected' : ''}>固定名单</option><option value="redraw" ${peerMode === 'redraw' ? 'selected' : ''}>每轮重新抽</option></select></label><input type="search" data-cat-card="quotas" data-quota-card-search value="${esc(quotaCard.query)}" placeholder="搜索要调整名额的地点分类" autocomplete="off">${mapPointButton('清空', `data-cat-card="quotas" data-map-point-clear-search${quotaCard.query ? '' : ' hidden'}`)}</div>` +
       `<div data-cat-browser="quotas">${renderCategoryBrowser('quotas', visibility)}</div>` +
@@ -682,7 +682,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     return saving(async () => {
       const written = [], failed = [];
       if (needReading || needQuota) {
-        const labels = [needReading && '读取设置', needQuota && '附近与同级分类名额'].filter(Boolean);
+        const labels = [needReading && '读取设置', needQuota && '附近地点分类名额'].filter(Boolean);
         let nextSettings = { ...store.read().livingJapanSettings };
         if (needReading) nextSettings = { ...nextSettings, ...clone(reading) };
         if (needQuota) nextSettings.peerPlaceQuotas = quotaDifferences(settings(),quotaPatch);
@@ -743,7 +743,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
         await session.runtime.saveSettings({ ...current, peerPlaceQuotas: quotaDifferences(current,{[id]:value}) });
         if (quotaDrafts.get(id) === raw) quotaDrafts.delete(id);
       } finally { writingPeerQuota=null; }
-    }, '附近与同级分类名额已保存');
+    }, '附近地点分类名额已保存');
   }
 
   async function requestLeave() {

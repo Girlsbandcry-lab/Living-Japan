@@ -25,7 +25,7 @@ const CHANNEL_SHORT = { TN: '时', EX: '街', IN: '场', EV: '事' };
 // LJ-REGION-BROWSER-BATCH13:
 // 1. Left administrative tree strictly caps at administrative districts (行政区); spatial containers drill down in middle column + breadcrumbs.
 // 2. Eliminates standalone floating reader overlay inside Region; renders 100% solid-washi inline direct-read prose + bound public materials + reserved exclusive-entry slot.
-// 3. Separates downward drill-down (下级 N ›) from cross-page jump (去地图定位 ↗ / 去词条 ↗).
+// 3. Separates downward drill-down (下辖 N ›) from cross-page jump (去地图定位 ↗ / 去词条 ↗).
 // 4. Light exit guardrail: switching places/folders exits clean placeEditor with 0 modal, prompts 3-choice dialog only when dirty.
 export function mountBrowser(ui) {
   const catalog = ui.bridge.catalog, desktop = ui.layout === 'desktop';
@@ -69,7 +69,7 @@ export function mountBrowser(ui) {
       $('#loc10DetailName').textContent = '选择点位或地区';
       $('#loc10DetailKind').textContent = '';
       setDesktopLedger('');
-      setDesktopDetailContent('<div class="lj-empty">点击中栏条目直读详情、关联词条与常驻正文；含下级的条目可点右侧数量按钮继续进入。</div>');
+      setDesktopDetailContent('<div class="lj-empty">点击中栏条目直读详情、关联词条与常驻正文；含下辖的条目可点右侧数量按钮继续进入。</div>');
     }
   }
   emptyDetail();
@@ -206,7 +206,7 @@ export function mountBrowser(ui) {
     const hasChildren = e.hasChildren ?? subject.hasChildren;
     const count = e.childCount ?? subject.childCount;
     const pending = Boolean(query && count == null && hasChildren !== false);
-    const children = renderDrillButton(pending ? null : count, `data-enter="${esc(e.id)}"${pending ? ' hidden' : ''}`);
+    const children = renderDrillButton(pending ? null : count, `data-enter="${esc(e.id)}"${pending ? ' hidden' : ''}`, '下辖');
     if (bulk.active) {
       const label = selection || `<span class="grow"><b class="lj-name">${esc(e.name || e.label)}</b><small class="lj-meta">${esc(meta)} · 不可批量挂接</small></span>`;
       return `<li class="lj-row" data-entity-row="${esc(e.id)}">${label}${children}</li>`;
@@ -276,7 +276,7 @@ export function mountBrowser(ui) {
         const canExpand = hasTreeAdminSublevel(e);
         const open = canExpand && expanded.has(e.id);
         const isCurrentAdmin = e.id === current || (inSubSpatial && e.id === activeAdminId);
-        const subTag = (inSubSpatial && e.id === activeAdminId && current !== e.id) ? '<small class="lj-tree-subtag" title="中栏正在浏览此行政区下级空间层级">下级中</small>' : '';
+        const subTag = (inSubSpatial && e.id === activeAdminId && current !== e.id) ? '<small class="lj-tree-subtag" title="中栏正在浏览此行政区下辖空间层级">浏览下辖</small>' : '';
         const countBadge = e.childCount > 0 ? `<small class="lj-tree-count">${e.childCount}</small>` : '';
         const navAttr = (e.hasChildren || isTreeAdminEntry(e, depth)) ? `data-tree-enter="${esc(e.id)}"` : `data-tree-select="${esc(e.id)}"`;
         html += `<div class="lj-row${isCurrentAdmin ? ' selected' : ''}${inSubSpatial && e.id === activeAdminId ? ' is-sub-browsing' : ''}" style="padding-left:calc(6px + ${depth} * var(--lj-tree-indent,12px))">${canExpand ? `<button type="button" class="lj-arrow" data-expand="${esc(e.id)}" ${attrs} aria-label="${open ? '收起' : '展开'}${esc(e.name || e.label)}" aria-expanded="${open}">${open ? '⌄' : '›'}</button>` : '<span class="lj-arrow"></span>'}<button type="button" class="lj-namebutton" ${navAttr} ${attrs}><span class="lj-name">${esc(e.name || e.label)}</span></button>${subTag}${countBadge}</div>`;
@@ -345,9 +345,9 @@ export function mountBrowser(ui) {
       await Promise.all(links.map(async link => {
         const node = await catalog.browseNode(link.dataset.enter);
         if (ticket === request && link.isConnected && node?.childCount > 0) {
-          link.innerHTML = drillButtonInnerHTML(node.childCount);
+          link.innerHTML = drillButtonInnerHTML(node.childCount, '下辖');
           link.classList.toggle('is-wide', node.childCount >= 1000);
-          link.title = `进入下级（${node.childCount}）`;
+          link.title = `进入下辖（${node.childCount}）`;
           link.setAttribute('aria-label', link.title);
           link.hidden = false;
         }
@@ -373,7 +373,7 @@ export function mountBrowser(ui) {
     const missing = [...new Set(availStates.filter(value => value.available === false).map(value => value.packageId || 'metro'))];
     const someLoaded = availStates.some(value => value.available !== false);
     if (missing.length) {
-      const msg = someLoaded ? '本区含部分尚未载入的下级资料包' : '此地区的点位与地图资料尚未载入';
+      const msg = someLoaded ? '本区含部分尚未载入的下辖地区资料包' : '此地区的点位与地图资料尚未载入';
       const btnLabel = someLoaded ? '资料包管理' : '下载／载入资料';
       list.insertAdjacentHTML('afterbegin', `<div class="lj-pack-missing-bar"><span>${msg}</span><button type="button" class="lj-button ${someLoaded ? 'is-accent' : 'primary'}" data-region-package="${esc(missing[0])}">${btnLabel}</button></div>`);
     }
@@ -535,7 +535,7 @@ export function mountBrowser(ui) {
     const isAdminNode = e?.isAdministrative || e?.type === '行政区' || Boolean(e?.browseOnly);
     const selectedPath = [...(trails[0] || []).map(node => node.id), e.id];
     const childCount = e.childCount > 0 ? e.childCount : (e.hasChildren ? null : 0);
-    const drillBtn = renderDrillButton(childCount, `data-enter="${esc(e.id)}" ${pathAttribute(selectedPath)}`);
+    const drillBtn = renderDrillButton(childCount, `data-enter="${esc(e.id)}" ${pathAttribute(selectedPath)}`, '下辖');
     const links = detailPathMarkup(trails), location = links ? `<nav class="lj-detail-path" aria-label="上级路径">${links}</nav>` : '';
     const heading = (ledger = '') => desktop ? '' : `<div class="lj-mobile-detail-head"><h3>${esc(e.name || e.label)}</h3><span class="lj-cat-tag">${esc(e.displayType || e.type || '地区')}</span>${ledger ? '<div class="lj-detail-ledger-strip">' + ledger + '</div>' : ''}</div>`;
 

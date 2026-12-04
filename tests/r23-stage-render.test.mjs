@@ -691,7 +691,7 @@ test('楼名、下辖数和当前成员分别显示，普通同址名单与楼�
     assert.equal(nodes.filter(n=>n.className==='lj-map-pick-current').length,Number(!!expected));
     const current=nodes.filter(n=>n.attributes['aria-current']==='true').map(n=>n===title?'title':n.dataset.focusKey);
     assert.deepEqual(current,expected?[expected]:[]);
-    assert.equal(nodes.find(n=>n.className==='lj-map-pick-title-count').textContent,owner?' · 下辖 2 处':' · 2处');
+    assert.equal(nodes.find(n=>n.className==='lj-map-pick-title-count').textContent,owner?'·下辖2处':'·附近2处');
     assert.equal(nodes.some(n=>n.dataset.focusKey==='self'),!!owner && selected?.id!==owner.id);
     h.closeChooser();
   }

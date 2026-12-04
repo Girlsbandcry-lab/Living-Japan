@@ -235,7 +235,7 @@ test('地区末店不给下级空位，异步补出的分支仍有图标、正�
   const reveal=new Function('$$','list','catalog','request','ui','drillButtonInnerHTML',fn+'; return revealSearchChildren')(
     ()=>[link],{}, {browseNode:async()=>({childCount:1000,hasChildren:true})},2,{},drillButtonInnerHTML);
   await reveal(1); assert.equal(link.hidden,true);
-  await reveal(2); assert.equal(link.hidden,false); assert.equal(wide,true); assert.equal(label,'进入下级（1000）');
+  await reveal(2); assert.equal(link.hidden,false); assert.equal(wide,true); assert.equal(label,'进入下辖（1000）');
   assert.equal(link.innerHTML,drillButtonInnerHTML(1000));
   assert.match(src,/lj-name[^\n]+lj-place-subline[^\n]+lj-place-chip[^\n]+lj-place-summary[^\n]+lj-row-badges-tail/);
 });

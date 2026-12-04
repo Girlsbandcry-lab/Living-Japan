@@ -856,11 +856,21 @@ export function mountMap(ui, initialState = ui.state) {
     const opened = Boolean(local.full && local.fullRelatedOpen && !state.placeEditor?.picker);
     const directory = relatedSelection.directory(opened), total = directory?.total || 0;
     const control = $(desktop ? '#mapCompact7 [data-lj-map="details"]' : '#placeDock [data-lj-map="details"]');
+    const countButton = !desktop && $('#placeDock [data-lj-map="dock-count"]');
     const returnFocus = !opened && drawer.contains(document.activeElement);
     if (local.full) list?.replaceChildren(); else relatedSelection.render(list);
     control.disabled = !total;
-    control.textContent = total ? (directory.own ? '下级 ' : '同级 ') + total + (desktop ? '' : ' ▾') : '目录';
+    control.textContent = total ? (directory.own ? '下辖 ' : '附近 ') + total + (desktop ? '' : ' ▾') : '目录';
     control.setAttribute('aria-expanded',String(opened));
+    if (countButton) {
+      // LJ-R30-DOCK-COUNT: the collapsed card keeps its current place while opening its directory.
+      const subject = relatedSelection.directory(), count = subject?.total || 0;
+      countButton.hidden = !(local.full && dockCollapsed() && current() && count);
+      countButton.textContent = count ? String(count) : '';
+      countButton.title = '查看' + (subject?.own ? '下辖 ' : '附近 ') + count + ' 处';
+      countButton.setAttribute('aria-label',countButton.title);
+      countButton.setAttribute('aria-expanded',String(opened));
+    }
     drawer.hidden = !opened;
     if (desktop) {
       const hasSearch = Boolean(local.query.trim());
@@ -892,7 +902,7 @@ export function mountMap(ui, initialState = ui.state) {
       }
     }
     if (returnFocus) {
-      const target = !desktop && dockCollapsed() ? $('#dockToggle') : control;
+      const target = !desktop && dockCollapsed() ? (countButton.hidden ? $('#dockToggle') : countButton) : control;
       if (!target.disabled) target.focus({preventScroll:true});
     }
     if (!desktop && bottomSheet) bottomSheet.watch(opened ? drawer : local.fullPickOpen ? surface.querySelector('.lj-map-pick-list') : null);
@@ -972,7 +982,7 @@ export function mountMap(ui, initialState = ui.state) {
   }
   function renderControls() {
     for (const controls of $$(desktop ? '.zoom7' : '.zoom')) {
-      if (!controls.querySelector('[data-lj-map="previous-view"]')) controls.insertAdjacentHTML('beforeend','<button type="button" hidden class="lj-nav-back-accent lj-map-view-back" data-lj-map="previous-view" aria-label="回上一视野" title="回上一视野"><span>↶ 回</span><span>上一</span><span>视野</span></button>');
+      if (!controls.querySelector('[data-lj-map="previous-view"]')) controls.insertAdjacentHTML('beforeend','<button type="button" hidden class="lj-nav-back-accent lj-map-view-back" data-lj-map="previous-view" aria-label="回上一视野" title="回上一视野"><span class="lj-back-icon" aria-hidden="true">↶</span><span class="lj-back-text">回上一视野</span></button>');
     }
     for (const controls of $$(desktop?'.density7':'.zoom')) {
       if(!controls.querySelector('[data-lj-map="reading-filter"]')) controls.insertAdjacentHTML(desktop?'beforeend':'afterbegin','<button type="button" data-lj-map="reading-filter" aria-pressed="false" aria-label="只看有稿" title="只看有稿：淡化无独立常驻正文与专属词条的点位（通用类型词条与单纯收藏不计入有稿）">有稿</button>');
@@ -1024,7 +1034,7 @@ export function mountMap(ui, initialState = ui.state) {
     const content = `<button type="button" class="${nameClass}" data-lj-map="search-choose" ${attr(entity)}><i class="lj-search-number" aria-hidden="true"></i><span class="lj-search-copy"><b>${esc(name)}</b><${metaTag} class="lj-place-summary">${esc(metaText)}</${metaTag}></span></button>`;
     const count = Number(entity.childCount) || 0;
     const firstAction = count > 0
-      ? action('search-children',count+'›',entity,`title="查看下级（${count} 处）" aria-label="查看「${esc(name)}」下级（${count} 处）"`)
+      ? action('search-children',count+'›',entity,`title="查看下辖（${count} 处）" aria-label="查看「${esc(name)}」下辖（${count} 处）"`)
       : desktop ? action('search-open-detail','详',entity,`title="打开「${esc(name)}」焦点详情卡片"`) : '';
     const actions = firstAction
       + action('origin','起',entity,'aria-label="设为起点"')
@@ -1926,7 +1936,7 @@ export function mountMap(ui, initialState = ui.state) {
     else if (cmd === 'travel') { state.travelMode = node.dataset.mapTravel; renderRoute(); }
     else if (cmd === 'depart') await depart();
     else if (cmd === 'full' || cmd === 'normal') await setFullMap(cmd === 'full' && !(local.full && state.page === 'map'));
-    else if (cmd === 'details') {
+    else if (cmd === 'details' || cmd === 'dock-count') {
       if (local.fullRelatedOpen) {
         if (!node.dataset.mapSlot) setFullMapOverlay('none');
       } else {

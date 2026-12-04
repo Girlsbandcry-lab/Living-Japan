@@ -1,3 +1,5 @@
+import {surfaceNameOf} from './place-surface-names.js';
+
 // LJ-R8-QUOTAS: the same limits apply to stored profiles and visible inputs.
 export const expansionCountLimits = {
   grandparentPeerLimit: 30, grandparentPeerSummaries: 15, parentPeerLimit: 40, parentPeerSummaries: 20, memberPerCategory: 20, memberLimit: 60, peerLimit: 60,
@@ -47,6 +49,7 @@ export function logicalRelatives(subject, adjacent, transparent = isFloorSection
   return result;
 }
 export const isStreetArea = row => Boolean(row?.livingAreaRole || ['street','neighborhood'].includes(row?.kind));
+export const isAreaBoundary = row => isStreetArea(row) || ['area','life_area'].includes(row?.kind);
 export const isBuilding = row => ['station','facility','facility_section'].includes(row?.kind);
 export const isPlaceContainer = row => isStreetArea(row) || row?.kind === 'station' || row?.childCount > 0 || row?.related?.some(edge => edge.kind === 'contains');
 export function expandInternalPlaces(row, options) {
@@ -57,9 +60,11 @@ export function isFloorSection(row) {
     /^(?:(?:地下|地上|负|Ｂ|B)?[一二三四五六七八九十百\d０-９]+(?:楼|层|階|F)|(?:B|地下)[\d０-９]+)(?:[东西南北]区)?$/iu.test(String(row?.name || '').trim());
 }
 
-export function isSpatialShell(row) {
-  if (isFloorSection(row)) return true;
-  return (row?.technicalShell || ['technical_shell', 'wrapper'].includes(row?.kind)) &&
-    !row.summary?.trim() && !row.hasSummary && !row.body?.trim() && !row.hasBody &&
-    !(row.packageIds?.length || row.exclusiveEntries?.length);
+export function isSpatialShell(row,hasContent) {
+  if (!row || isAreaBoundary(row)) return false;
+  const structural = isFloorSection(row) || row.technicalShell || ['technical_shell','wrapper'].includes(row.kind) ||
+    !surfaceNameOf(row) && (isBuilding(row) || isPlaceContainer(row));
+  if (!structural) return false;
+  return !(hasContent ?? (row.summary?.trim() || row.hasSummary || row.body?.trim() || row.hasBody || row.packageIds?.length ||
+    row.exclusiveEntries?.some(entry=>entry.enabled!==false && entry.body?.trim())));
 }

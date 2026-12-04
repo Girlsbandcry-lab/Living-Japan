@@ -92,7 +92,7 @@ test('A8 旧存档始终显示只改一次，新选择和导出恢复均保留',
   assert.equal(store.read().livingJapanSettings.placeExpansion.currentSummary,'always');
   assert.equal(JSON.parse(store.exportBackup()).data.livingJapanSettings.migratedCurrentSummaryDefaultV3,true);
   const html=placeExpansionCard({},(name,fields)=>name+fields,true);
-  for(const name of ['上级区域及其相邻片区','所属片区及其邻近场所','命中地点及其同级','仅无独立正文时显示（默认）','下属地点'])assert.ok(html.includes(name));
+  for(const name of ['上级区域及其相邻片区','所属片区及其附近场所','命中地点及其附近','仅无独立正文时显示（默认）','下辖地点'])assert.ok(html.includes(name));
 });
 
 test('点位编辑草稿持有的挂接支持原处暂停、恢复、解除，默认类型停用可撤销',async()=>{

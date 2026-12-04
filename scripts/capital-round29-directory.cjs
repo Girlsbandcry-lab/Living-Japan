@@ -185,7 +185,7 @@ async function inspectNestedDirectory({page,f,setFull,modules}){
       sample.nested=await capture();sample.rowName=await item.locator('.lj-map-pick-name').innerText();
       const marked=sample.nested.marks;
       assert.equal(sample.nested.selected,row.id);assert.equal(sample.rowName,row.name);
-      assert.ok(sample.nested.lower.includes(row.parentName+'的下级地点'));assert.deepEqual(marked,row.mark?[[row.id,'✓ 当前']]:[]);
+      assert.ok(sample.nested.lower.includes(row.parentName+'的下辖地点'));assert.deepEqual(marked,row.mark?[[row.id,'✓ 当前']]:[]);
       assert.equal(await item.getAttribute('aria-current'),row.mark?'true':null);
       if(row.mark){
         sample.markVisiblyInsideRow=await item.evaluate(button=>{

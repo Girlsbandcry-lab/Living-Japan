@@ -2516,6 +2516,11 @@ body[data-layout][data-theme="night"] :is(#work7 .zoom7,#mapCanvas .zoom,#fullMa
   box-shadow:0 3px 10px rgba(0,8,18,.48)!important;
 }
 body[data-layout] .lj-map-view-back[hidden]{display:none!important}
+body[data-layout] .lj-map-view-back .lj-back-icon{line-height:10px}
+body[data-layout] .lj-map-view-back .lj-back-text{
+  writing-mode:vertical-rl;text-orientation:upright;height:30px;font-size:10px;line-height:1;letter-spacing:0;
+  word-break:break-all;white-space:normal;
+}
 
 /* Capital-map breadcrumb clear of top-left search in all modes */
 body[data-layout="desktop"] #work7:not(.side-off) .lj-map-surface .lj-map-breadcrumb{
@@ -4847,6 +4852,7 @@ body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collaps
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock[data-collapsed="true"] #dockToggle{
   margin-inline-start:2px;background:var(--surface-alt)!important;color:var(--ink)!important;border:1px solid var(--control-line)!important;
 }
+body[data-layout] #placeDock [data-lj-map="dock-count"][hidden]{display:none!important}
 body:is([data-layout="portrait"],[data-layout="mobile"]) #placeDock #dockActions{
   display:flex!important;align-items:center;gap:4px!important;padding:3px 7px 6px!important;
 }
@@ -5132,7 +5138,7 @@ body[data-layout] .lj-map-pick-filter-field {
  box-sizing:border-box;margin:0;height:28px;min-height:28px;padding:2px var(--lj-head-inset);gap:6px;font-size:11px;
 }
 body[data-layout] .lj-map-pick-filter{box-sizing:border-box;height:22px;min-height:22px;padding-block:0;font-size:11.5px}
-body[data-layout] .lj-map-pick-title{display:flex;align-items:center;min-width:0;gap:3px;white-space:nowrap;padding:0;overflow:hidden;
+body[data-layout] .lj-map-pick-title{display:flex;align-items:center;min-width:0;gap:0;white-space:nowrap;padding:0;overflow:hidden;
  font:680 13px/1.28 var(--lj-font-poi,"PingFang SC","Hiragino Sans GB","Microsoft YaHei UI",sans-serif)}
 body[data-layout] .lj-map-pick-title-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;mask-image:none!important;-webkit-mask-image:none!important}
 body[data-layout] :is(.lj-map-pick-list[data-kind="facility"] .lj-map-pick-title-name,.lj-directory-owner-name){font:400 14.2px/1.28 var(--lj-font-display);letter-spacing:.015em;color:var(--lj-place-ink)}

@@ -580,7 +580,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   function facilityLabelSuffix(entity, anchored = false) {
     const count = countedAnchors[entity?.id] ?? entity?.directoryChildCount;
     const facility = anchored ? (entity?.anchorRole || entity?.mapPriority) === 'facility' : entity?.kind === 'facility';
-    return facility && count > 1 ? ' · 下辖' + count + '处' : '';
+    return facility && count > 1 ? '·下辖' + count + '处' : '';
   }
   function facilityHasMark(target,field,test,trail = new Set()) {
     const id = typeof target === 'string' ? target : target?.id;
@@ -905,7 +905,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       const name = options.text || cutMapName(entity.name || entity.n);
       const full = options.groupParts?.join(' / ') || name;
-      const compact = group ? full : full.replace(/ · 下辖\d+处$/u, '');
+      const compact = group ? full : full.replace(/·下辖\d+处$/u, '');
       const everyday = mode === 'ultra' && options.survey && !options.selected &&
         entity.kind !== 'facility' && roleOf(entity) === 'ordinary' && capitalShopTier(entity,bodyOf(entity),favoriteOf(entity)) === 1;
       const placement = {fontSize: everyday ? 11 : options.fontSize, weight: everyday ? 400 : options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, countBadge:number, color: options.selected ? pal.accent : everyday ? pal.surveyInk : pal.ink, avoid: options.labelAvoid || options.avoid, attachWidth:options.attachWidth};
@@ -1673,7 +1673,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const parent = state.record?.parent || state.parent;
     const titleName=state.kind==='search'?'搜索结果':state.kind==='generic'?'此处可选':parent?.name || parent?.n || '设施清单';
     const count=state.kind==='facility'?state.record?.members.length:state.members.length;
-    const countText=count==null?'':state.kind==='facility'?' · 下辖 '+count+' 处':' · '+count+(state.kind==='generic'?'处':' 处');
+    const countText=count==null?'':(state.kind==='facility'?'·下辖':'·附近')+count+'处';
     const titleText=titleName+countText;
     // LJ-R29-DIRECTORY-CURRENT: a focus ring follows keyboard input; the check follows the real place ID.
     const markCurrent = (target, host) => {
@@ -1776,7 +1776,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       if(canDrill || showDetailButton) {
         const mainAction=canDrill ? button('lj-map-pick-members',nestedCount+'›',drill,'members-'+entity.id)
           : button('lj-map-pick-detail','详',()=>open(true),'detail-'+entity.id);
-        mainAction.title=canDrill?'查看下级（'+nestedCount+' 处）':'打开「'+name+'」详情';
+        mainAction.title=canDrill?'查看下辖（'+nestedCount+' 处）':'打开「'+name+'」详情';
         mainAction.setAttribute('aria-label',mainAction.title);actions.appendChild(mainAction);
       }
       for(const kind of ['origin','destination']) {

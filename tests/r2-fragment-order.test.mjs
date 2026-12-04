@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { qualifiedInjectionName } from '../src/injection-names.js';
 import { createBaselineEngine } from '../src/baseline.js';
 
 const runtime=JSON.parse(await readFile(new URL('../data/empty-runtime.json',import.meta.url),'utf8'));
@@ -54,4 +55,28 @@ test('date, weekday and written clock parts appear in either order',()=>{
     assert.equal(state.clockEndpoint.minutes,1230);
     assert.equal(state.effectiveWeekday,1);
   }
+});
+
+test('追加和出发写出的直属父名消解同名母子，单写子点仍可往返',()=>{
+  const big=place('21001','北部街区','00011',{kind:'life_area',livingAreaRole:'large'});
+  const area=place('21002','花园一丁目','00011',{kind:'life_area',livingAreaRole:'small',activationParentIds:[big.id]});
+  const local=place('21003','花园一丁目','00011',{kind:'neighborhood',activationParentIds:[area.id,big.id]});
+  const resolve=text=>engine.resolveCanonicalPlaceMatchDetailed([{text,source:'current_user',historyIndex:0}],[big,area,local]).directPlaceIds;
+  assert.deepEqual(resolve('东京都 新宿区 北部街区 花园一丁目'),[area.id]);
+  assert.deepEqual(resolve('东京都 新宿区 花园一丁目'),[local.id]);
+  const route='<!--traffic info： 从 西口书店处出发 步行，至 东京都 新宿区 北部街区 花园一丁目（目的地），所需时间约7分钟 -->';
+  const [entry]=engine.collectChannelEntries([{is_user:true,mes:route}],'EX',4,'preview',engine.normalizeSettings({}));
+  assert.deepEqual(resolve(entry.text),[area.id]);
+});
+
+test('地址略过纯技术空壳和子名已含的母楼，不误吞银座八丁目或楼层',()=>{
+  const meta={adminNodes:[{id:'00001',name:'中央区',kind:'ward'}]};
+  const area={id:'00002',name:'参道一带',kind:'life_area',livingAreaRole:'small'};
+  const building={id:'00003',name:'成田山新胜寺',kind:'facility'};
+  const shell={id:'00004',name:'载入组',kind:'wrapper'};
+  const row={id:'00005',name:'成田山新胜寺 总门',kind:'poi',nameSurfaceVersion:1,adminNodeId:'00001',injectionParents:[shell,building,area]};
+  assert.equal(qualifiedInjectionName(row,meta),'中央区 参道一带 成田山新胜寺 总门');
+  row.name='银座八丁目';building.name='银座';
+  assert.equal(qualifiedInjectionName(row,meta),'中央区 参道一带 银座 银座八丁目');
+  shell.kind='facility';shell.name='六楼';assert.equal(qualifiedInjectionName(row,meta),'中央区 参道一带 银座 六楼 银座八丁目');
 });

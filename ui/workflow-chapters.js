@@ -40,7 +40,7 @@ export const WORKFLOW_CHAPTERS = [
     summary: '沿着地点的归属找店，看看正文和地图上的收藏标记。',
     steps: [
       step('hall', '先看店开在哪座会馆', '「地区」里选到的是庭院会馆。看名称上方的路径，知道这座会馆在林荫庭院里。', 'browse.locate', { entity: 'hall' }),
-      step('children', '打开会馆里有哪些地方', '点「下级」，会馆里两家咖啡店就会列出来。写楼里的一处店或房间时，也可以这样一层层进去找。', 'browse.children', { entity: 'hall' }),
+      step('children', '打开会馆里有哪些地方', '点「下辖」，会馆里两家咖啡店就会列出来。写楼里的一处店或房间时，也可以这样一层层进去找。', 'browse.children', { entity: 'hall' }),
       step('cafe', '这家就是木窗咖啡店', '看店名旁的归属，确认它就在刚才那座会馆里。遇到同名店，也可以用这行信息分清是哪一家。', 'browse.locate', { entity: 'cafe' }),
       step('read', '写进门的场景前，先读读这家店', '这里能看到入口、长桌和座位的安排。地图上的一句话帮你认地点，店铺正文才有这些可以写进故事的细节。', 'place.read', { entity: 'cafe' }),
       step('return', '读完回到会馆看看', '沿着路径点回庭院会馆，还能继续看同一座楼里的另一家店。', 'browse.locate', { entity: 'hall' }),
@@ -55,7 +55,7 @@ export const WORKFLOW_CHAPTERS = [
     summary: '从一个空白地点开始，放上地图，再写下平时能用的描写。',
     steps: [
       step('new', '我们来给会馆添一间小书屋', '在作者模式的「地区」里打开新地点。这是空白草稿。可以在画面里亲手试，也可以用小窗的蓝色按钮操作。看完结果再点「下一步」。', 'place.open', { isNew: true, tab: 'data' }),
-      step('identity', '书屋叫什么，开在什么地方', '名字写「临街小书屋」，类型选书店，把庭院会馆选作「直接上级」。保存后就能从会馆的「下级」找到它。', 'place.fill', { fields: { name: '临街小书屋', fullNames: '临街小书屋' }, parent: 'hall', type: '书店' }),
+      step('identity', '书屋叫什么，开在什么地方', '名字写「临街小书屋」，类型选书店，把庭院会馆选作「直接上级」。保存后就能从会馆的「下辖」找到它。', 'place.fill', { fields: { name: '临街小书屋', fullNames: '临街小书屋' }, parent: 'hall', type: '书店' }),
       step('pick', '把书屋的位置指给地图', '在「地图落点」点「选点」。放大看清临街的一侧，再落一个点。选偏了可以重新点。', 'place.pick'),
       step('back', '把刚选的位置带回草稿', '点「确认此位置」回到书屋，看看「地图落点」是不是填上了。刚才写好的名字和归属会随草稿保留。', 'place.confirmPosition', { longitude: 139.7042, latitude: 35.6899 }, { practice: true }),
       step('text', '给自己留一句介绍，再写进门会看到什么', '一句话可写「临街、靠窗有座」。平时一直能看到的书架、走道、桌子，可以放进「常驻正文」，写到这里时就能取用。', 'place.fill', { fields: { summary: '会馆临街一侧的小书屋，靠窗设有阅读座位。', body: '临街小书屋在会馆一层，书架沿墙排开，中央留出通道。玻璃窗旁放着两张阅读桌，门口与会馆走廊相接。' }, tab: 'text' }),
@@ -111,7 +111,7 @@ export const WORKFLOW_CHAPTERS = [
     steps: [
       step('scene', '还是木窗咖啡店，先看默认会带什么', '聊天里的地点、时间和天气都照旧。接下来只改一项设置，好在全文里看清变化。', 'host.chat', { text: scene }, { surface: 'host' }),
       step('before', '全文里顺带提到了另一家店', '找「石阶咖啡角」。和木窗咖啡店同在一个会馆，它在这里露个名字，再带一句介绍。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '邻店', text: '石阶咖啡角' }] }),
-      step('zero', '这段剧情用不上邻店，先设成 0', '在「地点设置 → 附近与同级分类名额」找到咖啡馆一类，把数量改成 0，收藏也占这里的名额。若只是想让地图少显示一类，去「地图显示」。', 'settings.set', { scope: 'quota', key: 'in.dining.cafe-sweets.boutique-cafe', value: 0 }),
+      step('zero', '这段剧情用不上邻店，先设成 0', '在「地点设置 → 附近地点分类名额」找到咖啡馆一类，把数量改成 0，收藏也占这里的名额。若只是想让地图少显示一类，去「地图显示」。', 'settings.set', { scope: 'quota', key: 'in.dining.cafe-sweets.boutique-cafe', value: 0 }),
       step('result', '邻店收起来了，咖啡店自己的描写还在', '再看同一段聊天的全文，「石阶咖啡角」已经收起来了。木窗咖啡店自己的资料照旧按它的条件来。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '店里的常驻描写', text: '木窗咖啡店开在庭院会馆临街的一侧' }] }),
       step('quick', '同样一份资料，也可以请 AI 写得更细', '快捷菜单的「外围提示词强度」有背景、简写、标准和细写。想暂停各个地点自己的描写，可用同一菜单里的「具名地点正文」。', 'host.quickMenu', {}, { surface: 'host', target: '#living-japan-floating-menu .lj-entry-wrapper' }),
       step('detailed', '给这场戏选「细写」', '改成「细写」会当场记住。用的还是这段剧情挑出的资料，给 AI 的写法会更细。', 'host.quickMode', { mode: 'detailed' }, { surface: 'host' }),

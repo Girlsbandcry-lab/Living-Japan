@@ -7,6 +7,8 @@ const read = async p => JSON.parse(await readFile(new URL(p, extension), 'utf8')
 const {createSharedMaterials} = await import(new URL('src/shared-materials.js', extension));
 const {addUserDataToData} = await import(new URL('src/baseline.js', extension));
 const {createEventVenueIndex,matchSceneEventVenues} = await import(new URL('src/event-venues.js', extension));
+const {materialCalendarPhase}=await import(new URL('src/material-leaf-import.js',extension));
+const {evaluateConditionWindow}=await import(new URL('src/material-conditions.js',extension));
 const {selectMaterialFragments} = await import(new URL('src/material-library.js', extension));
 const {sharedMaterialId} = await import(new URL('src/material-identifiers.js', extension));
 const release = await read('data/materials/japan-ev-SDQ20261126.4.json');
@@ -31,9 +33,11 @@ function point(year,p) {
   }
   return d>0 && d<=last ? Date.UTC(year,p.month-1,d) : NaN;
 }
-function evaluate(f,when,venue,keyword=false,area=[]) {
-  const date=new Date(when);
-  const state={date:{year:date.getUTCFullYear(),month:date.getUTCMonth()+1,day:date.getUTCDate()}};
+function sampleState(f,when,minutes=720) {
+  const date=new Date(when);return {date:{year:date.getUTCFullYear(),month:date.getUTCMonth()+1,day:date.getUTCDate()},clockEndpoint:{minutes,hour:Math.floor(minutes/60),minute:minutes%60},weather:{type:f.conditions?.weatherTypes?.[0] || 'clear'}};
+}
+function evaluate(f,when,venue,keyword=false,area=[],minutes=720) {
+  const state=sampleState(f,when,minutes);
   const placeMatch=area.length ? {activeAdministrativeContext:{isAdministrative:true,name:area.join(' ')}} : null;
   return selectMaterialFragments({data,settings:data.defaultSettings,storyState:state,eventVenueIds:venue ? matchSceneEventVenues(venues,data,[{text:venue}],placeMatch,[],text=>name=>text===name?{end:name.length,length:name.length}:null) : new Set(),
     keywordMatches:keyword?[{categoryId:f.categoryId,trigger:f.title}]:[],
@@ -112,7 +116,16 @@ for (const f of Object.values(data.materialLibrary.fragments)) {
    }));
  };
  const days=Array.from({length:365},(_,i)=>day1+day*i);
- const hit=days.find(windowFor);
+ const clocks=[...new Set([...(f.conditions?.startTime?[f.conditions.startTime.split(':').reduce((h,m)=>h*60+Number(m),0)]:[]),...Array.from({length:48},(_,i)=>i*30)])];
+ let hit,minutes;
+ for(const day of days.filter(windowFor)){
+   const at=clocks.find(min=>{
+     const state=sampleState(f,day,min);
+     return (!f.calendar?.start || materialCalendarPhase(f.calendar,state,data.calendarSegments,f.title)?.stage==='during') && evaluateConditionWindow(f.conditions,state).matched;
+   });
+   if(at!==undefined){hit=day;minutes=at;break;}
+ }
+
  const fixture=scopedPlanning.get(f.title);
  const venue=f.eventPreview.placeNames[0];
  each('planning',f.title,()=>{
@@ -126,7 +139,7 @@ for (const f of Object.values(data.materialLibrary.fragments)) {
     return hit>=a && hit<=b && b-a>=14*day;
   }));
   if(floating)assert.ok(!evaluate(f,hit,venue,false,fixture?.area),'未提及活动却带出宽窗会期');
-  const result=evaluate(f,hit,venue,Boolean(floating),fixture?.area);
+  const result=evaluate(f,hit,venue,Boolean(floating),fixture?.area,minutes);
   assert.equal(result?.promptHeading?.title,f.displayTitle || f.title,'会期参考采用作者展示名');
   assert.equal(result?.body,ref.body,'会期参考保留完整原文');
  });

@@ -32,11 +32,11 @@ test('所有名额框都有整数范围，调低任一总数当场回显关联�
   }
 });
 
-test('跨月预告和正式节庆只列一行，圆点仅在举办日显示',()=>{
-  const event={id:'fair',title:'跨月集市',location:'关东',dateWindow:{start:{month:2,day:1},end:{month:2,day:3},event:true,leadDays:21},dayConditions:{}};
+test('跨月预告和正式节庆只列一行，按真实节前段绘预告点、正日另绘节庆点',()=>{
+  const event={id:'fair',title:'跨月集市',body:'节前准备摊位。',location:'关东',dateWindow:{start:{month:2,day:1},end:{month:2,day:3},event:true,leadDays:21},dayConditions:{}};
   const cal=day=>calendarForecast({month:{year:2026,month:2},anchor:{year:2026,month:1,day},events:[event]});
-  const early=cal(15);assert.equal(early.list.length,1);assert.deepEqual(early.list[0].start,{year:2026,month:2,day:1});assert.equal(early.list[0].kind,'节前预告');
-  const during=cal(30);assert.deepEqual([...during.dots].sort(),['2026-2-1','2026-2-2','2026-2-3']);assert.equal(during.list.length,1);assert.equal(during.list[0].kind,'节庆活动');assert.equal(during.list[0].end.day,3);
+  const early=cal(15);assert.equal(early.list.length,1);assert.deepEqual(early.list[0].start,{year:2026,month:2,day:1});assert.equal(early.list[0].kind,'节前预告');assert.deepEqual(early.marks.get('2026-1-15'),['notice']);
+  const during=cal(30);assert.deepEqual([...during.dots].sort(),['2026-2-1','2026-2-2','2026-2-3']);assert.equal(during.list.length,1);assert.equal(during.list[0].kind,'节前预告');assert.deepEqual(during.marks.get('2026-2-1'),['festival']);assert.equal(during.list[0].end.day,3);
 });
 
 test('行政路径只有字符串时也能识别当地活动',()=>{

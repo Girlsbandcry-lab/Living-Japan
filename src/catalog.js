@@ -3,6 +3,7 @@ import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
 import { suggestPlaceCategories, placeCategoryPath } from './place-category-search.js';
 import { isPlaceNumber } from './place-numbers.js';
 import {requestCache} from './request-cache.js';
+import {mergePlaceTopology} from './place-topology.js';
 import { hiddenPlaceId, normalizeHiddenPlaceIds } from './place-hidden.js';
 import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf, completePlaceNames } from './place-surface-names.js';
 import { createLivingAreaBoundaryReader, livingAreaGeometryParts } from './living-area-map.js';
@@ -1124,6 +1125,23 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   // LJ-PRIVATE-PLACE-20261030: retired public points remain accessible only from saved personal snapshots.
   const personalPlaces = new Map();
   const authorPlaces = new Map(), authorRows = new Map(), authorByRegion = new Map(), authorByName = new Map(), authorPointTiles = new Map();
+  const authorTopology = new Map();
+  function completeAuthorPlace(id) {
+    if (!index.canonicalPlaces) return Promise.resolve(authorPlaces.get(id));
+    if (authorTopology.has(id)) return authorTopology.get(id);
+    const overlay=authorPlaces.get(id);
+    const read=runRemembered('canonicalResolve',id).then(base=>{
+      if (authorPlaces.get(id)!==overlay) return authorPlaces.get(id);
+      const merged=mergePlaceTopology(base,overlay);
+      authorPlaces.set(id,merged);
+      builtinEntities.set(id,merged);
+      const entry=authorRows.get(id);
+      if (entry) {entry.row=projectPersonal(merged);entities.set(id,entry.row);}
+      return merged;
+    }).catch(error=>{if(authorTopology.get(id)===read)authorTopology.delete(id);throw error;});
+    authorTopology.set(id,read);
+    return read;
+  }
   const withdrawnPlaces = new Set();
   const withdrawnFallback = id => personalPlaces.get(id) || null;
   const privateIds = () => [...new Set([...personalPlaces.keys(), ...Object.keys(personalState.placeEdits.overrides),
@@ -1677,6 +1695,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (!id || isRetiredLivingArea(id) || isHiddenAggregateDisplayPoint(id)) return null;
     id = displayRepresentativeId(id);
     await loadIndex();
+    if (authorRows.has(id)) return projectPersonal(await completeAuthorPlace(id));
     const known = localEntity(id);
     if (known !== undefined) return known?.isAdministrative ? withAdminReference(known) : known;
     if (index.canonicalPlaces) return finishCanonicalRead(id, await runRemembered('canonicalResolve', id));
@@ -1731,7 +1750,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (admin.nodes.has(id) || navigation.has(id)) return null;
     if (withdrawnPlaces.has(id)) return withdrawnFallback(id);
     const builtin = originalEntity(id);
-    let row = builtin && !builtin.canonicalIndexOnly ? builtin : requestDetails.get(id);
+    let row = authorRows.has(id) ? await completeAuthorPlace(id) : builtin && !builtin.canonicalIndexOnly ? builtin : requestDetails.get(id);
     if (!row) {
       row = await readRaw(id);
       if (row) requestDetails.set(id, row);
@@ -1742,12 +1761,13 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (!['facility','station'].includes(parent?.kind)) return entity;
     return { ...entity, related:entity.related.map(edge=>edge.kind==='within' && edge.id===parent.id ? {...edge,membershipKind:'facility_member'} : edge) };
   }
-  async function requestPeerRows(ids, owner, { includeSummaries = false, mapPositions = false } = {}, read = run) {
-    const key = JSON.stringify([owner.id, owner.adminNodeId, owner.regionCode, ids, includeSummaries, mapPositions]);
+  async function requestPeerRows(ids, owner, { includeSummaries = false, mapPositions = false, memberTopology = false } = {}, read = run) {
+    const key = JSON.stringify([owner.id, owner.adminNodeId, owner.regionCode, ids, includeSummaries, mapPositions, memberTopology]);
     let rows = requestPeers.get(key);
     if (!rows) {
       const method = includeSummaries ? 'canonicalResolveLights' : 'canonicalPeerRows';
-      rows = await read(method, ids.filter(id => !withdrawnPlaces.has(id)), { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode, ...(mapPositions ? {mapPositions:true} : {}) });
+      rows = await read(method, ids.filter(id => !withdrawnPlaces.has(id)), { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode,
+        ...(mapPositions ? {mapPositions:true} : {}), ...(memberTopology ? {memberTopology:true} : {}) });
       requestPeers.set(key, rows);
     }
     const found = new Map(rows.map(row => {
@@ -1757,9 +1777,9 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         const complete = entities.get(row.id);
         row = {...member, coordinates:complete?.canonicalPlace && !complete.canonicalIndexOnly ? complete.coordinates : facilityMemberCoordinates};
       }
-      return [row.id, authorRows.get(row.id)?.row || projectPersonal(row)];
+      return [row.id, projectPersonal(authorPlaces.has(row.id) ? mergePlaceTopology(row,authorPlaces.get(row.id)) : row)];
     }));
-    const result = await Promise.all(ids.map(id => withdrawnPlaces.has(id) ? withdrawnFallback(id) : authorRows.get(id)?.row || found.get(id) || (editedParents.has(id) ? resolveRequestPlace(id) : null)));
+    const result = await Promise.all(ids.map(id => withdrawnPlaces.has(id) ? withdrawnFallback(id) : found.get(id) || authorRows.get(id)?.row || (editedParents.has(id) ? resolveRequestPlace(id) : null)));
     return result.filter(Boolean);
   }
   // LJ-FACILITY-MEMBERS-20261122: the map hands over the row it holds for a building, and the district directory,
@@ -2331,7 +2351,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         if (admin?.nodes.has(id)) rememberAdministration(admin.nodes.get(id));
         else { entities.delete(id); builtinEntities.delete(id); rawBuiltinEntities.delete(id); }
       }
-      authorPlaces.clear(); withdrawnPlaces.clear(); requestDetails.clear(); requestPeers.clear();
+      authorPlaces.clear(); authorTopology.clear(); withdrawnPlaces.clear(); requestDetails.clear(); requestPeers.clear();
       for (const id of withdrawnIds) {
         if (admin?.nodes.has(id)) continue;
         withdrawnPlaces.add(id); entities.delete(id); builtinEntities.delete(id); rawBuiltinEntities.delete(id);
@@ -2356,7 +2376,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       await loadIndex();
       if (withdrawnPlaces.has(id)) return null;
       if (admin.nodes.has(id)) return builtinEntities.get(id) || null;
-      if (authorPlaces.has(id)) return authorPlaces.get(id);
+      if (authorPlaces.has(id)) return completeAuthorPlace(id);
       const resolved = await resolveEntity(id);
       return originalEntity(resolved?.id) || null;
     },
@@ -2385,8 +2405,9 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
           }
         }
       }
-      for (const { row } of authored) {
-        if (matches(row)) found.set(row.id, row);
+      const matchedAuthors = [...authored].filter(({ row }) => matches(row));
+      for (const row of await Promise.all(matchedAuthors.map(({ row }) => resolveEntity(row.id)))) {
+        if (row) found.set(row.id, row);
       }
       const eligible = candidates.filter(candidate => !authorRows.has(candidate.id) && !withdrawnPlaces.has(candidate.id));
       const activationRows = index?.canonicalPlaces?.activationIndex?.registeredTermsOnly ? eligible : await Promise.all(eligible.map(async candidate => {
@@ -2531,5 +2552,5 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     projection: () => index?.projection || {},
     stats: () => ({ mode: remote ? 'worker' : 'inline', entities: entities.size, rawBuiltinEntries: rawBuiltinEntities.size, regions: [...regionViews.keys()] }),
     workerStats: () => run('stats'),
-    destroy(next) { viewportSelection=null; readMemory?.close(); remote?.destroy(next); local?.clear(); requestDetails.clear(); requestPeers.clear(); viewportFacilityGroups.clear(); authorPlaces.clear(); withdrawnPlaces.clear(); authorRows.clear(); authorByRegion.clear(); authorByName.clear(); authorPointTiles.clear(); searchListeners.clear(); loaded.clear(); regionViews.clear(); entities.clear(); builtinEntities.clear(); rawBuiltinEntities.clear(); personalPlaces.clear(); canonicalIds.clear(); resolvedOldIds.clear(); navigation.clear(); groupByRegion.clear(); administrativeIds.length = 0; administrativeChildren.clear(); directGeographicCounts.clear(); facilities.clear(); facilityRegions.clear(); } };
+    destroy(next) { viewportSelection=null; readMemory?.close(); remote?.destroy(next); local?.clear(); requestDetails.clear(); requestPeers.clear(); viewportFacilityGroups.clear(); authorTopology.clear(); authorPlaces.clear(); withdrawnPlaces.clear(); authorRows.clear(); authorByRegion.clear(); authorByName.clear(); authorPointTiles.clear(); searchListeners.clear(); loaded.clear(); regionViews.clear(); entities.clear(); builtinEntities.clear(); rawBuiltinEntities.clear(); personalPlaces.clear(); canonicalIds.clear(); resolvedOldIds.clear(); navigation.clear(); groupByRegion.clear(); administrativeIds.length = 0; administrativeChildren.clear(); directGeographicCounts.clear(); facilities.clear(); facilityRegions.clear(); } };
 }

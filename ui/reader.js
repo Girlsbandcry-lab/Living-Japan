@@ -674,7 +674,7 @@ export function createReader(ui) {
       ? (ui.state.page !== 'region' ? `<button type="button" class="lj-reader-chip-btn is-accent lj-cross-jump-btn" data-reader="region" title="跳转到「地区」页定位此点位">${simple ? '去地区 ↗' : '定位地区 ↗'}</button>` : '')
       : (ui.state.page !== 'package' ? `<button type="button" class="lj-reader-chip-btn is-accent lj-cross-jump-btn" data-reader="material" ${v?.packageId ? '' : 'disabled'} title="跳转到「词条」页定位此词条">去词条 ↗</button>` : '');
     const surfaceActions = hasPlaceIdentity
-      ? `<button type="button" class="lj-reader-chip-btn" data-reader="children" hidden title="跳转至地区页下级列表">下级 ↗</button>` +
+      ? `<button type="button" class="lj-reader-chip-btn" data-reader="children" hidden title="跳转至地区页下辖列表">下辖 ↗</button>` +
         (!simple ? `<button type="button" class="lj-reader-chip-btn${active.introOpen ? ' on' : ''}" data-reader="toggle-intro" title="原地修改一句话介绍">简介</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-materials" title="跳转到地区页挂接词条">挂词条 ↗</button><button type="button" class="lj-reader-chip-btn lj-cross-jump-btn" data-reader="place-data" title="跳转到地区页编辑点位资料">点位资料 ↗</button>` : '')
       : (!simple && fragment ? '<button type="button" class="lj-reader-chip-btn" data-reader="conditions">适用条件</button>' : '') +
         (!simple && singleEntry ? '<button type="button" class="lj-reader-chip-btn" data-reader="add-fragment">＋新增切片</button>' : '') + boundShortcut;

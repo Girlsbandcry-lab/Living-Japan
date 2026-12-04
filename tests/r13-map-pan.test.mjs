@@ -42,9 +42,9 @@ test('日比谷缩放不变，独立子锚点出屏不把星或书签转给公�
   try{
     renderer.setPlaceMarks({favoriteIds:[museum.id],bodyIds:[museum.id]});
     await paint(214);assert.equal(badge(160,80).length,0);assert.equal(badge(210,190).length,2);
-    assert.ok(names().includes('东京中城日比谷 · 下辖76处'), names());
+    assert.ok(names().includes('东京中城日比谷·下辖76处'), names());
     await paint(207);assert.equal(badge(160,150).length,0);assert.equal(badge(210,260).length,0);
-    assert.ok(names().includes('东京中城日比谷 · 下辖76处'), names());
+    assert.ok(names().includes('东京中城日比谷·下辖76处'), names());
     textWidth=1000;fonts.dispatchEvent(new Event('loadingdone'));await paint(207);
     assert.ok(!names().includes('东京国际论坛'));
     assert.ok(!records.some(r=>r.op==='fill'&&r.path.length===1&&r.path[0][2]>0&&at(r.path[0],660,40,.01)));

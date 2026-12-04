@@ -74,19 +74,37 @@ function storyClauses(text, records) {
   }
   return {sharedPlaceText:preamble.join('。'),clauses:pieces.map(part=>text.slice(part.start,part.end).trim())};
 }
+// LJ-R30-DAYPART: the reader and calendar use the same representative clock.
+export const storyPeriods = [
+  ['凌晨','02:00'], ['清晨','06:00'], ['早上','08:00'], ['上午','09:30'], ['正午','12:00'],
+  ['下午','15:00'], ['傍晚','18:00'], ['晚上','20:00'], ['深夜','23:00'],
+];
+const canonicalPeriods = {早晨:'早上',中午:'正午',午后:'下午',晚间:'晚上',夜里:'晚上',夜间:'晚上',半夜:'深夜',半夜里:'深夜',午夜:'深夜'};
+export const periodWords = '半夜里|凌晨|清晨|早上|早晨|上午|中午|正午|下午|午后|傍晚|晚上|晚间|夜里|夜间|深夜|半夜|午夜';
+const periodMinutes = new Map(storyPeriods.map(([word,at])=>{
+  const [hour,minute]=at.split(':').map(Number);return [word,hour*60+minute];
+}));
+export function storyPeriodClock(word) { return periodMinutes.get(canonicalPeriods[word] || word); }
+export function broadStoryClocks(text) {
+  const result=[];
+  for(const match of text.matchAll(new RegExp(periodWords,'gu'))){
+    const index=match.index,end=index+match[0].length;
+    const left=text.slice(0,index),right=text.slice(end);
+    if(/[《〈][^》〉]*$/u.test(left) && /^[^《〈]*[》〉]/u.test(right))continue;
+    if(/^(?:书店|酒店|旅馆|酒吧|咖啡馆|商店|株式会社|拉面店)/u.test(right))continue;
+    const minutes=storyPeriodClock(match[0]);
+    result.push({kind:'point',start:null,endPoint:{hour:Math.floor(minutes/60),minute:minutes%60,minutes},raw:match[0],index,end});
+  }
+  return result;
+}
 function daypart(text, minutes) {
   if (Number.isInteger(minutes)) {
     const hour=Math.floor(minutes/60);
     return [hour<5?'凌晨':hour<9?'清晨':hour<12?'上午':hour<14?'中午':hour<17?'下午':hour<19?'傍晚':hour<22?'晚间':'深夜',hour];
   }
-  const marked = text.match(/凌晨|清晨|早晨|上午|中午|正午|午后|下午|傍晚|深夜|晚间|晚上|夜里|今晚|今夜|夜赛|夜场|夜战|早|晚/u)?.[0];
+  const marked = text.match(/今晚|今夜|夜赛|夜场|夜战/u)?.[0];
   if (!marked) return ['白天',12];
-  if (/凌晨/.test(marked)) return ['凌晨',2];
-  if (/深夜|夜里/.test(marked)) return ['深夜',23];
-  if (/晚|夜/.test(marked)) return ['傍晚'===marked?'傍晚':'晚间',marked==='傍晚'?18:20];
-  if (/午后|下午/.test(marked)) return ['下午',15];
-  if (/午/.test(marked)) return ['中午',12];
-  return ['清晨',7];
+  return ['晚间',20];
 }
 export function storyTimeNodes(text, records, anchor, parseTimeRangeState, parseWeatherState) {
   if(records.length<2) return [];

@@ -22,7 +22,7 @@ function save() {
   fs.mkdirSync(out, {recursive: true});
   fs.writeFileSync(file, JSON.stringify(results, null, 2));
 }
-async function boot(layout = 'desktop') {
+async function boot(layout = 'desktop', configureContext) {
   const boardId = process.env.LJ_MAP_PRIVATE_BOARD ? 'modern-korea' : 'japan';
   writes.set('/user/files/living-japan-board-selection.json', Buffer.from(JSON.stringify({boardId})));
   if (process.env.LJ_MAP_PRIVATE_BOARD)
@@ -62,6 +62,7 @@ async function boot(layout = 'desktop') {
   });
   await context.route('**/api/settings/save', (r) => r.fulfill({json: {ok: true}}));
   await context.exposeBinding('__flowRecord', (_, entry) => events.push(entry));
+  await configureContext?.(context);
   page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.on('dialog', (d) => d.accept());
