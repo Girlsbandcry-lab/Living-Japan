@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const layout=process.argv[2]||'desktop',theme=process.env.LJ_TOUR_THEME||'day';
 const label={desktop:'横窗',portrait:'电脑竖窗',mobile:'手机'}[layout]+'-'+{day:'日间',night:'夜间'}[theme];
-const output=path.resolve(__dirname,'../docs/轮次交接/assets/round35');
+const output=process.env.LJ_TOUR_OUTPUT_DIR || path.resolve(__dirname,'../docs/轮次交接/assets/round35');
 const testAutoplay=process.env.LJ_TOUR_AUTO_FINISH==='1';
 const file=path.join(output,label+(testAutoplay?'-自动礼炮实测.json':'-互动实测.json'));
 async function audit({page,actions}){

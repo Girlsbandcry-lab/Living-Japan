@@ -2398,6 +2398,10 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       if (withdrawnPlaces.has(id)) return null;
       if (admin.nodes.has(id)) return builtinEntities.get(id) || null;
       if (authorPlaces.has(id)) return completeAuthorPlace(id);
+      if (index.canonicalPlaces && Object.hasOwn(personalState.placeEdits.created, id)) {
+        // A personal creation can shadow an older official number before its raw row enters memory.
+        return originalEntity(id) || await runRemembered('canonicalResolve', id);
+      }
       const resolved = await resolveEntity(id);
       return originalEntity(resolved?.id) || null;
     },

@@ -19,6 +19,7 @@ import {placeProsePill} from './place-prose-pill.js';
 import { categoryBranchState } from './materials.js';
 import { createBulkPlaceMaterial } from './bulk-place-material.js';
 import { interfaceMode } from './interface-mode.js';
+import { canDeletePersonalPlace, confirmPersonalPlaceDeletion } from './place-editor.js';
 
 const CHANNEL_SHORT = { TN: '时', EX: '街', IN: '场', EV: '事' };
 
@@ -531,7 +532,7 @@ export function mountBrowser(ui) {
   }
 
   // Unified solid-washi direct-read detail (replaces floating reader popup inside Region).
-  function detail(e, trails) {
+  function detail(e, trails, deletable) {
     const isAdminNode = e?.isAdministrative || e?.type === '行政区' || Boolean(e?.browseOnly);
     const selectedPath = [...(trails[0] || []).map(node => node.id), e.id];
     const childCount = e.childCount > 0 ? e.childCount : (e.hasChildren ? null : 0);
@@ -551,6 +552,7 @@ export function mountBrowser(ui) {
     const simple = interfaceMode(ui) === 'simple';
     const editLabel = isAdminNode ? '✎ 区情备注' : '✎ 编辑资料';
     const editBtn = !simple ? button(editLabel, 'browse-edit', `data-id="${esc(e.id)}"`) : '';
+    const deleteBtn = !simple && deletable ? button('删除点位', 'browse-delete', `data-id="${esc(e.id)}" class="is-danger" title="永久删除此自建点位"`) : '';
     const mapJumpBtn = `<button type="button" class="lj-button lj-cross-jump-btn" data-action="browse-map" data-id="${esc(e.id)}" ${canMap ? '' : 'disabled'} title="跳转到「地图」页定位此处">去地图定位 <span aria-hidden="true">↗</span></button>`;
 
     const prose = currentProse(e);
@@ -576,7 +578,7 @@ export function mountBrowser(ui) {
       ? `<p class="lj-detail-summary">${esc(summaryText)}</p>`
       : '';
 
-    const actionsBar = `<div class="lj-inline lj-detail-actions">${button('＋追加名称', 'browse-append', `data-id="${esc(e.id)}" class="lj-button primary"`)}${mapJumpBtn}${drillBtn}${editBtn}${favoriteButton(e)}${hiddenButton(e)}</div>`;
+    const actionsBar = `<div class="lj-inline lj-detail-actions">${button('＋追加名称', 'browse-append', `data-id="${esc(e.id)}" class="lj-button primary"`)}${mapJumpBtn}${drillBtn}${editBtn}${favoriteButton(e)}${hiddenButton(e)}${deleteBtn}</div>`;
     const bindingsCard = !isAdminNode ? bindingsCardMarkup(e, simple, hasIndependent) : '';
     const adminKey = (e.isAdministrative || e.type === '行政区') && !board ? administrativePlaceGroupId(e.adminNodeId || e.id) : '';
     const adminEnabled = adminKey && ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings).groups[adminKey] !== false;
@@ -589,7 +591,16 @@ export function mountBrowser(ui) {
 
   async function showSelectedDetail(ticket = request, context = pathIds) {
     const id = selectedId;
-    let e = await resolveNode(id) || known(id);
+    const resolved = await resolveNode(id);
+    if (ticket !== request || id !== selectedId) return;
+    if (!resolved && known(id)?.userCreated && !Object.hasOwn(ui.bridge.store.read().placeEdits?.created || {}, id)) {
+      nodes.delete(id);
+      selectedId = null;
+      if (!desktop) list?.querySelectorAll('[data-browse-detail]').forEach(node => node.remove());
+      emptyDetail();
+      return;
+    }
+    let e = resolved || known(id);
     if (!e) return;
     if (lastDetailEntityId !== e.id) {
       lastDetailEntityId = e.id;
@@ -605,13 +616,13 @@ export function mountBrowser(ui) {
       ]);
       e = await resolveNode(id) || known(id) || e;
     }
-    const trails = await trailsPromise;
+    const [trails, deletable] = await Promise.all([trailsPromise, canDeletePersonalPlace(ui, id)]);
     if (ticket !== request || id !== selectedId) return;
     if (desktop) {
       $('#loc10DetailName').textContent = e.name || e.label;
       const numBadge = !e.browseOnly && isPlaceNumber(e.id) ? ` · #${e.id}` : '';
       $('#loc10DetailKind').textContent = (e.displayType || e.type || '地区') + numBadge;
-      setDesktopDetailContent(detail(e, trails));
+      setDesktopDetailContent(detail(e, trails, deletable));
       const rowNode = list.querySelector(`[data-entity-row="${CSS.escape(id)}"]`);
       if (rowNode && !bulk.active) {
         const updatedHTML = row(e);
@@ -631,7 +642,7 @@ export function mountBrowser(ui) {
           }
         }
         const liveRow = $(`[data-entity-row="${CSS.escape(id)}"]`, list);
-        if (liveRow) liveRow.insertAdjacentHTML('afterend', detail(e, trails));
+        if (liveRow) liveRow.insertAdjacentHTML('afterend', detail(e, trails, deletable));
       }
       if (scroll) scroll.scrollTop = scrollTop;
     }
@@ -806,6 +817,15 @@ export function mountBrowser(ui) {
         if (action === 'browse-clear-modified' && modified) { modified.checked = false; offset = 0; restoreScroll = 0; treeOffsets.clear(); await render(); return; }
         if (action === 'browse-add') await ui.placeEditor.open(null, { isNew: true, parentId: current === top ? null : current });
         if (action === 'browse-edit') await ui.placeEditor.open(e, { tab: (e?.isAdministrative || e?.type === '行政区') ? 'text' : 'data' });
+        if (action === 'browse-delete' && e) {
+          if (!await confirmPersonalPlaceDeletion(ui, e.id)) return;
+          n.disabled = true;
+          try {
+            const deleted = await ui.bridge.session.runtime.deletePlaceEdit(e.id);
+            await ui.returnAfterPlaceDeletion(deleted);
+          } finally { n.disabled = false; }
+          return;
+        }
         if (action === 'browse-edit-prose') await ui.placeEditor.open(e, { tab: 'text', ...(n.dataset.slotKey ? { bodyKey: n.dataset.slotKey } : {}) });
         if (action === 'browse-compare-orig') { detailCompareOriginal = !detailCompareOriginal; await showSelectedDetail(request, pathIds); return; }
         if (action === 'browse-toggle-auto-bind' || action === 'browse-toggle-manual-bind') {
@@ -952,5 +972,22 @@ export function mountBrowser(ui) {
     if (!(await enter(location.parentId, location.offset, { closeReader: false, pathIds: location.pathIds, skipEditorGuard: true }))) return false;
     return select(location.entryId, location.pathIds, { reveal: true, skipEditorGuard: true });
   }
+  ui.returnAfterPlaceDeletion = async ({id, parentId}) => {
+    stopPending();
+    history.clear();
+    completedSearch = null;
+    nodes.delete(id);
+    expanded.delete(id);
+    for (const [key, value] of directoryPositions) {
+      if (value.current === id || value.selectedId === id || value.pathIds.includes(id)) directoryPositions.delete(key);
+    }
+    selectedId = null;
+    if (ui.state.selectedId === id || ui.state.selected?.id === id) {
+      ui.state.selected = null;
+      ui.state.selectedId = null;
+    }
+    await enter(parentId || top, 0, {skipEditorGuard:true});
+    ui.notify('已删除自建点位');
+  };
   return { render, locate };
 }

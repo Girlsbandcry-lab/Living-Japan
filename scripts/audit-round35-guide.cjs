@@ -5,7 +5,7 @@ const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const layout = process.argv[2] || 'desktop';
 const label = {desktop:'横版',portrait:'电脑竖版',mobile:'手机'}[layout];
-const output = path.resolve(__dirname,'../docs/轮次交接/assets/round35');
+const output = process.env.LJ_TOUR_OUTPUT_DIR || path.resolve(__dirname,'../docs/轮次交接/assets/round35');
 const proof = path.join(output,label+'-页面讲解与隐藏操作.json');
 
 module.exports = async ({page,actions}) => {

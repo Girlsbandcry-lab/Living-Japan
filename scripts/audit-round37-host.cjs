@@ -2,7 +2,8 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const {spawnSync,execFileSync}=require('node:child_process');
 const {assertDialogRecord}=require('./audit-round30-host-rounds.cjs');
-const dir=path.resolve(__dirname,'../docs/轮次交接/assets/round37');
+const candidateVersion=process.env.LJ_R37_VERSION || '20261204.4';
+const dir=path.resolve(__dirname,'../docs/轮次交接/assets/round37',process.env.LJ_R37_EVIDENCE || '.');
 const file=path.join(dir,'8964-真实聊天与地图.json');
 const origin='http://127.0.0.1:8964',ext='/scripts/extensions/third-party/Living-Japan/';
 const raw='地点：神奈川县川崎市中原区元住吉一户建·一楼起居室\n天气：晴朗\ntime:2024.06.11.星期二☆17:40-18:20';
@@ -31,7 +32,7 @@ async function host(h){
   save();console.log('R37 actual .3 scene captured');
   for(let spins=0;spins<240;spins++){
    const version=(await (await fetch(origin+ext+'manifest.json',{cache:'no-store'})).json()).version;
-   if(version==='20261204.4'&&fs.existsSync(path.join(os.tmpdir(),'lj-r37-host-ready.flag')))break;
+   if(version===candidateVersion&&fs.existsSync(path.join(os.tmpdir(),'lj-r37-host-ready.flag')))break;
    await new Promise(r=>setTimeout(r,3000));
   }
   await page.reload({waitUntil:'domcontentloaded'});
@@ -41,7 +42,7 @@ async function host(h){
   const previous=JSON.parse(fs.readFileSync(file));
   if(previous.baseline?.version==='20261204.3'){report.baseline=previous.baseline;report.before=previous.before;}
  }
- report.candidate=await catalogState();assert.equal(report.candidate.version,'20261204.4');
+ report.candidate=await catalogState();assert.equal(report.candidate.version,candidateVersion);
  await auditScenes({h,report,dir,raw,save,hash});
  report.network=counter;assert.equal(counter.remote,0);assert.equal(counter.packWrites,0);assert.equal(report.baseline.registryHash,report.candidate.registryHash);save();return {reportFile:file};
 }
@@ -193,7 +194,9 @@ async function auditEditor({h,send,raw,report,dir,save,visible}){
 async function auditUpgrade({page,actions}) {
  const file=upgradeFile;
  const oldRoot=path.resolve(__dirname,'..');
- const former='be4e96be';
+ const former=process.env.LJ_R37_UPGRADE_FROM || 'be4e96be';
+ const previousVersion=JSON.parse(execFileSync('git',['-C',oldRoot,'show',former+':manifest.json'])).version;
+ fs.mkdirSync(dir,{recursive:true});
  const prefix=ext;
  const report={host:origin,previousCommit:former,stages:[]},save=()=>fs.writeFileSync(file,JSON.stringify(report,null,2)+'\n');
  const changed=new Map();let phase;
@@ -211,7 +214,7 @@ async function auditUpgrade({page,actions}) {
    if(/\/api\/files\/upload$/.test(u.pathname)){const data=req.postDataJSON();if(/^living-japan-(pack-|region-packs)/.test(data?.name||''))phase.packageWrites++;}
  });
  const registry=async()=>{const r=await fetch(origin+'/user/files/living-japan-region-packs.json');const buf=Buffer.from(await r.arrayBuffer()),v=JSON.parse(buf);return {hash:require('node:crypto').createHash('sha256').update(buf).digest('hex'),packs:Object.fromEntries(Object.entries(v.packages).map(([id,p])=>[id,p.installed.version])),chunks:Object.keys(v.chunks).length};};
- for(const [label,wanted] of [['同窗回放原版','20261204.3'],['同窗刷新实际候选','20261204.4']]){
+ for(const [label,wanted] of [['同窗回放原版',previousVersion],['同窗刷新实际候选',candidateVersion]]){
    phase={label,external:[],localChunks:0,packageWrites:0,oldFiles:0};report.stages.push(phase);
    await page.reload({waitUntil:'domcontentloaded'});
    await page.waitForFunction(()=>window.LivingJapanBridge?.session?.runtime?.isBooted(),null,{timeout:95000});

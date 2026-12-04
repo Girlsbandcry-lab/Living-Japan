@@ -336,3 +336,136 @@ test('引擎集成：裸地名落点上级片区 + 一户建通用词条按时�
   assert.ok(!runGinza.prompt.includes('高架车站站台与检票口描写。'), 'station areaFallbackOnly must suppress station interior place_type body');
   assert.ok(runGinza.prompt.includes('一户建常设室内结构描写。'));
 });
+
+import { createSession } from '../src/session.js';
+import { addUserDataToData } from '../src/baseline.js';
+
+test('个人自建点位删除闭环：全残留清理、下属点位自动上移归属、拒绝误删内置点位、UI 双入口与即时重绘', async () => {
+  const baseData = structuredClone(emptyRuntime);
+  baseData.adminNodes = [
+    { id: '14000', name: '神奈川县', kind: 'prefecture', regionCode: '14', adminPath: [] },
+    { id: '0BJXM', name: '中原区', kind: 'ward', parentId: '14000', regionCode: '14', adminPath: ['14000'] },
+  ];
+  const builtinArea = {
+    id: '0BL62', name: '元住吉站东口周边', kind: 'life_area', livingAreaRole: 'small',
+    adminNodeId: '0BJXM', adminPath: ['14000', '0BJXM'], regionCode: '14', nameSurfaceVersion: 1, canonicalPlace: true,
+  };
+  baseData.canonicalPlaceContexts = {
+    rows: { '0BL62': builtinArea },
+    adminNodes: Object.fromEntries(baseData.adminNodes.map(n => [n.id, n])),
+  };
+
+  let state = { revision: 1 };
+  const store = {
+    read: () => structuredClone(state),
+    update: async (fn) => {
+      const draft = structuredClone(state);
+      const out = (await fn(draft)) || draft;
+      out.revision = (state.revision || 0) + 1;
+      state = out;
+      return structuredClone(state);
+    },
+  };
+
+  const prepareUserData = Object.assign(
+    async (container) => {
+      addUserDataToData(baseData, container);
+      return true;
+    },
+    {
+      resolveBuiltin: async (id) => id === '0BL62' ? structuredClone(builtinArea) : null,
+      resolve: async (id) => {
+        if (id === '0BL62') return structuredClone(builtinArea);
+        const rec = state.placeEdits?.created?.[id];
+        return rec ? { id, ...structuredClone(rec), userCreated: true, canonicalPlace: true } : null;
+      },
+      browseNode: async (id) => {
+        if (id === '0BL62') return { ...structuredClone(builtinArea), parents: ['0BJXM'] };
+        const rec = state.placeEdits?.created?.[id];
+        return rec ? { id, ...structuredClone(rec), parents: rec.parentId ? [rec.parentId] : [] } : null;
+      },
+    },
+  );
+
+  const engine = createBaselineEngine(baseData);
+  engine.withUserData = (container) => createBaselineEngine(addUserDataToData(structuredClone(baseData), container));
+  const session = createSession({ engine, store, context: () => ({ chat: [] }), prepareUserData });
+  await session.start();
+
+  // 1) Refuse deleting builtin place
+  await assert.rejects(() => session.runtime.deletePlaceEdit('0BL62'), /只能删除个人自建点位/);
+
+  // 2) Create '#ZZZZZ 东仪宅' under '0BL62' + child '#ZZZZY 后院仓库' under '#ZZZZZ'
+  const draftHome = await session.runtime.readPlaceEdit(null, { isNew: true, parentId: '0BL62' });
+  const homeId = draftHome.id;
+  await session.runtime.savePlaceEdit(homeId, {
+    isNew: true,
+    fields: {
+      name: '东仪宅',
+      searchAliases: ['东仪家'],
+      typeId: 'in.living-work.housing-interior.ikkodate',
+      type: '现代都市三层小户建与郊外庭院一户建',
+      parentId: '0BL62',
+      coordinates: { x: 500, y: 500, longitude: 139.65, latitude: 35.56 },
+      summary: '东仪一家居住的双层一户建',
+    },
+    bindings: [{ categoryId: 'in.living-work.housing-interior.ikkodate', enabled: true }],
+    bodies: { [draftHome.bodyVariants[0].slotKey]: '一楼为公共起居餐厨，二楼为各人卧室。' },
+  });
+  await session.runtime.savePlaceExclusiveEntries(homeId, [
+    { id: 'room-a', title: '二楼·仁菜的房间', activationKeywords: ['仁菜的房间'], conditions: {}, body: '贴满摇滚海报的二楼东侧房间。' },
+  ]);
+  await store.update(d => {
+    d.livingJapanSettings ||= {};
+    d.livingJapanSettings.favoritePlaceIds = [homeId];
+    d.livingJapanSettings.hiddenPlaceIds = [homeId];
+    d.livingJapanSettings.placeSwitches = { [homeId]: false };
+  });
+
+  const draftShed = await session.runtime.readPlaceEdit(null, { isNew: true, parentId: homeId });
+  const shedId = draftShed.id;
+  await session.runtime.savePlaceEdit(shedId, {
+    isNew: true,
+    fields: {
+      name: '后院小仓库',
+      typeId: 'in.living-work.housing-interior.ikkodate',
+      type: '现代都市三层小户建与郊外庭院一户建',
+      parentId: homeId,
+      coordinates: { x: 501, y: 501, longitude: 139.65, latitude: 35.56 },
+    },
+  });
+
+  assert.ok(state.placeEdits?.created?.[homeId]);
+  assert.ok(state.placeBodyOverrides?.[homeId]);
+  assert.equal(state.placeExclusiveEntries?.[homeId]?.length, 1);
+  assert.equal(state.placeEdits?.created?.[shedId]?.parentId, homeId);
+
+  // 3) Delete '#ZZZZZ 东仪宅' and verify 100% clean scrub + child '#ZZZZY' re-parented up to '0BL62'
+  const delRes = await session.runtime.deletePlaceEdit(homeId);
+  assert.equal(delRes.removed, true);
+  assert.equal(delRes.reparentedCount, 1);
+  assert.equal(delRes.parentId, '0BL62');
+
+  const after = store.read();
+  assert.equal(after.placeEdits?.created?.[homeId], undefined);
+  assert.equal(after.personalPlaces?.[homeId], undefined);
+  assert.equal(after.placeBodyOverrides?.[homeId], undefined);
+  assert.equal(after.placeExclusiveEntries?.[homeId], undefined);
+  assert.equal(after.materialLibrary?.places?.[homeId], undefined);
+  assert.ok(!Object.values(after.materialLibrary?.bindings || {}).some(b => b.entityId === homeId));
+  assert.ok(!(after.livingJapanSettings?.favoritePlaceIds || []).includes(homeId));
+  assert.ok(!(after.livingJapanSettings?.hiddenPlaceIds || []).includes(homeId));
+  assert.equal(after.livingJapanSettings?.placeSwitches?.[homeId], undefined);
+  assert.equal(after.placeEdits?.created?.[shedId]?.parentId, '0BL62');
+
+  // 4) UI source checks: both editor & browse have delete buttons, simple mode hides browse-delete, exclusive modal triggers immediate render
+  const [peJs, brJs, rtCss] = await Promise.all([
+    readFile(new URL('../ui/place-editor.js', import.meta.url), 'utf8'),
+    readFile(new URL('../ui/browse.js', import.meta.url), 'utf8'),
+    readFile(new URL('../ui/runtime.css', import.meta.url), 'utf8'),
+  ]);
+  assert.match(peJs, /data-place-edit="delete-place"/);
+  assert.match(peJs, /handlePlaceExclusiveAction[\s\S]{0,220}if \(current\(\) === d\) render\(\)/);
+  assert.match(brJs, /browse-delete/);
+  assert.match(rtCss, /\[data-action="browse-delete"\]/);
+});
