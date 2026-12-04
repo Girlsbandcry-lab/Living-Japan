@@ -300,6 +300,8 @@ body[data-theme="night"] .lj-quota-dialog .lj-quota-delete{color:#ffaca6}
 .lj-expand-fields :is(input,select){font-weight:400}
 .lj-expand-fields input[type="number"]{width:4.5em;padding-inline:4px;box-sizing:border-box}
 .lj-expand-fields select,.lj-expand-fields input[type="number"]{max-width:100%;height:var(--lj-action-size,28px);min-width:0;border:1px solid var(--control-line);border-radius:4px;color:var(--ink);background:var(--panel)}
+.lj-expand-fields input[type="number"]:disabled{color:var(--muted);background:color-mix(in srgb,var(--muted) 16%,var(--panel));border-color:var(--line);cursor:not-allowed}
+.lj-expand-fields label:has(>input[type="number"]:disabled){color:var(--muted)}
 body[data-layout="desktop"] #ljSettingsPage .lj-expansion-card>.set12-row,
 body:is([data-layout="portrait"],[data-layout="mobile"]) .lj-settings-live .lj-expansion-card>.set-row{padding:9px 14px;min-width:0;box-sizing:border-box}
 .lj-expansion-card>.set12-row{display:grid;grid-template-columns:minmax(108px,12em) minmax(0,1fr);align-items:start;gap:4px 16px}

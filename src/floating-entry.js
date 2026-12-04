@@ -11,7 +11,7 @@ const instances = new WeakMap();
 const SWITCHES = [
   ['masterEnabled', '提示注入', '自动读取聊天中的资料'],
   ['skipUserLocationInput', '跳过用户输入', '只读取回看范围内的 AI 回复'],
-  ['namedPlaceBodiesEnabled', '具名地点正文', '地点的完整描写'],
+  ['namedPlaceBodiesEnabled', '具名地点正文', '具体描写与周边展开'],
   ...Object.entries(MATERIAL_LAYER_LABELS).map(([id, label]) => ['layer:' + id, label, '']),
 ];
 const WRAPPER_MODES = [['background', '背景'], ['brief', '简写'], ['standard', '标准'], ['detailed', '细写']];

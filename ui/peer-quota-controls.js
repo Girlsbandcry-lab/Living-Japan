@@ -30,10 +30,10 @@ export function mountQuotaActions({content,settings,groups,esc,save,changeField,
   async function showManager() {
     if (dialog?.open) return;
     dialog=document.createElement('dialog');
-    dialog.className='lj-dialog lj-quota-dialog';dialog.setAttribute('aria-label','附近店铺方案管理');
+    dialog.className='lj-dialog lj-quota-dialog';dialog.setAttribute('aria-label','附近与下辖名额方案管理');
     const draw=() => {
       const s=settings();
-      dialog.innerHTML='<header><h3>方案管理</h3><button type="button" class="lj-button" data-quota-close>关闭</button></header>'+
+      dialog.innerHTML='<header><h3>附近与下辖名额方案管理</h3><button type="button" class="lj-button" data-quota-close>关闭</button></header>'+
         '<form><label>将当前名额另存为新方案<input required autocomplete="off" aria-label="新方案名称" name="name" placeholder="方案名称"></label><button class="lj-button primary">保存</button></form>'+
         s.peerQuotaProfiles.map(p=>'<section data-profile="'+esc(p.id)+'"><label>个人方案<input aria-label="个人方案名称" value="'+esc(p.name)+'"></label><div>'+
           (p.id===s.peerQuotaScene?'<span>正在使用</span>':'<button class="lj-button" data-profile-action="use">切换使用</button>')+

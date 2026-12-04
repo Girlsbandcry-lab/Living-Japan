@@ -169,3 +169,27 @@ test('未带节前分段索引的旧资料只补读当天两条，收起、展�
   assert.equal(full.prompt,daily.prompt);assert(full.prompt.includes('扎一条彩带'));
   assert(!full.prompt.includes('庆典当天点灯'));
 });
+
+
+test('沙盘天气选择优先于地名和文字推断，快读与全文使用同一选择',()=>{
+  const input=[{is_user:false,mes:'2021年5月3日 15:00 大雪 山下公园'}];
+  for (const weather of [{type:'typhoon',trigger:'台风'},null]) {
+    for (const plan of [false,true]) {
+      const r=engine.runEngine(input,settings,{requestType:'preview',calendarSandbox:true,calendarWeather:weather,
+        textOverrides:engine.normalizeTextOverrides(),planBodies:plan,calendarPlan:plan});
+      assert.equal(r.diagnostics.restoredStoryState.weather?.type,weather?.type);
+    }
+  }
+  assert.equal(engine.runEngine(input,settings,{requestType:'preview'}).diagnostics.restoredStoryState.weather.type,'heavy_snow');
+});
+
+
+test('连续地图追加的两个地址分行，手写句子和手工标点照原样衔接',()=>{
+  const input={tagName:'TEXTAREA',value:'先去'};
+  const doc={getElementById:()=>input};
+  const append=name=>assert.equal(engine.appendPlaceNameToChatInput(doc,name).ok,true);
+  append('甲区 甲商场'); assert.equal(input.value,'先去甲区 甲商场');
+  append('乙区 乙餐馆'); assert.equal(input.value,'先去甲区 甲商场\n乙区 乙餐馆');
+  input.value+='，再去';append('丙公园'); assert.ok(input.value.endsWith('，再去丙公园'));
+  input.value='';append('新地点');assert.equal(input.value,'新地点');
+});

@@ -26,6 +26,43 @@ runtime.canonicalPlaceContexts={rows:{},aliases:{},adminNodes:Object.fromEntries
 const engine=createBaselineEngine(runtime);
 const match=(texts,options={})=>engine.resolveCanonicalPlaceMatchDetailed(texts.map((text,i)=>({text,source:i?'history':'current_user',historyIndex:i})),rows,{},options).directPlaceIds;
 
+test('同一条地址取子店，另外写出的完整新地址按末位取父楼或子店',()=>{
+  const building=place('20121','花园展馆','00011',{kind:'facility'}), booth=place('20122','Posti 花店','00011',{activationParentIds:[building.id]});
+  const resolve=text=>engine.resolveCanonicalPlaceMatchDetailed([{text,source:'current_user',historyIndex:0}],[building,booth]).directPlaceIds;
+  const parent='东京都 新宿区 花园展馆',child=parent+' Posti 花店';
+  for(const join of ['\n','。随后回到','，两人去了',' ']){
+    assert.deepEqual(resolve(child+join+parent),[building.id],join);
+    assert.deepEqual(resolve(parent+join+child),[booth.id],join);
+  }
+  assert.deepEqual(resolve(child+'（新宿区 花园展馆）'),[booth.id]);
+  for(const join of ['\n','。然后回到','，接着前往','。']){
+    assert.deepEqual(resolve(child+join+building.name),[building.id],join);
+    assert.deepEqual(resolve(parent+join+booth.name),[booth.id],join);
+  }
+});
+
+test('written place evidence separates address prefixes, earlier stops and actual floors',()=>{
+  const hall=place('20131','星光场馆','00011',{kind:'facility'});
+  const booth=place('20132','青瓦书店','00011',{activationParentIds:[hall.id]});
+  const museum=place('20133','白云展馆','00012');
+  const fragment=place('20134','书店','00011');
+  const A='东京都 新宿区 星光场馆 青瓦书店',B='东京都 涩谷区 白云展馆';
+  const resolve=(current,prior)=>engine.resolveCanonicalPlaceMatchDetailed([
+    {text:current,source:'current_user',messageIndex:6,historyIndex:0},
+    ...(prior?[{text:prior,source:'assistant_history',messageIndex:5,historyIndex:1}]:[]),
+  ],[hall,booth,museum,fragment]);
+  for(const [current,prior,reason,floor] of [[A+'，随后来到'+B,null,'later_valid_place',6],[A+'\n'+B,null,'later_valid_place',6],[B,A,'older_floor_place',5]]){
+    const r=resolve(current,prior);
+    assert.deepEqual(r.directPlaceIds,[museum.id]);
+    assert.deepEqual(r.displacedPlaces.map(x=>[x.id,x.keptId,x.source.messageIndex,x.keptSource.messageIndex,x.suppressionReason]),
+      [[booth.id,museum.id,floor,6,reason]]);
+    assert.deepEqual(r.addressPrefixes.map(x=>[x.id,x.keptId]),[[hall.id,booth.id]]);
+  }
+  assert.deepEqual(resolve(B,'东京都 涩谷区 星光场馆 青瓦书店').displacedPlaces,[]);
+  assert.deepEqual(resolve(B,A+'。'+B).displacedPlaces,[]);
+  assert.deepEqual(resolve(A).displacedPlaces,[]);
+});
+
 test('space fragments compose independently of the order of district, street and chain name',()=>{
   for(const text of ['新宿区歌舞伎町的剧场街，进了家罗森','进了家罗森，外头歌舞伎町正下大雨，新宿今夜风很冷',
     '剧场街的罗森，歌舞伎町，新宿区','罗森（新宿区歌舞伎町剧场街）','新宿区。罗森。剧场街。歌舞伎町。']){

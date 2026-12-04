@@ -1,6 +1,6 @@
 import { flattenPromptProse, promptItemLine, promptObject } from './prompt-prose.js';
 import { canonicalPlaceContext } from './place-identities.js';
-import { expandInternalPlaces, logicalRelatives, isAreaBoundary, isSpatialShell, isPlaceContainer, normalizePlaceExpansion } from './place-expansion-options.js';
+import { expandInternalPlaces, logicalRelatives, isAreaBoundary, isSpatialShell, isPlaceContainer, nearbyPlacesEnabled, normalizePlaceExpansion, namedFloorParts, matchingFloorLevel } from './place-expansion-options.js';
 import { placeReferenceType, placeIntroduction } from './place-metadata.js';
 import { introducedPlaceIds, peerPlaceCategoryId, selectPeerPlaces } from './peer-place-selection.js';
 import { effectivePeerQuota, isAdultPeerCategory } from './peer-quota-profiles.js';
@@ -56,10 +56,10 @@ export function blockedPlaceDiagnostics(data, plan) {
   });
 }
 
-export function placeListPolicy(data,settings,textOverrides) {
+export function placeListPolicy(data,settings,textOverrides,saved) {
   const favorites = new Set(settings.favoritePlaceIds || []), hidden = new Set(settings.hiddenPlaceIds || []);
   let contentIds;
-  function content() {return contentIds ??= introducedPlaceIds(data, settings, textOverrides);}
+  function content() {return contentIds ??= introducedPlaceIds(data, settings, textOverrides,saved);}
   function introduced(row) {
     return isFavoritePlace(row,favorites,data) || Boolean(placeIntroduction(row,data).trim()) || content().has(row.id);
   }
@@ -68,15 +68,48 @@ export function placeListPolicy(data,settings,textOverrides) {
     return isHiddenPlace(row,hidden,data) || placeTextGroupBlockReason(settings,row) ||
       isAdultPeerCategory(type) && !effectivePeerQuota(settings,type);
   }
+  const parents=r=>(r?.related || []).filter(edge=>edge.kind==='within')
+    .map(edge=>data.canonicalPlaceContexts?.rows?.[edge.id]).filter(Boolean);
   function shell(row) {
-    return isSpatialShell(row,false) && !introduced(row) && !row.body?.trim() && !row.hasBody &&
+    const parts=namedFloorParts(row);
+    const namedFloor=parts && parents(row).some(p=>matchingFloorLevel(parts,p) || parents(p).some(g=>matchingFloorLevel(parts,p,g)));
+    return (isSpatialShell(row,false) || namedFloor) && !introduced(row) && !row.body?.trim() && !row.hasBody &&
       !row.exclusiveEntries?.some(entry=>entry.enabled!==false && entry.body?.trim()) && !blocked(row);
   }
   function promote(row) {
     return settings.placeExpansion?.onlyIntroducedOrFavorite && !isAreaBoundary(row) &&
       isPlaceContainer(row) && !blocked(row) && !introduced(row);
   }
-  return {shell,promote,content};
+  return {shell,promote,content,introduced};
+}
+
+// LJ-R30-11-NEARBY: both the request loader and prompt follow the same buildings, living areas and enclosing regions.
+export function spatialScopes(entity,up) {
+  const unique=values=>[...new Map(values.map(row=>[row.id,row])).values()];
+  const immediate=up(entity);
+  const venues=immediate.filter(row=>!isAreaBoundary(row));
+  function nearestAreas(seeds) {
+    const seen=new Set([entity.id]), found=[], queue=[...seeds];
+    for(let i=0;i<queue.length;i++) {
+      const row=queue[i];
+      if(seen.has(row.id))continue;
+      seen.add(row.id);
+      if(isAreaBoundary(row))found.push(row);
+      else queue.push(...up(row));
+    }
+    return unique(found);
+  }
+  const enclosing=nearestAreas(immediate);
+  const areas=enclosing.filter(row=>row.livingAreaRole!=='large');
+  const regions=unique([...enclosing.filter(row=>row.livingAreaRole==='large'), ...nearestAreas(areas.flatMap(up))]);
+  const seen=new Set([entity.id,...areas.map(row=>row.id),...regions.map(row=>row.id)]);
+  const outer=[],pending=regions.flatMap(up);
+  for(let i=0;i<pending.length;i++){
+    const row=pending[i];if(seen.has(row.id))continue;seen.add(row.id);
+    if(row.livingAreaRole==='large')outer.push(row);
+    pending.push(...up(row));
+  }
+  return {immediate,venues,areas,regions,outer};
 }
 
 export function createLivingAreaExpansion(data, directPlaceIds, settings, options = {}) {
@@ -104,9 +137,9 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
   const directIds = new Set(subjects.map(row => row.id)), materialContexts = new Map();
   const placeTextBlockers = new Map();
   const peerPlans = new Map(), selectionCache = options.peerPlaceSelectionCache || {};
-  const policy = options.listPolicy || placeListPolicy(data,settings,options.textOverrides);
+  const policy = options.listPolicy || placeListPolicy(data,settings,options.textOverrides?.records || options.textOverrides,options.personalState || options);
   const contentIds=expansion.onlyIntroducedOrFavorite ? policy.content() : null;
-  const sections=[];
+  const sections=[], reserved=new Set(), omittedCandidates=new Map(), areaLists=new Map();
   const entries = subjects.map(entity => {
     const ancestorsWithDepth = ancestors(entity);
     const protectedIds = new Set([...directIds,...ancestorsWithDepth.map(({entity})=>entity.id)]);
@@ -123,96 +156,127 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
       }
       return found;
     }
-    const level1 = up(entity), level2 = unique(level1.flatMap(up)), level3 = unique(level2.flatMap(up));
-    const level4 = unique(level3.flatMap(up));
-    const materialParents = unique([...level1, ...level2]);
-    for (const row of [...materialParents.slice().reverse(), entity])
-      materialContexts.set(row.id, { entity: row, attachedOnly: !directIds.has(row.id) });
-    const blocker = placeTextGroupBlockReason(settings, entity);
-    if (blocker) placeTextBlockers.set(entity.id, blocker);
-    const showPlaceText = !blocker;
-    if (!showPlaceText || explicitAdminIds.has(entity.id)) return { entity, materialParents, showPlaceText, administrativePlace: explicitAdminIds.has(entity.id) };
-    const buildingParent = level1.some(row => !row.livingAreaRole && isPlaceContainer(row));
-    const nearIds=new Set([...level1,...level2].map(row=>row.id));
-    const outer = ancestorsWithDepth.map(entry=>entry.entity).filter(row=>row.livingAreaRole==='large' && !nearIds.has(row.id));
-    const displayParents = unique([
-      ...(expansion.parentEnabled ? level1 : []), ...(expansion.grandparentEnabled ? level2 : []),
-      ...(expansion.outerAreaEnabled ? outer : []),
-    ]).filter(row => row.id !== entity.id);
-    for (const row of displayParents) {
-      if (!materialContexts.has(row.id)) materialContexts.set(row.id, {entity:row, attachedOnly:!directIds.has(row.id)});
-    }
-    const parentRoles = new Map();
-    for (const [depth, rows] of [level1, level2, level3, level4].entries()) {
-      for (const row of rows) {
-        if (parentRoles.has(row.id)) continue;
-        const role = row.livingAreaRole === 'small' ? (depth === 0 || buildingParent && depth === 1 ? '所属片区' : '上级区域') : row.livingAreaRole === 'large' ?
-          (depth >= 2 && !buildingParent || depth >= 3 ? '周边大圈' : '上级区域') :
-          isPlaceContainer(row) ? '所在场所' : ['所属片区','上级区域','周边大圈','周边大圈'][depth];
-        parentRoles.set(row.id, role);
+    const {immediate,venues,areas,regions,outer}=spatialScopes(entity,up);
+    const materialParents=unique([...immediate,...immediate.flatMap(up)]);
+    for (const row of [...materialParents.slice().reverse(),entity]) materialContexts.set(row.id,{entity:row,attachedOnly:!directIds.has(row.id)});
+    const blocker=placeTextGroupBlockReason(settings,entity);
+    if (blocker) placeTextBlockers.set(entity.id,blocker);
+    const showPlaceText=!blocker;
+    if (!showPlaceText || explicitAdminIds.has(entity.id)) {
+      for(const [layer,limit] of [['in',expansion.memberLimit],['out',expansion.peerLimit],['p1',expansion.parentPeerLimit],['p2',expansion.grandparentPeerLimit],['outer',expansion.grandparentPeerLimit]]) {
+        const info=makeSection(layer,entity,false,limit);
+        info.blockers[blocker || 'administrative_focus']=1;
       }
+      return {entity,materialParents,showPlaceText,administrativePlace:explicitAdminIds.has(entity.id)};
     }
-    for (const row of outer) if (!parentRoles.has(row.id)) parentRoles.set(row.id,'周边大圈');
-    const parentIntroIds = new Set([
-      ...(expansion.parentEnabled && expansion.parentSummary ? level1 : []),
-      ...(expansion.grandparentEnabled && expansion.grandparentSummary ? level2 : []),
-    ].map(row => row.id));
-    const listed = new Set([...directIds, ...ancestorsWithDepth.map(entry => entry.entity.id)]);
-    function select(scope, candidates, totalLimit, internalLimit) {
-      const selected = selectPeerPlaces(unique(candidates).filter(row => !listed.has(row.id) && !placeTextGroupBlockReason(settings, row)), {
-        settings, totalLimit, internalLimit, introducedOnly: expansion.onlyIntroducedOrFavorite,
-        favoritePlaceIds: settings.favoritePlaceIds, hiddenPlaceIds: settings.hiddenPlaceIds, data, contentIds,
-        cache: selectionCache[scope] ||= {}, ...(typeof options.random === 'function' ? { random: options.random } : {}),
-      });
-      peerPlans.set(scope, {parentId: scope, ...selected});
-      for (const row of selected.rows) listed.add(row.id);
-      return selected;
-    }
-    function section(layer, owner, result, candidates, items) {
-      const ids = new Set(candidates.map(row => row.id));
-      const count = values => values.filter(id => ids.has(id)).length;
-      const totalCandidateCount = count(result.candidateIds);
-      const filteredByIntroducedOnly = count(result.unintroducedIds);
-      const info = {sourceId:entity.id, layer, ownerId:owner.id, linkedCount:ids.size, totalCandidateCount, filteredByIntroducedOnly,
-        truncatedByLimit:totalCandidateCount - filteredByIntroducedOnly - items.length, adultFiltered:count(result.adultIds), selectedIds:items.map(row => row.id)};
-      if (layer === 'in' || layer === 'out') info.directChildCount = children(owner).length;
+    const displayParents=unique([...(expansion.parentEnabled?[...venues,...areas]:[]),...(expansion.grandparentEnabled?regions:[]),...(expansion.outerAreaEnabled && expansion.grandparentEnabled?outer:[])]);
+    const parentRoles=new Map();
+    for (const [group,role] of [[venues,'所在场所'],[areas,'所属片区'],[regions,'上级区域'],[outer,'周边大圈']]) for (const row of group) parentRoles.set(row.id,role);
+    for (const row of displayParents) if (!materialContexts.has(row.id)) materialContexts.set(row.id,{entity:row,attachedOnly:!directIds.has(row.id)});
+    const parentIntroIds=new Set([...(expansion.parentEnabled && expansion.parentSummary?[...venues,...areas]:[]),
+      ...(expansion.grandparentEnabled && expansion.grandparentSummary?regions:[]),
+      ...(expansion.outerAreaEnabled && expansion.grandparentEnabled && expansion.grandparentSummary?outer:[])].map(row=>row.id));
+    const peerLists=[], peerIntroIds=new Set();
+    const hiddenIds=new Set(settings.hiddenPlaceIds || []);
+    function makeSection(layer,owner,enabled,limit) {
+      const info={sourceId:entity.id,sourceName:surfaceNameOf(entity),layer,ownerId:owner.id,ownerName:surfaceNameOf(owner),enabled,limit,
+        linkedCount:0,totalCandidateCount:0,filteredByIntroducedOnly:0,truncatedByLimit:0,adultFiltered:0,hiddenFiltered:0,
+        controlFiltered:0,wrongLevelFiltered:0,alreadyListed:0,eligibleCount:0,blockers:{},disabledControl:null,selectedIds:[],sourcePools:[]};
       sections.push(info);
       return info;
     }
-    let members=[],memberSection;
-    if (expandInternalPlaces(entity, expansion)) {
-      const candidates=down(entity),selected=select('in:'+entity.id,candidates,expansion.memberLimit,expansion.memberPerCategory);
-      members=selected.rows;memberSection=section('in',entity,selected,candidates,members);
+    function drawPool(info,scope,owners,candidates,accept,limit,internalLimit,categoryUse) {
+      const rows=unique(candidates), eligible=[],reject=reason=>{info.blockers[reason]=(info.blockers[reason] || 0)+1;};
+      for(const row of rows) {
+        if (protectedIds.has(row.id) || reserved.has(row.id)) {info.alreadyListed++;continue;}
+        if (!accept(row)) {info.wrongLevelFiltered++;continue;}
+        if (!surfaceNameOf(row)) {info.controlFiltered++;reject('unnamed');continue;}
+        if(isHiddenPlace(row,hiddenIds,data)){info.hiddenFiltered++;reject('hidden');continue;}
+        const why=placeTextGroupBlockReason(settings,row);
+        if(why){info.controlFiltered++;reject(why);continue;}
+        eligible.push(row);
+      }
+      const key=info.layer+':'+entity.id+':'+scope+':'+owners.map(row=>row.id).sort().join('|');
+      const selected=selectPeerPlaces(eligible,{settings,totalLimit:limit,internalLimit,usedByCategory:categoryUse,
+        introducedOnly:expansion.onlyIntroducedOrFavorite, favoritePlaceIds:settings.favoritePlaceIds, data, contentIds,
+        cache:selectionCache[key] ||= {}, ...(typeof options.random==='function'?{random:options.random}:{})});
+      info.linkedCount+=rows.length;info.totalCandidateCount+=selected.candidateIds.length;
+      info.filteredByIntroducedOnly+=selected.unintroducedIds.length;info.adultFiltered+=selected.adultIds.length;
+      info.eligibleCount+=selected.candidateIds.length-selected.unintroducedIds.length;
+      for (const row of selected.rows) {
+        info.selectedIds.push(row.id);reserved.add(row.id);
+        if(categoryUse){const category=peerPlaceCategoryId(row);categoryUse.set(category,(categoryUse.get(category) || 0)+1);}
+      }
+      info.sourcePools.push({kind:scope,ownerIds:owners.map(row=>row.id),candidateCount:rows.length,selectedCount:selected.rows.length});
+      info.truncatedByLimit=info.eligibleCount-info.selectedIds.length;
+      if(selected.candidateIds.length-selected.unintroducedIds.length>selected.rows.length) {
+        if(!omittedCandidates.has(info))omittedCandidates.set(info,new Set());
+        const skipped=omittedCandidates.get(info);
+        for (const group of selected.groups) for (const id of group.candidateIds) if(!reserved.has(id))skipped.add(id);
+      }
+      peerPlans.set(key,{parentId:key,...selected});
+      return selected.rows;
     }
-    const peerLists = [], peerIntroIds = new Set();
-    function siblings(prefix, owners, limit, summaries) {
-      if (!owners.length) return;
-      const selected = select(prefix + owners.map(x => x.parent.id).sort().join('|'),
-        owners.flatMap(x => x.candidates), limit);
-      for (const row of selected.rows.filter(row => placeIntroduction(row, data).trim()).slice(0, summaries)) peerIntroIds.add(row.id);
-      const assigned = new Set();
-      for (const {parent, candidates} of owners) {
-        const own=candidates.filter(row=>!assigned.has(row.id)), ids=new Set(own.map(r=>r.id));
-        const peers = selected.rows.filter(row => ids.has(row.id));
-        for (const id of ids) assigned.add(id);
-        const info=section(prefix.slice(0,-1),parent,selected,own,peers);
-        if (peers.length || expansion.showOmitted && info.totalCandidateCount>peers.length) peerLists.push({parent,peers,info});
+    const all=()=>true, physical=row=>!isAreaBoundary(row);
+    const memberSection=makeSection('in',entity,expandInternalPlaces(entity,expansion),expansion.memberLimit);
+    if(!memberSection.enabled && expansion.members!=='all'){
+      memberSection.disabledControl='members';
+      memberSection.disabledValue=expansion.members;
+    }
+    memberSection.directChildCount=(entity.related || []).filter(edge=>edge.kind==='contains').length;
+    const members=memberSection.enabled && memberSection.limit ? drawPool(memberSection,'members',[entity],down(entity),all,memberSection.limit,expansion.memberPerCategory) : [];
+    const nearbySection=makeSection('out',entity,nearbyPlacesEnabled(entity,expansion),expansion.peerLimit);
+    if(!nearbySection.enabled)nearbySection.disabledControl=expansion.peers?'containerPeers':'peers';
+    const neighbors=[];
+    if(nearbySection.enabled && nearbySection.limit) {
+      const used=new Map(), nearRows=unique(venues.flatMap(down)), nearIds=new Set(nearRows.map(row=>row.id));
+      if(venues.length)neighbors.push(...drawPool(nearbySection,'building',venues,nearRows,physical,nearbySection.limit,undefined,used));
+      if(neighbors.length<nearbySection.limit && areas.length) {
+        const fallback=unique(areas.flatMap(down)).filter(row=>!nearIds.has(row.id));
+        neighbors.push(...drawPool(nearbySection,'area',areas,fallback,physical,nearbySection.limit-neighbors.length,undefined,used));
+      }
+      if(!venues.length && !areas.length && regions.length)
+        neighbors.push(...drawPool(nearbySection,'area',regions,regions.flatMap(down),physical,nearbySection.limit,undefined,used));
+    }
+    const nearbyIntroIds=new Set(neighbors.filter(row=>placeIntroduction(row,data).trim()).slice(0,expansion.peerSummaries).map(row=>row.id));
+    function areaPeers(layer,owners,controls,limit,summaries) {
+      const disabledControl=controls.find(key=>!expansion[key]) || null;
+      const used=new Map();
+      let remaining=limit,remainingSummaries=summaries;
+      for(const parent of owners.length?owners:[entity]) {
+        const info=makeSection(layer,parent,!disabledControl,limit);
+        info.disabledControl=disabledControl;
+        if(disabledControl || !limit || !owners.length)continue;
+        const ownerBlock=placeTextGroupBlockReason(settings,parent) || (isHiddenPlace(parent,hiddenIds,data)?'hidden':null);
+        if(ownerBlock){info.blockers[ownerBlock]=1;continue;}
+        const enclosing=up(parent);
+        const candidates=enclosing.length ? enclosing.flatMap(row=>logicalRelatives(row,children,policy.shell)) :
+          parent.livingAreaRole==='large' && parent.adminNodeId ? (options.topAreasByAdmin?.get(parent.adminNodeId) || Object.values(rows).filter(row=>row.adminNodeId===parent.adminNodeId && row.livingAreaRole==='large')) : [];
+        const same=row=>isAreaBoundary(row) && (parent.livingAreaRole?row.livingAreaRole===parent.livingAreaRole:row.kind===parent.kind);
+        // Multiple focal places can contribute to the same named area's single displayed list.
+        const listKey=layer+':'+parent.id;
+        const shared=areaLists.get(listKey) || {count:0,intros:0,categories:new Map()};
+        const spent=new Map(used);
+        for(const [id,count] of shared.categories)spent.set(id,Math.max(spent.get(id)||0,count));
+        const peers=drawPool(info,layer,enclosing,candidates,same,Math.min(remaining,limit-shared.count),undefined,spent);
+        for (const row of peers) {
+          const id=peerPlaceCategoryId(row);
+          used.set(id,(used.get(id)||0)+1);
+          shared.categories.set(id,(shared.categories.get(id)||0)+1);
+        }
+        shared.count+=peers.length;
+        remaining-=peers.length;
+        const intros=peers.filter(row=>placeIntroduction(row,data).trim()).slice(0,Math.min(remainingSummaries,summaries-shared.intros));
+        shared.intros+=intros.length;
+        areaLists.set(listKey,shared);
+        remainingSummaries-=intros.length;
+        for (const row of intros) peerIntroIds.add(row.id);
+        if(peers.length)peerLists.push({parent,peers,info});
       }
     }
-    if (expansion.peers && (!isPlaceContainer(entity) || expansion.containerPeers)) {
-      siblings('out:', level1.map(parent => ({parent, candidates: down(parent).filter(row => expansion.containerPeers || !row.livingAreaRole)})),
-        expansion.peerLimit, expansion.peerSummaries);
-    }
-    function adjacentNodes(parent) {
-      const owners = up(parent);
-      if (owners.length) return owners.flatMap(down);
-      return parent.livingAreaRole === 'large' && parent.adminNodeId
-        ? Object.values(rows).filter(row => row.livingAreaRole === 'large' && row.adminNodeId === parent.adminNodeId) : [];
-    }
-    if (expansion.parentEnabled && expansion.parentPeersEnabled) siblings('p1:',
-      level1.map(parent => ({parent, candidates: adjacentNodes(parent)})), expansion.parentPeerLimit, expansion.parentPeerSummaries);
-    if (expansion.grandparentEnabled && expansion.grandparentPeersEnabled) siblings('p2:',
-      level2.map(parent => ({parent, candidates: adjacentNodes(parent)})), expansion.grandparentPeerLimit, expansion.grandparentPeerSummaries);
+    areaPeers('p1',areas,['parentEnabled','parentPeersEnabled'],expansion.parentPeerLimit,expansion.parentPeerSummaries);
+    areaPeers('p2',regions,['grandparentEnabled','grandparentPeersEnabled'],expansion.grandparentPeerLimit,expansion.grandparentPeerSummaries);
+    areaPeers('outer',outer,['outerAreaEnabled','grandparentEnabled','grandparentPeersEnabled'],expansion.grandparentPeerLimit,expansion.grandparentPeerSummaries);
     const physicalParents=ancestorsWithDepth.map(item=>item.entity);
     const active=new Set(), addressCache=new Map();
     function addressChain(child) {
@@ -234,10 +298,10 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
       return longest;
     }
     const addressParents=addressChain(entity);
-    return { entity, memberSection, members, peerLists, peerIntroIds, parentIntroIds, displayParents, parentRoles,
+    return { entity, memberSection, members, nearbySection, neighbors, nearbyIntroIds, peerLists, peerIntroIds, parentIntroIds, displayParents, parentRoles,
       ancestors:physicalParents.filter(row=>!policy.shell(row)), addressParents, materialParents, showPlaceText };
   });
-  return { entries, directIds, expansion, sections, preferRegional: ['nature_full','all','custom'].includes(settings.tnAutoRegional?.mode), placeTextBlockers, placeTextSettings: {
+  return { entries, directIds, expansion, sections, omittedCandidates, preferRegional: ['nature_full','all','custom'].includes(settings.tnAutoRegional?.mode), placeTextBlockers, placeTextSettings: {
     masterEnabled: settings.masterEnabled, layers: settings.layers, namedPlaceBodiesEnabled: settings.namedPlaceBodiesEnabled,
     groups: settings.groups, placeSwitches: settings.placeSwitches,
   }, hiddenPlaceIds: normalizeHiddenPlaceIds(settings.hiddenPlaceIds), materialContexts: [...materialContexts.values()],
@@ -298,7 +362,8 @@ export function renderLivingAreaExpansion(data, plan, packages, materialResult) 
     return (parent && visible(parent) && /(?:city|municipality)/.test(parent.kind || '') ? parent.name || parent.label || '' : '') + (node.name || node.label || '');
   };
   function pathFor(row, ancestors) {
-    const names=[adminName(row),...ancestors.filter(visible).slice().reverse().map(surfaceNameOf)];
+    const chain=ancestors.filter(visible).slice().reverse();
+    const names=[adminName(row),...chain.map((place,i)=>matchingFloorLevel(namedFloorParts(place),chain[i-1],chain[i-2]) || surfaceNameOf(place))];
     const floor=surfaceNameOf({name:String(row.floorLabel ?? row.floor ?? '')});
     const folded=value=>String(value || '').normalize('NFKC').toLowerCase();
     if (floor && ![...names,row.name].some(name=>folded(name).includes(folded(floor)))) names.push(floor);
@@ -306,11 +371,13 @@ export function renderLivingAreaExpansion(data, plan, packages, materialResult) 
   }
   const direct = new Set(), nearby = new Set(), listed = new Set();
   const outputSections = new Map((plan.sections || []).map(info => [info, {...info, outputIds:[], introductionIds:[]}]));
+  const displayedLists = new Map();
   const outputContexts = [];
   function addList(target, label, rows, introIds, info) {
+    if(!rows?.length)return;
     if (!target.lists.has(label)) target.lists.set(label, {rows:[],omitted:false});
     const list=target.lists.get(label);
-    if(info && plan.expansion.showOmitted && (info.filteredByIntroducedOnly || info.truncatedByLimit)) list.omitted=true;
+    const before=list.rows.length;
     for (const row of rows) {
       if (listed.has(row.id) || !textVisible(row) || !surfaceNameOf(row)) continue;
       listed.add(row.id);
@@ -322,6 +389,7 @@ export function renderLivingAreaExpansion(data, plan, packages, materialResult) 
         if (intro) section.introductionIds.push(row.id);
       }
     }
+    if (list.rows.length>before && info) displayedLists.set(info.layer+':'+info.ownerId,list);
   }
   const hasText = target => target.own.length || target.attachments.length || target.types.size;
   for (const entry of plan.entries) {
@@ -345,7 +413,6 @@ export function renderLivingAreaExpansion(data, plan, packages, materialResult) 
       if (plan.directIds.has(parent.id) && !directAncestorIds.has(parent.id)) continue;
       if (entry.displayParents.includes(parent) && textVisible(parent)) {
         other.show = true;
-        if (['上级区域','周边大圈'].includes(entry.parentRoles.get(parent.id))) other.showContext=true;
         if (entry.parentIntroIds.has(parent.id)) other.intro = placeIntroduction(parent, data).trim();
       }
       if (!other.show && !hasText(other)) continue;
@@ -353,16 +420,25 @@ export function renderLivingAreaExpansion(data, plan, packages, materialResult) 
       nearby.add(other);
     }
     for (const {parent, peers,info} of entry.peerLists) {
-      let group = block(parent);
-      if (!group.show || !textVisible(parent)) group = block({id:'nearby:' + parent.id, name:'附近地点'});
-      group.show = true;
-      if (!direct.has(group)) nearby.add(group);
-      const role = entry.parentRoles.get(parent.id);
-      const label = role === '周边大圈' ? '附近大圈' : role === '上级区域' ? '附近片区与场所' : '附近场所';
+      if(!textVisible(parent))continue;
+      const group=block(parent);
+      const label = info.layer==='outer'?'附近大圈':info.layer==='p2'?'附近区域':'附近片区';
       addList(group, label, peers, entry.peerIntroIds,info);
     }
     const intros = new Set(entry.members.filter(row => placeIntroduction(row, data).trim()).slice(0, plan.expansion.memberSummaries).map(row => row.id));
     addList(target, '下辖地点', entry.members, intros,entry.memberSection);
+    addList(target, '附近场所', entry.neighbors,entry.nearbyIntroIds,entry.nearbySection);
+  }
+  // LJ-R30-SHARED-LISTS: later focal places can display a candidate that previously exceeded a quota.
+  for(const [info,candidates] of plan.omittedCandidates ?? []) {
+    const output=outputSections.get(info);
+    output.truncatedByLimit=0;
+    for(const id of candidates) {
+      if(listed.has(id))output.alreadyListed++;
+      else output.truncatedByLimit++;
+    }
+    const list=displayedLists.get(info.layer+':'+info.ownerId);
+    if(list && output.truncatedByLimit && plan.expansion.showOmitted)list.omitted=true;
   }
   // LJ-R23-P4: retain the introduction quota, then group the remaining names by their recorded use.
   function renderList(label, rows) {
@@ -408,19 +484,28 @@ export function renderLivingAreaExpansion(data, plan, packages, materialResult) 
     }
     const lists = [...target.lists].map(([label, list]) => {
       const text=renderList(label,list.rows);
-      return list.omitted ? (text || '- '+label+'：')+'\n还有未列出的地点。' : text;
+      return text && list.omitted ? text+'\n还有未列出的地点。' : text;
     }).filter(Boolean);
     parts.push(...lists);
     // LJ-R24-NEARBY: place hierarchy is already carried by the direct point's breadcrumb.
-    if (requireContent && !target.showContext && !parts.some(part => part.trim())) return '';
-    if (visible(row)) outputContexts.push({id:row.id, name, role:target.context, hasIntroduction:Boolean(target.intro)});
-    if (plan.directIds.has(row.id) && textVisible(row) && (target.own.length || target.intro || lists.length)) {
+    if (requireContent && !parts.some(part => part.trim())) return '';
+    if (visible(row) && name) outputContexts.push({id:row.id, name, role:target.context, isFocus:plan.directIds.has(row.id),
+      hasBody:Boolean(target.own.length),hasIntroduction:Boolean(target.intro),lists:[...target.lists]
+        .filter(([,list])=>list.rows.length).map(([label,list])=>({label,count:list.rows.length}))});
+    if (plan.directIds.has(row.id) && name && textVisible(row)) {
       emittedPlaces.push({placeId:row.id,displayName:name,hasBody:Boolean(target.own.length),hasIntroduction:Boolean(target.intro),hasReferences:Boolean(lists.length)});
     }
     return promptObject(visible(row) ? name : '', target.context, parts);
   }
   const directText = [...direct].map(row => render(row)).filter(Boolean).join('\n\n');
   const nearbyText = [...nearby].filter(row => !direct.has(row)).map(row => render(row, true)).filter(Boolean).join('\n\n');
+  for(const section of outputSections.values()) {
+    section.outputCount=section.outputIds.length;
+    section.hiddenReason=section.outputCount ? null : !section.enabled?(Object.keys(section.blockers).length?'blocked':section.disabledControl?'disabled':'no_candidates'):!section.limit?'zero_limit':
+      section.eligibleCount && (section.selectedIds.length || !section.truncatedByLimit && section.alreadyListed)?'deduplicated':!section.linkedCount && Object.keys(section.blockers).length?'blocked':
+      !section.linkedCount?'no_candidates':section.eligibleCount>0 && section.truncatedByLimit>0?'quota_exhausted':
+      !section.totalCandidateCount && section.alreadyListed===section.linkedCount?'deduplicated':'all_filtered';
+  }
   return {text:[directText,nearbyText].filter(Boolean).join('\n\n'), directText, nearbyText, placedPackageIds:[...placedIds], emittedPackageIds:[...emittedIds],
     duplicatePackageIds:[...duplicateIds], placedMaterials:placedMaterials.filter(row => placedIds.has(row.packageId)), emittedPlaces,
     sections:[...outputSections.values()], outputContexts};

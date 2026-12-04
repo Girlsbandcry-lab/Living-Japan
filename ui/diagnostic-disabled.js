@@ -30,7 +30,7 @@ export function currentDisabledScopes(settings={},data={},placeById=()=>null) {
     for (const [layer,label] of Object.entries(MATERIAL_LAYER_LABELS)) {
       if (settings.layers?.[layer]===false) common('layer:'+layer,label+'通道已关闭');
     }
-    if (settings.namedPlaceBodiesEnabled===false) common('namedPlaceBodiesEnabled','具名地点正文总开关已关闭');
+    if (settings.namedPlaceBodiesEnabled===false) common('namedPlaceBodiesEnabled','具名地点正文总开关已关闭（具体地点的常驻正文、专属词条、介绍及周边和下辖名录均暂停）');
     else {
       for (const key of closed.filter(id=>id.startsWith(adminPrefix))) {
         const id=key.slice(adminPrefix.length), node=admin(id);
@@ -40,7 +40,7 @@ export function currentDisabledScopes(settings={},data={},placeById=()=>null) {
         if (on!==false) continue;
         const point=placeById(id) || data.canonicalPlaceContexts?.rows?.[id];
         if (point?.adminPath?.some(entry=>insideClosedAdmin(typeof entry==='string'?entry:entry.id)) || insideClosedAdmin(point?.adminNodeId)) continue;
-        rows.push({kind:'point',id,title:(point?.name || point?.label || '地点 '+id)+'的单点开关已关闭',action:'去开启 ›'});
+        rows.push({kind:'point',id,title:'「'+(point?.name || point?.label || '地点 '+id)+'」的常驻正文已在地区页暂停',action:'去开启 ›'});
       }
     }
     const catalog=new Map((data.controlGroups || []).map(g=>[g.controlGroupId,g]));

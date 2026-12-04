@@ -92,6 +92,15 @@ async function sample(label,id,input,config={},top={}){
   const prepared=await prepare.prepareRequest(messages,settings,{engine,requestType:'normal'});
   assert.ok(prepared.directPlaceIds.includes(id),label+': '+JSON.stringify(prepared.directPlaceIds));
   const result=engine.runEngine(messages,settings,prepared),diag=result.diagnostics.livingAreaExpansion;
+  const lines=result.prompt.split('\n');
+  for(let n=0;n<lines.length;n++)if(/^-(?: 下辖地点| 附近场所| 附近片区| 附近区域| 附近大圈)：$/u.test(lines[n]))
+    assert.match(lines[n+1],/^  - \S/u,'空名单标题不得进入提示词');
+  for(const item of diag.outputContexts)if(!item.isFocus){
+    const hasAttached=diag.placedMaterials.some(p=>p.entityId===item.id);
+    if(!hasAttached && !item.hasIntroduction && !item.lists.length) {
+      assert.ok(lines.some((s,n)=>s.startsWith('### 【'+item.name+'】') && lines[n+1]?.trim()),'无文字的非焦点块应收起');
+    }
+  }
   const elapsedMs=+(performance.now()-start).toFixed(1),resources=reads.slice(prior);
   const own=await catalog.resolve(id),parents=await Promise.all(own.related.filter(r=>r.kind==='within').map(r=>catalog.resolve(r.id)));
   const raw=await catalog.browsePage(catalog.browseEntryId(own),{offset:0,limit:200,mapChildren:true});
@@ -121,16 +130,25 @@ if(densityMode) {
 }
 const h=await sample('路线终点及完整展开','04CL6',text);assert.equal(h.kind,'facility');assert.equal(h.rawContains,10);assert.equal(h.officialChildren,10);
 assert.ok(h.parents.some(p=>p.id==='04CK4'&&p.contains===146));assert.ok(h.outputHeadings.some(t=>t.includes('京桥地域')));
-await sample('同路线开启仅有介绍或收藏','04CL6',text,{onlyIntroducedOrFavorite:true});
+const filteredMuseum=await sample('同路线开启仅有介绍或收藏','04CL6',text,{onlyIntroducedOrFavorite:true});
+assert.ok(!filteredMuseum.outputHeadings.includes('- 下辖地点：') && filteredMuseum.sections[0].hiddenReason==='all_filtered');
 await sample('丰洲3的商业容器对照','06HNI','东京都 江东区 丰洲 Urban Dock LaLaport丰洲3',{onlyIntroducedOrFavorite:true});
 const closed=await sample('白板母楼按直接下辖列出','06HNE',bay,{onlyIntroducedOrFavorite:false},favorite);
 const promoted=await sample('丰洲3未入选时递补收藏书店','06HNE',bay,{onlyIntroducedOrFavorite:true},favorite);
 assert.ok(closed.sections[0].outputIds.includes('06HNI') && !closed.sections[0].outputIds.includes('06HNJ'));
 assert.ok(promoted.sections[0].outputIds.includes('06HNJ') && !promoted.sections[0].outputIds.includes('06HNI'));
+const tenant=await prepareInjectionPlace(await catalog.resolve('04CL7'),catalog);
+const nearby=await sample('馆内优先，银座八丁目真实片区补足','04CL7',qualifiedInjectionName(tenant,data),
+  {peerLimit:2,onlyIntroducedOrFavorite:true},{favoritePlaceIds:['04CL8','04D2K']});
+const nearbyRow=nearby.sections.find(s=>s.layer==='out');
+assert.deepEqual(nearbyRow.outputIds,['04CL8','04D2K']);
+assert.deepEqual(nearbyRow.sourcePools.map(pool=>[pool.kind,pool.selectedCount]),[['building',1],['area',1]]);
+assert.ok(nearby.outputContexts.find(context=>context.id===tenant.id && context.isFocus).lists.some(list=>list.label==='附近场所' && list.count===2));
 for(const id of ['02XG0','03XAM','03JLX']) {
   const place=await prepareInjectionPlace(await catalog.resolve(id),catalog);
   const deep=await sample('深层场馆的实际行政与空间路径',id,qualifiedInjectionName(place,data),{onlyIntroducedOrFavorite:true});
-  assert.ok(deep.outputContexts.some(item=>item.role==='周边大圈' && deep.path.some(([pid,,role])=>role==='large' && pid===item.id)));
+  assert.ok(deep.path.some(([, ,role])=>role==='large'));
+  assert.ok(!deep.outputContexts.some(item=>!item.isFocus && !item.hasIntroduction && !item.lists.length));
 }
 const report={source:'本机已安装的common和metro正式资料，605处作者资料与正式目录真实读取，在隔离Node引擎运行。',input:text,cases};
 report.shellScope=JSON.parse(execFileSync(process.execPath,[process.argv[1],registry,reportPath,'--shells'],{encoding:'utf8'}));
@@ -194,7 +212,7 @@ if (process.argv.includes('--host')) {
     assert.equal(report.browser8964[1].sections.find(s=>s.layer==='in').outputIds.length,10);
     await setField('onlyIntroducedOrFavorite',true);
     await run('设置页实勾仅有介绍或收藏、显示省略、显示外层、附近及其相邻片区');
-    assert.ok(report.browser8964[2].omitted>0);
+    assert.ok(!report.browser8964[2].contexts.find(c=>c.isFocus)?.lists.some(l=>l.label==='下辖地点'));
     assert.equal(report.browser8964[2].sections.find(s=>s.layer==='in').outputIds.length,0);
   } finally {await host.close();}
 }

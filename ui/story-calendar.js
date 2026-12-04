@@ -349,7 +349,7 @@ export function createStoryCalendar(ui,weatherLabels,redraw){
     const weatherText=weatherId==='not_raining'?'雨停了':weatherLabels[weatherId] || '';
     const text=[date.year?date.year+'年':'',date.month?date.month+'月':'',date.day?date.day+'日':''].join('')+
       ' '+(at?pad(at.hour)+':'+pad(at.minute):'')+' '+weatherText+' '+placeName;
-    request={text,placeId:place?.id,includeBodies:false,scope};
+    request={text,placeId:place?.id,weather:weatherId?{type:weatherId,trigger:weatherLabels[weatherId]}:null,includeBodies:false,scope};
     planReady=ui.bridge.session.preview(undefined,{calendarTrial:request});
     redraw();
     const next=await planReady;

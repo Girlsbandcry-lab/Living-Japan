@@ -111,7 +111,7 @@ export const WORKFLOW_CHAPTERS = [
     steps: [
       step('scene', '还是木窗咖啡店，先看默认会带什么', '聊天里的地点、时间和天气都照旧。接下来只改一项设置，好在全文里看清变化。', 'host.chat', { text: scene }, { surface: 'host' }),
       step('before', '全文里顺带提到了另一家店', '找「石阶咖啡角」。和木窗咖啡店同在一个会馆，它在这里露个名字，再带一句介绍。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '邻店', text: '石阶咖啡角' }] }),
-      step('zero', '这段剧情用不上邻店，先设成 0', '在「地点设置 → 附近地点分类名额」找到咖啡馆一类，把数量改成 0，收藏也占这里的名额。若只是想让地图少显示一类，去「地图显示」。', 'settings.set', { scope: 'quota', key: 'in.dining.cafe-sweets.boutique-cafe', value: 0 }),
+      step('zero', '这段剧情用不上邻店，先设成 0', '在「地点设置 → 附近与下辖地点分类名额」找到咖啡馆一类，把数量改成 0，收藏也占这里的名额。若只是想让地图少显示一类，去「地图显示」。', 'settings.set', { scope: 'quota', key: 'in.dining.cafe-sweets.boutique-cafe', value: 0 }),
       step('result', '邻店收起来了，咖啡店自己的描写还在', '再看同一段聊天的全文，「石阶咖啡角」已经收起来了。木窗咖啡店自己的资料照旧按它的条件来。', 'diagnostic.preview', { tab: 'prompt' }, { passages: [{ label: '店里的常驻描写', text: '木窗咖啡店开在庭院会馆临街的一侧' }] }),
       step('quick', '同样一份资料，也可以请 AI 写得更细', '快捷菜单的「外围提示词强度」有背景、简写、标准和细写。想暂停各个地点自己的描写，可用同一菜单里的「具名地点正文」。', 'host.quickMenu', {}, { surface: 'host', target: '#living-japan-floating-menu .lj-entry-wrapper' }),
       step('detailed', '给这场戏选「细写」', '改成「细写」会当场记住。用的还是这段剧情挑出的资料，给 AI 的写法会更细。', 'host.quickMode', { mode: 'detailed' }, { surface: 'host' }),

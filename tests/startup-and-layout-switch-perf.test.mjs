@@ -124,3 +124,54 @@ test('published browser captures agree with the startup and ten-round-trip accep
     assert.equal(records.after.check.hidden_frame_audit.violations,0);
   }
 });
+
+test('同一资料图内的同区生活带共读，个人改名和撤下按当前状态呈现', async t=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'Worker');
+  const calls=[],delayed=[];
+  let revision='甲',fail=false,hold=false;
+  class AreaWorker {
+    postMessage({id,method,args}){
+      if(method==='init'){queueMicrotask(()=>this.onmessage({data:{id,result:true}}));return;}
+      assert.equal(method,'canonicalPeerAreaRows');
+      const {regionCode,adminNodeId}=args[0];
+      calls.push([regionCode,adminNodeId]);
+      const name=revision+'-'+regionCode+'-'+adminNodeId;
+      const reply=()=>this.onmessage({data:fail?{id,error:'目录读取失败'}:{id,result:[{id:'0000A',name,nameSurfaceVersion:1,kind:'life_area',livingAreaRole:'large',regionCode,adminNodeId}]}});
+      if(hold)delayed.push(reply);else queueMicrotask(reply);
+    }
+    terminate(){}
+  }
+  Object.defineProperty(globalThis,'Worker',{value:AreaWorker,configurable:true});
+  t.after(()=>{if(original)Object.defineProperty(globalThis,'Worker',original);else delete globalThis.Worker;});
+  const create=()=>createCatalog({baseUrl:'https://example.test/',packSnapshot:{},fetcher:async()=>Response.json({regions:[]})});
+  const catalog=create(), owner={regionCode:'13',adminNodeId:'A'};
+  const names=async(cat=catalog,area=owner)=>(await cat.requestPeerAreaRows(area)).map(row=>row.name);
+  t.after(()=>catalog.destroy());
+  assert.deepEqual(await Promise.all([names(),names()]),[['甲-13-A'],['甲-13-A']]);
+  assert.deepEqual(await names(),['甲-13-A']);
+  assert.equal(calls.length,1);
+  catalog.setPersonalPlaces({placeEdits:{overrides:{'0000A':{name:'私人的大带名称'}}}});
+  assert.deepEqual(await names(),['私人的大带名称']);
+  assert.equal(calls.length,1);
+  catalog.setPersonalPlaces({});
+  await names(catalog,{regionCode:'13',adminNodeId:'B'});
+  await names(catalog,{regionCode:'14',adminNodeId:'A'});
+  assert.equal(calls.length,3);
+  catalog.setAuthorPlaces([],['0000A']);
+  assert.deepEqual(await names(),[]);
+  catalog.setAuthorPlaces([{id:'0000A',name:'作者新名称',regionCode:'13',kind:'life_area',nameSurfaceVersion:1}]);
+  assert.deepEqual(await names(),['作者新名称']);
+  catalog.setAuthorPlaces([]);
+  hold=true;
+  const late=names();
+  await new Promise(ok=>setImmediate(ok));
+  catalog.setAuthorPlaces([]);revision='乙';hold=false;
+  assert.deepEqual(await names(),['乙-13-A']);
+  delayed.shift()();await late;
+  assert.deepEqual(await names(),['乙-13-A']);
+  const fresh=create();t.after(()=>fresh.destroy());
+  fail=true;await assert.rejects(names(fresh),/目录读取失败/);
+  fail=false;revision='新资料包';
+  assert.deepEqual(await names(fresh),['新资料包-13-A']);
+  assert.deepEqual(await names(),['乙-13-A']);
+});

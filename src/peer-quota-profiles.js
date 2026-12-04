@@ -95,7 +95,7 @@ export function effectivePeerQuota(settings,id,internalLimit) {
     if (!settings.adultPlacesMode || settings.adultPlacesMode === 'hidden') return 0;
     if (settings.adultPlacesMode === 'night_open' && !amount) amount = /love-hotel|fuzoku-annai/.test(id) ? 2 : 1;
   }
-  return internalLimit === undefined ? amount : Math.min(amount,internalLimit);
+  return internalLimit === undefined || settings.placeExpansion?.memberSceneQuotas ? amount : Math.min(amount,internalLimit);
 }
 export function quotaDifferences(settings, edits) {
   const deltas = {...settings.peerPlaceQuotas};

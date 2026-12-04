@@ -154,6 +154,53 @@ r11EngineTest('官方节庆库关闭异季单篇后，保留其未到日期的�
 
 import { diagnosticEntries as r11Entries } from '../ui/diagnostic-entries.js';
 
+test('日历速算、日历全文和日常真实引擎为只带介绍的焦点保存同一份地点输出',()=>{
+  const id='10035', row={id,name:'木窗街角',kind:'poi',summary:'南侧有一条石阶。',related:[]};
+  const e=r11Engine({...r11Runtime,canonicalPlaceContexts:{rows:{[id]:row},aliases:{},adminNodes:{}}});
+  const run=options=>e.runEngine([{is_user:false,mes:'2021年11月20日 17:00 木窗街角'}],e.normalizeSettings({}),{directPlaceIds:[id],...options});
+  const actual=run({}),full=run({calendarSandbox:true}),plan=run({calendarSandbox:true,planBodies:true,calendarPlan:true});
+  assert.match(actual.prompt,/南侧有一条石阶/);assert.equal(full.prompt,actual.prompt);
+  assert.equal(actual.diagnostics.emittedPlaces[0].placeId,id);
+  assert.deepEqual(plan.diagnostics.emittedPlaces,actual.diagnostics.emittedPlaces);
+  assert.deepEqual(plan.diagnostics.livingAreaExpansion.outputContexts,full.diagnostics.livingAreaExpansion.outputContexts);
+  assert.deepEqual(plan.diagnostics.injectedPackages,full.diagnostics.injectedPackages);
+});
+
+test('焦点、上级、各词条与筛空原因按最终提示记录入列，三种记录共用同一批行',()=>{
+  const pkgId='LJ_FRAGMENT_roof';
+  const data={packages:[{id:'body',displayName:'旧名正文',placeId:'A',layer:'IN'},{id:pkgId,displayName:'屋顶灯饰',materialFragmentId:'roof',layer:'EX'}]};
+  const context={id:'A',name:'木窗书店',isFocus:true,hasBody:true,hasIntroduction:false,lists:[{label:'下辖地点',count:2},{label:'附近场所',count:3}]};
+  const selected={id:'roof',packageId:pkgId,entityId:'A',attached:true,typeReference:true,bindingIds:['own:roof'],conditionsMatched:true,universal:false};
+  const d={injectedPackages:[{id:'body',placeId:'A'},{id:'obsolete'},{id:pkgId}],emittedPlaces:[{placeId:'A',displayName:context.name,hasBody:true}],
+    materialPipeline:{selected:[selected],evaluated:[selected]},livingAreaExpansion:{placedMaterials:[{packageId:pkgId,entityId:'A'}],
+      outputContexts:[context,{id:'P',name:'旧书街',role:'所属片区',hasIntroduction:true,lists:[{label:'附近片区与场所',count:4}]}],
+      sections:[{sourceId:'A',ownerId:'P',ownerName:'旧书街',layer:'p1',enabled:true,filteredByIntroducedOnly:3,hiddenReason:'all_filtered',outputIds:[]},
+        {sourceId:'A',ownerId:'A',ownerName:'木窗书店',layer:'in',enabled:false,hiddenReason:'disabled',outputIds:[]}]}};
+  for(const kind of ['actual','preview','calendar']){
+    const rows=r11Entries({kind,packageIds:['body',pkgId],diagnostics:d},{data});
+    assert.equal(rows.filter(r=>r.status==='injected').length,3);
+    assert.deepEqual(rows.slice(0,2).map(r=>r.name),['木窗书店','旧书街']);
+    assert.ok(!rows.find(r=>r.id==='obsolete'));
+    assert.equal(rows.find(r=>r.placeId==='A'&&r.kind==='place').name,'木窗书店');
+    assert.match(rows.find(r=>r.name==='木窗书店').reason,/地点正文.*下辖 2 处.*附近 3 处/);
+    assert.match(rows.find(r=>r.name==='旧书街').reason,/本层介绍.*附近片区与场所 4 处/);
+    assert.match(rows.find(r=>r.id===pkgId).source,/限定词条.*同类参考.*地点挂接/);
+    assert.match(rows.find(r=>r.status==='unmet').reason,/筛除 3 处.*0 处.*收起/);
+    assert.equal(rows.find(r=>r.status==='unmet').statusLabel,'筛选后收起');
+    assert.match(rows.find(r=>r.status==='closed').reason,/开关已关闭/);
+  }
+});
+
+test('行政区先挡住焦点时只显示实际总闸，这个焦点的五个未进入名录不重复报错',()=>{
+  const id='A',group='LJ_ADMIN_PLACE_W';
+  const sections=['in','out','p1','p2','outer'].map(layer=>({sourceId:id,ownerId:id,ownerName:'木窗街角',layer,enabled:false,hiddenReason:'blocked',blockers:{['control_group_off:'+group]:1},outputIds:[]}));
+  const record={packageIds:[],diagnostics:{blockedPlaces:[{placeId:id,displayName:'木窗街角',adminPath:['W'],adminNames:['中央区'],controlGroupIds:[group],blocker:'control_group_off:'+group}],
+    livingAreaExpansion:{sections},switchSnapshot:{groups:{[group]:false}}}};
+  const rows=r11Entries(record);
+  assert.deepEqual(rows.map(row=>row.name),['中央区（全组）']);
+  assert.match(rows[0].reason,/木窗街角/);
+});
+
 test('无关库存不进任何筛选；直接挂接、词命中、已识别同组替换保留', () => {
   const skipped = Array.from({length:987}, (_, i) => ({
     id:'july'+i,packageId:'july'+i,calendar:true,allowed:i%2===0,blocker:i%2===0?null:'package_off',conditionsMatched:false,reason:'time_or_weather_mismatch'
@@ -385,4 +432,23 @@ test('诊断同一预览沿用快照，新试算替换快照且既有读取仍�
   assert.notEqual(second, first);
   assert.equal(second.prompt, prompt);
   assert.equal(runtime.readDiagnosticRecord('actual', second), null);
+});
+
+test('地点诊断只展示已核实的前地点和地址上级，两个来源可辨且旧快照可读', async () => {
+  const {diagnosticPlaceTrace}=await import('../ui/diagnostics.js');
+  const current={source:'current_user'}, earlier={source:'assistant_history',historyIndex:3};
+  const source=s=>s===current?'本轮用户输入':'向上第 '+s.historyIndex+' 层 AI';
+  const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const old={id:'old',displayName:'旧地<A>',keptId:'end',keptDisplayName:'终点',source:earlier,keptSource:current};
+  const address={id:'parent',displayName:'母楼',keptId:'old',keptDisplayName:'旧地<A>',source:earlier,keptSource:earlier,suppressionReason:'address_prefix'};
+  const same={...old,id:'a',displayName:'前店',source:current,suppressionReason:'later_valid_place'};
+  const historic={...old,suppressionReason:'older_floor_place'};
+  const record={displacedPlaces:[historic,same],addressPrefixes:[address],suppressedMatches:[{...same,id:'noise',displayName:'PARK'}]};
+  const html=diagnosticPlaceTrace(record,{esc,sourceText:source});
+  assert.match(html,/向上第 3 层 AI.*旧地&lt;A&gt;.*本轮用户输入.*终点/);
+  assert.match(html,/本轮用户输入.*前店.*终点/);
+  assert.match(html,/data-place-reason="address_prefix"[^>]*>[^<]*母楼.*旧地&lt;A&gt;/);
+  assert.doesNotMatch(html,/PARK|旧地<A>/);
+  assert.equal(diagnosticPlaceTrace({suppressedMatches:record.suppressedMatches},{esc,sourceText:source}),'');
+  assert.equal(diagnosticPlaceTrace(null,{esc,sourceText:source}),'');
 });

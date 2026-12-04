@@ -8,6 +8,7 @@ import { validateComponentFile } from '../src/portable-components.js';
 import { effectivePeerQuota } from '../src/peer-quota-profiles.js';
 import { mergePlaceTopology } from '../src/place-topology.js';
 import { applyPlaceEdit } from '../src/place-edits.js';
+import {introducedPlaceIds} from '../src/peer-place-selection.js';
 
 const food = 'in.retail.convenience-super.konbini';
 const books = 'in.specialty.books-craft-music.local-bookstore';
@@ -47,16 +48,18 @@ test('a shop shows its own introduction, keeps parent material and respects inde
   assert.match(normal, /### 【周边街圈】（所属片区）\n街圈简介/);
   assert.match(normal, /### 【中野百老汇】（所在场所）\n大楼简介/);
   assert.match(normal, /### 【咖啡店】（大片区 › 周边街圈 › 中野百老汇）\n店铺独立正文/);
-  assert.doesNotMatch(normal, /### 【大片区】|无关街圈/);
+  assert.match(normal, /### 【大片区】（上级区域）\n大区简介/);
+  assert.doesNotMatch(normal, /无关街圈/);
   const exclusive = {id:'season', placeId:shop.id, placeExclusive:true, body:'季节专属资料'};
   assert.match(preview(data,shop,settings({placeExpansion:{currentSummary:'withoutBody'}}),[exclusive]).text,/### 【咖啡店】（大片区 › 周边街圈 › 中野百老汇）\n咖啡店简介/);
   const building = render({grandparentEnabled:false});
   assert.match(building, /【中野百老汇】/);
-  assert.doesNotMatch(building, /### 【周边街圈】/);
+  assert.match(building, /### 【周边街圈】/);
+  assert.doesNotMatch(building, /### 【大片区】/);
   const wider = render({ outerAreaEnabled:true, grandparentSummary:false });
   assert.match(wider, /【咖啡店】（大片区 › 周边街圈 › 中野百老汇）/);
-  assert.match(wider, /### 【大片区】（上级区域）/);
-  assert.doesNotMatch(wider, /大区简介|街圈简介|无关街圈/);
+  assert.match(wider, /街圈简介/);
+  assert.doesNotMatch(wider, /### 【大片区】|大区简介|无关街圈/);
   assert.match(render({parentEnabled:false,grandparentEnabled:false, currentSummary:'withoutBody'}), /楼内材料/);
   assert.doesNotMatch(render({parentEnabled:false,grandparentEnabled:false, currentSummary:'withoutBody'}), /大楼简介|咖啡店简介|### 【周边街圈】/);
   data.placeEdits = { overrides: { [shop.id]: {summary: ''} } };
@@ -172,21 +175,53 @@ test('four independent spatial budgets flatten physical floors and deduplicate s
   const render=extra=>preview(data,shop,settings({placeExpansion:{...cfg,...extra}}));
   const all=render({});
   assert.match(all.text,/### 【中野百老汇】（所在场所）\n大楼简介/);
-  assert.match(all.text,/餐馆：楼外餐馆/);
+  assert.doesNotMatch(all.text,/楼外餐馆/);
+  assert.match(render({peerLimit:3}).directText,/楼外餐馆/);
   assert.match(all.text,/隔壁书店：书店简介/);
   assert.equal(all.text.split('隔壁书店').length,2);
   assert.match(all.directText,/中野百老汇 › 三层）/);
   assert.doesNotMatch(all.nearbyText,/三层/);
   assert.doesNotMatch(all.text,/### 【三层】|街面营业/);
   const types=all.plan.peerSelections.map(x=>x.parentId.split(':')[0]);
-  assert.deepEqual(types,['out','p1','p2']);
-  assert.doesNotMatch(render({parentPeersEnabled:false}).text,/楼外餐馆/);
-  assert.doesNotMatch(render({grandparentEnabled:false}).text,/无关街圈|【周边街圈】/);
+  assert.deepEqual(types,['out','p1','p2','outer']);
+  assert.doesNotMatch(render({parentPeersEnabled:false}).text,/无关街圈/);
+  assert.doesNotMatch(render({grandparentEnabled:false}).nearbyText,/【大片区】/);
   assert.ok(render({peers:false}).plan.peerSelections.every(x=>!x.parentId.startsWith('out:')));
   const container=preview(data,street,settings({placeExpansion:{members:'off',containerPeers:true}}));
-  assert.match(container.text,/无关街圈/);
+  assert.doesNotMatch(container.directText,/无关街圈/);
   const floorChildren=preview(data,mall,settings()).plan.entries[0].members.map(x=>x.id);
   assert.deepEqual(new Set(floorChildren),new Set([shop.id,neighbor.id,second.id]));
+});
+
+test('nearby facility control follows the formal place type, while children are independent', () => {
+  const mall = 'in.complex-amenities.mall-building.';
+  const types = [
+    [{kind:'station'}, true], [{livingAreaRole:'small'}, true],
+    [{typeId:'in.transport.rail-station.unmanned-station'}, true],
+    [{typeId:'in.transport.rail-station.ticket-gates'}, false], [{typeId:mall+'ekibiru'}, true],
+    [{typeId:mall+'zakkyo-biru'}, false], [{typeId:mall+'chikagai'}, false], [{typeId:mall+'under-viaduct-mall'}, false],
+    [{materialTypeId:mall+'shopping-mall'}, true], [{classificationId:mall+'department-store'}, true],
+    [{typePathIds:['layer:IN',mall+'outlet-mall']}, true], [{typeId:mall+'fashion-building'}, true],
+    [{kind:'facility',materialTypeId:'in.subculture.anime-figure.figure-plamo'}, false],
+    [{typeId:'in.religion.temple.buddhist-temple'}, false], [{typeId:books}, false],
+    [{typeId:'in.living-work.office-mice.highrise-office'}, false],
+    [{typeId:books,materialTypeId:mall+'shopping-mall'}, false],
+  ];
+  for (const [fields,controlled] of types) {
+    for (const hasChild of [false,true]) {
+      const area=row('10010','片区',{livingAreaRole:'small'});
+      const focal=row('10011','场所',fields),sibling=row('10012','邻店'),child=row('10013','下级');
+      connect(area,focal,sibling);
+      if(hasChild)connect(focal,child);
+      const run=opts=>preview(graph(area,focal,sibling,child),focal,settings({placeExpansion:{members:'all',...opts}})).plan.entries[0];
+      for(const containerPeers of [false,true]){
+        const entry=run({containerPeers});
+        assert.equal(entry.nearbySection.enabled,!controlled||containerPeers,JSON.stringify(fields));
+        assert.deepEqual(entry.members.map(r=>r.id),hasChild?[child.id]:[]);
+      }
+      assert.equal(run({containerPeers:true,peers:false}).nearbySection.enabled,false);
+    }
+  }
 });
 
 test('four-level settings export and import only the currently available choices', () => {
@@ -236,7 +271,8 @@ test('introduced-only uses actual enabled body slots and exclusive entries indep
   assert.equal(own.totalCandidateCount,14);assert.equal(own.filteredByIntroducedOnly,6);
   assert.deepEqual(new Set(own.outputIds),new Set([1,2,3,4,5,8,12,13].map(i=>children[i-1].id)));
   assert.deepEqual(own.introductionIds,[children[0].id]);
-  assert.match(result.text,/还有未列出的地点。/);
+  assert.doesNotMatch(result.text,/还有未列出的地点。/);
+  assert.match(preview(data,owner,{...set,placeExpansion:{...set.placeExpansion,memberLimit:1}}).text,/还有未列出的地点。/);
   assert.doesNotMatch(result.text,/季节独立稿|作者正文|个人覆写|仅共用片段|关闭的稿/);
   const withoutSummaries=preview(data,owner,{...set,placeExpansion:{...set.placeExpansion,memberSummaries:0}});
   assert.deepEqual(withoutSummaries.sections[0].introductionIds,[]);
@@ -254,16 +290,17 @@ test('zero quotas and zero introduced survivors keep omission notes local and ex
       peers:true,containerPeers:true,showOmitted:true,memberLimit:0,...opts}}));
   }
   const result=run(), own=result.sections.find(r=>r.layer==='in'), peers=result.sections.find(r=>r.layer==='out');
-  assert.deepEqual([own.linkedCount,own.totalCandidateCount,own.adultFiltered,own.truncatedByLimit,own.outputIds.length],[3,1,1,1,0]);
+  assert.equal(own.hiddenReason,'zero_limit');
   assert.deepEqual(peers.outputIds,[only.id]);assert.equal(peers.truncatedByLimit,0);
-  assert.match(result.directText,/- 下辖地点：\n还有未列出的地点。/);
+  assert.doesNotMatch(result.directText,/- 下辖地点：|还有未列出的地点。/);
   assert.doesNotMatch(result.nearbyText,/还有未列出的地点/);
-  assert.match(result.nearbyText,/【上级区域】（上级区域）/);
-  assert.equal(run({onlyIntroducedOrFavorite:true,memberLimit:10}).sections[0].filteredByIntroducedOnly,1);
+  assert.doesNotMatch(result.nearbyText,/【上级区域】（上级区域）/);
+  const filtered=run({onlyIntroducedOrFavorite:true,memberLimit:10}).sections[0];
+  assert.deepEqual([filtered.linkedCount,filtered.totalCandidateCount,filtered.adultFiltered,filtered.filteredByIntroducedOnly,filtered.hiddenFiltered,filtered.outputIds.length],[3,1,1,1,1,0]);
   assert.doesNotMatch(run({showOmitted:false}).text,/还有未列出的地点/);
   const open=run({memberLimit:10},'night_open').sections[0];
   assert.equal(open.totalCandidateCount,2);assert.ok(open.outputIds.includes(adult.id));
-  assert.ok(run({members:'off',peers:false}).sections.every(info=>!['in','out'].includes(info.layer)));
+  assert.ok(run({members:'off',peers:false}).sections.filter(info=>['in','out'].includes(info.layer)).every(s=>s.hiddenReason==='disabled'));
 });
 
 test('introduced-only promotes tenants through empty buildings without crossing area, hidden, adult, or already qualified buildings', () => {
@@ -289,12 +326,15 @@ test('introduced-only promotes tenants through empty buildings without crossing 
 });
 
 test('outer area can sit beyond four nested named buildings; toggling its own setting controls exactly one area label', () => {
-  const chain=Array.from({length:7},(_,i)=>row(String(34000+i),'层级'+i,
-    i===6?{livingAreaRole:'large'}:i===5?{livingAreaRole:'small'}:i?{kind:'facility'}:{}));
+  const chain=Array.from({length:8},(_,i)=>row(String(34000+i),'层级'+i,
+    i>=6?{livingAreaRole:'large'}:i===5?{livingAreaRole:'small'}:i?{kind:'facility'}:{}));
   for(let i=1;i<chain.length;i++)connect(chain[i],chain[i-1]);
   const data=graph(...chain),run=outerAreaEnabled=>preview(data,chain[0],settings({placeExpansion:{outerAreaEnabled}}));
-  assert.equal(run(true).outputContexts.filter(r=>r.id===chain[6].id&&r.role==='周边大圈').length,1);
-  assert.ok(!run(false).outputContexts.some(r=>r.id===chain[6].id));
+  assert.ok(!run(true).outputContexts.some(r=>r.id===chain[7].id));
+  chain[6].summary='上级有文字';chain[7].summary='外圈有文字';
+  assert.equal(run(true).outputContexts.filter(r=>r.id===chain[7].id&&r.role==='周边大圈').length,1);
+  assert.ok(!run(false).outputContexts.some(r=>r.id===chain[7].id));
+  assert.match(run(false).nearbyText,/上级有文字/);
 });
 
 test('an unnamed ordinary container and bare floor pass through unless independently written or favorited; named buildings remain intact', () => {
@@ -346,4 +386,150 @@ test('tenant promotion follows personal moves in projected directory rows, inclu
   assert.deepEqual(await run(oldArea.id),[]);
   assert.deepEqual(await run(newArea.id),[shop.id]);
   assert.deepEqual(fetched,[oldArea.id,newArea.id]);
+});
+
+test('focus owns its nearby stores, with physical siblings first and only real places in the same area used to fill remaining slots', () => {
+  const {data,shop,neighbor,mall,street,second}=shoppingStreet();
+  const park=row('49001','片区小园',{summary:'花园介绍'}),sub=row('49002','并行小带',{livingAreaRole:'small',summary:'带介绍'});
+  connect(street,park,sub);Object.assign(data.canonicalPlaceContexts.rows,{[park.id]:park,[sub.id]:sub});
+  const run=(opts={})=>preview(data,shop,settings({placeExpansion:{peers:true,peerLimit:3,onlyIntroducedOrFavorite:true,showOmitted:true,...opts}}));
+  const trial=run(),out=trial.sections.find(s=>s.layer==='out');
+  assert.deepEqual(out.outputIds,[neighbor.id,park.id]);
+  assert.equal(out.ownerId,shop.id); assert.match(trial.directText,/- 附近场所：/);
+  assert.doesNotMatch(trial.nearbyText,/片区小园|隔壁书店/);
+  assert.ok(!out.outputIds.includes(sub.id) && !out.outputIds.includes(second.id));
+  assert.equal(out.sourcePools.find(p=>p.kind==='area').selectedCount,1);
+  const none=run({peerLimit:0});
+  assert.doesNotMatch(none.text,/- 附近场所：|还有未列出的地点/);
+  assert.equal(none.sections.find(s=>s.layer==='out').hiddenReason,'zero_limit');
+  assert.equal(run({peers:false}).sections.find(s=>s.layer==='out').hiddenReason,'disabled');
+  assert.equal(mall.kind,'facility');
+});
+
+test('introduced place membership explicitly combines separate author, personal exclusive and nonempty personal body sources', () => {
+  const data={authorPlaceExclusiveEntries:{'49001':[{id:'author',title:'作者专属',body:'作者文'}],
+    '49004':[{id:'disable',title:'别项',body:'旧文'}]},placeExclusiveEntries:{}};
+  const saved={placeExclusiveEntries:{'49001':[{id:'private',title:'个人专属',body:'对应稿'}],
+    '49002':[{id:'user',title:'仅个人',body:'正文'}],'49004':[{id:'disable',enabled:false,stateOnly:true}]},
+    placeBodyOverrides:{'49003':{winter:{body:'季节正文'}},'49005':{main:{body:' '}}}};
+  assert.deepEqual([...introducedPlaceIds(data,settings(),{},saved)].sort(),['49001','49002','49003']);
+  assert.ok(!introducedPlaceIds(data,settings({placeSwitches:{'49003':false}}),{},saved).has('49003'));
+  const entry=(id,body)=>({id,title:id,body});
+  const threeSources={
+    authorPlaceExclusiveEntries:{'49101':[entry('a','作者稿')],'49102':[entry('b','待个人暂停')],'49103':[entry('c','待撤下')]},
+    placeExclusiveEntries:{'49103':[entry('c','改稿')],'49104':[entry('d','仅投影稿')]},
+    placeBodyOverrides:{'49105':{winter:{body:'冬季文'}},'49106':{main:{body:'将被清空'}}},
+  };
+  assert.deepEqual([...introducedPlaceIds(threeSources,settings(),{},{placeExclusiveEntries:{},placeBodyOverrides:{}})].sort(),
+    ['49101','49102','49103','49104','49105','49106']);
+  const edits={placeExclusiveEntries:{'49102':[{id:'b',enabled:false,stateOnly:true}],
+    '49103':[{id:'c',withdrawn:true}],'49107':[entry('e','新增')]},
+    placeBodyOverrides:{'49105':{main:{body:' '}},'49106':{main:{body:' '}},'49108':{summer:{body:'个人文'}}}};
+  assert.deepEqual([...introducedPlaceIds(threeSources,settings(),{},edits)].sort(),['49101','49104','49105','49107','49108']);
+});
+
+test('each geographic list uses only peers of its own level, respects its switch and never emits empty headings or empty text', () => {
+  const shop=row('49201','店'),mall=row('49202','楼',{kind:'facility'}),small=row('49203','小带',{livingAreaRole:'small'}),
+    smallB=row('49204','同级片区',{livingAreaRole:'small',summary:'片区介绍'}),region=row('49205','大带',{livingAreaRole:'large'}),
+    regionB=row('49206','同级区域',{livingAreaRole:'large',summary:'区域介绍'}),outer=row('49207','外圈',{livingAreaRole:'large'}),
+    outerB=row('49208','同级圈',{livingAreaRole:'large',summary:'外圈介绍'}),wide=row('49209','总圈',{livingAreaRole:'large'}),
+    mixed=row('49210','乱入地点'),mixedSmall=row('49211','不同级小带',{livingAreaRole:'small'});
+  connect(mall,shop);connect(small,mall);connect(region,small,smallB,mixed);connect(outer,region,regionB,mixedSmall);connect(wide,outer,outerB);
+  const data=graph(shop,mall,small,smallB,region,regionB,outer,outerB,wide,mixed,mixedSmall);
+  const run=extra=>preview(data,shop,settings({placeExpansion:{peers:false,parentPeersEnabled:true,grandparentPeersEnabled:true,outerAreaEnabled:true,showOmitted:true,...extra}}));
+  const all=run({});
+  for(const [layer,owner,peer,label] of [['p1',small,smallB,'附近片区'],['p2',region,regionB,'附近区域'],['outer',outer,outerB,'附近大圈']]){
+    const scope=all.sections.find(s=>s.layer===layer && s.ownerId===owner.id);
+    assert.deepEqual(scope.outputIds,[peer.id]);assert.equal(scope.hiddenReason,null);
+    assert.deepEqual(all.outputContexts.find(c=>c.id===owner.id).lists,[{label,count:1}]);
+  }
+  assert.doesNotMatch(all.text,/乱入地点|不同级小带/);
+  for(const [flag,value,layer] of [['parentPeersEnabled',false,'p1'],['parentPeerLimit',0,'p1'],['grandparentPeersEnabled',false,'p2'],
+    ['grandparentPeerLimit',0,'p2'],['outerAreaEnabled',false,'outer'],['grandparentPeerLimit',0,'outer']]){
+    const filtered=run({[flag]:value}).sections.filter(s=>s.layer===layer);
+    assert.ok(filtered.every(s=>!s.outputCount && s.hiddenReason===(value===false?'disabled':'zero_limit')));
+    if(value===false)assert.ok(filtered.every(s=>s.disabledControl===flag));
+  }
+  assert.match(run({outerAreaEnabled:false}).nearbyText,/- 附近区域：/);
+  assert.doesNotMatch(run({outerAreaEnabled:false}).nearbyText,/- 附近大圈：/);
+});
+
+test('同轮楼宇共享子店时在选名前去重；后一个焦点已列出的店不再算超额',()=>{
+  const a=row('49501','甲楼',{kind:'facility'}),b=row('49502','乙楼',{kind:'facility'});
+  const shared=row('49503','共用店'),local=row('49504','乙独有店');
+  connect(a,shared);connect(b,shared,local);
+  const data=graph(a,b,shared,local);
+  const opts=settings({placeExpansion:{memberLimit:1,peers:false,showOmitted:true}});
+  function run(order,draw) {
+    const plan=createLivingAreaExpansion(data,order.map(r=>r.id),opts,{random:()=>draw});
+    const out=renderLivingAreaExpansion(data,plan,[],{diagnostics:{selected:[]}});
+    return {text:out.directText,lists:out.sections.filter(s=>s.layer==='in').map(s=>[s.ownerId,s.outputIds,s.truncatedByLimit])};
+  }
+  for(const draw of [0,.999]) {
+    const out=run([a,b],draw);
+    assert.deepEqual(out.lists,[[a.id,[shared.id],0],[b.id,[local.id],0]]);
+    assert.doesNotMatch(out.text,/还有未列出的地点/);
+  }
+  const reverse=run([b,a],.999);
+  assert.deepEqual(reverse.lists,[[b.id,[local.id],0],[a.id,[shared.id],0]]);
+  assert.doesNotMatch(reverse.text,/还有未列出的地点/);
+  const realLimit=run([b,a],0);
+  assert.deepEqual(realLimit.lists,[[b.id,[shared.id],1],[a.id,[],0]]);
+  assert.equal(realLimit.text.match(/还有未列出的地点/g).length,1);
+});
+test('两处焦点归入同一片区时，实际合并的相邻片区名录共用一次总名额和介绍名额',()=>{
+  const region=row('49601','大圈',{livingAreaRole:'large'}), area=row('49602','主片区',{livingAreaRole:'small'});
+  const near1=row('49603','邻片甲',{livingAreaRole:'small',summary:'简介甲'});
+  const near2=row('49604','邻片乙',{livingAreaRole:'small',summary:'简介乙'});
+  const a=row('49605','焦点甲'),b=row('49606','焦点乙');
+  connect(region,area,near1,near2);connect(area,a,b);
+  const data=graph(region,area,near1,near2,a,b);
+  const opts=settings({placeExpansion:{peers:false,parentPeersEnabled:true,parentPeerLimit:1,parentPeerSummaries:1,showOmitted:true}});
+  const plan=createLivingAreaExpansion(data,[a.id,b.id],opts,{random:()=>0});
+  const result=renderLivingAreaExpansion(data,plan,[],{diagnostics:{selected:[]}});
+  const parts=result.sections.filter(x=>x.ownerId===area.id && x.layer==='p1');
+  assert.equal(parts.flatMap(x=>x.outputIds).length,1);
+  assert.equal(parts.flatMap(x=>x.introductionIds).length,1);
+  assert.equal((result.nearbyText.match(/还有未列出的地点/g)||[]).length,1);
+  assert.equal(result.outputContexts.find(row=>row.id===area.id).lists[0].count,1);
+});
+test('具名楼层仅在实际父楼能解释全名前缀时穿透，地址保留航站号与楼层',()=>{
+  const terminal=row('49801','南湾第2航站楼',{kind:'facility'}), wing=row('49802','南湾卫星楼',{kind:'facility'});
+  const floor=row('49803','南湾第2航站楼卫星楼 3F',{kind:'facility'}),shop=row('49804','食堂');
+  const otherTerminal=row('49805','南湾第1航站楼卫星楼 3F',{kind:'facility'}),brand=row('49806','Club 3F');
+  const otherShop=row('49807','第一馆店'),brandShop=row('49808','品牌柜台');
+  connect(terminal,wing);connect(wing,floor,otherTerminal,brand);connect(floor,shop);connect(otherTerminal,otherShop);connect(brand,brandShop);
+  const data=graph(terminal,wing,floor,shop,otherTerminal,brand,otherShop,brandShop);
+  const opt=settings({placeExpansion:{peers:false}});
+  const renderChild=()=>preview(data,shop,opt);
+  assert.match(renderChild().directText,/南湾第2航站楼 › 南湾卫星楼 › 3F/);
+  assert.equal(renderChild().plan.entries[0].displayParents[0].id,wing.id);
+  assert.deepEqual(preview(data,wing,opt).plan.entries[0].members.map(r=>r.id).sort(),[shop.id,otherTerminal.id,brand.id].sort());
+  assert.match(preview(data,otherShop,opt).directText,/南湾第1航站楼卫星楼 3F/);
+  assert.match(preview(data,brandShop,opt).directText,/Club 3F/);
+  floor.summary='起降区景观介绍';
+  assert.equal(renderChild().plan.entries[0].displayParents[0].id,floor.id);
+  assert.match(renderChild().nearbyText,/【南湾第2航站楼卫星楼 3F】.*\n起降区景观介绍/);
+  floor.summary='';floor.body='本楼层有独立正文。';
+  assert.equal(renderChild().plan.entries[0].displayParents[0].id,floor.id);
+  floor.body='';floor.name='南湾卫星楼 B2F';
+  assert.match(renderChild().directText,/南湾卫星楼 › B2F/);
+  wing.name='本馆';floor.name='本馆2阶';brand.name='咖啡屋2阶';
+  assert.match(renderChild().directText,/本馆 › 2阶/);
+  assert.match(preview(data,brandShop,opt).directText,/咖啡屋2阶/);
+  for(const n of ['地下1层','2層','2楼','2樓','2階']){
+    floor.name=n;
+    assert.equal(renderChild().plan.entries[0].displayParents[0].id,wing.id);
+  }
+});
+
+test('edited and saved living belts are classified by their actual taxonomy branch on both maps', () => {
+  const big='ex.living-belt.large-belt.multi-station-belt',small='ex.living-belt.small-belt.landmark-shuhen';
+  const shop='in.specialty.books-craft-music.local-bookstore';
+  for(const [typeId,role] of [[big,'large'],[small,'small'],[shop,undefined]]) {
+    const original={id:'ZZZZZ',name:'无关的名字',kind:'content_object',typeId};
+    assert.equal(applyPlaceEdit(original,{}).livingAreaRole,role);
+    assert.equal(applyPlaceEdit({...original,typeId:shop},{placeEdits:{created:{ZZZZZ:{typeId}}}}).livingAreaRole,role);
+  }
+  assert.equal(applyPlaceEdit({id:'ZZZZZ',name:'原有生活大带',livingAreaRole:'large',typeId:big},{placeEdits:{created:{ZZZZZ:{typeId:shop}}}}).livingAreaRole,undefined);
 });

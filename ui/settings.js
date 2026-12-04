@@ -259,8 +259,8 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       row('锁定界面', toggle('pinned', saved.extensionUi?.pinned ?? saved.livingJapanUIPreferences?.panelPinned, '锁定界面'), '锁定后点击面板外部不关闭，位置仍可调整。', true) +
       row('提示注入', toggle('masterEnabled', value.masterEnabled, '提示注入'), '控制自动读取；手动追加地点名称与路线独立。', true) +
       row('跳过用户输入', toggle('skipUserLocationInput', value.skipUserLocationInput === true, '跳过用户输入'), '开启后只读取回看范围内的 AI 回复。', true) +
-      row('具名地点正文', toggle('namedPlaceBodiesEnabled', value.namedPlaceBodiesEnabled, '具名地点正文'), '', true) +
-      row('详细诊断', toggle('diagnostics', value.diagnostics, '详细诊断'), '', true);
+      row('具名地点正文', toggle('namedPlaceBodiesEnabled', value.namedPlaceBodiesEnabled, '具名地点正文'), '总控具体地点的常驻正文、专属词条、介绍及周边和下辖名录。时令与公共同类词条仍按各自开关带出。单处停用可去「地区」页。', true) +
+      row('详细诊断', toggle('diagnostics', value.diagnostics, '详细诊断'), '保留每轮读取来源、未命中原因与展开明细，供你在「诊断」页查看。这些记录不会发给 AI。', true);
     const channelRows = CHANNELS.map(([key, name]) => desktop
       ? `<div class="set12-row"><div class="set12-copy"><strong><i class="lj-layer-chip" data-layer="${key}">${esc(LAYER_SHORT[key] || key)}</i>${esc(name)}</strong></div><div class="set12-control">${toggle(`layer:${key}`, value.layers[key], name)}</div></div>`
       : `<div class="set-row"><div class="set-label"><b><i class="lj-layer-chip" data-layer="${key}">${esc(LAYER_SHORT[key] || key)}</i>${esc(name)}</b>${toggle(`layer:${key}`, value.layers[key], name)}</div></div>`).join('');
@@ -325,7 +325,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const peerMode = config.peerSelectionMode;
     const scene = peerScenes.find(([id])=>id===config.peerQuotaScene)?.[1] || config.peerQuotaProfiles.find(p=>p.id===config.peerQuotaScene)?.name;
     return `<details class="lj-settings-fold-card lj-quota-group" data-settings-card="quotas" ${cardOpen.quotas ? 'open' : ''}>` +
-      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>附近地点分类名额</strong><small>选择写作场景，调整各类附近地点出现的数量</small></span><span class="lj-fold-badge">${esc(scene)} · ${peerMode === 'redraw' ? '每轮重抽' : '固定名单'}</span></summary>` +
+      `<summary class="lj-settings-fold-summary" data-place-category-mode="introductions"><span class="lj-fold-title"><strong>附近与下辖地点分类名额</strong><small>选择写作场景，调整各类附近场所的数量。开启场景分配时也用于下辖地点</small></span><span class="lj-fold-badge">${esc(scene)} · ${peerMode === 'redraw' ? '每轮重抽' : '固定名单'}</span></summary>` +
       `<div class="lj-map-point-settings lj-peer-quota-mode" data-cat-panel="quotas">` + quotaSceneControls(config,esc) +
       `<div class="lj-map-point-search"><label class="lj-quota-mode-inline">抽取方式<select data-settings-common="peerSelectionMode"><option value="fixed" ${peerMode !== 'redraw' ? 'selected' : ''}>固定名单</option><option value="redraw" ${peerMode === 'redraw' ? 'selected' : ''}>每轮重新抽</option></select></label><input type="search" data-cat-card="quotas" data-quota-card-search value="${esc(quotaCard.query)}" placeholder="搜索要调整名额的地点分类" autocomplete="off">${mapPointButton('清空', `data-cat-card="quotas" data-map-point-clear-search${quotaCard.query ? '' : ' hidden'}`)}</div>` +
       `<div data-cat-browser="quotas">${renderCategoryBrowser('quotas', visibility)}</div>` +
@@ -682,7 +682,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     return saving(async () => {
       const written = [], failed = [];
       if (needReading || needQuota) {
-        const labels = [needReading && '读取设置', needQuota && '附近地点分类名额'].filter(Boolean);
+        const labels = [needReading && '读取设置', needQuota && '附近与下辖地点分类名额'].filter(Boolean);
         let nextSettings = { ...store.read().livingJapanSettings };
         if (needReading) nextSettings = { ...nextSettings, ...clone(reading) };
         if (needQuota) nextSettings.peerPlaceQuotas = quotaDifferences(settings(),quotaPatch);
@@ -743,7 +743,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
         await session.runtime.saveSettings({ ...current, peerPlaceQuotas: quotaDifferences(current,{[id]:value}) });
         if (quotaDrafts.get(id) === raw) quotaDrafts.delete(id);
       } finally { writingPeerQuota=null; }
-    }, '附近地点分类名额已保存');
+    }, '附近与下辖地点分类名额已保存');
   }
 
   async function requestLeave() {

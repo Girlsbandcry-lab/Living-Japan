@@ -216,7 +216,25 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
   }));
   return {
     isHardLocationBoundary: entry => hardBoundaries.has(entry),
+    // Read only administrative evidence already available at this position, including earlier floors.
+    hasLocalAddress(index, position, item) {
+      const prior = occurrenceLists[index].filter(event => event.end <= position);
+      const earlier = isLocationBoundary(entries[index]) ? null : ends[index+1];
+      const state = prior.reduce(advance, earlier);
+      return state?.ids.length === 1 && state.ids[0] === item.adminNodeId;
+    },
     sceneStart: index => travelBoundaries[index] || 0,
+    startsNewAddress(entry, previousEnd, nextStart, previousFull) {
+      if(nextStart<previousEnd)return false;
+      const index=entries.indexOf(entry);
+      const between=normalize(entry.text).slice(previousEnd,nextStart), inQualifier=/\([^()]*$/u;
+      if(inQualifier.test(between))return false;
+      const travel=travelBoundaries[index];
+      if(travel>previousEnd && travel<=nextStart || /(?:回到|返回|走回)了?\s*$/u.test(between))return true;
+      if(previousFull && /^[\s。！？!?；;]*[\n。！？!?；;][\s。！？!?；;]*$/u.test(between))return true;
+      return occurrenceLists[index]?.some(e=>e.position>=previousEnd && e.end<=nextStart &&
+        !inQualifier.test(between.slice(0,e.position-previousEnd)));
+    },
     hasIncompatibleArea(index,id) {
       return occurrenceLists[index].length && !ends[index]?.ids.some(area => pathFor(id).includes(area) || pathFor(area).includes(id));
     },

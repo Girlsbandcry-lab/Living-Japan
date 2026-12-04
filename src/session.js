@@ -343,7 +343,8 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
         const peerPlaceSelectionCache = peerCache(selectedSettings,true);
         const places = await calendarPlaceRequest(spatial,calendarTrial.placeId,selectedSettings,chat,peerPlaceSelectionCache);
         if(!settingsOverride)rememberPeerPrediction(peerPlaceSelectionCache,selectedSettings);
-        const options = {...places,requestType:'preview',calendarSandbox:true,calendarScope:spatial,calendarFocusId:calendarTrial.placeId,textOverrides,placeExclusiveEntries:saved?.[PLACE_EXCLUSIVE_STORAGE_KEY],
+        const options = {...places,requestType:'preview',calendarSandbox:true,calendarScope:spatial,calendarFocusId:calendarTrial.placeId,
+          ...(Object.hasOwn(calendarTrial,'weather') ? {calendarWeather:calendarTrial.weather} : {}),textOverrides,placeExclusiveEntries:saved?.[PLACE_EXCLUSIVE_STORAGE_KEY],
           parentStationSelectionCache:{},interestSelectionCache:{},peerPlaceSelectionCache};
         const planOptions = {...options,planBodies:true,calendarPlan:true};
         let plan = engine.runEngine(chat,selectedSettings,planOptions);

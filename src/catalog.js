@@ -1742,6 +1742,13 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   // LJ-MACRO-PEER-20261119: bounded raw request records are projected against the current save, never retained in the editing graph.
   const requestDetails = requestCache(64, 8000, row => 1 + (row.related?.length || 0));
   const requestPeers = requestCache(32, 6000, rows => rows.length);
+  // LJ-R30-PEER-AREAS: cache the installed district list before applying personal and author changes.
+  const peerAreas = requestCache(32, 6000, rows => rows.length);
+  const pendingPeerAreas = new Map();
+  function clearPeerAreas() {
+    peerAreas.clear();
+    pendingPeerAreas.clear();
+  }
   const viewportFacilityGroups = requestCache(128, 8000, record => 1 + record.group.members.length);
 
   const readCanonical = id => runRemembered('canonicalResolve', id);
@@ -1936,7 +1943,22 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   }
 
   async function requestPeerAreaRows(owner) {
-    const rows = await run('canonicalPeerAreaRows', { adminNodeId: owner.adminNodeId, regionCode: owner.regionCode });
+    const { regionCode, adminNodeId } = owner;
+    const key = JSON.stringify([regionCode, adminNodeId]);
+    let rows = peerAreas.get(key);
+    if (!rows) {
+      let reading = pendingPeerAreas.get(key);
+      if (!reading) {
+        reading = run('canonicalPeerAreaRows', { regionCode, adminNodeId }).then(items => {
+          if (pendingPeerAreas.get(key) === reading) peerAreas.set(key, items);
+          return items;
+        }).finally(() => {
+          if (pendingPeerAreas.get(key) === reading) pendingPeerAreas.delete(key);
+        });
+        pendingPeerAreas.set(key, reading);
+      }
+      rows = await reading;
+    }
     return rows.filter(row => !withdrawnPlaces.has(row.id)).map(row => authorRows.get(row.id)?.row || projectPersonal(row));
   }
   async function directorySupplements() {
@@ -2351,7 +2373,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         if (admin?.nodes.has(id)) rememberAdministration(admin.nodes.get(id));
         else { entities.delete(id); builtinEntities.delete(id); rawBuiltinEntities.delete(id); }
       }
-      authorPlaces.clear(); authorTopology.clear(); withdrawnPlaces.clear(); requestDetails.clear(); requestPeers.clear();
+      authorPlaces.clear(); authorTopology.clear(); withdrawnPlaces.clear(); requestDetails.clear(); requestPeers.clear(); clearPeerAreas();
       for (const id of withdrawnIds) {
         if (admin?.nodes.has(id)) continue;
         withdrawnPlaces.add(id); entities.delete(id); builtinEntities.delete(id); rawBuiltinEntities.delete(id);
@@ -2552,5 +2574,5 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     projection: () => index?.projection || {},
     stats: () => ({ mode: remote ? 'worker' : 'inline', entities: entities.size, rawBuiltinEntries: rawBuiltinEntities.size, regions: [...regionViews.keys()] }),
     workerStats: () => run('stats'),
-    destroy(next) { viewportSelection=null; readMemory?.close(); remote?.destroy(next); local?.clear(); requestDetails.clear(); requestPeers.clear(); viewportFacilityGroups.clear(); authorTopology.clear(); authorPlaces.clear(); withdrawnPlaces.clear(); authorRows.clear(); authorByRegion.clear(); authorByName.clear(); authorPointTiles.clear(); searchListeners.clear(); loaded.clear(); regionViews.clear(); entities.clear(); builtinEntities.clear(); rawBuiltinEntities.clear(); personalPlaces.clear(); canonicalIds.clear(); resolvedOldIds.clear(); navigation.clear(); groupByRegion.clear(); administrativeIds.length = 0; administrativeChildren.clear(); directGeographicCounts.clear(); facilities.clear(); facilityRegions.clear(); } };
+    destroy(next) { viewportSelection=null; readMemory?.close(); remote?.destroy(next); local?.clear(); requestDetails.clear(); requestPeers.clear(); clearPeerAreas(); viewportFacilityGroups.clear(); authorTopology.clear(); authorPlaces.clear(); withdrawnPlaces.clear(); authorRows.clear(); authorByRegion.clear(); authorByName.clear(); authorPointTiles.clear(); searchListeners.clear(); loaded.clear(); regionViews.clear(); entities.clear(); builtinEntities.clear(); rawBuiltinEntities.clear(); personalPlaces.clear(); canonicalIds.clear(); resolvedOldIds.clear(); navigation.clear(); groupByRegion.clear(); administrativeIds.length = 0; administrativeChildren.clear(); directGeographicCounts.clear(); facilities.clear(); facilityRegions.clear(); } };
 }

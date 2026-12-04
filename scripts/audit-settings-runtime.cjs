@@ -25,8 +25,12 @@ const model = 'LivingJapanLocalAudit',
       .createHash('sha256')
       .update(s || '')
       .digest('hex');
-const dest = path.join(out, '设置诊断与故事时间实操.json'),
-  temp = path.join(os.tmpdir(), 'lj28-settings-' + layout + '-' + part + '.json');
+const dest = path.join(out, '设置诊断与故事时间实操.json');
+const hostDriver = process.env.LJ_ROUND30_DRIVER ? path.parse(process.env.LJ_ROUND30_DRIVER).name : 'calendar';
+const hostReports = path.resolve(__dirname, '../docs/轮次交接/assets/round30/11');
+const temp = part === 'round30-host'
+  ? path.join(os.tmpdir(), 'lj30-' + hostDriver + '-' + layout + '-' + process.pid + '.json')
+  : path.join(os.tmpdir(), 'lj28-settings-' + layout + '-' + part + '.json');
 const report = {layout, part, checks: [], errors: [], endpointCalls: []};
 const save = () => fs.writeFileSync(temp, JSON.stringify(report, null, 1));
 async function run() {
@@ -35,7 +39,7 @@ async function run() {
   const diskHash = async () =>
     hash(Buffer.from(await (await fetch(profileUrl, {cache: 'no-store'})).arrayBuffer()));
   const before = await diskHash();
-  let calendarAcceptance;
+  let calendarAcceptance, hostReport;
   const browser = await chromium.launch({
     args: gate.chromeArgs,
     executablePath: path.join(process.env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
@@ -49,9 +53,10 @@ async function run() {
     permissions: ['clipboard-read', 'clipboard-write'],
   });
   try {
-    fs.mkdirSync(out, {recursive: true});
+    fs.mkdirSync(part==='round30-host' ? hostReports : out, {recursive: true});
     const writes = new Map(),
       endpoint = [];
+    let hostReply = '收到，接着在东京散步。';
     let nextUploadFailure = false,
       artificialWriteMs = 0,
       rejectPeerValue = null;
@@ -81,7 +86,7 @@ async function run() {
                 text:
                   part === 'reading'
                     ? '外层甲 <正文>浅草寺 乙正文 <幕后>丙隐藏</幕后></正文> 外层丁'
-                    : '收到，接着在东京散步。',
+                    : hostReply,
                 worker_name: 'local',
                 model,
               },
@@ -1127,6 +1132,12 @@ async function run() {
           rejectPeerValue = reject;
         },
       });
+    if (part === 'round30-host') {
+      const {createHostActions, audit} = require('./audit-round30-host-rounds.cjs');
+      const actions = createHostActions({page, endpoint, setReply:value=>{hostReply=value;}});
+      const runCases = process.env.LJ_ROUND30_DRIVER ? require(path.resolve(process.env.LJ_ROUND30_DRIVER)) : audit;
+      hostReport=await runCases({page, f, press, loc, actions, endpoint, hash, setReply:value=>{hostReply=value;}});
+    }
     if(part==='round30-calendar' || part==='round30-calendar-filtered'){
       calendarAcceptance=await require('./audit-round30-calendar.cjs')({page,f,press,loc,hash,endpoint,filtered:part==='round30-calendar-filtered'});
     }
@@ -1168,6 +1179,14 @@ async function run() {
       allowedReadPosts: [...gate.seen],
     };
     save();
+    if (part === 'round30-host') {
+      const primary = typeof hostReport?.reportFile==='string' ? hostReport.reportFile : process.env.LJ_ROUND30_PROOF;
+      const file = primary ? path.resolve(primary) : path.join(hostReports, '隔离核验-'+hostDriver+'-'+layout+'.json');
+      const data = primary && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file,'utf8')) : {};
+      data.transport = report.transport;
+      fs.writeFileSync(file,JSON.stringify(data,null,2)+'\n');
+      if(before===after && !report.errors.length && fs.existsSync(temp)) fs.unlinkSync(temp);
+    }
     await gate.close();
     assert.equal(after, before, '宿主文件在测试期间变化');
     if(calendarAcceptance && !report.errors.length){

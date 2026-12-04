@@ -17,6 +17,7 @@ test('旧设置、个人方案和分组名额读取时截断，并使摘要不�
   assert.equal(scene.peerUniformQuota,20);assert.equal(sceneQuota(scene,'coffee'),20);assert.equal(scene.peerSceneOverrides.mine.coffee,20);
   const edited={...scene,peerPlaceQuotas:{coffee:2},placeExpansion:{memberSceneQuotas:true}};
   assert.equal(configuredQuota(edited,'coffee'),2);assert.equal(effectivePeerQuota(edited,'coffee',5),2);
+  assert.equal(effectivePeerQuota(edited,'coffee',0),2);
   assert.equal(effectivePeerQuota({...edited,placeExpansion:{}},'coffee',5),5);
 });
 
