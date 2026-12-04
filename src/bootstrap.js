@@ -4,6 +4,7 @@ import { createFloatingMapPreferences } from './ui-preferences.js';
 import { registerHostEntries } from './host-entries.js';
 import { createRegionPackManager, createPackResourceFetcher } from './region-pack-manager.js';
 import { packJsonBytes, packSha256 } from './region-pack-resources.js';
+import { clearLegacyMetroCaches, PLACE_CACHE_FORMAT } from './metro-cache-migration.js';
 import { createCompositionMemory } from './composition-memory.js';
 import { currentMetroNames } from './metro-names.js';
 import { composeRegionIndex, createRuntimeFetcher, createBoardRegionIndex, createBoardResourceFetcher } from './region-pack-runtime.js';
@@ -79,6 +80,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
   const open = async () => {
     await ready; await pending;
     if (!workspace) await serialize(buildWorkspace);
+    if (packages.required && manager.getState().legacyMetroDownloadRequired) return openPackages({focusId:'metro',required:true});
     return workspace?.open();
   };
   const prepareMapFromMenu = () => {
@@ -98,6 +100,11 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
   const unregister = registerHostEntries({context,open,openPackages});
   const packages = {get manager(){return manager;},open:openPackages,
     get required(){return Boolean(isJapan() && manager && !manager.getState().ready);}};
+  let cacheMigration;
+  async function loadRegionPacks() {
+    const state = manager.getState().loaded ? manager.getState() : await manager.load();
+    if (state.legacyMetroCacheMigration) await (cacheMigration ||= clearLegacyMetroCaches());
+  }
   function buildFetcher(board=active.board) {
     if (!manager) {
       if (board.id!==JAPAN_BOARD_ID) throw new Error('本体缺少板块运行框架，请重新安装此版本');
@@ -118,12 +125,9 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
   async function validatePlacement(file,index,selection){
     const pair=selection || await library.resolveSelection(file.mapId,index,{ runtime:true });
     const board=await loadBoardDefinition(pair.baseBoardId || file.mapId,root);
-    if(board.id===JAPAN_BOARD_ID && manager && !manager.getState().loaded)await manager.load();
+    if(board.id===JAPAN_BOARD_ID && manager)await loadRegionPacks();
     const placed={...board,mapId:file.mapId,work:pair.work,mapFile:pair.mapFile,mapWithdrawals:pair.withdrawnIds || []};
-    // LJ-COMPOSITION-MEMORY-20261129: the Japanese list is derived only from the program, the selected files, the installed packs
-    // and the names installed on this thread when the composing catalog starts (none before the first mount).
-    const version=board.id===JAPAN_BOARD_ID && manager ? await readProgramVersion() : null;
-    const identity=version ? await packSha256(packJsonBytes([version,core.version,file.mapId,pair.work,pair.mapFile,placed.mapWithdrawals,
+    const identity=board.id===JAPAN_BOARD_ID && manager ? await packSha256(packJsonBytes([PLACE_CACHE_FORMAT,core.version,file.mapId,pair.work,pair.mapFile,placed.mapWithdrawals,
       placementRuntimeKey({baseBoardId:board.id}),currentMetroNames()])) : null;
     const remembered=identity && await compositions.read(file.mapId,identity);
     if(remembered)return {board:placed,content:remembered,...pair};
@@ -138,7 +142,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
   async function copyFromPublicBoard(args){
     const baseId=args.sourceBaseBoardId || args.sourceMap?.baseBoardId || args.sourceWork?.mapId;
     const board=await loadBoardDefinition(baseId,root);
-    if(board.id===JAPAN_BOARD_ID && manager && !manager.getState().loaded)await manager.load();
+    if(board.id===JAPAN_BOARD_ID && manager)await loadRegionPacks();
     const {fetcher,snapshot}=buildFetcher(board);
     const baseData=board.id===JAPAN_BOARD_ID ? await (await fetcher(new URL('data/runtime/runtime.json',root))).json() : {};
     return copyPublicationsFromRuntime(args,{board,baseData,baseUrl:root,fetcher,packSnapshot:snapshot,knownBoards:BOARD_DEFINITIONS.map(item=>item.id)});
@@ -149,8 +153,8 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     return JSON.stringify([state.activePackIds,state.manifests?.map(item=>[item.id,item.version]),Object.keys(state.chunks || {}).sort()]);
   }
   async function buildWorkspace(resolvedContent) {
-    const waitingForMetro = Boolean(active.board.bundledFavoriteIds?.length && packages.required);
-    const board = waitingForMetro ? {...active.board,work:null,bundledFavoriteIds:[]} : active.board;
+    const waitingForMetro = packages.required;
+    const board = waitingForMetro ? {...active.board,work:null,mapFile:null,mapWithdrawals:[],bundledFavoriteIds:[]} : active.board;
     if(!resolvedContent && !waitingForMetro && (board.work || board.mapFile))
       resolvedContent=(await library.prepareSelection(board.mapId,authorIndex,{runtime:true})).resolved;
     const {startLivingJapan:mount} = await import('./app.js');
@@ -159,7 +163,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
     const officialJapan = isJapan() && board.mapId===JAPAN_BOARD_ID;
     workspace = await mount({baseUrl:root,context,store:active.store,board,entry,fetcher,readAuthorBody:library.readAuthorBody,sharedMaterialTransportFor:transportFor,interfacePreferences:mapPreferences,localWorks:contentFiles,
       usesOfficialJapanEvents:officialJapan,usesOfficialJapanVenues:officialJapan,
-      packSnapshot:snapshot,startupThread,programVersion:readProgramVersion,packages:manager?packages:undefined,metroNames:names,updates,resolvedContent:waitingForMetro?undefined:resolvedContent});
+      packSnapshot:snapshot,startupThread,placeCacheFormat:waitingForMetro ? undefined : PLACE_CACHE_FORMAT,packages:manager?packages:undefined,metroNames:names,updates,resolvedContent:waitingForMetro?undefined:resolvedContent});
     entry.setError?.(null);
   }
   function bind(profile) {
@@ -238,7 +242,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
       const currentIndex = await library.list();
       authorIndex=currentIndex; profiles.registerMaps(currentIndex.maps);
       const next = await prepareBoard(id,currentIndex);
-      if (next.board.id === JAPAN_BOARD_ID && manager && !manager.getState().loaded) await manager.load();
+      if (next.board.id === JAPAN_BOARD_ID && manager) await loadRegionPacks();
       return replaceWorkspace(next);
     });
   }
@@ -254,7 +258,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl}=
       core=await framework.json();emptyRuntime=await runtime.json();
       const configured=sourceUrl ?? config.catalogUrl;
       manager=createRegionPackManager({sourceUrl:configured?new URL(configured,root).href:null,requestHeaders:()=>context.getRequestHeaders?.()||{}});
-      if (isJapan()) await manager.load();
+      if (isJapan()) await loadRegionPacks();
       panel=createRegionPackPanel({manager,store:launcherStore,onChangePackages:changePackages,isWorkspaceOpen:()=>workspace?.isOpen(),onContinue:()=>workspace?.open(),
         boards:choices(),getBoard:()=>active.board.mapId,isJapanBoard:isJapan,onSelectBoard:selectBoard});
     } else if(response.status!==404) throw new Error('程序框架配置读取失败：'+response.status);

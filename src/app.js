@@ -54,7 +54,7 @@ export function createLayoutFrames(shell, baseUrl) {
 }
 
 // LJ-EXT-COMPOSITION: assemble independent data, storage, session and approved UI modules.
-export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, startupThread, programVersion, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
+export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, startupThread, placeCacheFormat, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
   const context = suppliedContext || globalThis.SillyTavern?.getContext?.();
   if (!context) throw new Error('请在 SillyTavern 中启用扩展，或打开独立预览入口');
   const started = performance.now();
@@ -107,7 +107,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const entry = suppliedEntry || createFloatingEntry({store, mapPreferences:interfacePreferences, open: () => open()});
   entry.setWrapperChoices?.(baseline.data.wrappers, baseline.data.defaultSettings?.wrapperMode);
   const button = entry.button;
-  const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, startupThread, programVersion, onChunkError:packages?.manager?.reportChunkError });
+  const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, startupThread, placeCacheFormat, onChunkError:packages?.manager?.reportChunkError });
   if (composed && !externalBoard) catalog.setAuthorPlaces(composed.places,composed.withdrawnIds);
   const prepareUserData = externalBoard ? catalog.prepare : await createCanonicalContextPreparer({ data: baseline.data, catalog, index: await catalog.loadIndex(), baseUrl, fetcher, packSnapshot });
   if (prepareUserData) await prepareUserData(store.read());
@@ -119,7 +119,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   baseline.engine = createBaselineEngine(baseline.data);
   const readContext = () => suppliedContext || globalThis.SillyTavern.getContext();
   let ambient;
-  const session = createSession({ engine: baseline.engine, store, context: readContext, onChange: ({type}) => { ambient?.sessionChanged(type); emit(); }, prepareUserData, textResources: baseline.textResources,
+  const session = createSession({ engine: baseline.engine, store, context: readContext, canCapturePersonalPlaces: !packages?.required, onChange: ({type}) => { ambient?.sessionChanged(type); emit(); }, prepareUserData, textResources: baseline.textResources,
     ensureSharedBodies: terms ? (ids,sync) => terms.ensureBodies(ids, baseline.data,sync) : undefined });
   const readPlaceIndex=createPlaceReadingLookup(session,store,()=>viewRevision);
   catalog.setPlaceRankSource?.({version:()=>viewRevision,read:()=>{

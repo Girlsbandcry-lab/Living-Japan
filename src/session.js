@@ -12,7 +12,7 @@ import { personalPlaceReferenceIds, capturePersonalPlace, migratePlaceBodyRecord
 
 // LJ-EXT-SESSION
 const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-export function createSession({ engine: initialEngine, store, context = {}, onChange = () => {}, prepareUserData, textResources, ensureSharedBodies } = {}) {
+export function createSession({ engine: initialEngine, store, context = {}, onChange = () => {}, prepareUserData, textResources, ensureSharedBodies, canCapturePersonalPlaces = true } = {}) {
   let engine = initialEngine;
   const newPlaceDrafts = new Set();
   let started = false;
@@ -132,7 +132,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
 
   async function capturePersonalPlaces() {
     // Read-only previews have no file to migrate; production profiles always provide update.
-    if(typeof store.update!=='function')return false;
+    if (!canCapturePersonalPlaces || typeof store.update !== 'function') return false;
     const before=store.read(),candidate=clone(before), ids=personalPlaceReferenceIds(engine.data,candidate);
     const packageRows=engine.data.packages || [];
     const hasLegacySwitch=Object.keys(before[engine.data.settingsKey]?.packages || {}).some(packageId=>placeBodyTarget(engine.data,packageId,null));

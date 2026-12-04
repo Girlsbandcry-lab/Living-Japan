@@ -1091,7 +1091,7 @@ export function notableTenantCounts(markedIds, memberParents, favoriteParents, w
   return counts;
 }
 
-export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fetch, useWorker = true, packSnapshot, onChunkError, programVersion, startupThread } = {}) {
+export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fetch, useWorker = true, packSnapshot, onChunkError, placeCacheFormat, startupThread } = {}) {
   const entities = new Map(), baselineIds = new Set(), regionViews = new Map(), loaded = new Map();
   const builtinEntities = new Map();
   // LJ-050: Keep readily reloadable catalog records bounded separately from pinned author and administrative rows.
@@ -1592,11 +1592,9 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         const names = { stationNames, placeMetadata: baseData.placeMetadata, metroNames: currentMetroNames() };
         remote = workerClient(index, String(baseUrl || new URL('../', import.meta.url).href), names, packSnapshot, publishSearchUpdate, onChunkError, startupThread);
         await remote.ready;
-        if (packSnapshot && programVersion) readMemory = createWorkerReadMemory(async () => {
-          const version = await programVersion();
-          return version && packSha256(packJsonBytes([version, packSnapshot.activePackIds, packSnapshot.manifests?.map(pack => [pack.id, pack.version]),
-            Object.keys(packSnapshot.chunks || {}).sort(), names]));
-        });
+        if (packSnapshot && placeCacheFormat) readMemory = createWorkerReadMemory(() =>
+          packSha256(packJsonBytes([placeCacheFormat, packSnapshot.activePackIds, packSnapshot.manifests?.map(pack => [pack.id, pack.version]),
+            Object.keys(packSnapshot.chunks || {}).sort(), names])));
       } else local = createRegionService({ index, baseUrl, fetcher, stationNames, placeMetadata: baseData.placeMetadata, onSearchUpdate: publishSearchUpdate });
       return index;
     })();

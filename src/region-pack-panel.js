@@ -134,11 +134,19 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
     const recoverMetro = metro?.installed && metro.usable !== false && !metro.enabled;
     introTitle.textContent = ready ? '首都圈资料已准备好' : recoverMetro ? '启用首都圈资料' : '使用日本板块需下载首都圈资料';
     introText.textContent = ready ? '现在可以进入 Living Japan，查找地点并使用已下载资料。' : recoverMetro ? '资料已保存在本地，点击启用后即可开始使用。' : (state.catalog?.packages?.find(entry => entry.id === 'metro')?.coverage?.description || '下载当前已审收的首都圈资料，这里会显示实际进度。');
+    if (state.legacyMetroDownloadRequired && !ready && !recoverMetro) {
+      introTitle.textContent = '请重新下载首都圈资料';
+      introText.textContent = state.legacyMetroCleanupError
+        ? '首都圈地图需要更新为正式版资料。'
+        : '旧测试版地图资料已清理。请在下方「首都圈」一栏下载正式版，完成后即可开始使用。';
+    }
     notice.textContent = !state.sourceUrl ? '地区下载源尚未配置，当前不能下载。已有公共下载与个人资料不会改变。' : refreshing ? '正在读取可下载版本…' : !state.loaded ? '地区安装记录尚未成功读取。' : !state.catalog ? '点击「检查可下载版本」查看地区资料。' : '';
     if(busy && changingActive && operation?.phase === 'ready') notice.textContent = '资料已保存，正在载入地区资料…';
     if(operation?.cleanupError) notice.textContent = '资料状态已更新；部分旧下载文件暂未清理，下次下载或移除时会重试。';
     notice.hidden = !japan || !notice.textContent;
-    error.textContent = publicError(ownError); error.hidden = !ownError;
+    const cleanupHint = japan && state.legacyMetroCleanupError ? '旧测试版资料未清理完，请刷新酒馆页面重试。' : '';
+    error.textContent = [publicError(ownError), cleanupHint].filter(Boolean).join(' ');
+    error.hidden = !error.textContent;
     refresh.disabled = refreshing || locked || !state.sourceUrl;
     continueButton.hidden = !required && japan;
     continueButton.textContent = japan ? '开始使用' : '进入此板块';
