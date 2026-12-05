@@ -13,6 +13,7 @@ import { createMaterialEditor } from './material-editor.js';
 import { injectionName, qualifiedInjectionName, prepareInjectionPlace } from '../src/injection-names.js';
 import { mountUpdateIndicator } from './update-indicator.js';
 import { createPlaceEditor } from './place-editor.js';
+import { requestLeavePlaceExclusiveModal } from '../src/place-exclusive-entries.js';
 import { createPlaceMaterialNavigation } from './place-material-navigation.js';
 import { createContextReturn } from './context-return.js';
 import { isHiddenPlace, hiddenPlaceId } from '../src/place-hidden.js';
@@ -648,11 +649,13 @@ globalThis.LivingJapanView={
     }
   },
   async leave(ask){
+    if(!(await requestLeavePlaceExclusiveModal(document, ui.ask)))return false;
     if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor(ask)))return false;
     if(!(await ui.reader.close(ask))||!(await ui.placeEditor.requestLeave({ask})))return false;
     return modules.settings.requestLeave?modules.settings.requestLeave(ask):true;
   },
   async prepareLayoutChange(){
+    if(!(await requestLeavePlaceExclusiveModal(document, ui.ask)))return false;
     const active=document.activeElement;
     const focus=active?.matches(layoutButton)?'header':active?.matches('[data-settings-common="layout"]')?'settings':null;
     if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor()))return false;

@@ -300,9 +300,14 @@ export function ask({ title, message, choices, fields = [], sections = [], tabs 
     });
 
     dialog.addEventListener('keydown', event => {
-      if (event.key === 'Enter' && !event.isComposing && event.target.matches('input:not([type="checkbox"])') && choices.some(c => c.id === 'save')) {
+      if (event.isComposing || confirming || finished || !choices.some(c => c.id === 'save')) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
+        event.stopPropagation();
         finish('save');
+      } else if (event.key === 'Enter' && event.target.matches('input:not([type="checkbox"])')) {
+        event.preventDefault();
+        if (layout !== 'conditions') finish('save');
       }
     });
 

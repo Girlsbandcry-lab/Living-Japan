@@ -725,6 +725,19 @@ export function mountBrowser(ui) {
   function locationFound(location, silentNotFound = false) { if (location.status === 'found') return true; if (!silentNotFound) ui.notify(location.status === 'filtered' ? '此点位不在当前筛选结果中。' : '此点位的目录归属尚未确认。'); return false; }
 
   const root = $(desktop ? '#ljLocationsPage' : '[data-page-root="region"]');
+  // LJ-R45-EXCLUSIVE-CARDS: update the directory badge and detail without replacing a place draft.
+  ui.refreshExclusivePlace = async entity => {
+    if (!entity?.id) return;
+    const id = catalog.browseEntryId(entity) || entity.id;
+    if (selectedId === entity.id || selectedId === id) {
+      await showSelectedDetail(request, pathIds);
+    } else if (!bulk.active) {
+      for (const visibleId of new Set([id, entity.id])) {
+        const item = list.querySelector(`[data-entity-row="${CSS.escape(visibleId)}"]`);
+        if (item) item.outerHTML = row(known(visibleId) || entity);
+      }
+    }
+  };
   root?.addEventListener('change', async event => {
     const sel = event.target.closest('select[data-browse-variant]');
     if (!sel) return;
@@ -738,8 +751,9 @@ export function mountBrowser(ui) {
     if (exBtn) {
       const targetEntity = selectedId ? (await resolveNode(selectedId) || known(selectedId)) : null;
       try {
-        const updated = await handlePlaceExclusiveAction(ui, exBtn, targetEntity);
-        if (updated && targetEntity?.id === selectedId) await showSelectedDetail(request, pathIds);
+        const refresh = () => ui.refreshExclusivePlace(targetEntity);
+        const updated = await handlePlaceExclusiveAction(ui, exBtn, targetEntity, {onAfterSave: refresh});
+        if (updated) await refresh();
       } catch (error) { ui.notify(error.message || String(error), 'error'); }
       return;
     }

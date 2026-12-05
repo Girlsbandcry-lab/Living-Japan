@@ -377,12 +377,24 @@ export function createReader(ui) {
         if (action.startsWith('exclusive-') || action==='place-bindings') {
           if (interfaceMode(ui)==='simple') return;
           const owner=active, runtime=ui.bridge.session.runtime, entity=owner.entity;
-          if(action==='place-bindings')await ui.materialEditor.showPlace(entity,{stayInReader:true});
-          else if(action==='exclusive-toggle'){
+          if(action==='place-bindings'){
+            await ui.materialEditor.showPlace(entity,{stayInReader:true});
+            if(active===owner){await ui.refresh();render();}
+            return;
+          }
+          const refresh = async () => {
+            await ui.refreshExclusivePlace(entity);
+            if(active===owner)render();
+          };
+          if(action==='exclusive-toggle'){
             const rows=proseStats(entity).entries.map(e=>e.id===target.dataset.entryId?{...e,enabled:e.enabled===false}:e);
             await runtime.savePlaceExclusiveEntries(entity.id,rows);
-          } else await runtime.openPlaceExclusiveEditor(entity,action==='exclusive-edit'?target.dataset.entryId:null,target.ownerDocument);
-          if(active===owner){await ui.refresh();render();}
+          } else {
+            const updated=await runtime.openPlaceExclusiveEditor(entity,action==='exclusive-edit'?target.dataset.entryId:null,
+              target.ownerDocument,{ask:ui.ask,onAfterSave:refresh,duplicateFromId:action==='exclusive-duplicate'?target.dataset.entryId:null});
+            if(!updated)return;
+          }
+          await refresh();
           return;
         }
         if (action === 'parent') {

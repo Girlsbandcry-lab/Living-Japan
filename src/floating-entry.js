@@ -22,7 +22,7 @@ export function ensureEntryStyles(document) {
   (document.head || document.documentElement).appendChild(link);
 }
 
-export function createFloatingEntry({ store, open, onMenuOpen, onProgramUpdate, onPackUpdate, onGuardAction, mapPreferences, getQuotaDrafts, getMapId = () => store.read().boardId || 'japan', document = globalThis.document, window = globalThis.window } = {}) {
+export function createFloatingEntry({ store, open, closeIfEditingExclusive, onMenuOpen, onProgramUpdate, onPackUpdate, onGuardAction, mapPreferences, getQuotaDrafts, getMapId = () => store.read().boardId || 'japan', document = globalThis.document, window = globalThis.window } = {}) {
   if (!document?.body || !store?.read || !store?.update) throw new TypeError('悬浮入口需要页面与用户存储');
   instances.get(document)?.();
   window ||= document.defaultView || globalThis;
@@ -374,10 +374,11 @@ export function createFloatingEntry({ store, open, onMenuOpen, onProgramUpdate, 
     controls.focusFirst();
     if (prepareMap && !isOpen) onMenuOpen?.();
   }
-  function requestOpen() {
+  function requestOpen(fromBird = false) {
     closeHelp(); closeMenu();
-    if (isOpen) return;
-    try { Promise.resolve(open?.()).catch(setError); } catch (error) { setError(error); }
+    if (isOpen && !fromBird) return;
+    const action = isOpen ? closeIfEditingExclusive : open;
+    try { Promise.resolve(action?.()).catch(setError); } catch (error) { setError(error); }
   }
   function toggleInjection() {
     closeMenu();
@@ -395,12 +396,12 @@ export function createFloatingEntry({ store, open, onMenuOpen, onProgramUpdate, 
   }
   on(button, 'click', event => {
     event.preventDefault(); event.stopPropagation();
-    if (event.detail === 0) { clear('click'); requestOpen(); return; }
+    if (event.detail === 0) { clear('click'); requestOpen(true); return; }
     if (event.button !== 0 || now() < suppressUntil) return;
     if (timers.click !== null) { clear('click'); toggleInjection(); return; }
     timers.click = later(() => {
       timers.click = null;
-      requestOpen();
+      requestOpen(true);
     }, SINGLE_CLICK_MS);
   });
   on(button, 'contextmenu', event => {
