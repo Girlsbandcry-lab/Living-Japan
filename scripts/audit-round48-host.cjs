@@ -20,7 +20,32 @@ function authHeaders(requestHeaders) {
   return { 'content-type':'application/json', ...Object.fromEntries(keys.filter(key => requestHeaders[key]).map(key => [key,requestHeaders[key]])) };
 }
 
-async function isolateContext(context, root, report) {
+function officialPackFixture(root) {
+  if (!root) return null;
+  const entries = new Map();
+  const registry = {schemaVersion:1,setupComplete:true,packages:{},chunks:{}};
+  for (const id of ['common','metro']) {
+    const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifests',id+'.json'),'utf8'));
+    assert.equal(manifest.id,id);
+    if (id==='metro') assert.equal(manifest.version,'SDQ20261206.1');
+    registry.packages[id]={enabled:true,installed:{version:manifest.version,manifestUrl:manifestPath(id),manifest}};
+    for (const chunk of manifest.chunks) {
+      assert.match(chunk.sha256,/^[a-f0-9]{64}$/);
+      const name='living-japan-pack-'+chunk.sha256+'.json.gz';
+      const file=path.join(root,'chunks',chunk.sha256+'.json.gz');
+      assert.equal(fs.statSync(file).size,chunk.bytes);
+      registry.chunks[chunk.sha256]={url:'/user/files/'+name,bytes:chunk.bytes,sha256:chunk.sha256,verified:true};
+      entries.set(name,file);
+    }
+  }
+  return {registry:JSON.stringify(registry),entries};
+}
+
+function manifestPath(id) {
+  return 'https://raw.githubusercontent.com/Girlsbandcry-lab/Living-Japan/region-data/region-packs/manifests/'+id+'.json';
+}
+
+async function isolateContext(context, root, report, fixture) {
   const scope = 'test-r48-' + randomUUID() + '-';
   const files = new Map();
   const writes = report.nativeWrites = [], reads = report.nativeReads = [];
@@ -64,6 +89,11 @@ async function isolateContext(context, root, report) {
         const bytes=Buffer.from(await response.arrayBuffer());
         reads.push({name,bytes:bytes.length});
         return route.fulfill({body:bytes,contentType:'application/json'});
+      }
+      if (fixture && name==='living-japan-region-packs.json') return route.fulfill({body:fixture.registry,contentType:'application/json'});
+      if (fixture && regionFile(name)) {
+        const file=fixture.entries.get(name);
+        return file ? route.fulfill({path:file,contentType:'application/gzip'}) : route.fulfill({status:404,body:''});
       }
       if (name.startsWith('living-japan-') && !regionFile(name)) return route.fulfill({status:404,body:''});
     }
@@ -121,7 +151,8 @@ async function run({layout,theme,kind,runCases,expectedVersion='20261206.3'}) {
     const {chromium}=require(process.env.PLAYWRIGHT_MODULE || path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
     browser=await chromium.launch({args:gate.chromeArgs,executablePath:path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),headless:true});
     context=await browser.newContext({viewport:viewports[layout],hasTouch:layout==='mobile',isMobile:layout==='mobile',serviceWorkers:'block',acceptDownloads:true});
-    cleanup=await isolateContext(context,root,report);
+    const fixture=officialPackFixture(process.env.LJ_R48_REGION_PACKS);
+    cleanup=await isolateContext(context,root,report,fixture);
     const page=await context.newPage();
     page.setDefaultTimeout(14000);
     page.on('pageerror',error=>report.pageErrors.push(String(error.message)));
@@ -133,6 +164,7 @@ async function run({layout,theme,kind,runCases,expectedVersion='20261206.3'}) {
       const snapshot=LivingJapanView.ui.bridge.packages?.manager?.getRuntimeSnapshot();
       return (snapshot?.manifests || []).map(({id,version})=>({id,version}));
     });
+    assert.equal(report.regionPacks.find(pack=>pack.id==='metro')?.version,'SDQ20261206.1','须使用施工单的正式地区包');
     const themeButton=frame.locator('#themeButton:visible,button[title^="切换明暗"]:visible').first();
     if (await frame.locator('body').getAttribute('data-theme')!==theme) {
       await (layout==='mobile' ? themeButton.tap() : themeButton.click());
