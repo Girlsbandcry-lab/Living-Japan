@@ -1435,6 +1435,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const seen = new Set(baseline.map(row => row.id));
     const tokens = categoryId ? null : tokenizeSearchQuery(query), requiredOwn=tokens?.length>1 ? concreteTerms(query) : [];
     const exactWorkId = !categoryId && isWorkPlaceId(query) ? query : null;
+    const exactWorkName = !categoryId && normalizeActivation(query), exactAuthorMatches = new Set();
     const scope = exactWorkId && (!allowed || allowed.has(exactWorkId)) ? new Set([exactWorkId]) : allowed;
     const hits = findPreparedWorkCandidates(scopedAuthorEntries(regionCode,scope),{
       tokens,seen,requiredOwn,exactWorkId,categoryMatches:categoryId ? matches : null,
@@ -1458,7 +1459,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const row=entry.row, extra=entry.spatial;
       if(direct || matchesPreparedSearchFields(entry.searchFields,tokens,[...entry.contextFields,...(extra?.context||[])],requiredOwn)){
         seen.add(row.id);baseline.push(extra?.hasChildren ? {...row,hasChildren:true} : row);
-
+        if (direct && (row.id===exactWorkId || exactWorkName && entry.names.includes(exactWorkName))) exactAuthorMatches.add(row.id);
       }
     }
     const editedIds = new Set([...Object.keys(personalState.placeEdits.overrides), ...Object.keys(personalState.placeEdits.created)]);
@@ -1472,6 +1473,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     }
     const visible=await Promise.all(baseline.slice(0,limit).map(row=>row.isAdministrative ? withAdminReference(row) : row));
     return visible.map(entity => ({ id: entity.id, name: entity.name, type: entity.displayType || entity.type, regionCode: entity.regionCode,
+      ...(exactAuthorMatches.has(entity.id) ? {exactAuthorMatch:true} : {}),
       searchSource: navigation.has(entity.id) ? 'navigation' : admin.nodes.has(entity.id) ? 'administration' : entity.kind === 'map-region' ? 'district' : entity.personalPlace ? 'personal' : 'baseline', entity }));
   }
   const byPlace = new Map();

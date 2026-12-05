@@ -161,7 +161,7 @@ export function createMapSearchSession({ scan, formatItem = item => item, positi
     for (const item of supplemental) add(job, item);
     counts.scanStarts++; emit(job, 'started', { query: job.query, region: regionCode, complete: false, total: null });
     const started = performance.now(); job.started = started; publishPreview(job);
-    previewExact(job, supplemental.filter(item => normalize(item.name) === normalize(job.query)));
+    previewExact(job, supplemental.filter(item => item.exactAuthorMatch || normalize(item.name) === normalize(job.query)));
     Promise.resolve().then(async () => {
       if (job.controller.signal.aborted) return;
       let lastScanned = 0;
