@@ -1,4 +1,19 @@
-# 首都圈 SDQ20261130.1 分包构建
+# 首都圈地区包构建
+
+## SDQ20261206.1 的 42 册一句话、译名与分类
+
+从地区分支 `802ff6af1214efbd84c577acf1a71d5b4bc243a0` 的独立工作副本开始，提供交接单指定的原始 v4.2 ZIP，以及一个空临时目录。使用 Python 3 与 Node.js，工程 Git 历史需包含 v20261205.3。构建程序校验原包和三份 JSON，再在地区副本中替换首都圈清单、目录和内容块。第二条命令使用同一组路径，从成品中逐条复读，再重新计算搜索索引。
+
+```text
+python scripts/metro-release/r46.py <region-packs> <v4.2原始ZIP> <临时目录>
+python scripts/metro-release/r46_verify.py <region-packs> <v4.2原始ZIP> <临时目录>
+```
+
+536,034 个地区主记录中有 16,562 个命中交付表，另外 35 个编号由程序内置作品提供。这 35 个编号中，两家属于特色店轨，一家有显式分类补丁。独立验证的 `verified-r46.json` 记录全部 35 个编号、23 处桥梁及各目录的实际覆盖数。ZIP 和临时构建目录留在仓库外。
+
+在工程目录用 `update-v42-author-work.mjs` 文件首行列出的参数读入上一版内置作品、两册系与分类表。`build-v42-curated.mjs` 从新分包和特色店册重建广域精选。用同一版已安装的地区清单运行 `scripts/build-capital-medium-map.mjs` 的全量构建、`--place-directory-only` 和 `--verify-positions`。地图、搜索和浏览器的实测结果见[本轮交接](../../docs/轮次交接/46_Round46_全量一句话v4_2与交互精修.md)。
+
+## SDQ20261130.1 分包构建
 
 以地区分支的 `a5027916`（首都圈 `SDQ20261126.3`）独立工作副本为输入。需要本工程源码、Node.js、Python 3、Git，以及用户交付的 `metro-point-fixes-SDQ20261130.json`。原补丁表留在本地。实收文件为 6,830,491 字节，SHA-256 为 `898ba9443dced46248defe819ff1b63b934ab0f9870e8a83cc071ab77ae93e90`。脚本还对三个数据段分别校验，键递归排序，数组保持原序，用无空格 UTF-8 JSON 计算。
 

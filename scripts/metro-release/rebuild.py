@@ -295,10 +295,20 @@ class Build:
                 doc['features']=features
                 self.replacement(path,gzip.compress(encode(doc),compresslevel=5,mtime=0))
 
+    def release_metadata(self):
+        stats=load(self.stage/'baseline-stats.json')
+        coverage={**self.metro['coverage'],**stats['provenance'],'adminUnitCount':stats['admins'],
+                  'facilityPlaces':17796,'poiPlaces':508855}
+        coverage['description']='251 个行政区，共 536,034 个点位。527,362 个来源地点、8,672 个工程结构对象。现有设施 17,796 个，普通点位 508,855 个。'
+        notice='首都圈点位分类与楼内归属更新，覆盖 251 个行政区。'
+        log=[{'version':VERSION,'title':'首都圈分类与楼内归属','details':'18,623 个点位重新分类，596 处单子容器改为普通点位，84 个子点位名称补全所属场所。'}]
+        return VERSION,'v20261130.1',coverage,notice,log
+
     def publish(self):
         from datetime import datetime, timezone
         stamp=datetime.now(timezone.utc).isoformat(timespec='seconds')
-        self.spec['version']=VERSION
+        version,catalog_version,coverage,notice,log=self.release_metadata()
+        self.spec['version']=version
         previous=self.files
         groups=defaultdict(list)
         for path,f in previous.items():
@@ -326,16 +336,10 @@ class Build:
         indexes={k:v for k,v in identities.items() if k not in detail}
         functional=copy.deepcopy(self.fragment);cs=functional['canonicalPlaces'];cs.pop('version',None);cs['geographicIndex'].pop('sourceVersion',None)
         idx_meta={k:v for k,v in cs.items() if k!='parts'}
-        comps={k:{'version':VERSION,'sha256':sha(encode({'files':entries,'metadata':meta})),
+        comps={k:{'version':version,'sha256':sha(encode({'files':entries,'metadata':meta})),
               'bytes':sum(f['bytes'] for f in entries.values()),'fileCount':len(entries)} for k,entries,meta in [('places',detail,{}),('indexes',indexes,idx_meta)]}
         contents=sha(encode({'files':identities,'fragment':functional,'dependencies':self.metro['dependencies']}))
-        stats=load(self.stage/'baseline-stats.json')
-        coverage={**self.metro['coverage'],**stats['provenance'],'adminUnitCount':stats['admins'],
-                  'facilityPlaces':17796,'poiPlaces':508855}
-        notice='首都圈点位分类与楼内归属更新，覆盖 251 个行政区。'
-        log=[{'version':VERSION,'title':'首都圈分类与楼内归属','details':'18,623 个点位重新分类，596 处单子容器改为普通点位，84 个子点位名称补全所属场所。'}]
-        coverage['description']='251 个行政区，共 536,034 个点位。527,362 个来源地点、8,672 个工程结构对象。现有设施 17,796 个，普通点位 508,855 个。'
-        shared=dict(version=VERSION,components=comps,contentSha256=contents,coverage=coverage,updatedAt=stamp,notice=notice,changelog=log)
+        shared=dict(version=version,components=comps,contentSha256=contents,coverage=coverage,updatedAt=stamp,notice=notice,changelog=log)
         self.metro.update(shared,files=files,chunks=[chunks[k] for k in sorted(chunks)],nationalManifestFragment=self.fragment)
         save(self.base/'manifests/metro.json',encode(self.metro))
         entry=next(r for r in self.catalog['packages'] if r['id']=='metro')
@@ -343,7 +347,7 @@ class Build:
         own={c['sha256']:c['bytes'] for c in self.metro['chunks']}
         combined={c['sha256']:c['bytes'] for c in self.common['chunks']}|own
         entry.update(ownDownloadBytes=sum(own.values()),downloadBytes=sum(combined.values()))
-        self.catalog.update(version='v20261130.1',updatedAt=stamp,notice=notice,changelog=log,
+        self.catalog.update(version=catalog_version,updatedAt=stamp,notice=notice,changelog=log,
                contentSha256=sha(encode({r['id']:r['contentSha256'] for r in sorted(self.catalog['packages'],key=lambda r:r['id'])})))
         save(self.base/'catalog.json',encode(self.catalog))
         referenced={c['sha256'] for man in (self.base/'manifests').glob('*.json') for c in load(man)['chunks']}

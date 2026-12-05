@@ -322,14 +322,15 @@ export function mountMaterials(ui) {
   function snapshot() { return { currentId: state.currentId, offset: state.offset, modified: state.modified, highlighted: state.highlighted, drill: state.drill, source: state.source, scrollTop: list.scrollTop }; }
   function overrideMap() { return ui.engine.normalizeTextOverrides(ui.bridge.store.read().livingJapanTextOverrides).records || {}; }
   function savedPackages() { return new Set(Object.values(overrideMap()).map(record => record.packageId)); }
-  function rows() {
+  function rows(saved, personalFragments) {
     const currentMode = mode();
     if (currentMode === 'search') {
       return [...model.search(state.query)];
     }
     if (currentMode === 'modified') {
-      const saved = savedPackages();
-      return [...model.packageNodes.values()].filter(node => model.termNodes.has(node.id) && saved.has(node.packageId));
+      saved ??= savedPackages();
+      personalFragments ??= ui.bridge.store.read().materialLibrary?.fragments || {};
+      return [...model.packageNodes.values()].filter(node => model.termNodes.has(node.id) && (saved.has(node.packageId) || personalFragment(node,personalFragments)));
     }
     const children = model.nodes.get(state.currentId).children.map(id => model.nodes.get(id));
     if (!children.some(node => node.kind === 'material-region')) return children;
@@ -444,7 +445,11 @@ export function mountMaterials(ui) {
     return '<span class="lj-material-counts"><span class="lj-material-branch-count">'+label+'</span><span class="lj-material-closed-count">'+off+'</span></span>';
   }
 
-  function nodeProseBadge(node, ownProse, saved, records) {
+  // LJ-R46-PERSONAL-FRAGMENT: migrated and newly written fragments belong to their personal file.
+  function personalFragment(node, fragments) {
+    return Boolean(node.package?.userSlotId || node.fragmentId && Object.hasOwn(fragments,node.fragmentId));
+  }
+  function nodeProseBadge(node, ownProse, saved, records, fragments) {
     if (!node.canOwnBody || !node.package) return '';
     if (!ownProse) return node.children.length ? '' : '<span class="lj-material-prose-tag is-empty" data-prose-src="empty">空 · 0字</span>';
     const variants = ui.engine.editableVariantsForPackage(node.packageId);
@@ -454,22 +459,23 @@ export function mountMaterials(ui) {
       maxLen = Math.max(maxLen, String(text ?? '').trim().length);
     }
     const hasOverride = saved.has(node.packageId);
+    const personal = personalFragment(node,fragments);
     const hasShared = Boolean(node.package.sharedBodyRef?.hasText);
-    const src = hasOverride ? '修改稿' : hasShared ? '收稿' : '内置';
-    const srcKind = hasOverride ? 'override' : hasShared ? 'shared' : 'builtin';
+    const src = hasOverride ? '修改稿' : personal ? '个人' : hasShared ? '收稿' : '内置';
+    const srcKind = hasOverride ? 'override' : personal ? 'personal' : hasShared ? 'shared' : 'builtin';
     if (!hasOverride && !maxLen) maxLen = String(node.package.body ?? '').trim().length;
     if (maxLen) return '<span class="lj-material-prose-tag" data-prose-src="' + srcKind + '">' + src + ' · ' + maxLen + '字</span>';
     // LJ-SHARED-BODY-COUNT-20261129: a known body can still be waiting for its first read.
     if (hasShared && !hasOverride) {
       const count = node.package.sharedBodyRef.charCount;
       const size = Number.isSafeInteger(count) && count > 0 ? count + '字' : '有正文';
-      return `<span class="lj-material-prose-tag" data-prose-src="shared">${esc(src)} · ${size}</span>`;
+      return `<span class="lj-material-prose-tag" data-prose-src="${srcKind}">${esc(src)} · ${size}</span>`;
     }
     return `<span class="lj-material-prose-tag" data-prose-src="${srcKind}">${esc(src)}</span>`;
   }
 
   // LJ-MATERIAL-ROW-FOCUS: names select the item; only the count button enters its children.
-  function rowHTML(node, settings, saved, records, autoIds) {
+  function rowHTML(node, settings, saved, records, autoIds, personalFragments = {}) {
     const ownProse = hasOwnNodeProse(node, saved, records);
     const showOwnBodyControls = node.canOwnBody && (ownProse || !node.children.length);
     const control = textState(node, settings), currentMode = mode(), multi = state.multi && currentMode === 'search', pick = multi && showOwnBodyControls, selected = state.selected.includes(node.id);
@@ -486,9 +492,9 @@ export function mountMaterials(ui) {
     const regionLabel = currentMode === 'search' ? nodeRegionBadge(node) : '';
     const regionPill = regionLabel ? `<span class="lj-material-region-pill">${esc(regionLabel)}</span>` : '';
     const autoPill = node.kind === 'material-category' && autoIds.has(node.categoryId) ? '<span class="lj-material-prose-tag">地区全局</span>' : '';
-    const prosePill = autoPill + nodeProseBadge(node, ownProse, saved, records);
+    const prosePill = autoPill + nodeProseBadge(node, ownProse, saved, records, personalFragments);
     const pLabel = pauseLabel(node, control);
-    const inlinePause = `<span class="lj-material-paused" data-material-reason="${esc(node.id)}" title="${esc(control.reasons.join('；'))}" ${control.effective ? 'hidden' : ''}>${esc(pLabel)}</span>`;
+    const inlinePause = `<span class="lj-material-paused lj-paused-badge" data-material-reason="${esc(node.id)}" title="${esc(control.reasons.join('；'))}" ${control.effective ? 'hidden' : ''}>${esc(pLabel)}</span>`;
 
     const hasBranch = node.branchControl && (node.children.length > 0 || node.flattened && !control.branchOn);
     const branchSwitch = hasBranch ? `<span class="lj-material-switch-cell" data-switch-cell="branch"><span>全组</span>${multi ? `<small data-multi-branch>${control.branchOn ? '开' : '关'}</small>` : switchHTML(node, control.branchOn, 'branch')}</span>` : '';
@@ -584,7 +590,8 @@ export function mountMaterials(ui) {
     const autoIds = regionalTnIds(tnChoices, settings.tnAutoRegional);
     const tnToolbar = current.layer === 'TN' && currentMode === 'normal' && tnChoices.length > 0;
     const records = overrideMap(), saved = new Set(Object.values(records).map(r => r.packageId));
-    const allRows = rows(), page = materialPage(allRows, state.offset, pageSize); state.offset = page.offset;
+    const personalFragments = ui.bridge.store.read().materialLibrary?.fragments || {};
+    const allRows = rows(saved,personalFragments), page = materialPage(allRows, state.offset, pageSize); state.offset = page.offset;
     roots.innerHTML = model.roots.map(node => `<button type="button" class="${desktop ? 'pkg10-root ' : ''}${node.id === path[0].id ? 'on ' : ''}${materialState(node, settings, model).branchOn ? 'enabled' : ''}" data-layer="${esc(node.layer || '')}" data-material-enter="${esc(node.id)}"><span><i></i>${esc(node.name)}</span></button>`).join('');
     const siblings = current.parentId ? model.nodes.get(current.parentId).children.map(id => model.nodes.get(id)) : model.roots;
     if (currentMode === 'search') {
@@ -645,7 +652,7 @@ export function mountMaterials(ui) {
         if (group !== previousGroup) heading = `<h4 class="lj-material-group-title">${group}</h4>`;
         previousGroup = group;
       }
-      return heading + rowHTML(node, settings, saved, records, autoIds);
+      return heading + rowHTML(node, settings, saved, records, autoIds, personalFragments);
     }).join('') || emptyMarkup;
     updateDockHint(page.rows.find(node => node.id === state.highlighted));
     footer.innerHTML = `<span>${page.total ? page.offset + 1 : 0}–${Math.min(page.offset + pageSize, page.total)} / ${page.total}</span>${button('上一页', 'prev', page.hasPrevious ? '' : 'disabled')}${button('下一页', 'next', page.hasNext ? '' : 'disabled')}`;

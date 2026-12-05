@@ -16,6 +16,7 @@ const runtime = join(here, 'runtime');
 const source = join(runtime, 'data/national');
 const output = join(here, 'search-fragments');
 const verify = process.argv.includes('--verify');
+const omitArchive = verify && process.argv.includes('--without-archive');
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const core = json(resolve(here, 'region-framework.json'));
@@ -23,7 +24,9 @@ const fragments = ['common', 'metro'].map(id => json(join(here, 'search-input', 
 const index = composeRegionIndex(core, {manifests:fragments});
 const read = async path => {
   const bytes = readFileSync(join(source, path));
-  return JSON.parse(path.endsWith('.gz') ? gunzipSync(bytes) : bytes);
+  const doc = JSON.parse(path.endsWith('.gz') ? gunzipSync(bytes) : bytes);
+  if (omitArchive) for (const row of doc.rows || doc.nodes || []) delete row.originalName;
+  return doc;
 };
 const baseData = json(join(runtime,'data/runtime/runtime.json'));
 const metroNames = json(join(here,'search-input/metro-names.json'));
@@ -72,6 +75,7 @@ for(const part of light) {
   const bytes = readFileSync(join(source, part.path));
   if (sha(bytes) !== part.sha256) throw Error('轻目录与打包版本不同 ' + part.path);
   const { rows } = JSON.parse(gunzipSync(bytes));
+  if (omitArchive) for (const row of rows) delete row.originalName;
   if (rows.length !== part.count) throw Error('轻目录行数变化 ' + part.path);
   const document = {path:part.path,own:[],contextIds:[]};
   for (const row of rows) {

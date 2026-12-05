@@ -103,7 +103,17 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
   let lastNewId=null,lastMaterial='wood';
   let preparedPositionForStep=null;
   const view=()=>getView(),ui=()=>view().ui,doc=()=>view().uiDocument||view().ui?.document||hostDocument.querySelector('#living-japan-shell iframe:not([hidden])').contentDocument;
-  const find=(selector,owner=doc())=>[...owner.querySelectorAll(selector)].find(workflowElementRendered);
+  const find=(selector,owner=doc())=>{
+    const candidates = [...owner.querySelectorAll(selector)];
+    const shown = candidates.find(workflowElementRendered);
+    if (shown) return shown;
+    for (const node of candidates) {
+      if (node.closest?.('[hidden]')) continue;
+      node.closest?.('.is-browse-folded')?.querySelector('[data-browse-fold]')?.click();
+      if (node.matches?.('.lj-exclusive-prose')) node.closest('.is-prose-collapsed')?.querySelector('[data-exclusive-prose="one"]')?.click();
+      if (workflowElementRendered(node)) return node;
+    }
+  };
   const target=async(selector,owner=doc())=>waitForWorkflow(()=>find(selector,owner),'找不到 '+selector);
   async function reachable(selector,owner=doc()){
     let last;

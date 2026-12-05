@@ -51,9 +51,9 @@ function browserStores(t) {
   return stores;
 }
 
-test('兼容版沿用 .2 的地点缓存格式，真正不兼容的两个派生库只清一次', async t => {
+test('v4.2 地点更新采用新缓存格式，两个旧派生库只清一次', async t => {
   const stores = browserStores(t);
-  assert.equal(PLACE_CACHE_FORMAT, '20261204.2');
+  assert.equal(PLACE_CACHE_FORMAT, '20261206.1');
   await clearLegacyMetroCaches();
   assert.equal(stores.size,2);
   for (const item of stores.values()) {

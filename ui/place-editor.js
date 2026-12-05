@@ -4,7 +4,7 @@ import { $, esc, confirmTextDraftExit, pulseCue } from './dom.js';
 import { PLACE_EDIT_TYPES, permitsPlaceField, isEditableRailStationType } from '../src/place-edits.js';
 import { resolveCanonicalTypeId } from '../src/place-taxonomy-v3.js';
 import { isPlaceNumber } from '../src/place-numbers.js';
-import { renderPlaceExclusiveSection, handlePlaceExclusiveAction } from '../src/place-exclusive-entries.js';
+import { renderPlaceExclusiveSection, handlePlaceExclusiveAction, toggleExclusiveProse } from '../src/place-exclusive-entries.js';
 import { createPlaceMaterialsPanel, commitPendingMaterials } from './place-materials.js';
 import { placeProsePill } from './place-prose-pill.js';
 import { interfaceMode } from './interface-mode.js';
@@ -676,6 +676,7 @@ export function createPlaceEditor(ui) {
       syncSaveFooter();
     });
     host.addEventListener('click', event => {
+      if (toggleExclusiveProse(ui,event)) return;
       const exBtn = event.target.closest('[data-exclusive-action]');
       if (exBtn && !busy) {
         event.stopPropagation();

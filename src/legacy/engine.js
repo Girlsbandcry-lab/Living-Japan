@@ -1543,6 +1543,9 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       ? value.onboardingDismissed : defaults.onboardingDismissed;
     defaults.panelPinned = typeof value.panelPinned === 'boolean' ? value.panelPinned : defaults.panelPinned;
     defaults.uiThemePreference = ['auto', 'day', 'night'].includes(value.uiThemePreference) ? value.uiThemePreference : 'auto';
+    if (value.textareaHeights && typeof value.textareaHeights === 'object' && !Array.isArray(value.textareaHeights)) {
+      defaults.textareaHeights = Object.fromEntries(Object.entries(value.textareaHeights).filter(([,height]) => Number.isFinite(height) && height > 0));
+    }
     defaults.transitFavoritePlaces = normalizeTransitFavoritePlaces(
       Object.prototype.hasOwnProperty.call(value, 'transitFavoritePlaces')
         ? value.transitFavoritePlaces : defaults.transitFavoritePlaces

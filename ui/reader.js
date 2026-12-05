@@ -11,6 +11,7 @@ import { completePlaceNames, usesSurfaceNames } from '../src/place-surface-names
 import { metroEntityTitle } from '../src/metro-names.js';
 import { placeBodyTarget, primaryPlacePackage } from '../src/personal-place-data.js';
 import {placeReaderSections} from './place-reader-sections.js';
+import {toggleExclusiveProse} from '../src/place-exclusive-entries.js';
 import { interfaceMode } from './interface-mode.js';
 
 const MAX_BOUND_DISPLAY = 50;
@@ -364,6 +365,7 @@ export function createReader(ui) {
     else (ui.layout === 'desktop' ? desktopRoot || document.body : $('#device') || document.body).append(overlay);
 
     overlay.addEventListener('click', async event => {
+      if (toggleExclusiveProse(ui,event)) return;
       const openInfo = $('[data-reader-info][open]', overlay);
       if (openInfo && !event.target.closest('[data-reader-info]')) {
         openInfo.open = false;
@@ -717,7 +719,7 @@ export function createReader(ui) {
       `${placeReturn}` +
       `<div class="lj-reader-subbar"><div class="lj-reader-subbar-left">${modeSeg}${variantsSelect}${desktop ? '' : primaryJump}</div><div class="lj-reader-subbar-right">${surfaceActions}${desktop ? primaryJump : ''}</div></div>` +
       `${introDrawer}${boundDrawer}${conditionStrip}` +
-      `<div class="lj-reader-main">${hasPlaceIdentity && !docked && mode==='read' ? placeReaderSections(entity,proseStats(entity),String(actualBody||''),!simple) : mode === 'edit' && v && !simple ? `<textarea class="text-editor" aria-label="编辑修改稿" spellcheck="false" placeholder="在此输入正文内容…">${esc(buffer)}</textarea>` : (!actualBody && mode === 'read') ? `<article class="text-view is-empty-body" tabindex="0"><div class="lj-reader-empty-box"><strong>${esc(v ? '此空位尚未保存正文' : '此点位尚无独立正文')}</strong><p>${esc(simple ? '当前条目暂无独立正文，仅按分类开关或名称参与联动。' : '词条分类与点位正文均可保持为空；需要补充风貌描写时，可原地撰写保存。')}</p>${!simple ? '<button type="button" class="lj-button is-accent" data-reader="edit">✎ 立即撰写修改稿</button>' : ''}</div></article>` : `<article class="text-view" tabindex="0">${esc(text)}</article>`}</div>` +
+      `<div class="lj-reader-main">${hasPlaceIdentity && !docked && mode==='read' ? placeReaderSections(entity,proseStats(entity),String(actualBody||''),!simple,ui) : mode === 'edit' && v && !simple ? `<textarea class="text-editor" aria-label="编辑修改稿" spellcheck="false" placeholder="在此输入正文内容…">${esc(buffer)}</textarea>` : (!actualBody && mode === 'read') ? `<article class="text-view is-empty-body" tabindex="0"><div class="lj-reader-empty-box"><strong>${esc(v ? '此空位尚未保存正文' : '此点位尚无独立正文')}</strong><p>${esc(simple ? '当前条目暂无独立正文，仅按分类开关或名称参与联动。' : '词条分类与点位正文均可保持为空；需要补充风貌描写时，可原地撰写保存。')}</p>${!simple ? '<button type="button" class="lj-button is-accent" data-reader="edit">✎ 立即撰写修改稿</button>' : ''}</div></article>` : `<article class="text-view" tabindex="0">${esc(text)}</article>`}</div>` +
       `${footerHTML}`;
 
     const position = positions.get((v?.slotKey || entity.id) + ':' + mode), node = mode === 'edit' && !simple ? $('textarea', overlay) : $('article', overlay);

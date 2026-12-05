@@ -14,7 +14,7 @@ import { canonicalPlaceContext, placeIdentityIds, personalPlaceRecord } from '..
 import { isPlaceNumber } from '../src/place-numbers.js';
 import { placeIdentityInfo } from '../src/place-metadata.js';
 import { autoTypeReplaced, categoryPath, resolveAutoPlaceTypeCategory, defaultMaterialRegion, inferClimateRegion, materialCategoryNodeId } from '../src/material-library.js';
-import { renderPlaceExclusiveSection, handlePlaceExclusiveAction, listPlaceExclusiveEntries, exclusiveBodyChars } from '../src/place-exclusive-entries.js';
+import { renderPlaceExclusiveSection, handlePlaceExclusiveAction, listPlaceExclusiveEntries, exclusiveBodyChars, toggleExclusiveProse } from '../src/place-exclusive-entries.js';
 import {placeProsePill} from './place-prose-pill.js';
 import { categoryBranchState } from './materials.js';
 import { createBulkPlaceMaterial } from './bulk-place-material.js';
@@ -48,6 +48,7 @@ export function mountBrowser(ui) {
   let categoryId = state.categoryId || '';
   let request = 0, locateRequest = 0, treeRequest = 0, modifiedPackages = new Set(), completedSearch = null, initialization;
   let detailVariantKey = '', detailCompareOriginal = false, lastDetailEntityId = null;
+  const foldedCards = new Set();
 
   // LJ-REGION-TREE-COLLAPSE: each layout's header follows the tree it controls.
   const collapseTreeButton = $('[data-action="browse-collapse-tree"]');
@@ -454,11 +455,12 @@ export function mountBrowser(ui) {
       const gate = cat ? categoryBranchState(library, cat, regionId, settings) : {effective:true};
       const replaced = automatic && autoTypeReplaced(id, manual, library);
       const off = binding.enabled === false;
-      const state = off ? (automatic ? '默认 · 本处已停用' : '本处暂停') : replaced ? '已由手动类型替代' : !gate.effective ? '词条页已暂停' : automatic ? '按类型自动生效' : '启用中';
+      const state = off ? (automatic ? '⏸ 默认 · 本处已停用' : '⏸ 本处暂停') : replaced ? '已由手动类型替代' : !gate.effective ? '⏸ 词条页已暂停' : automatic ? '按类型自动生效' : '启用中';
       const name = automatic && typeof categoryPath === 'function' ? categoryPath(library,id).slice(-2).map(part=>part.name).join(' › ') : binding.name || id;
       const toggle = simple || replaced ? '' : `<button type="button" class="lj-button lj-mini-act" data-action="browse-toggle-${automatic ? 'auto' : 'manual'}-bind" data-category-id="${esc(id)}">${automatic ? (off ? '恢复启用' : '本处停用') : (off ? '启用' : '暂停')}</button>`;
       const jump = nodeId ? `<button type="button" class="lj-button lj-cross-jump-btn lj-mini-act" data-action="browse-jump-material" data-node-id="${esc(nodeId)}" data-place-name="${esc(e.name || e.label || '')}">去词条 <span aria-hidden="true">↗</span></button>` : '';
-      return `<li class="lj-detail-bind-item${automatic ? ' is-auto-bind' : ''}${off || replaced || !gate.effective ? ' is-muted' : ''}" data-binding-category="${esc(id)}" tabindex="-1"><span class="lj-ch-tag" data-ch="${esc(ch)}">${esc(CHANNEL_SHORT[ch] || '词')}</span><span class="lj-detail-bind-name">${esc(name)}</span><span class="lj-detail-bind-tail"><span class="lj-bind-state ${off ? 'is-local-off' : gate.effective && !replaced ? 'is-on' : 'is-branch-off'}">${state}</span>${toggle}${jump}</span></li>`;
+      const pauseClass = off || (!replaced && !gate.effective) ? ' lj-paused-badge' : '';
+      return `<li class="lj-detail-bind-item${automatic ? ' is-auto-bind' : ''}${off || replaced || !gate.effective ? ' is-muted' : ''}" data-binding-category="${esc(id)}" tabindex="-1"><span class="lj-ch-tag" data-ch="${esc(ch)}">${esc(CHANNEL_SHORT[ch] || '词')}</span><span class="lj-detail-bind-name">${esc(name)}</span><span class="lj-detail-bind-tail"><span class="lj-bind-state${pauseClass} ${off ? 'is-local-off' : gate.effective && !replaced ? 'is-on' : 'is-branch-off'}">${state}</span>${toggle}${jump}</span></li>`;
     }
     if (autoId) rows.push(bindingRow(info.bindings.find(binding=>binding.categoryId === autoId) || {categoryId:autoId}, true));
     for (const binding of manual) rows.push(bindingRow(binding,false));
@@ -483,6 +485,11 @@ export function mountBrowser(ui) {
     return {variants, activeVar, overrideRec, hasDiffOrig, shownBody, charLen, savedChars: savedBody.trim().length};
   }
 
+  function cardTitle(key, label) {
+    if (desktop) return '<strong>'+label+'</strong>';
+    return '<button class="lj-detail-disclosure" type="button" data-browse-fold="'+key+'" aria-expanded="'+!foldedCards.has(key)+'">'+label+'</button>';
+  }
+
   function inlineProseCardMarkup(e, isAdminNode, simple, prose) {
     const {variants, activeVar, overrideRec, hasDiffOrig, shownBody, charLen} = prose;
     if (isAdminNode && simple && !charLen) return '';
@@ -493,7 +500,7 @@ export function mountBrowser(ui) {
 
     const proseEnabled = ui.bridge.store.read().livingJapanSettings?.placeSwitches?.[e.id] !== false;
     const toggle = !isAdminNode && (prose.savedChars || !proseEnabled)
-      ? `<button type="button" class="lj-button lj-mini-act" data-action="browse-own-body-switch" data-id="${esc(e.id)}" aria-pressed="${proseEnabled}">常驻正文 · ${proseEnabled ? '启用中' : '已暂停'}</button>` : '';
+      ? `<button type="button" class="lj-button lj-mini-act${proseEnabled ? '' : ' lj-paused-badge'}" data-action="browse-own-body-switch" data-id="${esc(e.id)}" aria-pressed="${proseEnabled}">常驻正文 · ${proseEnabled ? '启用中' : '⏸ 已暂停'}</button>` : '';
 
     const compareBtn = hasDiffOrig
       ? `<button type="button" class="lj-button lj-mini-act${detailCompareOriginal ? ' lj-nav-back-accent' : ''}" data-action="browse-compare-orig" aria-pressed="${detailCompareOriginal}">${detailCompareOriginal ? '返回当前稿' : '对照原文'}</button>`
@@ -513,7 +520,7 @@ export function mountBrowser(ui) {
       ? `<div class="lj-inline-prose-body" tabindex="0">${esc(shownBody)}</div>`
       : `<div class="lj-inline-prose-empty">${esc(isAdminNode ? '暂无行政区备注（仅供自己查阅，不会注入 AI）。' : simple ? '本地点尚无常驻独立正文。' : '本地点尚无常驻独立正文；点位名称、空间归属及所挂公共词条仍正常生效，需补充描写可点右上「＋撰写正文」。')}</div>`;
 
-    return `<section class="lj-detail-card lj-inline-prose-card"><header class="lj-detail-card-head"><div class="lj-detail-card-title"><strong>${isAdminNode ? '行政区查阅备注' : '常驻正文'}</strong>${statusPill}${variantSelect}</div><div class="lj-detail-card-tools">${toggle}${compareBtn}${editProseBtn}${newSlotBtn}</div></header>${bodyHTML}</section>`;
+    return `<section class="lj-detail-card lj-inline-prose-card${foldedCards.has('body') ? ' is-browse-folded' : ''}${proseEnabled ? '' : ' is-paused'}"><header class="lj-detail-card-head"><div class="lj-detail-card-title">${cardTitle('body',isAdminNode ? '行政区查阅备注' : '常驻正文')}${statusPill}${variantSelect}</div><div class="lj-detail-card-tools">${toggle}${compareBtn}${editProseBtn}${newSlotBtn}</div></header>${bodyHTML}</section>`;
   }
 
   function detailIdentity(e) {
@@ -538,13 +545,15 @@ export function mountBrowser(ui) {
     const childCount = e.childCount > 0 ? e.childCount : (e.hasChildren ? null : 0);
     const drillBtn = renderDrillButton(childCount, `data-enter="${esc(e.id)}" ${pathAttribute(selectedPath)}`, '下辖');
     const links = detailPathMarkup(trails), location = links ? `<nav class="lj-detail-path" aria-label="上级路径">${links}</nav>` : '';
-    const heading = (ledger = '') => desktop ? '' : `<div class="lj-mobile-detail-head"><h3>${esc(e.name || e.label)}</h3><span class="lj-cat-tag">${esc(e.displayType || e.type || '地区')}</span>${ledger ? '<div class="lj-detail-ledger-strip">' + ledger + '</div>' : ''}</div>`;
+    const placeLabel = esc(e.name || e.label || e.id);
+    const heading = (jumps = '', coordinate = '') => desktop ? '' : `<header class="lj-mobile-detail-head"><h3 title="${placeLabel}">${placeLabel}</h3><nav class="lj-detail-quick-nav" aria-label="跳到详情分区">${jumps}</nav><button type="button" class="lj-detail-close-top" data-action="browse-collapse-detail">收起 ▴</button></header><div class="lj-detail-meta-strip"><span class="lj-cat-tag">${esc(e.displayType || e.type || '地区')}</span>${coordinate}</div>`;
+    const closeBottom = desktop ? '' : `<button type="button" class="lj-detail-close-bottom" data-action="browse-collapse-detail">▴ 收起「${placeLabel}」详情</button>`;
 
     const relatedCard = `<details class="lj-detail-card lj-browse-related" data-browse-related ${relatedOpen ? 'open' : ''}><summary>相关地点</summary><div class="lj-related-panel"></div></details>`;
 
     if (e.browseOnly) {
       setDesktopLedger('');
-      return `<article class="lj-detail" data-browse-detail>${heading()}${location}<p class="lj-meta">${e.kind === 'browse-unassigned' ? '来源尚不能确认行政归属，点位和正文按原身份保留。' : '按地理分区与行政归属逐层浏览。'}</p><div class="lj-inline lj-detail-actions">${drillBtn}${favoriteButton(e)}</div>${relatedCard}</article>`;
+      return `<article class="lj-detail" data-browse-detail>${heading()}${location}<p class="lj-meta">${e.kind === 'browse-unassigned' ? '来源尚不能确认行政归属，点位和正文按原身份保留。' : '按地理分区与行政归属逐层浏览。'}</p><div class="lj-inline lj-detail-actions">${drillBtn}${favoriteButton(e)}</div>${relatedCard}${closeBottom}</article>`;
     }
 
     const areaPart = isLivingArea(e) && catalog.hasLivingAreaBoundaryPart?.(e);
@@ -584,9 +593,16 @@ export function mountBrowser(ui) {
     const adminEnabled = adminKey && ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings).groups[adminKey] !== false;
     const adminSwitch = adminKey ? `<button type="button" class="lj-button" data-action="browse-admin-switch" data-id="${esc(e.id)}" aria-pressed="${adminEnabled}">本行政区地点正文与专属词条 · ${adminEnabled ? '已开启' : '已暂停'}</button>` : '';
     const proseCard = inlineProseCardMarkup(e, isAdminNode, simple, prose);
-    const exclusiveCard = renderPlaceExclusiveSection(ui, e, { context: 'detail', simple, entries });
+    const exclusiveCard = renderPlaceExclusiveSection(ui, e, {context:'detail', simple, entries, compact:!desktop,
+      heading:cardTitle('exclusive','点位专属条件词条'), cardFolded:foldedCards.has('exclusive')});
+    const jump = (target,label,title) => `<button type="button" data-ledger-target="${target}" title="${esc(title)}">${label}</button>`;
+    const jumps = desktop ? '' : [
+      proseCard && jump('lj-inline-prose-card','常驻',proseTitle(reading)),
+      exclusiveCard && jump('lj-exclusive-card','专属',exclusiveTitle(reading)),
+      bindingsCard && jump('lj-detail-bindings-card','公共词条','关联公共词条'),
+    ].join('');
 
-    return `<article class="lj-detail lj-solid-washi-detail" data-browse-detail>${heading(ledger)}${location}${detailIdentity(e)}${actionsBar}${adminSwitch}${summaryHtml}${relatedCard}${bindingsCard}${proseCard}${exclusiveCard}</article>`;
+    return `<article class="lj-detail lj-solid-washi-detail" data-browse-detail>${heading(jumps,coordinate)}${location}${detailIdentity(e)}${actionsBar}${adminSwitch}${summaryHtml}${relatedCard}${bindingsCard}${proseCard}${exclusiveCard}${closeBottom}</article>`;
   }
 
   async function showSelectedDetail(ticket = request, context = pathIds) {
@@ -603,6 +619,7 @@ export function mountBrowser(ui) {
     let e = resolved || known(id);
     if (!e) return;
     if (lastDetailEntityId !== e.id) {
+      foldedCards.clear();
       lastDetailEntityId = e.id;
       detailVariantKey = '';
       detailCompareOriginal = false;
@@ -746,7 +763,20 @@ export function mountBrowser(ui) {
     await showSelectedDetail(request, pathIds);
   });
 
+  async function collapseDetail() {
+    const id = selectedId;
+    if (!id || !(await leaveEditorIfOpen(null)) || selectedId !== id) return;
+    selectedId = null;
+    list.querySelector('[data-browse-detail]')?.remove();
+    const row = list.querySelector(`[data-entity-row="${CSS.escape(id)}"]`);
+    row?.classList.remove('selected');
+    row?.querySelector('.lj-namebutton')?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'nearest',behavior:'smooth'});
+    remember();
+  }
+
   root?.addEventListener('click', async event => {
+    if (toggleExclusiveProse(ui,event)) return;
     const exBtn = event.target.closest('[data-exclusive-action]');
     if (exBtn) {
       const targetEntity = selectedId ? (await resolveNode(selectedId) || known(selectedId)) : null;
@@ -760,11 +790,22 @@ export function mountBrowser(ui) {
     const n = event.target.closest('button'); if (!n) return;
     try {
       if (n.disabled) return;
+      if (n.dataset.browseFold) {
+        const folded = n.closest('section').classList.toggle('is-browse-folded');
+        if (folded) foldedCards.add(n.dataset.browseFold); else foldedCards.delete(n.dataset.browseFold);
+        n.setAttribute('aria-expanded',String(!folded));
+        return;
+      }
+      if (n.dataset.action === 'browse-collapse-detail') { await collapseDetail(); return; }
       if (n.dataset.relatedAction) {
         await related.act(n, row => followLocation(row.id), row => ui.append(row, n));
         return;
       }
-      if (n.dataset.ledgerTarget) { root.querySelector('[data-browse-detail] .' + n.dataset.ledgerTarget)?.scrollIntoView({behavior:'smooth', block:'nearest'}); return; }
+      if (n.dataset.ledgerTarget) {
+        const card = root.querySelector('[data-browse-detail] .' + n.dataset.ledgerTarget);
+        card?.querySelector('[data-browse-fold][aria-expanded="false"]')?.click();
+        card?.scrollIntoView({behavior:'smooth',block:desktop?'nearest':'start'}); return;
+      }
       if (n.dataset.bulkAction) { await bulk.act(n.dataset.bulkAction, n.dataset.id); return; }
       if (n.dataset.browseCategory !== undefined) {
         stopPending(); categoryId = n.dataset.browseCategory; query = n.dataset.categoryName; search.value = query;
@@ -798,11 +839,7 @@ export function mountBrowser(ui) {
       else if (n.dataset.browseRelatedId) await locate(await resolveNode(n.dataset.browseRelatedId));
       else if (n.dataset.select) {
         if (!desktop && selectedId === n.dataset.select && list.querySelector('[data-browse-detail]')) {
-          if (!(await leaveEditorIfOpen(null))) return;
-          selectedId = null;
-          list.querySelectorAll('[data-browse-detail]').forEach(node => node.remove());
-          list.querySelectorAll('[data-entity-row]').forEach(node => node.classList.remove('selected'));
-          remember();
+          await collapseDetail();
         } else {
           await select(n.dataset.select, context);
         }
