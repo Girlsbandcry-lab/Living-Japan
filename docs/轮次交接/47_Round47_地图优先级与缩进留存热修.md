@@ -1,5 +1,11 @@
 # Round 47 地图优先级与连续放大热修
 
+## 正式发布与公开下载
+
+发单的 Gemini 对照最终工程、安装提交、七张默认分栏原窗图和七组实测记录后，明确回复「同意发布 v20261206.2」。收到这条回复后创建了版本标签，并将两个安装包发布为 GitHub 最新正式版。[获审工程 486a5fe0](https://github.com/Girlsbandcry-lab/Living-Japan/commit/486a5fe03d299e8ee67df57986cecb75d58a773e) · [获审安装版本 6cdefd57](https://github.com/Girlsbandcry-lab/Living-Japan/commit/6cdefd57d34e9a4defb4d870be3766f4c43ef348) · [正式发行页](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261206.2)
+
+发行后，通过未登录的公开地址重新下载了两份文件。下载大小及 SHA-256 均与本地已验包一致。完整包有 748 个文件（69,470,458 字节），从 v20261206.1 升级的增量包有 11 个文件（1,514,873 字节）。在上一版实际解压覆盖后，所得 748 个文件与完整包逐一相同。远端标签和安装分支指向同一获审提交，地区分支持续指向 `4998e412`。[完整包](https://github.com/Girlsbandcry-lab/Living-Japan/releases/download/v20261206.2/Living-Japan-v20261206.2.zip) · [从 v20261206.1 升级的增量包](https://github.com/Girlsbandcry-lab/Living-Japan/releases/download/v20261206.2/Living-Japan-v20261206.2-update-from-v20261206.1.zip)
+
 ## 原主审返修后的候选验收
 
 在 8964 原生酒馆上测了七组镜头。桌面默认地图的顶栏显示「全地图」，固定详情栏已展开。1360×850 原窗中，画布在右栏背后延伸至 1345 像素，左侧可见地图实际宽 835 像素，固定右栏宽 510 像素。另测全地图横窗、电脑竖窗和手机视口的日间与夜间。手机使用 Chrome 触屏模拟。
