@@ -54,13 +54,14 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     let state = store.read();
     const slots = state.customSlots || {};
     const library = state.materialLibrary || {};
-    const signature = JSON.stringify([slots, library, state.placeEdits,state.personalPlaces,state.placeBodyOverrides]);
+    const signature = JSON.stringify([slots, library, state.placeEdits,state.personalPlaces,state.placeBodyOverrides,state[PLACE_EXCLUSIVE_STORAGE_KEY]]);
     if (rebuild || signature !== slotSignature) {
       const hasSlots = Array.isArray(slots) ? slots.length > 0 : Object.keys(slots).length > 0;
       const hasMaterials = ['categories', 'regions', 'fragments', 'places', 'bindings'].some(key => Object.keys(library[key] || {}).length > 0);
       const hasEdits = Object.keys(state.placeEdits?.overrides || {}).length || Object.keys(state.placeEdits?.created || {}).length;
       const hasPersonalPlaces=Object.keys(state.personalPlaces || {}).length || Object.keys(state.placeBodyOverrides || {}).length;
-      engine = (rebuild || hasSlots || hasMaterials || hasEdits || hasPersonalPlaces) && initialEngine.withUserData ? initialEngine.withUserData(state)
+      const hasExclusive = Object.keys(state[PLACE_EXCLUSIVE_STORAGE_KEY] || {}).length > 0;
+      engine = (rebuild || hasSlots || hasMaterials || hasEdits || hasPersonalPlaces || hasExclusive) && initialEngine.withUserData ? initialEngine.withUserData(state)
         : hasSlots && initialEngine.withUserSlots ? initialEngine.withUserSlots(slots) : initialEngine;
       slotSignature = signature;
       if (!initialEngine.data.regionPackageMode) store.setKnownSlots?.(initialEngine.withUserData
@@ -701,7 +702,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       await runtime.savePlaceExclusiveEntries(pid, [...current.filter(item => item.id !== entryId), author]);
       return true;
     },
-    async openPlaceExclusiveEditor(entity, entryId = null, ownerDocument) {
+    async openPlaceExclusiveEditor(entity, entryId = null, ownerDocument, {ask, onAfterSave, duplicateFromId} = {}) {
       const target = typeof entity === 'string' ? { id: entity, name: entity } : entity;
       const pid = String(target?.id || '').trim();
       if (!isPlaceNumber(pid)) return false;
@@ -711,6 +712,9 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
         doc: ownerDocument || globalThis.document?.querySelector('#living-japan-shell iframe:not([hidden])')?.contentDocument,
         entity: target,
         entryId,
+        duplicateFromId,
+        ask,
+        onAfterSave,
         existingEntries: currentList,
         authorEntries: authorList,
         publicEvents: Object.values(engine.data.materialLibrary?.fragments || {}).filter(f=>f.officialEventSourceId || !f.ownBody && engine.data.materialLibrary?.categories[f.categoryId]?.layer==='EV'),

@@ -117,7 +117,12 @@ body[data-layout] .lj-place-editor .lj-type-sheet-option{font-weight:700!importa
 .lj-place-original{flex:1 0 190px;box-sizing:border-box;min-height:190px;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:4px;background:var(--surface-alt);color:var(--ink);font:400 14px/1.82 var(--lj-font-prose,sans-serif);letter-spacing:.01em;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}
 
 .lj-place-editor footer{border-top:1px solid var(--line);border-bottom:0}
+.lj-place-editor .lj-exclusive-card{flex:none;border-radius:6px}
 .lj-place-editor footer span{flex:1;color:var(--muted);font-size:11.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@container (max-width:420px){
+  .lj-place-editor footer:has([data-place-edit="save-stay"]){flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
+  .lj-place-editor footer:has([data-place-edit="save-stay"])>[role="status"]{flex:1 0 100%;white-space:normal}
+}
 .lj-place-editor :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 body:not([data-layout=desktop]) .lj-place-editor{z-index:15;top:var(--lj-body-top,44px)}
 body:not([data-layout=desktop]) .lj-place-editor header{padding:6px 10px}

@@ -5012,6 +5012,11 @@ body[data-layout="portrait"] .lj-diagnostic-narrow>.mobile-diag-scope{
 body[data-theme="night"] .lj-ex-dialog{--ex-sheet:#101b2a;--ex-action:#7ec2fa;color-scheme:dark}
 .lj-ex-dialog header,.lj-ex-dialog footer{display:flex;align-items:center;gap:8px;flex:none}
 .lj-ex-dialog header{border-bottom:1px solid var(--line);padding-bottom:8px;flex-wrap:wrap}
+.lj-ex-head-title{display:flex;align-items:baseline;flex:1;min-width:0;flex-wrap:wrap;gap:2px 8px;overflow-wrap:anywhere}
+.lj-ex-dialog header .lj-ex-head-close{width:28px;height:28px;min-width:28px;font-size:18px}
+.lj-ex-dialog [data-ex-navigation]{display:flex;align-items:center;flex-wrap:wrap;gap:5px;width:100%}
+.lj-ex-dialog [data-ex-navigation]:empty{display:none}
+.lj-ex-dialog [data-ex-navigation] button{width:auto}
 .lj-ex-dialog h2{font-size:16px;margin:0;color:var(--ink)}.lj-ex-dialog header span{font-size:12px;color:var(--muted)}
 .lj-ex-scroll{display:grid;align-content:start;gap:10px;min-height:0;overflow:auto;padding:1px 5px 2px 1px}
 .lj-ex-dialog :is(fieldset,input,textarea,button,label){box-sizing:border-box;min-width:0;max-width:100%}
@@ -5031,8 +5036,14 @@ body[data-theme="night"] .lj-ex-dialog{--ex-sheet:#101b2a;--ex-action:#7ec2fa;co
 .lj-ex-presets{display:flex;flex-wrap:wrap;gap:4px}.lj-ex-dialog .lj-ex-presets button{width:auto;min-height:23px;font-size:11px;color:var(--ex-action);border-color:transparent;background:transparent}
 .lj-ex-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .lj-ex-dialog .lj-ex-enabled{display:flex;align-items:center}.lj-ex-dialog .lj-ex-enabled input{width:auto}
-.lj-ex-dialog footer{justify-content:flex-end;flex-wrap:wrap}.lj-ex-dialog footer button{width:auto;min-width:56px}
-.lj-ex-dialog .lj-exclusive-error{font-size:12px;color:var(--danger,var(--ink))}.lj-ex-dialog .lj-exclusive-error:empty{display:none}
+.lj-ex-dialog footer{justify-content:flex-end;flex-wrap:wrap;gap:4px 8px}
+.lj-ex-dialog footer>div{display:flex;flex-wrap:wrap;gap:4px}
+.lj-ex-dialog [data-ex-left]{margin-right:auto}.lj-ex-dialog [data-ex-left]:empty{display:none}
+.lj-ex-dialog .lj-ex-save-actions{justify-content:flex-end;margin-left:auto}
+.lj-ex-dialog footer button{width:auto;min-width:44px}
+.lj-ex-dialog .lj-exclusive-status{font-size:12px;color:var(--ex-action)}
+.lj-ex-dialog .lj-exclusive-status.is-error{color:var(--danger,var(--ink))}
+.lj-ex-dialog .lj-exclusive-status:empty{display:none}
 .lj-exclusive-card{border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 .lj-exclusive-item-main{display:flex;justify-content:space-between;align-items:flex-start;min-width:0;gap:5px}.lj-exclusive-tools{display:flex;flex:none;gap:4px}
 .lj-exclusive-conditions{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.lj-exclusive-cond,.lj-exclusive-badge{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:5px;padding:1px 5px}

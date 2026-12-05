@@ -8,7 +8,7 @@ export function placeReaderSections(entity,stats,body,author) {
   const sections=[];
   if(body.trim() || author)sections.push(card('body','地点正文',author?command('edit',body.trim()?'编辑':'撰写正文'):'',body.trim()?`<p>${esc(body)}</p>`:''));
   if(stats.entries.length || author){
-    const rows=stats.entries.map(e=>`<div class="lj-reading-entry"><div><b>${esc(e.title)}</b>${e.enabled===false?' <small>已暂停</small>':''}${author?command('exclusive-edit','编辑',e.id)+command('exclusive-toggle',e.enabled===false?'恢复':'暂停',e.id):''}</div><small>${esc(exclusiveEntryConditionText(e)||'适用于这个地点')}</small><p>${esc(e.body||'')}</p></div>`).join('');
+    const rows=stats.entries.map(e=>`<div class="lj-reading-entry"><div><b>${esc(e.title)}</b>${e.enabled===false?' <small>已暂停</small>':''}${author?command('exclusive-edit','编辑',e.id)+command('exclusive-duplicate','复制',e.id)+command('exclusive-toggle',e.enabled===false?'恢复':'暂停',e.id):''}</div><small>${esc(exclusiveEntryConditionText(e)||'适用于这个地点')}</small><p>${esc(e.body||'')}</p></div>`).join('');
     sections.push(card('exclusive','本地点专属词条',author?command('exclusive-new','＋新增'):'',rows));
   }
   if(stats.fragments.length || author || stats.boundCount){

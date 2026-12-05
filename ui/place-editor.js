@@ -132,11 +132,10 @@ export function createPlaceEditor(ui) {
     if (!host) return;
     const isNowDirty = dirty();
     const statusEl = host.querySelector('footer>[role="status"]');
-    if (statusEl && !busy) statusEl.textContent = isNowDirty ? '● 有未保存修改 · Ctrl+S 保存' : '未改动时可直接切换或返回';
+    if (statusEl && !busy) statusEl.textContent = isNowDirty ? '● 有未保存修改 · Ctrl+S 保存' : '已是最新保存 · 可继续编辑或返回';
     const saveBtn = host.querySelector('[data-place-edit="save"]');
     if (saveBtn) {
       saveBtn.classList.toggle('is-dirty-ready', isNowDirty && !busy);
-      saveBtn.textContent = isNowDirty ? '● 保存地点' : '保存地点';
       if (!wasDirty && isNowDirty) pulseCue(saveBtn, 'is-cue-pulse', 620);
     }
     wasDirty = isNowDirty;
@@ -173,9 +172,10 @@ export function createPlaceEditor(ui) {
     const answer = dirty() ? await confirmTextDraftExit(ui, current().materials?.pending?.length, ask) : 'discard';
     if (answer === 'save') return save({ navigate: returnToSource });
     if (answer !== 'discard') return false;
-    const readerReturn = discard();
+    const d = current(), readerReturn = discard();
     if (returnToSource) {
       if (readerReturn) await ui.restorePlaceReader(readerReturn);
+      else if (d.wasCreatedInSession) await ui.locateSavedPlace(d.id);
       else await ui.refresh();
     }
     return true;
@@ -211,19 +211,62 @@ export function createPlaceEditor(ui) {
     ui.state.placeEditor = draft; render(); return true;
   }
 
-  async function save({ navigate = true } = {}) {
+  function captureEditorView() {
+    const focused = host?.contains(document.activeElement) ? document.activeElement : null;
+    const selector = focused?.id ? '#' + CSS.escape(focused.id)
+      : focused?.dataset.placeEdit ? `[data-place-edit="${CSS.escape(focused.dataset.placeEdit)}"]` : null;
+    return { top: host?.querySelector('.lj-place-content')?.scrollTop || 0, selector,
+      start: focused?.selectionStart, end: focused?.selectionEnd };
+  }
+
+  function restoreEditorView(view) {
+    const focused = view.selector && host?.querySelector(view.selector);
+    focused?.focus({ preventScroll: true });
+    if (focused && view.start != null) focused.setSelectionRange(view.start, view.end);
+    const content = host?.querySelector('.lj-place-content');
+    if (content) content.scrollTop = view.top;
+  }
+
+  // LJ-R45-PLACE-SAVE-STAY: start the next edit from the model actually written.
+  async function save({ navigate = true, stayInEditor = false } = {}) {
     const d = current(); if (!d || busy) return false;
+    if (stayInEditor && !d.isNew && !dirty()) {
+      ui.notify('当前点位资料已是最新保存状态'); return true;
+    }
+    const view = captureEditorView();
+    materials.capture(host);
     const { readerReturn, ...fields } = d, savingDraft = copy(fields);
     commitPendingMaterials(savingDraft); busy = true; render();
     let saved;
     try { saved = await runtime().savePlaceEdit(d.id, placeDraftPayload(savingDraft)); }
     catch (error) { ui.notify(error.message, 'error'); return false; }
-    finally { busy = false; if (!saved && current()) render(); }
-    discard();
-    await ui.refresh();
-    if (navigate) {
-      if (readerReturn) await ui.restorePlaceReader(readerReturn, { id: saved.id || d.id, removed: saved.removed });
-      else if (!saved.removed) await ui.locateSavedPlace(saved.id || d.id);
+    finally { busy = false; if (!saved && current() === d) { render(); restoreEditorView(view); } }
+    if (stayInEditor && !saved.removed) {
+      suspend();
+      const next = createPlaceDraft(saved);
+      if (saved.bodyVariants.some(v => v.slotKey === d.bodyKey)) next.bodyKey = d.bodyKey;
+      Object.assign(next, { tab: d.tab, compareBody: d.compareBody, readerReturn,
+        parentLabel: d.parentLabel, stationLabel: d.stationLabel,
+        wasCreatedInSession: Boolean(d.isNew || d.wasCreatedInSession), textScroll: d.textScroll,
+        bodyPositions: { ...d.bodyPositions } });
+      if (d.bodyPositions?.[d.bodyKey]) next.bodyPositions[next.bodyKey] = d.bodyPositions[d.bodyKey];
+      if (d.materials) {
+        next.materials = { ...d.materials, pending: [] };
+        if (next.materials.view === 'choose') Object.assign(next.materials, { view: 'linked', preview: null });
+      }
+      ui.state.placeEditor = next;
+      await ui.refresh();
+      if (current() === next) {
+        if (!host) render();
+        restoreEditorView(view);
+      }
+    } else {
+      discard();
+      await ui.refresh();
+      if (navigate) {
+        if (readerReturn) await ui.restorePlaceReader(readerReturn, { id: saved.id || d.id, removed: saved.removed });
+        else if (!saved.removed) await ui.locateSavedPlace(saved.id || d.id);
+      }
     }
     ui.notify(saved.removed ? '个人点位资料已清除' : d.isNew ? '自建点位已保存' : '点位资料已保存');
     return true;
@@ -525,7 +568,7 @@ export function createPlaceEditor(ui) {
     const bodyChars = bodyTotal(d);
     const tabs = `<nav aria-label="地点编辑分页"><button type="button" data-place-edit="tab" data-tab="data" aria-pressed="${d.tab === 'data'}">点位资料</button><button type="button" data-place-edit="tab" data-tab="bindings" aria-pressed="${d.tab === 'bindings'}">附加词条 <span>(${d.bindings.length})</span></button><button type="button" data-place-edit="tab" data-tab="text" aria-pressed="${d.tab === 'text'}">正文与介绍 <span data-place-tab-body-count ${bodyChars ? '' : 'hidden'}>(${bodyChars}字)</span></button></nav>`;
     wasDirty = dirty();
-    const defaultFooter = `<span role="status">${busy ? '正在保存…' : wasDirty ? '● 有未保存修改 · Ctrl+S 保存' : '未改动时可直接切换或返回'}</span><button type="button" data-place-edit="cancel">返回</button><button type="button" class="primary${wasDirty && !busy ? ' is-dirty-ready' : ''}" data-place-edit="save">${wasDirty ? '● 保存地点' : '保存地点'}</button>`;
+    const defaultFooter = `<span role="status">${busy ? '正在保存…' : wasDirty ? '● 有未保存修改 · Ctrl+S 保存' : '已是最新保存 · 可继续编辑或返回'}</span><button type="button" data-place-edit="cancel">返回</button><button type="button" data-place-edit="save-stay">保存</button><button type="button" class="primary${wasDirty && !busy ? ' is-dirty-ready' : ''}" data-place-edit="save">保存并返回</button>`;
     host.innerHTML = `<header>${materialView?.header || defaultHeader}</header>${materialView?.immersive ? '' : tabs}<div class="lj-place-content">${content}</div><footer>${materialView?.footer || defaultFooter}</footer>`;
 
     if (d.tab === 'text') {
@@ -556,7 +599,7 @@ export function createPlaceEditor(ui) {
       if (event.isComposing) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault(); event.stopPropagation();
-        if (!busy && !materialView?.immersive) void save();
+        if (!busy && !materialView?.immersive) void save({ navigate: false, stayInEditor: true });
         return;
       }
       if (event.key === 'Escape' && !document.querySelector('dialog[open]') && !busy && !materialView?.immersive) {
@@ -636,10 +679,20 @@ export function createPlaceEditor(ui) {
       const exBtn = event.target.closest('[data-exclusive-action]');
       if (exBtn && !busy) {
         event.stopPropagation();
-        void handlePlaceExclusiveAction(ui, exBtn, draftExclusiveEntity(d))
-          .then(updated => {
-            if (!updated) return;
-            if (current() === d) render();
+        const entity = draftExclusiveEntity(d);
+        const refreshCards = async () => {
+          await ui.refreshExclusivePlace(entity);
+          if (current() !== d) return;
+          const view = captureEditorView();
+          render();
+          restoreEditorView(view);
+        };
+        void handlePlaceExclusiveAction(ui, exBtn, entity, {onAfterSave: refreshCards})
+          .then(async updated => {
+            if (updated) {
+              await ui.refreshExclusivePlace(entity);
+              if (current() === d) render();
+            }
             const action = CSS.escape(exBtn.dataset.exclusiveAction);
             const entry = exBtn.dataset.entryId;
             const replacement = host?.querySelector(`[data-exclusive-action="${action}"]${entry ? `[data-entry-id="${CSS.escape(entry)}"]` : ''}`);
@@ -660,6 +713,7 @@ export function createPlaceEditor(ui) {
     if (cmd === 'open-type-sheet') { openTypeSheet(); return; }
     if (cmd === 'cancel') await requestLeave({ returnToSource: true });
     if (cmd === 'save') await save();
+    if (cmd === 'save-stay') await save({ navigate: false, stayInEditor: true });
     if (cmd === 'tab') { d.tab = n.dataset.tab; render(); }
     if (cmd === 'compare-body') { d.compareBody = !d.compareBody; render(); host?.querySelector('[data-place-edit="compare-body"]')?.focus({ preventScroll: true }); }
     if (cmd === 'restore-field') {

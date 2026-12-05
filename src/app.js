@@ -54,6 +54,11 @@ export function createLayoutFrames(shell, baseUrl) {
   };
 }
 
+// LJ-R45-MODAL-OUTSIDE: an open child-frame editor stays visible while the author copies from chat.
+export function hasOpenFrameModal(frame) {
+  return Boolean(frame?.contentDocument?.querySelector?.('dialog[open], [data-lj-exclusive-modal], .lj-type-sheet-backdrop'));
+}
+
 // LJ-EXT-COMPOSITION: assemble independent data, storage, session and approved UI modules.
 export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, startupThread, placeCacheFormat, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, updateNotices, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
   const context = suppliedContext || globalThis.SillyTavern?.getContext?.();
@@ -105,7 +110,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     knownSlots: container => addUserDataToData(baseline.data, container).editableTextSlots.slots,
   });
   if (!suppliedStore) await store.load();
-  const entry = suppliedEntry || createFloatingEntry({store, mapPreferences:interfacePreferences, onGuardAction:runGuardAction, open: () => open()});
+  const entry = suppliedEntry || createFloatingEntry({store, mapPreferences:interfacePreferences, onGuardAction:runGuardAction, open: () => open(), closeIfEditingExclusive});
   entry.setWrapperChoices?.(baseline.data.wrappers, baseline.data.defaultSettings?.wrapperMode);
   const button = entry.button;
   const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, startupThread, placeCacheFormat, onChunkError:packages?.manager?.reportChunkError });
@@ -425,6 +430,9 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     if (shell) shell.hidden = shellViewport.hidden = true;
     entry.setOpen?.(false);
   }
+  function closeIfEditingExclusive() {
+    if (shell && !shell.hidden && frame?.contentDocument?.querySelector('[data-lj-exclusive-modal]')) return close();
+  }
   function ensureShell() {
     if (shell) return;
     shell = document.createElement('section'); shell.id = 'living-japan-shell'; shell.setAttribute('aria-label', 'Living Japan');
@@ -558,13 +566,17 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
       const text=Array.isArray(comment) ? comment.map(part=>typeof part==='string' ? convert(part) : part.placeName).join('') : convert(comment);
       return session.engine.appendTrafficToChatInput(document,text);
     },
-    open, close, runGuardAction, prepareFirstMap, mountWindowDrag,
+    open, close, closeIfEditingExclusive, runGuardAction, prepareFirstMap, mountWindowDrag,
     guideHost: { document, openQuickMenu: () => entry.openMenu?.() },
     metrics: { startupMs: Math.round(performance.now() - started), baselineRelease: baseline.data.releaseId },
     destroy() { entry.setGuardSummary?.({kind:'none', chatChanged:true}); clearTimeout(warmTimer); workflowTour?.destroy(); layoutFrames?.destroy(); ambient?.destroy(); session.stop(); catalog.destroy?.(); document.removeEventListener('click',outsideClick); unsubscribeStore(); unsubscribeInterface?.(); inputObserver?.disconnect(); window.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('resize',sizeFrame); window.visualViewport?.removeEventListener('scroll',sizeFrame); shellViewport?.remove(); if(!suppliedEntry)entry.destroy(); listeners.clear(); },
   };
   globalThis.LivingJapanBridge = bridge;
-  const outsideClick=event=>{if(!workflowTour?.isOpen()&&shell&&!shell.hidden&&!pinned&&!shellViewport.contains(event.target)&&!entry.control?.contains(event.target)&&!button.contains(event.target)&&!event.target.closest?.('[data-lj-region-panel],[data-lj-guide],[data-lj-exclusive-modal],#living-japan-workflow-tour'))void close();};
+  const outsideClick = event => {
+    if (!shell || shell.hidden || pinned || workflowTour?.isOpen() || hasOpenFrameModal(frame)) return;
+    if (shellViewport.contains(event.target) || entry.control?.contains(event.target) || button.contains(event.target)) return;
+    if (!event.target.closest?.('[data-lj-region-panel],[data-lj-guide],[data-lj-exclusive-modal],#living-japan-workflow-tour,.lj-program-update-dialog')) void close();
+  };
   document.addEventListener('click',outsideClick);
   const unsubscribeStore=store.subscribe((data, change) => {
     if (change === 'birdScale') return;

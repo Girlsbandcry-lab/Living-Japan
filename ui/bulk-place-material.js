@@ -41,7 +41,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
   return new Promise(resolve => {
     const dialog = document.createElement('dialog');
     dialog.className = 'lj-dialog lj-bulk-picker-dialog';
-    let finished = false;
+    let finished = false, confirming = false;
     const finish = (ids, actionMode = 'add') => {
       if (finished) return;
       finished = true;
@@ -51,6 +51,23 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
       out.actionMode = actionMode;
       resolve(out);
     };
+
+    async function cancel() {
+      if (finished || confirming) return;
+      if (state.pending.length && typeof ui.ask === 'function') {
+        confirming = true;
+        let answer;
+        try {
+          answer = await ui.ask({
+            title: `放弃已勾选的 ${state.pending.length} 条词条？`,
+            message: '当前勾选尚未应用到点位。',
+            choices: [{id:'cancel', label:'继续选择', primary:true}, {id:'discard', label:'放弃并关闭'}],
+          });
+        } finally { confirming = false; }
+        if (answer !== 'discard') return;
+      }
+      finish([], state.actionMode);
+    }
 
     const btn = (action, label, extra = '') => {
       let cls = 'lj-button', rest = String(extra || '');
@@ -155,7 +172,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
       if (!n || n.disabled) return;
       const cmd = n.dataset.bpAction, id = n.dataset.id;
       if (cmd === 'global') { state.showGlobal=!state.showGlobal; state.page=0; paint(); return; }
-      if (cmd === 'cancel') { finish([], state.actionMode); return; }
+      if (cmd === 'cancel') { void cancel(); return; }
       if (cmd === 'confirm') { finish([...state.pending], state.actionMode); return; }
       if (cmd === 'mode-add') state.actionMode = 'add';
       else if (cmd === 'mode-remove') state.actionMode = 'remove';
@@ -181,7 +198,7 @@ export function openBulkMaterialPicker(ui, places, {savedState,onEdit,onReturn}=
       }
       paint();
     });
-    dialog.addEventListener('cancel', event => { event.preventDefault(); finish([], state.actionMode); });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); void cancel(); });
     paint();
     document.body.append(dialog);
     dialog.showModal?.();

@@ -20,22 +20,29 @@ function fixture(){
   return {state,ui:{engine:{placeExclusiveEntriesFor:()=>state.entries},bridge:{session:{runtime},store:{read:()=>({})}}}};
 }
 
-test('地区两种模式完整直读，作者可暂停再恢复，编辑器仍为紧凑预览', async()=>{
+test('地区详情与编辑器完整直读，作者可以编辑、复制和暂停，无损恢复', async()=>{
   const {ui,state}=fixture();
   for(const simple of [false,true]){
     const html=renderPlaceExclusiveSection(ui,place,{context:'detail',simple});
     assert.match(html,/第一行\n第二行 &lt;原样显示&gt;/);
     assert.match(html,/lj-exclusive-cond[^>]*>周六/);assert.match(html,/lj-exclusive-cond[^>]*>下雨/);
     assert.equal(html.includes('data-exclusive-action="edit"'),!simple);
+    assert.equal(html.includes('data-exclusive-action="duplicate"'),!simple);
     assert.equal(html.includes('data-exclusive-action="toggle"'),!simple);
   }
-  assert.doesNotMatch(renderPlaceExclusiveSection(ui,place,{context:'editor'}),/第二行/);
+  const editor=renderPlaceExclusiveSection(ui,place,{context:'editor'});
+  assert.match(editor,/第一行\n第二行 &lt;原样显示&gt;/);
+  for(const action of ['edit','duplicate','toggle']) assert.ok(editor.includes(`data-exclusive-action="${action}"`));
   const button={dataset:{exclusiveAction:'toggle',entryId:sample.id}};
   await handlePlaceExclusiveAction(ui,button,place);assert.equal(state.entries[0].enabled,false);
   await handlePlaceExclusiveAction(ui,button,place);assert.equal(state.entries[0].enabled,true);
   assert.equal(state.entries[0].body,sample.body);
-  const owner={};await handlePlaceExclusiveAction(ui,{ownerDocument:owner,dataset:{exclusiveAction:'edit',entryId:'sample'}},place);
-  assert.deepEqual(state.editor,[place,'sample',owner]);
+  const owner={}, onAfterSave=()=>{}; ui.ask=()=>{};
+  await handlePlaceExclusiveAction(ui,{ownerDocument:owner,dataset:{exclusiveAction:'edit',entryId:'sample'}},place,{onAfterSave});
+  assert.deepEqual(state.editor.slice(0,3),[place,'sample',owner]);
+  assert.equal(state.editor[3].ask,ui.ask);assert.equal(state.editor[3].onAfterSave,onAfterSave);
+  await handlePlaceExclusiveAction(ui,{ownerDocument:owner,dataset:{exclusiveAction:'duplicate',entryId:'sample'}},place);
+  assert.equal(state.editor[1],null);assert.equal(state.editor[3].duplicateFromId,'sample');
 });
 
 test('专属编辑器在指定文档生成月份、旬、星期与中文天气胶囊，取消不写数据', async()=>{

@@ -311,7 +311,7 @@ export function createWorkflowDriver({bridge,getView,hostDocument,context,showIl
     }
     if(step.action==='place.save'){
       if(find('[data-pm-action="back-preview"]'))await click('[data-pm-action="back-preview"]');
-      return practice('[data-place-edit="save"]',()=>storeChanged()&&!ui().state.placeEditor,'点「保存地点」，等待回到地点详情。');
+      return practice('[data-place-edit="save"]',()=>storeChanged()&&!ui().state.placeEditor,'点「保存并返回」，等待回到地点详情。');
     }
     if(step.action==='bindings.choose'){
       const id=material(p.material),name=ui().engine.data.materialLibrary.categories[id].name;
