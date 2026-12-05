@@ -83,6 +83,10 @@ test('同馆邻店收短，片区补位、跨馆名称和街区邻店仍保留�
   assert.doesNotMatch(output.directText,/同馆咖啡 銀座三越店/);
   assert.match(output.directText,/花店 银座七丁目店/);
   assert.match(output.directText,/跨馆咖啡 銀座三越店/);
+  // A second spatial link can return a tenant as an area fallback after it missed the members quota.
+  contains(area,near); focus.summary='优先列入楼内名单';
+  const dual=expand(mall,[area,mall,focus,near,cross,street],{memberLimit:1,containerPeers:true});
+  assert.match(dual.directText.split('- 附近场所：')[1],/同馆咖啡 銀座三越店/);
 });
 
 test('未知品牌前缀及不同业态的冠词名称各保留自己的门店',()=>{
