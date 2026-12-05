@@ -1115,7 +1115,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_00a3v_01",
-          "title": "调神社周边〔小带〕·浦和宿故乡市",
+          "title": "浦和宿故乡市",
           "enabled": true,
           "conditions": {
             "weekdays": [
@@ -1133,7 +1133,7 @@
         },
         {
           "id": "pex_00a3v_02",
-          "title": "调神社周边〔小带〕·浦和祭神轿巡游",
+          "title": "浦和祭神轿巡游",
           "enabled": true,
           "conditions": {
             "startDate": "07-21",
@@ -1153,7 +1153,7 @@
         },
         {
           "id": "pex_00a3v_03",
-          "title": "调神社周边〔小带〕·十二日市",
+          "title": "十二日市",
           "enabled": true,
           "conditions": {
             "startDate": "12-12",
@@ -1175,7 +1175,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_00ah9_01",
-          "title": "市政府周边·浦和鳗鱼祭",
+          "title": "浦和鳗鱼祭",
           "enabled": true,
           "conditions": {
             "startDate": "05-21",
@@ -4157,7 +4157,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_033lb_01",
-          "title": "奏之杜〔大带〕·谷津玫瑰园盛花期",
+          "title": "谷津玫瑰园盛花期",
           "enabled": true,
           "conditions": {
             "months": [
@@ -7682,7 +7682,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_060m8_01",
-          "title": "浅草桥·夜间闭市与高架下酒场",
+          "title": "浅草桥夜间闭市与高架下酒场",
           "enabled": true,
           "conditions": {
             "startTime": "18:00",
@@ -7692,7 +7692,7 @@
         },
         {
           "id": "pex_060m8_02",
-          "title": "浅草桥·藏前神社早樱与金合欢花期",
+          "title": "藏前神社早樱与金合欢花期",
           "enabled": true,
           "conditions": {
             "startDate": "02-21",
@@ -7704,7 +7704,7 @@
         },
         {
           "id": "pex_060m8_03",
-          "title": "浅草桥·鸟越祭",
+          "title": "鸟越祭",
           "enabled": true,
           "conditions": {
             "startDate": "06-05",
@@ -12141,7 +12141,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_0b0yq_01",
-          "title": "大学通〔大带〕·春季樱花与夜樱",
+          "title": "大学通春季樱花与夜樱",
           "enabled": true,
           "conditions": {
             "startDate": "03-21",
@@ -12156,7 +12156,7 @@
         },
         {
           "id": "pex_0b0yq_02",
-          "title": "大学通〔大带〕·天下市与秋季市民祭",
+          "title": "天下市与秋季市民祭",
           "enabled": true,
           "conditions": {
             "startDate": "11-01",
@@ -12168,7 +12168,7 @@
         },
         {
           "id": "pex_0b0yq_03",
-          "title": "大学通〔大带〕·深秋银杏黄叶季",
+          "title": "大学通深秋银杏黄叶季",
           "enabled": true,
           "conditions": {
             "startDate": "11-11",
@@ -12185,7 +12185,7 @@
         },
         {
           "id": "pex_0b0yq_04",
-          "title": "大学通〔大带〕·冬季彩灯季",
+          "title": "大学通冬季彩灯季",
           "enabled": true,
           "conditions": {
             "startDate": "12-01",
@@ -18593,7 +18593,7 @@
       "exclusiveEntries": [
         {
           "id": "pex_0ehck_01",
-          "title": "高岛平·高岛平节",
+          "title": "高岛平节",
           "enabled": true,
           "conditions": {
             "startDate": "10-21",

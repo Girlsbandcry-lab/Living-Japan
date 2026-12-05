@@ -215,12 +215,15 @@ export function createFloatingEntry({ store, open, onMenuOpen, onProgramUpdate, 
       positionSpeech();
     }
   }
-  function setGuardSummary({kind = 'none', chatChanged = false} = {}) {
+  let guardNeedsCalendar = false;
+  function setGuardSummary({kind = 'none', hasDate, chatChanged = false} = {}) {
     if (chatChanged) guardMuted.clear();
     const previous = guardKind;
     guardKind = Object.hasOwn(birdGuards, kind) ? kind : 'none';
     if (guardKind === 'none' && previous === 'none') return;
-    if (guardKind !== previous || chatChanged) { closeHelp(); hideSpeech(); }
+    const needsCalendar = guardKind === 'ambiguous-place' && hasDate === false;
+    if (guardKind !== previous || guardNeedsCalendar !== needsCalendar || chatChanged) { closeHelp(); hideSpeech(); }
+    guardNeedsCalendar = needsCalendar;
     pendingSpeech = guardKind === 'none' ? Boolean(updateText) && !dismissed : !guardMuted.has(guardKind);
     if (pendingSpeech) showSpeech(true);
     else if (bubble.hidden) scheduleIdle();
@@ -241,7 +244,8 @@ export function createFloatingEntry({ store, open, onMenuOpen, onProgramUpdate, 
     hideSpeech();
     helpReason.textContent = guard.reason;
     helpText.textContent = guard.help;
-    helpActions.replaceChildren(...guard.actions.map(id => {
+    const actions = guardNeedsCalendar ? ['calendar', ...guard.actions] : guard.actions;
+    helpActions.replaceChildren(...actions.map(id => {
       const action = make('button', '', guardActionLabels[id]);
       action.type = 'button'; action.dataset.guardAction = id;
       return action;

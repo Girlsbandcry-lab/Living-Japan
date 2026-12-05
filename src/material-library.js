@@ -34,15 +34,14 @@ export const materialRegionRows = library => [unrestrictedRegion, ...Object.valu
 export const materialRegionPath = (library, id) => id === MATERIAL_ANY_REGION_ID ? [unrestrictedRegion] : regionPath(library, id);
 export const isUniversalMaterial = fragment => fragment?.regionId === MATERIAL_ANY_REGION_ID && !fragment.calendar && !fragment.pendingCondition && !fragment.scopeNote && fragment.defaultEnabled !== false && !Object.values(fragment.conditions || {}).some(value => Array.isArray(value) ? value.length : Boolean(value));
 
-// LJ-R23-MATERIAL-TITLES: management names remain available to authors and diagnostics.
+// LJ-R43-PROMPT-TITLES: only the prompt hides management notes after U+00B7.
 export function cleanMaterialDisplayTitle(rawTitle, categoryName = '') {
-  const title = String(rawTitle || '').trim()
+  const title = String(rawTitle || '').replace(/〔[大小]带〕/gu, '').trim();
+  const short = title.split('·', 1)[0].trim()
     .replace(/[_＿](?:令和|平成|\d{4}年)[^_＿]*版$/u, '')
     .replace(/[（(](?:(?:令和|平成)(?:\d+月\d+日)?版|[vV]?[\d.]+版)[）)]$/u, '')
-    .replace(/·\d{1,2}:\d{2}(?:至|[–—-])\d{1,2}:\d{2}$/u, '')
-    .replace(/·(?:常设(?:空间|基底|基座)?(?:[^·]*基底)?|基础通稿|日常基底|切片)$/u, '')
-    .replace(/(?:切片|时段|基底)$/u, '').replace(/·$/u, '').trim();
-  return title || String(categoryName || '').trim();
+    .trim();
+  return short || String(categoryName || '').trim() || title.replace(/·/gu, '').trim();
 }
 
 export function materialPromptHeading(fragment = {}, category = {}) {

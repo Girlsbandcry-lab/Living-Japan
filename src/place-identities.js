@@ -346,9 +346,13 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
             if(child && (listPolicy.shell(child) || listPolicy.promote(child)))pending.push(child);
           }
         }
-        const venueIds=unique(venues.flatMap(row=>(row.related || []).filter(e=>e.kind==='contains').map(e=>e.id)));
-        const siblings=venueIds.map(id=>requestRows[id]).filter(row=>surfaceNameOf(row) && !excluded.has(row.id) && !listPolicy.shell(row) && !isAreaBoundary(row) && !placeTextGroupBlockReason(selectionSettings,row));
-        const capacity=selectPeerPlaces(siblings,{settings:selectionSettings,capacityOnly:true,introducedOnly:expansion.onlyIntroducedOrFavorite,
+        const owners = new Map();
+        for (const venue of venues) for (const edge of venue.related || []) {
+          if (edge.kind === 'contains' && !owners.has(edge.id)) owners.set(edge.id,venue);
+        }
+        const siblings=[...owners.keys()].map(id=>requestRows[id]).filter(row=>surfaceNameOf(row) && !excluded.has(row.id) && !listPolicy.shell(row) && !isAreaBoundary(row) && !placeTextGroupBlockReason(selectionSettings,row));
+        const distinct = listPolicy.contained(siblings,row=>owners.get(row.id));
+        const capacity=selectPeerPlaces(distinct,{settings:selectionSettings,capacityOnly:true,introducedOnly:expansion.onlyIntroducedOrFavorite,
           contentIds:expansion.onlyIntroducedOrFavorite?listPolicy.content():null,favoritePlaceIds:selectionSettings.favoritePlaceIds,hiddenPlaceIds:selectionSettings.hiddenPlaceIds,data:requestData});
         if(capacity<expansion.peerLimit) for(const area of areas.length?areas:!venues.length?regions:[])await retainChildren(area);
       }

@@ -7,6 +7,7 @@ import { normalizePlaceExclusiveOverlayMap } from './place-exclusive-entries.js'
 import { mergePlaceNumberCursor, isPlaceNumber } from './place-numbers.js';
 import { withFileWriteLock } from './file-write-lock.js';
 import { migrateLegacyTextFile, migratePersonalMaterialIds } from './personal-material-ids.js';
+import { migrateMetroExclusiveTitles } from './metro-exclusive-title-migration.js';
 
 const PRODUCT_ID = 'living-japan';
 const BACKUP_FORMAT = 'living-japan-user-backup';
@@ -97,6 +98,8 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
   let queue = Promise.resolve();
   const listeners = new Set();
   const previews = new WeakMap();
+  const fileLock = transport.filename || `living-japan-user-${mapId || boardId || 'data'}.json`;
+  const isMetroProfile = file => (mapId || boardId || file?.mapId || file?.boardId || 'japan') === 'japan';
 
   function currentSlots(container) {
     return typeof slotSource === 'function' ? slotSource(container) : slotSource;
@@ -115,6 +118,9 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
     if (boardId && input?.boardId && boardId !== input.boardId) throw storageError('BOARD_MISMATCH', '个人资料所属板块不一致');
     if (mapId && input?.mapId && mapId !== input.mapId) throw storageError('BOARD_MISMATCH', '个人资料所属地图不一致');
     const source = { ...clone(initialData), ...(input == null ? {} : clone(input)) };
+    if (importing && isMetroProfile(source) && source.placeExclusiveEntries) {
+      source.placeExclusiveEntries = migrateMetroExclusiveTitles(source.placeExclusiveEntries);
+    }
     migratePersonalMaterialIds(source, { importing });
     keepNumberedPlaces(source);
     // LJ-R23-SUMMARY-DEFAULT: migrate once on load/import and keep later manual choices.
@@ -173,7 +179,19 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
   }
   async function load() {
     return serial(async () => {
-      const raw = await transport.read();
+      let raw = await transport.read();
+      if (isMetroProfile(raw) && migrateMetroExclusiveTitles(raw?.placeExclusiveEntries) !== raw?.placeExclusiveEntries) {
+        raw = await withFileWriteLock(fileLock, async () => {
+          const current = await transport.read();
+          if (!isMetroProfile(current)) return current;
+          const updated = migrateMetroExclusiveTitles(current?.placeExclusiveEntries);
+          if (updated === current?.placeExclusiveEntries) return current;
+          const next = {...current, placeExclusiveEntries:updated, revision:normalizeContainer(current).revision + 1};
+          await transport.write(next);
+          if (!equal(await transport.read(), next)) throw storageError('READBACK_MISMATCH', '专属词条标题升级后读回不一致，请重新打开后重试');
+          return next;
+        });
+      }
       const next = normalizeContainer(raw);
       serverSnapshot = raw == null ? null : clone(raw);
       confirmed = next;
@@ -184,7 +202,7 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
   }
   function read() { return clone(confirmed); }
   function update(mutator, { expectedRevision, changed } = {}) {
-    return serial(() => withFileWriteLock(transport.filename || `living-japan-user-${mapId || boardId || 'data'}.json`, async () => {
+    return serial(() => withFileWriteLock(fileLock, async () => {
       if (!loaded) throw storageError('NOT_LOADED', '请先读取用户资料，再保存');
       if (expectedRevision !== undefined && expectedRevision !== confirmed.revision) throw storageError('SAVE_CONFLICT', '资料已在其他操作中更新。此次更改未保存；请先保留未保存的内容，再刷新页面后重试。');
       const remote = await transport.read();

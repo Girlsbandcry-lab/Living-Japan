@@ -1,8 +1,9 @@
 import { formatWeekdaysLabel } from './material-conditions.js';
+import { cleanMaterialDisplayTitle } from './material-library.js';
 
 // LJ-R23-P1: keep source paragraphs intact until an individual text enters the prompt.
 export function flattenPromptProse(value) {
-  return String(value ?? '').replace(/\r\n?/g, '\n').trim().replace(/(?:\n[ \t]*){2,}/g, '\n');
+  return String(value ?? '').replace(/\r\n?/g, '\n').trim().replace(/(?:\n[^\S\n]*){2,}/gu, '\n');
 }
 
 const formatDate = value => {
@@ -47,10 +48,13 @@ export function promptTimeWindow(item, fragment) {
 export function promptItemTitle(item, library, { time = true } = {}) {
   const fragment = library?.fragments?.[item.materialFragmentId];
   if (item.promptHeading?.mode === 'none') return '';
-  const title = item.promptHeading?.title || fragment?.displayTitle || item.displayName || fragment?.title || '';
-  if (time && item.eventPreviewDate) return title + ' · 节前街景参考（正日 ' + item.eventPreviewDate + '）';
-  const window = time && promptTimeWindow(item, fragment);
-  return [title, window && !title.includes(window) ? window : ''].filter(Boolean).join(' · ');
+  const category = library?.categories?.[fragment?.categoryId || item.categoryId];
+  const title = item.promptHeading?.title || fragment?.displayTitle ||
+    cleanMaterialDisplayTitle(item.displayName || fragment?.title, category?.name);
+  if (time && item.eventPreviewDate && !item.placeExclusive && (item.layer || category?.layer) === 'EV') {
+    return title + ' · 节前街景参考（正日 ' + item.eventPreviewDate + '）';
+  }
+  return title;
 }
 
 export function promptItemLine(item, library) {
