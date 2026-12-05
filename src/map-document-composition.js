@@ -1,23 +1,69 @@
 import { validatePlaceReferences } from './content-file.js';
-import { normalizeSurfacePlaceEntity } from './place-surface-names.js';
+import { normalizeSurfacePlaceEntity, registeredAliasesOf, searchableFullPlaceNames } from './place-surface-names.js';
+import { isWorkPlaceId, legacyOfficialExclusiveId } from './place-numbers.js';
 
-// LJ-MAP-PLACE-COMPOSITION-20261119: one geographical row per short ID; only the selected work supplies author fields.
+// LJ-R48-WORK-PLACE-LAYERS: sparse authored fields compose low to high, with union semantics for exclusive entries.
+function mergeWorkRows(layers, mapWithdrawals) {
+  const rows = new Map(), withdrawn = new Set(mapWithdrawals);
+  for (const work of layers) {
+    for (const id of work.withdrawnPlaceIds || []) {
+      rows.delete(id);
+      withdrawn.add(id);
+    }
+    for (const patch of work.places) {
+      if (mapWithdrawals.has(patch.id)) continue;
+      withdrawn.delete(patch.id);
+      const prior = rows.get(patch.id);
+      const row = { ...prior, ...patch };
+      if (Object.hasOwn(patch,'body')) delete row.authorBodyRef;
+      if (patch.authorBodyRef) delete row.body;
+      if (Object.hasOwn(patch,'parentId') && !Object.hasOwn(patch,'livingAreaSourceAdminId')) delete row.livingAreaSourceAdminId;
+      if (patch.exclusiveEntries || patch.withdrawnExclusiveEntryIds || patch.withdrawnLegacyOfficialEntries) {
+        const idOf = entry => legacyOfficialExclusiveId(entry.legacyOfficialEntry) || entry.id;
+        const entries = new Map((prior?.exclusiveEntries || []).map(entry => [idOf(entry),entry]));
+        const removed = new Set([...(patch.withdrawnExclusiveEntryIds || []),...(patch.withdrawnLegacyOfficialEntries || []).map(legacyOfficialExclusiveId)]);
+        for (const [key,entry] of entries) if (removed.has(key) || removed.has(entry.id)) entries.delete(key);
+        for (const entry of patch.exclusiveEntries || []) {
+          const key = idOf(entry);
+          entries.set(key,entry);
+        }
+        row.exclusiveEntries = [...entries.values()];
+      }
+      rows.set(row.id,row);
+    }
+  }
+  return { rows, withdrawn };
+}
+function searchIdentity(row) {
+  return JSON.stringify([row.name,registeredAliasesOf(row),searchableFullPlaceNames(row),row.type,row.typeId,row.subtype,
+    row.regionCode,row.coordinates,spatialParentIds(row)]);
+}
+function workSettings(layers) {
+  return layers.reduce((settings, work) => {
+    if (!work.defaultSettings) return settings;
+    return { ...settings, ...work.defaultSettings,
+      ...(work.defaultSettings.layers ? { layers:{...settings?.layers,...work.defaultSettings.layers} } : {}) };
+  },undefined);
+}
 export async function composeMapPlaces({
   mapFile,
   work,
+  works = work ? [work] : [],
   basePlace,
   withdrawnIds = [],
+  knownWorkPlaceIds = [],
   protectAdministrative = false,
   regionScope,
 }) {
   const geography = new Map((mapFile?.places || []).map((row) => [row.id, row]));
-  const author = new Map((work?.places || []).map((row) => [row.id, row]));
-  const withdrawn = new Set(withdrawnIds);
+  const { rows:author, withdrawn } = mergeWorkRows(works,new Set(withdrawnIds));
+  const inactive = new Set(knownWorkPlaceIds);
+  const authoredParent = new Set();
   const places = [],
     ids = [...new Set([...geography.keys(), ...author.keys()])].filter((id) => !withdrawn.has(id));
   const references = new Map();
   const resolve = (id) => {
-    if (withdrawn.has(id)) return null;
+    if (withdrawn.has(id) || isWorkPlaceId(id)) return null;
     if (!references.has(id)) references.set(id, Promise.resolve(basePlace(id)));
     return references.get(id);
   };
@@ -32,19 +78,31 @@ export async function composeMapPlaces({
         const administrative = protectAdministrative && (base?.isAdministrative || base?.type === '行政区');
         if (administrative && ground)
           throw new Error('地图中的 ' + id + ' 已属于行政目录；请在地点作者稿填写行政节点正文');
-        const row = normalizeSurfacePlaceEntity({ ...base, ...ground, ...writing, id });
+        const merged = { ...base, ...ground, ...writing, id };
+        // The authored alias field replaces the lower legacy mirror as well.
+        if (Object.hasOwn(writing || {},'searchAliases')) merged.aliases = writing.searchAliases;
+        else if (Object.hasOwn(ground || {},'searchAliases')) merged.aliases = ground.searchAliases;
+        if (Object.hasOwn(writing || {}, 'body')) delete merged.authorBodyRef;
+        if (writing?.authorBodyRef) delete merged.body;
+        const row = normalizeSurfacePlaceEntity(merged);
         if (administrative) {
           row.type = '行政区';
           row.isAdministrative = true;
         }
         if (!writing) row.geometryOnly = true;
         if (Object.hasOwn(ground || {}, 'parentId') || Object.hasOwn(writing || {}, 'parentId')) {
+          authoredParent.add(id);
+          const parent = row.parentId;
+          if (isWorkPlaceId(parent) && !author.has(parent) && (withdrawn.has(parent) || inactive.has(parent) || row.livingAreaSourceAdminId))
+            row.parentId = row.livingAreaSourceAdminId || base?.adminNodeId || spatialParentIds(base).find(id => !isWorkPlaceId(id)) || null;
+          row.authoredParentOverride = true;
           row.related = [
             ...(row.related || []).filter((ref) => ref.kind !== 'within'),
             ...(row.parentId ? [{ id: row.parentId, kind: 'within' }] : []),
           ];
           row.parents = row.parentId ? [{ id: row.parentId }] : [];
         }
+        if (base) row.authorSearchMatchesBase = searchIdentity(row) === searchIdentity(normalizeSurfacePlaceEntity(base));
         return row;
       }),
     );
@@ -56,7 +114,7 @@ export async function composeMapPlaces({
   const effective = new Map(places.map(row => [row.id, row]));
   const finished = new Set();
   for (const row of places) {
-    if (!Object.hasOwn(geography.get(row.id) || {}, 'parentId') && !Object.hasOwn(author.get(row.id) || {}, 'parentId')) continue;
+    if (!authoredParent.has(row.id)) continue;
     const stack = [{ id: row.id, leaving: false }];
     const active = new Set();
     while (stack.length) {
@@ -72,7 +130,7 @@ export async function composeMapPlaces({
   }
   if (regionScope?.japan) await assignJapaneseRegions(places, geography, author, resolve, regionScope.japan);
   else if (regionScope?.boardId) for (const row of places) row.regionCode = regionScope.boardId;
-  return { places, withdrawnIds, defaultSettings: work?.defaultSettings };
+  return { places, withdrawnIds:[...withdrawn], defaultSettings: workSettings(works) };
 }
 
 

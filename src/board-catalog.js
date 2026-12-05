@@ -8,10 +8,10 @@ import { createMapSearchSession } from './map-search-session.js';
 import { hiddenPlaceId, normalizeHiddenPlaceIds } from './place-hidden.js';
 import { createSearchResultItem } from './search-result.js';
 import { applyPlaceEdit, placeEditPackageId } from './place-edits.js';
-import { boardNavigationRoot, isPlaceNumber } from './place-numbers.js';
+import { boardNavigationRoot, isWorkPlaceId } from './place-numbers.js';
 import { personalPlaceSnapshots } from './personal-place-data.js';
 import { cleanNameList, createSmartTextScanner } from './smart-name-folding.js';
-import { completePlaceNames, normalizeSurfacePlaceEntity, registeredAliasesOf, surfaceNameOf } from './place-surface-names.js';
+import { completePlaceNames, normalizeSurfacePlaceEntity, registeredAliasesOf, surfaceNameOf, searchableFullPlaceNames } from './place-surface-names.js';
 
 export const BOARD_ADMIN_LEVELS = [
   ['country','国家／政权'], ['prefecture','州／省／道'], ['city','市'], ['county','郡／县'], ['ward','区']
@@ -46,6 +46,7 @@ export function createBoardCatalog(board, {data} = {}) {
       builtins.set(p.id, normalizeSurfacePlaceEntity({...row, type:p.type || '地点', kind:p.kind || 'content_object'}));
     }
   }
+  const publicBuiltins = new Map(builtins);
   let rows = new Map(), signature, revision = 0, graph;
   const personal = new Set();
 
@@ -159,9 +160,10 @@ export function createBoardCatalog(board, {data} = {}) {
 
   function find(query, {entityIds, exactFirst} = {}) {
     const allowed = entityIds && new Set(entityIds);
+    if (isWorkPlaceId(query)) return rows.has(query) && (!allowed || allowed.has(query)) ? [rows.get(query)] : [];
     const matched = Array.from(rows.values()).filter(e => {
       if (e.id === rootId || (allowed && !allowed.has(e.id))) return false;
-      const ownFields = [surfaceNameOf(e), ...registeredAliasesOf(e), e.displayType, e.type, e.subtype];
+      const ownFields = [surfaceNameOf(e), ...registeredAliasesOf(e), ...searchableFullPlaceNames(e), e.displayType, e.type, e.subtype];
       const contextFields=[],seen=new Set([e.id]);
       const pending=[...(e.parents || [])];
       while(pending.length){
@@ -373,8 +375,10 @@ export function createBoardCatalog(board, {data} = {}) {
 
   return {
     prepare, setPersonalPlaces:syncPersonal, setPlaceRankSource(source){rankSource=source;rankStamp=null;},rankingRevision:()=>rankingContext().version,
-    setAuthorPlaces(places) {
-      for (const [id,row] of builtins) if (row.authorSupplement) builtins.delete(id);
+    setAuthorPlaces(places, withdrawn = []) {
+      builtins.clear();
+      for (const [id,row] of publicBuiltins) builtins.set(id,row);
+      for (const id of withdrawn) if (!builtins.get(id)?.isAdministrative) builtins.delete(id);
       for (const record of places) {
         const {body, bodyId, bodySha256, defaultEnabled, ...row} = record;
         builtins.set(row.id, normalizeSurfacePlaceEntity({...row, authorSupplement:true, canonicalPlace:true, type:row.type || '地点', kind:row.kind || 'content_object'}));

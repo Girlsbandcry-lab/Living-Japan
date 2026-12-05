@@ -31,6 +31,7 @@ export async function changeInterfaceMode(ui, mode, leaveSettings = async () => 
   if (await ui.leaveRailLineEditor?.() === false || await ui.reader?.leave?.() === false || await ui.placeEditor?.requestLeave?.() === false || await leaveSettings() === false) return false;
   if (ui.bridge.interfacePreferences) await ui.bridge.interfacePreferences.setMode(mode);
   else await ui.bridge.store.update(data => { (data.extensionUi ||= {}).interfaceMode = mode; return data; });
+  if (mode === 'simple') await ui.bridge.workshop?.setTarget(null);
   ui.reader?.suspend?.();
   showInterfaceMode(ui);
   await ui.refresh?.();
@@ -105,29 +106,4 @@ export async function loadLocalWork(ui) {
   if (decision === true) ui.notify('文件已载入，可在“选择作品”中采用');
 }
 
-export async function chooseLocalWork(ui) {
-  const library = ui.bridge.localWorks, index = await library.list();
-  const options = [], choices = [], current = ui.bridge.board?.mapId || 'japan';
-  let selected = '0';
-  function add(map, authorId, workId, label, active) {
-    const value = String(choices.length);
-    if (active && map.mapId === current) selected = value;
-    choices.push([map.mapId, authorId, workId]);
-    options.push({value,label:(map.name || map.mapId)+' · '+label});
-  }
-  for (const map of index.maps) {
-    if (!map.works?.length && !map.geometries?.length) continue;
-    add(map,null,null,'只用地图',!map.selected);
-    for (const geometry of map.geometries || []) add(map,geometry.authorId,null,'地图 '+geometry.authorId,
-      !map.selected && map.mapSelection?.authorId===geometry.authorId);
-    for (const work of map.works || []) add(map,work.authorId,work.workId,(work.title || work.workId)+' · '+work.authorId+' · 第 '+work.version+' 版',
-      map.selected===JSON.stringify([work.authorId,work.workId]));
-  }
-  if (!choices.length) { ui.notify('尚未载入地图或地点作品，请先选择本地文件'); return; }
-  const answer = await ui.ask({title:'选择本地作品',fields:[{id:'work',label:'地图或地点作品',value:selected,options}],
-    choices:[{id:'cancel',label:'取消'},{id:'apply',label:'采用所选作品',primary:true}]});
-  if (answer.id !== 'apply') return;
-  const [mapId, authorId, workId] = choices[Number(answer.values.work)];
-  await library.select(mapId,authorId,workId);
-  if (mapId !== current) await library.selectBoard(mapId);
-}
+export { openLocalWorkPanel as chooseLocalWork } from './local-work-list.js';

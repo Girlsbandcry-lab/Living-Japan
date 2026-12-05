@@ -1,5 +1,5 @@
 import { placeEditValues, applyPlaceEdit, placeEditSlotId, placeEditPackageId } from './place-edits.js';
-import { isPlaceNumber } from './place-numbers.js';
+import { isPlaceEntityId } from './place-numbers.js';
 import { surfaceNameOf } from './place-surface-names.js';
 
 // LJ-AUTHOR-PERSONAL-20261119: map store + place number own personal identity; author article ids only own resources.
@@ -45,7 +45,7 @@ export function normalizePlaceBodyOverrides(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('个人地点正文格式无效');
   const output = {};
   for (const [id, branches] of Object.entries(input)) {
-    if (!isPlaceNumber(id)) continue;
+    if (!isPlaceEntityId(id)) continue;
     if (!branches || typeof branches !== 'object' || Array.isArray(branches))
       throw new Error('个人地点正文分支无效');
     output[id] = {};
@@ -65,17 +65,17 @@ export function personalPlaceSnapshots(container = {}) {
   );
   for (const slot of Object.values(container.customSlots || {}))
     if (
-      isPlaceNumber(slot?.entityId) &&
+      isPlaceEntityId(slot?.entityId) &&
       (slot.name || slot.originalName) &&
       (!slot.placeEditPrimary || hasPersonalPlaceWork(container, slot.entityId)) &&
       !rows.has(slot.entityId)
     )
       rows.set(slot.entityId, snapshotOf(slot, slot.entityId));
   for (const [id, row] of Object.entries(container.materialLibrary?.places || {}))
-    if (isPlaceNumber(id) && (row?.name || row?.originalName))
+    if (isPlaceEntityId(id) && (row?.name || row?.originalName))
       rows.set(id, snapshotOf({ ...rows.get(id), ...row }, id));
   for (const [id, row] of Object.entries(container.placeEdits?.created || {}))
-    if (isPlaceNumber(id)) rows.set(id, { ...rows.get(id), ...clone(row), id, userCreated: true });
+    if (isPlaceEntityId(id)) rows.set(id, { ...rows.get(id), ...clone(row), id, userCreated: true });
   return rows;
 }
 
@@ -83,12 +83,12 @@ export function normalizePersonalPlaceSnapshots(input = {}) {
   const result = {};
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('个人地点快照格式无效');
   for (const [id, row] of Object.entries(input))
-    if (isPlaceNumber(id) && row && (row.name || row.originalName)) result[id] = snapshotOf(row, id);
+    if (isPlaceEntityId(id) && row && (row.name || row.originalName)) result[id] = snapshotOf(row, id);
   return result;
 }
 
 export function hasPersonalPlaceWork(container, id) {
-  if (!isPlaceNumber(id)) return false;
+  if (!isPlaceEntityId(id)) return false;
   if (
     Object.keys(container.placeExclusiveEntries?.[id] || {}).length ||
     Object.keys(container.placeBodyOverrides?.[id] || {}).length ||
@@ -139,7 +139,12 @@ export function removeCreatedPlaceData(data, container, targetId, packageIdForSl
       const placeId = record.entityId || key;
       if (placeId === targetId) continue;
       if (record.parentId === targetId) {
-        Object.assign(record, clone(fallbackParent));
+        if (record.livingAreaSourceAdminId) {
+          record.parentId = record.livingAreaSourceAdminId;
+          record.parentIsNavigation = false;
+          record.parentMembershipKind = null;
+          record.livingAreaSourceAdminId = null;
+        } else Object.assign(record, clone(fallbackParent));
         reparented.add(placeId);
       }
       if (record.mapStationId === targetId) delete record.mapStationId;
@@ -208,7 +213,7 @@ export function prunePersonalPlaces(container) {
 }
 
 export function primaryPlacePackage(data, id, lookup) {
-  if (!isPlaceNumber(id)) return null;
+  if (!isPlaceEntityId(id)) return null;
   const packages = (lookup ? lookup.packagesByPlaceId.get(id) || [] : data.packages || []).filter(
     (item) =>
       item.placeId === id && !item.materialFragmentId && !item.materialAnchor && ['EX', 'IN'].includes(item.layer),
@@ -248,14 +253,14 @@ export function personalPlaceReferenceIds(data, container = {}) {
     if (record.placeId) ids.add(record.placeId);
     else if (item?.placeId && !item.materialFragmentId && !item.materialAnchor) ids.add(item.placeId);
   }
-  return [...ids].filter(isPlaceNumber);
+  return [...ids].filter(isPlaceEntityId);
 }
 
 export function capturePersonalPlace(data, container, entity) {
   if (!entity?.id || !(entity.name || entity.originalName || entity.label)) return;
   container.personalPlaces ||= {};
   const id = entity.id;
-  if (!isPlaceNumber(id)) return;
+  if (!isPlaceEntityId(id)) return;
   const values = placeEditValues(applyPlaceEdit(entity, container));
   container.personalPlaces[id] = snapshotOf({ ...entity, ...values }, id);
 }
@@ -297,7 +302,7 @@ export function migratePlaceBodyRecords(data, container) {
   const settings = (container[data.settingsKey] ||= {});
   for (const [packageId, value] of Object.entries(settings.packages || {})) {
     const target = placeBodyTarget(data, packageId, null);
-    if (target && isPlaceNumber(target.id)) {
+    if (target && isPlaceEntityId(target.id)) {
       (settings.placeSwitches ||= {})[target.id] ??= value;
       delete settings.packages[packageId];
     }

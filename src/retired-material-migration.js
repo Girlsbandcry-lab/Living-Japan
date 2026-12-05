@@ -2,6 +2,7 @@ import { isRetiredLegacyMaterialId as retired } from './material-catalog.js';
 import { sharedMaterialId } from './material-identifiers.js';
 import { samePublicationContent } from './portable-components.js';
 import { LEGACY_CATEGORY_REDIRECTS } from './place-taxonomy-v3.js';
+import { workPlaceIdPattern } from './place-numbers.js';
 
 const packagePrefix = 'LJ_FRAGMENT_';
 const groupPrefix = 'LJ_MATERIAL_';
@@ -25,8 +26,11 @@ function retiredGroup(key) {
   const separator = path.lastIndexOf('/');
   return separator >= 0 && retired(decode(path.slice(separator + 1)));
 }
+const workBindingPrefix = new RegExp('^place-edit:(?:[0-9A-Z]{5}|' + workPlaceIdPattern + '):');
 function bindingCategory(key, row) {
   if (row.categoryId) return row.categoryId;
+  const prefix = workBindingPrefix.exec(key)?.[0];
+  if (prefix) return key.slice(prefix.length);
   if (key.startsWith('place-edit:')) return key.split(':').slice(2).join(':');
   if (key.startsWith('[')) {
     try { const pair = JSON.parse(key); if (pair.length === 2) return pair[1]; } catch {}
@@ -41,7 +45,9 @@ function migrateBindings(links) {
     const target = targetOf(old);
     if (!target) continue;
     let id = key;
-    if (key.startsWith('place-edit:')) id = key.slice(0,key.lastIndexOf(':') + 1) + target;
+    const prefix = workBindingPrefix.exec(key)?.[0];
+    if (prefix) id = prefix + target;
+    else if (key.startsWith('place-edit:')) id = key.slice(0,key.lastIndexOf(':') + 1) + target;
     else if (row.entityId && key === JSON.stringify([row.entityId,old])) id = JSON.stringify([row.entityId,target]);
     links[id] ??= {...row, ...(row.id ? {id} : {}), categoryId:target};
   }

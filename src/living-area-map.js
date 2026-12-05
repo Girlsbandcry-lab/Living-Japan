@@ -1,3 +1,5 @@
+import { normalizeLivingAreaBoundary } from './living-area-draw.js';
+
 // LJ-LIVING-AREA-MAP-20261101: navigation anchors stay separate from visible place coordinates.
 export const isLivingArea = entity => ['large', 'small'].includes(entity?.livingAreaRole);
 export const navigationCoordinates = entity => entity?.coordinates || (isLivingArea(entity) ? entity.displayAnchorCoordinates : null) || null;
@@ -100,6 +102,10 @@ export function createLivingAreaBoundaryReader({ parts, read, project }) {
   }
   return {
     async get(entity, { purpose } = {}) {
+      if (isLivingArea(entity) && entity.boundaryGeometry) {
+        const geometry = normalizeLivingAreaBoundary(entity.boundaryGeometry);
+        if (geometry) return boundary({id:entity.id,geometry,displayGeometry:geometry}, purpose);
+      }
       for (const part of livingAreaGeometryParts(entity, parts)) {
         const feature = (await district(part)).get(entity.id);
         if (feature) return boundary(feature, purpose);

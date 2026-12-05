@@ -20,6 +20,8 @@ import { isHiddenPlace, hiddenPlaceId } from '../src/place-hidden.js';
 import { readThemePreference } from '../src/ui-preferences.js';
 import { mountTextareaHeights } from './textarea-heights.js';
 import { interfaceMode, showInterfaceMode, changeInterfaceMode } from './interface-mode.js';
+import { resumeLocalWorkPanel } from './local-work-list.js';
+import { createAuthorDrafts, workshopTargetMarkup } from './author-drafts.js';
 
 // LJ-EXT-VIEW: the approved three layouts share the same live state and operations.
 const bridge=parent.LivingJapanBridge, layout=window.frameElement?.dataset.layout || document.body.dataset.layout;
@@ -81,6 +83,9 @@ function mountHeaderControls() {
 let modules={}, refreshing=false, selectionRequest=0, readerRequest=0;
 const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
   get engine(){return bridge.session.engine;},
+  writeTargetBadge(target = bridge.workshop?.getTarget(), { shadowed = false, id } = {}) {
+    return target ? workshopTargetMarkup(target, { shadowed, id, placeId:id }) : '';
+  },
   getEntityForPackage(id){
     const p=ui.engine.data.packages.find(x=>x.id===id);if(!p)return null;
     if(p.materialFragmentId)return {id:`fragment:${p.materialFragmentId}`,name:p.displayName,packageIds:[id],materialFragmentId:p.materialFragmentId,type:ui.engine.data.materialLibrary?.fragments[p.materialFragmentId]?.ownBody?'词条正文':'词条片段',adminPath:[],adminNodes:[]};
@@ -103,6 +108,7 @@ const ui={bridge,layout,state:bridge.state,esc,ask,notify:status,
     if(!(await ui.reader.leave()))return false;
     if(page!==ui.state.page&&!keepPlaceDraft&&ui.state.placeEditor&&!(await ui.placeEditor.requestLeave()))return false;
     if(ui.state.page==='settings'&&page!=='settings'&&modules.settings.requestLeave&&!(await modules.settings.requestLeave()))return false;
+    if(page!=='map' && modules.map?.isLivingAreaDrawing?.()) await modules.map.cancelLivingAreaDraw({returnToSource:false});
     if(fromTopNav){
       if(page==='diagnostic' && ui.state.page!==page && !calendarTrial && !chatPreview)modules.diagnostic.prepareTopNavResults();
       ui.clearContextReturn?.();
@@ -287,6 +293,7 @@ Object.assign(ui,createContextReturn(ui));
 ui.reader=createReader(ui);
 ui.materialEditor=createMaterialEditor(ui);
 ui.placeEditor=createPlaceEditor(ui);
+if (bridge.workshop) ui.authorDrafts=createAuthorDrafts(ui);
 // LJ-APPROVED-WINDOW-CLOSE-20261030: connect the confirmed narrow × control to the real leave-aware close.
 for(const button of $$('.top .win button[aria-label="关闭说明"]')){button.dataset.windowClose='true';button.title='关闭';button.setAttribute('aria-label','关闭');}
 const unmountWindowDrags=layout==='mobile'?[]:$$('.top7,.top').map(header=>bridge.mountWindowDrag(header));
@@ -513,6 +520,12 @@ document.addEventListener('change',event=>{
 document.addEventListener('click',async event=>{
   const n=event.target.closest('button');if(!n)return;
   try{
+    if(event.defaultPrevented)return;
+    if(n.hasAttribute('data-workshop-personal')) { await ui.authorDrafts?.usePersonal(); return; }
+    if(n.hasAttribute('data-workshop-compare')) {
+      await ui.authorDrafts?.comparePersonal(n.dataset.placeId || ui.state.placeEditor?.id || ui.state.selectedId);
+      return;
+    }
     if(headerQuick.handleClick(event,n))return;
     if(n.dataset.storyPeekToggle){await toggleStoryPeek(n);return;}
     if(n.closest('[data-story-peek-popover]') && await storyCalendar.action(n))return;
@@ -657,7 +670,9 @@ globalThis.LivingJapanView={
     if(!(await requestLeavePlaceExclusiveModal(document, ui.ask)))return false;
     if(ui.leaveRailLineEditor&&!(await ui.leaveRailLineEditor(ask)))return false;
     if(!(await ui.reader.close(ask))||!(await ui.placeEditor.requestLeave({ask})))return false;
-    return modules.settings.requestLeave?modules.settings.requestLeave(ask):true;
+    if(modules.settings.requestLeave && !(await modules.settings.requestLeave(ask))) return false;
+    if(modules.map?.isLivingAreaDrawing?.()) await modules.map.cancelLivingAreaDraw({returnToSource:false});
+    return true;
   },
   async prepareLayoutChange(){
     if(!(await requestLeavePlaceExclusiveModal(document, ui.ask)))return false;
@@ -667,6 +682,7 @@ globalThis.LivingJapanView={
     if(!(await ui.reader.close()))return false;
     if(modules.settings.requestLeave&&!(await modules.settings.requestLeave()))return false;
     const settingsTab=ui.state.page==='settings'?document.querySelector('[data-lj-settings-tab][aria-pressed="true"]')?.dataset.ljSettingsTab:null;
+    if(modules.map?.isLivingAreaDrawing?.()) await modules.map.cancelLivingAreaDraw({returnToSource:false});
     ui.placeEditor.suspend();
     return {settingsTab,focus};
   },
@@ -674,4 +690,5 @@ globalThis.LivingJapanView={
 window.addEventListener('pagehide',event=>{if(!event.persisted)dispose();});
 const resume=window.frameElement?.layoutResume;
 if(window.frameElement)delete window.frameElement.layoutResume;
+resumeLocalWorkPanel(ui);
 await activateLayout(resume);

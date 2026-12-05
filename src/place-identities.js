@@ -1,4 +1,4 @@
-import { isPlaceNumber } from './place-numbers.js';
+import { isPlaceEntityId } from './place-numbers.js';
 import { getIdentityOverride, sanitizeIdentity } from './place-identity-overrides.js';
 import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayRepresentative } from './place-display-representatives.js';
 // LJ-CANONICAL-USER-IDENTITY-20261030: source identities share runtime lookup while personal records keep their original keys.
@@ -26,7 +26,7 @@ export function canonicalPlaceContext(entity, data = {}) {
   const index = data.canonicalPlaceContexts;
   if (!index) return null;
   const recordId = typeof entity === 'string' ? entity : entity?.id;
-  if (isPlaceNumber(recordId)) return index.rows?.[recordId] || null;
+  if (isPlaceEntityId(recordId)) return index.rows?.[recordId] || null;
   for (const id of typeof entity === 'string' ? [entity] : ownIds(entity)) {
     const target = getIdentityOverride(id)?.id || displayRepresentativeId(id);
     const row = index.rows?.[index.aliases?.[target] || target];
@@ -37,11 +37,11 @@ export function canonicalPlaceContext(entity, data = {}) {
 
 export function placeIdentityIds(entity) {
   const id = typeof entity === 'string' ? entity : entity?.id;
-  return isPlaceNumber(id) ? [id] : [];
+  return isPlaceEntityId(id) ? [id] : [];
 }
 
 export function placeStorageId(entity) {
-  return isPlaceNumber(entity?.id) ? entity.id : null;
+  return isPlaceEntityId(entity?.id) ? entity.id : null;
 }
 
 export function personalPlaceRecord(entity, data = {}, field) {

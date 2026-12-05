@@ -56,6 +56,11 @@ export function completePlaceNames(entity) {
     ...(entity?.personalActivationAliases || []), ...surfaceContextActivationNames(entity)]);
 }
 
+export function searchableFullPlaceNames(entity) {
+  const archived = key(entity?.originalName);
+  return cleanNameList([...(entity?.fullNames || []), ...(entity?.personalActivationAliases || [])]).filter(name => key(name) !== archived);
+}
+
 export function surfaceActivationNames(entity) {
   const contextual = new Set(surfaceContextActivationNames(entity));
   return completePlaceNames(entity).filter(name => !contextual.has(name));

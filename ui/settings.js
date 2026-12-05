@@ -271,7 +271,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       toggle('keepBirdWithPanel', keepBirdWithPanel(), '打开面板时同时保留小山雀') + '</label>';
     const interfaceRows = row('界面模式', '<div class="lj-interface-controls">' +
       (desktop ? bird + modes : modes + bird) + '</div>') +
-      (ui.bridge.localWorks ? row('本地地图与地点作品', button('load-local-work', '载入文件') + button('choose-local-work', '选择作品')) : '') +
+      (ui.bridge.localWorks ? row('资料与作品管理', '<div class="lj-work-settings-actions">' + button('load-local-work', '载入文件') + button('choose-local-work', '选择作品') + (ui.authorDrafts ? button('author-drafts', '作品草稿箱') : '') + '</div>') : '') +
       (ui.bridge.phoneLayoutOnly ? row('界面布局', '手机竖屏') : row('横版／竖版／手机版', controlButtons([['desktop', '横版'], ['portrait', '竖版'], ['mobile', '手机版']]))) +
       row('界面主题', select('theme', readThemePreference(saved), [['auto', '跟随系统'], ['day', '日间'], ['night', '夜间']])) +
       row('锁定界面', toggle('pinned', saved.extensionUi?.pinned ?? saved.livingJapanUIPreferences?.panelPinned, '锁定界面'), '锁定后点击面板外部不关闭，位置仍可调整。', true) +
@@ -1028,6 +1028,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
       else if (action === 'bird-scale-preset') await saveBirdScale(target.dataset.birdScalePreset);
       else if (action === 'load-local-work') { await loadLocalWork(ui); }
       else if (action === 'choose-local-work') { await chooseLocalWork(ui); }
+      else if (action === 'author-drafts') { await ui.authorDrafts?.open(); }
       else if (action === 'save-all') { await saveAll(); }
       else if (action === 'discard-all') { discardAll(); }
       else if (action === 'save-reading') { await saveReading(); }

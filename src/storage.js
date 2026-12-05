@@ -4,7 +4,7 @@ import { normalizePlaceEdits } from './place-edits.js';
 import { normalizeRailLineEdits } from './rail-line-edits.js';
 import { clearPersonalPlaceShortcuts, normalizePlaceBodyOverrides, normalizePersonalPlaceSnapshots } from './personal-place-data.js';
 import { normalizePlaceExclusiveOverlayMap } from './place-exclusive-entries.js';
-import { mergePlaceNumberCursor, isPlaceNumber } from './place-numbers.js';
+import { mergePlaceNumberCursor, isPlaceEntityId, isShortPlaceNumber } from './place-numbers.js';
 import { withFileWriteLock } from './file-write-lock.js';
 import { migrateLegacyTextFile, migratePersonalMaterialIds } from './personal-material-ids.js';
 import { migrateMetroExclusiveTitles } from './metro-exclusive-title-migration.js';
@@ -15,7 +15,7 @@ const LEGACY_FORMAT = 'living-japan-text-overrides';
 const clone = value => JSON.parse(JSON.stringify(value));
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const MATERIAL_MAPS = ['categories', 'regions', 'fragments', 'places', 'bindings'];
-const validPlaceTextOwner = record => record?.placeId == null || record.placeId === '' || isPlaceNumber(record.placeId);
+const validPlaceTextOwner = record => record?.placeId == null || record.placeId === '' || isPlaceEntityId(record.placeId);
 
 function storageError(code, message) {
   const error = new Error(message);
@@ -55,32 +55,40 @@ function slotMatches(slot, record) {
 }
 
 // LJ-SHORT-PLACE-RECORDS-20261119
+function placeEditPackageOwner(packageId) {
+  const match = /^LJ_USER_place-edit%3A(.+)$/i.exec(packageId || '');
+  if (!match) return null;
+  try { return decodeURIComponent(match[1]); } catch { return ''; }
+}
 function keepNumberedPlaces(source) {
   const filter = (map, accepts) => Object.fromEntries(Object.entries(map || {}).filter(([id,row]) => accepts(id,row)));
-  const onlyNumbers = id => isPlaceNumber(id);
-  for (const key of ['personalPlaces','placeBodyOverrides','placeExclusiveEntries']) if (source[key]) source[key] = filter(source[key],onlyNumbers);
+  const validPlace = id => isPlaceEntityId(id);
+  for (const key of ['personalPlaces','placeBodyOverrides','placeExclusiveEntries']) if (source[key]) source[key] = filter(source[key],validPlace);
   const edits = source.placeEdits;
-  if (edits) for (const key of ['created','overrides']) edits[key] = filter(edits[key],onlyNumbers);
+  if (edits) {
+    edits.created = filter(edits.created, isShortPlaceNumber);
+    edits.overrides = filter(edits.overrides, validPlace);
+  }
   const slots = customSlotMap(source.customSlots);
-  source.customSlots = filter(slots, (_,slot) => isPlaceNumber(slot?.entityId));
+  source.customSlots = filter(slots, (_,slot) => isPlaceEntityId(slot?.entityId));
   const library = source.materialLibrary;
   if (library) {
-    library.places = filter(library.places,onlyNumbers);
-    library.bindings = filter(library.bindings, (_,binding) => isPlaceNumber(binding?.entityId));
+    library.places = filter(library.places,validPlace);
+    library.bindings = filter(library.bindings, (_,binding) => isPlaceEntityId(binding?.entityId));
   }
   const settings = source.livingJapanSettings;
   if (settings) for (const key of ['favoritePlaceIds','unfavoritedPlaceIds','hiddenPlaceIds'])
-    if (Array.isArray(settings[key])) settings[key] = settings[key].filter(onlyNumbers);
-  if(settings?.placeSwitches)settings.placeSwitches=filter(settings.placeSwitches,onlyNumbers);
+    if (Array.isArray(settings[key])) settings[key] = settings[key].filter(validPlace);
+  if(settings?.placeSwitches)settings.placeSwitches=filter(settings.placeSwitches,validPlace);
   clearPersonalPlaceShortcuts(source, slot => {
     const id = slot?.entityId || slot?.endpoint?.id;
-    return id && !isPlaceNumber(id);
+    return id && !isPlaceEntityId(id);
   });
   const removed = new Set(Object.keys(slots).filter(id => !Object.hasOwn(source.customSlots,id)).map(id => 'LJ_USER_' + encodeURIComponent(id)));
   const obsolete = id => {
     if (typeof id !== 'string') return false;
-    const match = /^LJ_USER_place-edit%3A(.+)$/i.exec(id);
-    return removed.has(id) || Boolean(match && !isPlaceNumber(match[1]));
+    const owner = placeEditPackageOwner(id);
+    return removed.has(id) || (owner !== null && !isPlaceEntityId(owner));
   };
   if (settings?.packages) settings.packages = filter(settings.packages,id => !obsolete(id));
   const overrides = source.livingJapanTextOverrides;
@@ -352,8 +360,8 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
     } else {
       const kept = list => !Array.isArray(list) ? list : list.filter(row => {
         if(!validPlaceTextOwner(row))return false;
-        const match = /^LJ_USER_place-edit%3A(.+)$/i.exec(row?.packageId || '');
-        return !match || isPlaceNumber(match[1]);
+        const owner = placeEditPackageOwner(row?.packageId);
+        return owner === null || isPlaceEntityId(owner);
       });
       const file = migrateLegacyTextFile(parsed, {japan:isMetroProfile(next)});
       records = kept(file.records);
@@ -395,7 +403,8 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
         item.title = source?.title || source?.name;
         item.placeId ||= source?.entityId;
       }
-      item.placeId ||= /^(?:LJ_USER_place-edit%3A|AUTHOR_PLACE_)([0-9A-Z]{5})$/i.exec(item.packageId || '')?.[1];
+      const owner = placeEditPackageOwner(item.packageId) ?? /^AUTHOR_PLACE_(.+)$/.exec(item.packageId || '')?.[1];
+      if (!item.placeId && isPlaceEntityId(owner)) item.placeId = owner;
       if (item.placeId) item.placeName = placeName(item.placeId);
     }
     const preview = { format: parsed.format, summary, changes, baseRevision: confirmed.revision };

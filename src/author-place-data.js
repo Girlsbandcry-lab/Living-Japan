@@ -1,14 +1,14 @@
 import { placeChannelLayer } from './living-area-expansion.js';
 import { addUserSlotsToData } from './baseline.js';
-import { isPlaceNumber } from './place-numbers.js';
+import { isPlaceEntityId } from './place-numbers.js';
 import { normalizeSurfacePlaceEntity, surfaceNameOf } from './place-surface-names.js';
 import { normalizePlaceExclusiveEntry } from './place-exclusive-entries.js';
 import { mergePlaceTopology } from './place-topology.js';
 
-// One selected author record per map place. Batch composition returns a new runtime and never rewrites text as references.
+// One composed author record per place. Batch composition leaves deferred author bodies as references.
 export function applyAuthorPlaces(source, { places = [], defaultSettings, withdrawnIds = [] } = {}) {
   let data = structuredClone(source);
-  const withdrawn = new Set([...withdrawnIds].filter(isPlaceNumber));
+  const withdrawn = new Set([...withdrawnIds].filter(isPlaceEntityId));
   places = places.filter((row) => !withdrawn.has(row.id));
   const merge = (a, b) => {
     for (const [key, value] of Object.entries(b || {}))
@@ -50,8 +50,8 @@ export function applyAuthorPlaces(source, { places = [], defaultSettings, withdr
     const norm = normalizeSurfacePlaceEntity(rawRow);
     const existingName = data.canonicalPlaceContexts?.rows?.[norm?.id]?.name || data.places?.find((p) => p.placeId === norm?.id)?.label || '';
     const resolvedName = surfaceNameOf(norm) || existingName;
-    if (!isPlaceNumber(norm?.id) || seen.has(norm.id) || !resolvedName)
-      throw new Error('作者地点缺少唯一五位编号或名称');
+    if (!isPlaceEntityId(norm?.id) || seen.has(norm.id) || !resolvedName)
+      throw new Error('作者地点缺少唯一编号或名称');
     if (!surfaceNameOf(norm)) norm.name = resolvedName;
     if (norm.body !== undefined && norm.body !== null && typeof norm.body !== 'string')
       throw new Error('作者地点正文应为文字');

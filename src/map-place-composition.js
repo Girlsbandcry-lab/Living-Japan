@@ -5,8 +5,8 @@ import { validateMapCoordinates } from './content-file.js';
 import { positionOnSheet } from './board-coordinates.js';
 
 // If the same files and packs produce differently shaped rows, bump PLACE_CACHE_FORMAT.
-export async function resolveMapContent(board, { baseData, baseUrl, fetcher, packSnapshot, startupThread }) {
-  const terrain = board.id === 'japan' ? createCatalog({ baseData, baseUrl, fetcher, packSnapshot, startupThread }) : null;
+export async function resolveMapContent(board, { baseData, baseUrl, fetcher, packSnapshot, startupThread, terrainCatalog }) {
+  const terrain = board.id === 'japan' ? (terrainCatalog || createCatalog({ baseData, baseUrl, fetcher, packSnapshot, startupThread })) : null;
   const groups = new Map((board.groups || []).map((row) => [row.id, row]));
   const places = new Map((board.places || []).map((row) => [row.id, row]));
   let composed = false;
@@ -20,13 +20,15 @@ export async function resolveMapContent(board, { baseData, baseUrl, fetcher, pac
     const content = await composeMapPlaces({
       mapFile: board.mapFile,
       work: board.work,
+      works: board.works,
+      knownWorkPlaceIds:board.knownWorkPlaceIds,
       protectAdministrative: Boolean(terrain),
       regionScope: index ? { japan: index } : { boardId: board.id },
       withdrawnIds: board.mapWithdrawals,
-      basePlace: (id) => (terrain ? terrain.resolveBuiltin(id) : groups.get(id) || places.get(id)),
+      basePlace: id => terrainCatalog ? terrainCatalog.resolveTerrain(id) : terrain ? terrain.resolveBuiltin(id) : groups.get(id) || places.get(id),
     });
     const authoredCoordinates = new Set(
-      [...(board.mapFile?.places || []), ...(board.work?.places || [])]
+      [...(board.mapFile?.places || []), ...(board.works || (board.work ? [board.work] : [])).flatMap(work=>work.places)]
         .filter(row => Object.hasOwn(row, 'coordinates')).map(row => row.id)
     );
     const positions = validateMapCoordinates(content.places.filter(row => authoredCoordinates.has(row.id)), {
@@ -43,6 +45,6 @@ export async function resolveMapContent(board, { baseData, baseUrl, fetcher, pac
     for (const row of content.places) (groups.has(row.id) ? groups : places).set(row.id, row);
     return { board: { ...board, groups: [...groups.values()], places: [...places.values()] }, content };
   } finally {
-    terrain?.destroy(composed ? startupThread : null);
+    if (!terrainCatalog) terrain?.destroy(composed ? startupThread : null);
   }
 }

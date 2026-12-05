@@ -271,6 +271,10 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
     const limit = Math.max(1, Math.floor(Number(options.limit) || 48));
     return {items:ordered.slice(offset,offset+limit).map(entry => metadata(nodes.get(entry.id))), total:ordered.size, offset, hasMore:offset+limit<ordered.size};
   }
+  async function directMembers(id) {
+    const parent = await ensure(id, undefined, true);
+    return parent ? [...(children.get(parent.id) || [])].map(child => metadata(nodes.get(child))).filter(Boolean) : [];
+  }
   let lastSubtree;
   async function descendantScope(id) {
     await init();
@@ -355,5 +359,5 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
     }
     return trails;
   }
-  return { page, parents, path, ancestorPaths, locate, descendantScope, node: async id => metadata(await ensure(id)), refreshSupplements };
+  return { page, directMembers, parents, path, ancestorPaths, locate, descendantScope, node: async id => metadata(await ensure(id)), refreshSupplements };
 }

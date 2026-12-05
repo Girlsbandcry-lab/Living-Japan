@@ -15,6 +15,9 @@ import { createSharedMaterials } from './shared-materials.js';
 import { readThemePreference } from './ui-preferences.js';
 import { createPlaceReadingLookup } from './place-reading.js';
 import {effectiveFavoritePlaceIds} from './place-favorites.js';
+import { createAuthorWorkshop } from './author-workshop.js';
+import { primaryPlacePackage } from './personal-place-data.js';
+import { placeIntroduction } from './place-metadata.js';
 
 // LJ-R14-NARROW-FRAME: keep the desktop resize handles while the inner workspace uses phone spacing.
 export function narrowFrameGeometry(mode, shellWidth, innerWidth, innerHeight) {
@@ -65,6 +68,14 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   if (!context) throw new Error('请在 SillyTavern 中启用扩展，或打开独立预览入口');
   const started = performance.now();
   const externalBoard = board?.id && board.id !== 'japan';
+  const publicBoard = board;
+  const runtimeUrl = new URL('data/runtime/runtime.json',baseUrl).href;
+  let runtimeResponse;
+  const baselineFetcher = (url,options) => {
+    if (String(url) !== runtimeUrl) return fetcher(url,options);
+    runtimeResponse ||= Promise.resolve(fetcher(url,options)).catch(error => {runtimeResponse = null;throw error;});
+    return runtimeResponse.then(response => response.clone());
+  };
   let composed;
   async function resolveWorkFile(baseData) {
     if(!board?.work && !board?.mapFile)return;
@@ -73,7 +84,8 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     composed=resolved.content;
     return composed;
   }
-  const baseline = await loadBaseline(baseUrl, { fetcher, lazyTexts: true, metroNames, board, resolveWorkFile, readAuthorBody });
+  const publicBaseline = await loadBaseline(baseUrl, { fetcher:baselineFetcher, lazyTexts: true, metroNames, board, resolveWorkFile, readAuthorBody });
+  const baseline = {...publicBaseline};
   if (board?.bundledFavoriteIds?.length) {
     const settings = baseline.data.defaultSettings;
     settings.builtinFavoritePlaceIds = [...new Set([...(settings.builtinFavoritePlaceIds || []), ...board.bundledFavoriteIds])];
@@ -115,7 +127,33 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const button = entry.button;
   const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, startupThread, placeCacheFormat, onChunkError:packages?.manager?.reportChunkError });
   if (composed && !externalBoard) catalog.setAuthorPlaces(composed.places,composed.withdrawnIds);
-  const prepareUserData = externalBoard ? catalog.prepare : await createCanonicalContextPreparer({ data: baseline.data, catalog, index: await catalog.loadIndex(), baseUrl, fetcher, packSnapshot });
+  const publicPlaces = new Map((externalBoard ? [...board.groups, ...board.places] : composed?.places || []).map(row => [row.id,row]));
+  const mapId = board?.mapId || board?.id || 'japan';
+  const workshop = localWorks?.prepareDraftPreview && sharedMaterialTransportFor && !packages?.required
+    ? createAuthorWorkshop({transportFor:sharedMaterialTransportFor,library:localWorks,mapId,store,
+      onPreview:activateDraftPreviews,onChange:() => emit(),resolvePlace:id => catalog.resolve(id)}) : null;
+  if (workshop) await workshop.load();
+  async function prepareForData(data) {
+    const prepare = externalBoard ? catalog.prepare : await createCanonicalContextPreparer({ data, catalog, index:await catalog.loadIndex(), baseUrl, fetcher, packSnapshot });
+    if (!prepare || !workshop) return prepare;
+    prepare.resolveWorkshopPlace = async id => {
+      const row = publicPlaces.get(id) || await catalog.resolveTerrain?.(id) ||
+        (id === catalog.navigationRoot ? await catalog.browseNode(id) : null);
+      if (!row) return null;
+      if (row.summary !== undefined) return row;
+      await publicBaseline.textResources?.ensureSummaries([row]);
+      return {...row,summary:placeIntroduction(row,publicBaseline.data)};
+    };
+    prepare.readWorkshopBody = async id => {
+      const body = primaryPlacePackage(publicBaseline.data,id);
+      if (!body) return '';
+      await publicBaseline.textResources?.ensureBodies([body.id]);
+      return body.body || '';
+    };
+    prepare.readWorkshopExclusive = id => publicBaseline.data.authorPlaceExclusiveEntries?.[id] || [];
+    return prepare;
+  }
+  const prepareUserData = await prepareForData(baseline.data);
   if (prepareUserData) await prepareUserData(store.read());
   const listeners = new Set();
   let viewRevision = 0, layoutWrite, splitHeightWrite;
@@ -125,7 +163,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   baseline.engine = createBaselineEngine(baseline.data);
   const readContext = () => suppliedContext || globalThis.SillyTavern.getContext();
   let ambient;
-  const session = createSession({ engine: baseline.engine, store, context: readContext, canCapturePersonalPlaces: !packages?.required, onChange: ({type, guardKind, hasDate}) => {
+  const session = createSession({ engine: baseline.engine, store, context: readContext, canCapturePersonalPlaces: !packages?.required, workshop, onChange: ({type, guardKind, hasDate}) => {
     if (type === 'generation-guard') {
       entry.setGuardSummary?.({kind:guardKind, hasDate});
       return;
@@ -143,6 +181,44 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
       bodies:[...readPlaceIndex().bodyIds],bindings:[...new Set(Object.values(session.engine.data.materialLibrary?.bindings || {}).filter(b=>b.enabled!==false).map(b=>b.entityId))]};
   }});
   await session.start();
+  let shownComposition = composed;
+  // A preview swaps the live data while keeping the editor, search controls, chat and map view mounted.
+  async function activateDraftPreviews(drafts) {
+    const layers = drafts.filter(file => file.places.length || file.withdrawnPlaceIds?.length || file.defaultSettings);
+    if (!layers.length && shownComposition === composed) return;
+    const works = [...(publicBoard.works || (publicBoard.work ? [publicBoard.work] : [])),...layers];
+    const selection = layers.length ? await resolveMapContent({...publicBoard,works,work:works.at(-1)},
+      {baseData:publicBaseline.data,baseUrl,fetcher,packSnapshot,terrainCatalog:externalBoard ? undefined : catalog}) : null;
+    const nextComposition = selection?.content || composed;
+    const staged = selection?.content ? await loadBaseline(baseUrl, {fetcher:baselineFetcher,lazyTexts:true,metroNames,
+      board:selection.board || board,resolveWorkFile:() => nextComposition,readAuthorBody}) : publicBaseline;
+    if (board?.bundledFavoriteIds?.length) {
+      const settings = staged.data.defaultSettings;
+      settings.builtinFavoritePlaceIds = [...new Set([...(settings.builtinFavoritePlaceIds || []), ...board.bundledFavoriteIds])];
+    }
+    staged.data.regionPackageMode = baseline.data.regionPackageMode;
+    staged.data.sharedMaterials = baseline.data.sharedMaterials;
+    const previousData = baseline.data, previousTexts = baseline.textResources;
+    const apply = content => catalog.setAuthorPlaces(content?.places || [],content?.withdrawnIds || []);
+    try {
+      apply(nextComposition);
+      const prepare = await prepareForData(staged.data);
+      await prepare?.(store.read());
+      const nextEngine = createBaselineEngine(staged.data);
+      baseline.data = staged.data; baseline.textResources = staged.textResources;
+      await session.replaceContent(nextEngine,prepare,staged.textResources,Boolean(selection?.content));
+      baseline.engine = nextEngine;
+      shownComposition = nextComposition;
+    } catch (error) {
+      apply(shownComposition);
+      baseline.data = previousData; baseline.textResources = previousTexts;
+      throw error;
+    }
+  }
+  if (workshop) {
+    const previews = await workshop.getPreviews();
+    if (previews.length) await workshop.restorePreviews();
+  }
   const updates = suppliedUpdates || createUpdateManager({ context, extensionName: String(baseUrl).split('/').filter(Boolean).at(-1) || 'Living-Japan' });
   let shell = null, shellViewport = null, shellScroll = null, frame = null, activeLayout = null, sizeDrag = null;
   entry.setQuotaDraftReader?.(scene => frame?.contentWindow?.LivingJapanView?.modules.settings?.quotaEditsForScene(scene));
@@ -490,7 +566,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   }
   const workflowTour = workflowDemo ? null : createWorkflowTourHost({ baseUrl, store, layout, onOpen:prepareFirstMap });
   const bridge = {
-    baseline, session, store, catalog, board, updates, updateNotices, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks,
+    baseline, session, store, catalog, board, updates, updateNotices, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks, workshop,
     get viewRevision() { return viewRevision; },
     async saveMapSplitHeight(layout, height) {
       try {

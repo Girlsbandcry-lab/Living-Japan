@@ -8,6 +8,7 @@ import { ancestorLinks } from './ancestor-links.js';
 import { createPlaceSummary } from './place-summary.js';
 import { createRelatedPanel } from './related-panel.js';
 import { isLivingArea, navigationCoordinates } from '../src/living-area-map.js';
+import { isLivingAreaDistrict } from '../src/living-area-draw.js';
 import { effectiveFavoritePlaceIds, isFavoritePlace, toggleFavoriteInSettings } from '../src/place-favorites.js';
 import { isHiddenPlace } from '../src/place-hidden.js';
 import { canonicalPlaceContext, placeIdentityIds, personalPlaceRecord } from '../src/place-identities.js';
@@ -305,9 +306,13 @@ export function mountBrowser(ui) {
       for (const node of $$('#loc10ListHead .lj-crumb-strip,#regionCrumb .lj-crumb-strip,#regionDrawerCrumb .lj-crumb-strip')) node.scrollLeft = node.scrollWidth;
     });
   }
+  function areaDrawButton(entity) {
+    return !board && !bulk.active && interfaceMode(ui)!=='simple' && isLivingAreaDistrict(entity)
+      ? button('地图框选分流','browse-area-draw','data-id="'+esc(entity.id)+'" class="lj-button is-accent"') : '';
+  }
   function syncHeaderBulkTrigger() {
     const slot = $(desktop ? '#loc10ListHead [data-region-head-tools]' : '#regionCrumb [data-region-head-tools]');
-    if (slot) slot.innerHTML = bulk.headerTrigger();
+    if (slot) slot.innerHTML = (ui.writeTargetBadge?.() || '') + bulk.headerTrigger() + (!query ? areaDrawButton(known(current)) : '');
   }
   async function crumbs(ticket, resolvedPath = null) {
     const path = resolvedPath || await catalog.navigationPath(current, { pathIds }); if (ticket !== request) return;
@@ -587,7 +592,7 @@ export function mountBrowser(ui) {
       ? `<p class="lj-detail-summary">${esc(summaryText)}</p>`
       : '';
 
-    const actionsBar = `<div class="lj-inline lj-detail-actions">${button('＋追加名称', 'browse-append', `data-id="${esc(e.id)}" class="lj-button primary"`)}${mapJumpBtn}${drillBtn}${editBtn}${favoriteButton(e)}${hiddenButton(e)}${deleteBtn}</div>`;
+    const actionsBar = `<div class="lj-inline lj-detail-actions">${button('＋追加名称', 'browse-append', `data-id="${esc(e.id)}" class="lj-button primary"`)}${mapJumpBtn}${drillBtn}${areaDrawButton(e)}${editBtn}${favoriteButton(e)}${hiddenButton(e)}${deleteBtn}</div>`;
     const bindingsCard = !isAdminNode ? bindingsCardMarkup(e, simple, hasIndependent) : '';
     const adminKey = (e.isAdministrative || e.type === '行政区') && !board ? administrativePlaceGroupId(e.adminNodeId || e.id) : '';
     const adminEnabled = adminKey && ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings).groups[adminKey] !== false;
@@ -866,13 +871,14 @@ export function mountBrowser(ui) {
         }
         if (action === 'browse-sync-map' && ui.state.selected) { await locate(ui.state.selected); return; }
         if (action === 'browse-clear-modified' && modified) { modified.checked = false; offset = 0; restoreScroll = 0; treeOffsets.clear(); await render(); return; }
+        if (action === 'browse-area-draw' && e) { await ui.beginLivingAreaDraw({district:e}); return; }
         if (action === 'browse-add') await ui.placeEditor.open(null, { isNew: true, parentId: current === top ? null : current });
         if (action === 'browse-edit') await ui.placeEditor.open(e, { tab: (e?.isAdministrative || e?.type === '行政区') ? 'text' : 'data' });
         if (action === 'browse-delete' && e) {
           if (!await confirmPersonalPlaceDeletion(ui, e.id)) return;
           n.disabled = true;
           try {
-            const deleted = await ui.bridge.session.runtime.deletePlaceEdit(e.id);
+            const deleted = await ui.bridge.session.runtime.deletePlaceEdit(e.id,{writeTarget:{type:'personal'}});
             await ui.returnAfterPlaceDeletion(deleted);
           } finally { n.disabled = false; }
           return;
