@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createBaselineEngine } from '../src/baseline.js';
 import { createSession } from '../src/session.js';
 import { purgeRetiredMaterialScaffolds } from '../src/retired-material-migration.js';
+import { migrateLegacyTextFile } from '../src/personal-material-ids.js';
 import { createUserStore } from '../src/storage.js';
 import { materialPackageId as pkg, materialOwnFragmentId as own, materialGroupId as group } from '../src/material-library.js';
 
@@ -79,6 +80,24 @@ test('重复打开同一份旧来源不会重复归档相同正文',()=>{
   source.materialLibrary=structuredClone(raw.materialLibrary);
   purgeRetiredMaterialScaffolds(source);
   assert.deepEqual(source.livingJapanTextOverrides,first);
+});
+
+test('用户清空已找回的退役旧稿后，读存档与单独导入都收起它，其他孤稿仍保留',async()=>{
+  const saved=fixture();purgeRetiredMaterialScaffolds(saved);
+  const texts=saved.livingJapanTextOverrides;
+  const [empty,nonempty]=Object.entries(texts.orphans).slice(0,2);
+  empty[1].body='　 \t ';
+  texts.orphans.unrelated={packageId:'LJ_ARCHIVE_manual',slotKey:'unrelated',body:' ',retiredMaterial:{originalCategoryId:'demo.wood'}};
+  const transport={read:async()=>saved,write:async()=>{}};
+  const store=createUserStore({mapId:'japan',transport});
+  const after=(await store.load()).livingJapanTextOverrides.orphans;
+  assert.equal(after[empty[0]],undefined);
+  assert.equal(after[nonempty[0]].body,nonempty[1].body);
+  assert.deepEqual(after.unrelated,texts.orphans.unrelated);
+  const file={format:'living-japan-text-overrides',records:[empty[1]],orphans:[nonempty[1],texts.orphans.unrelated]};
+  const imported=migrateLegacyTextFile(file);
+  assert.deepEqual(imported.records,[]);assert.deepEqual(imported.orphans,file.orphans);
+  assert.equal(migrateLegacyTextFile(file,{japan:false}).records.length,1);
 });
 
 test('现行分类已写有正文时，不让迁入的旧覆盖取代它',()=>{
