@@ -485,7 +485,10 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     const guideRows = companion + birdSize + backupRow('完整流程演示', '<p>第一次用，选身份看入门演示。想单学地图、改正文或设条件，可以从下面选一章。</p>', workflowControls, true) +
       backupRow('页面讲解 · 查按钮用途', '<p>选一个页面，再按按钮名称查用途。讲解会指出它在界面上的位置。</p>', pageGuideControls, true);
     const backup = backupRow(desktop ? '导出与导入' : '用户资料备份', `<p>${esc(backupNote)}</p>`, exportControls + button('import', '导入备份') + file);
-    const orphanList = `<ul>${Object.entries(overrides.orphans).map(([key, item]) => `<li>${esc(item.packageId || key)} · ${esc(key)}</li>`).join('')}</ul>`;
+    const orphanList = `<ul>${Object.entries(overrides.orphans).map(([key, item]) => {
+      const title = String(item.retiredMaterial?.title || '').trim();
+      return `<li>${esc(title || item.packageId || key)} · ${esc(key)}</li>`;
+    }).join('')}</ul>`;
     if (desktop) {
       return group('用户资料备份', `${Object.keys(overrides.records).length} 段修改稿`, backup) +
         group('扩展与资料包更新', '保留个人保存', programRow + packageRow) +

@@ -7,30 +7,6 @@ export const MATERIAL_LAYER_LABELS = {
   EV: '节庆与活动',
 };
 
-// LJ-EVENT-DATE-DEFAULTS-20261103: initial writing windows shared by event bodies and new fragments.
-const eventDateDefaults = new Map(Object.entries({
-  'ev.calendar.new-year': { months: [1], monthParts: [0] },
-  'ev.calendar.coming-of-age': { months: [1], monthParts: [0, 1] },
-  'ev.calendar.setsubun': { months: [2], monthParts: [0] },
-  'ev.calendar.hina-matsuri': { startDate: '02-21', endDate: '03-10' },
-  'ev.calendar.equinox': { months: [3, 9], monthParts: [1, 2] },
-  'ev.calendar.childrens-day': { startDate: '04-25', endDate: '05-10' },
-  'ev.calendar.tanabata': { months: [7, 8], monthParts: [0] },
-  'ev.calendar.obon': { months: [7, 8], monthParts: [1] },
-  'ev.calendar.moon-viewing': { months: [9, 10] },
-  'ev.calendar.shichi-go-san': { months: [10, 11] },
-  'ev.calendar.year-end': { months: [12], monthParts: [2] },
-  'ev.calendar.christmas': { months: [12] },
-  'ev.calendar.halloween': { months: [10] },
-  'ev.traditional.setsubun': { months: [2], monthParts: [0] },
-  'ev.traditional.new-year': { startDate: '12-21', endDate: '01-10' },
-}));
-
-export function defaultMaterialConditions(categoryId) {
-  const conditions = eventDateDefaults.get(categoryId);
-  return conditions ? structuredClone(conditions) : {};
-}
-
 const family = (id, name, layer, children, options = {}) => [
   { id, name, parentId: null, layer, ...options },
   ...children.map(([suffix, label, parentId = id]) => ({ id: `${id}.${suffix}`, name: label, parentId, layer })),
@@ -69,7 +45,17 @@ export const RETIRED_LEGACY_SCAFFOLD_PREFIXES = [
   'ex.architecture', 'ex.greenery', 'ex.street-objects', 'ex.daily-use', 'ex.users', 'ex.communities',
   'ex.living-conditions', 'ex.sounds-smells', 'ex.operating-state', 'in.content-parts', 'in.community',
 ];
-export const isLegacyVenueScaffold = id => /^(?:in\.content-parts|in\.community)(?:\.|$)/u.test(id || '');
+// LJ-R44-RETIRED-SCAFFOLDS: only these former Japanese category families and their dotted descendants are retired.
+const retiredMaterialFamilies = new Set([
+  ...RETIRED_LEGACY_SCAFFOLD_PREFIXES,
+  'ev.calendar', 'ev.traditional', 'ev.seasonal', 'ev.performance', 'ev.art',
+  'ev.food', 'ev.markets', 'ev.sports', 'ev.community', 'ev.civic',
+]);
+export function isRetiredLegacyMaterialId(id) {
+  if (typeof id !== 'string' || !/^(?:ex|in|ev)\./u.test(id)) return false;
+  const branch = id.indexOf('.', 3);
+  return retiredMaterialFamilies.has(branch < 0 ? id : id.slice(0, branch));
+}
 export const ZERO_PROSE_PLACE_TYPE_IDS = new Set([
   ...EX_PLACE_TAXONOMY_V3.filter(row => row.id === 'ex.living-belt' || row.id.startsWith('ex.living-belt.')).map(row => row.id),
   'in.retail.home-kiosk.general-specialty-shop', 'in.culture-leisure.sports-onsen.ball-court-ground',
@@ -144,111 +130,7 @@ export const BUILTIN_MATERIAL_CATEGORIES = [
   { id: 'ex.streetscape-puzzle.ambient-community.rail-elevated-rumble', name: '铁道沿线电车轰鸣、架线颤音与过路风震', parentId: 'ex.streetscape-puzzle.ambient-community', layer: 'EX', nodeRole: 'material_tag' },
   { id: 'ex.streetscape-puzzle.ambient-community.exhaust-laundry-scent', name: '后巷换气扇油烟、烘焙豆香与阳台柔顺剂气味', parentId: 'ex.streetscape-puzzle.ambient-community', layer: 'EX', nodeRole: 'material_tag' },
   { id: 'ex.streetscape-puzzle.ambient-community.multilang-bulletin-chat', name: '多语种生活告示、町会回览板与街角邻里寒暄', parentId: 'ex.streetscape-puzzle.ambient-community', layer: 'EX', nodeRole: 'material_tag' },
-  ...family('ex.architecture', '建筑外观', 'EX', [
-    ['height', '楼层与建筑高度'], ['wood', '木造外观'], ['brick', '砖砌外观'], ['concrete', '混凝土外观'],
-    ['glass', '玻璃外墙'], ['nagaya', '长屋'], ['machiya', '町家'], ['mixed-use', '商住楼'],
-    ['aged', '老旧建筑外观'], ['renovated', '翻修后的外观'], ['roof', '屋顶与檐口'], ['facade', '立面与墙面'],
-    ['windows', '窗户与阳台'], ['fences', '围墙与院门'],
-  ]),
-  ...family('ex.greenery', '植物与绿化', 'EX', [
-    ['street-trees', '行道树'], ['garden-trees', '庭院树'], ['hedges', '绿篱'], ['flowerbeds', '花坛'],
-    ['potted-plants', '盆栽'], ['lawn', '草地'], ['flowers', '草花'], ['vines', '藤蔓与攀援植物'],
-    ['community-gardens', '社区种植'], ['waterside-plants', '水边植被'],
-  ]),
-  ...family('ex.street-objects', '街面物件', 'EX', [
-    ['signboards', '招牌'], ['shop-signs', '店招'], ['shop-lights', '店铺灯具'], ['streetlights', '路灯'],
-    ['utility-poles', '电线杆与架空线'], ['vending-machines', '自动贩卖机'], ['benches', '长椅'],
-    ['guardrails', '护栏'], ['bicycles', '停放的自行车'], ['awnings', '遮雨棚'], ['shutters', '卷帘门'],
-    ['noticeboards', '告示板'], ['mailboxes', '邮筒'], ['bins', '垃圾容器与收集点'], ['cones', '路锥与临时围挡'],
-  ]),
-  ...family('ex.daily-use', '日常使用', 'EX', [
-    ['shopping', '日常采购'], ['commuting', '通勤'], ['after-school', '放学时的使用'], ['walking', '散步'],
-    ['running', '跑步'], ['cycling', '骑行'], ['dog-walking', '遛狗'], ['waiting', '等候'], ['queuing', '排队'],
-    ['delivery', '送货与装卸'], ['cleaning', '清扫'], ['staying', '停留与休息'], ['meeting', '约见与交谈'],
-    ['playing', '日常玩耍'], ['practice', '日常练习'], ['viewing', '观看与观赏'],
-  ]),
-  ...family('ex.users', '使用人群', 'EX', [
-    ['residents', '居民'], ['students', '学生'], ['office-workers', '上班族'], ['shopkeepers', '店主与店员'],
-    ['workers', '工人与作业人员'], ['audiences', '观众'], ['domestic-visitors', '国内游客'],
-    ['foreign-visitors', '外国游客'], ['families', '亲子与家庭'], ['older-adults-living-alone', '独居长者'],
-    ['children', '儿童'], ['young-adults', '青年'], ['older-adults', '长者'],
-  ]),
-  ...family('ex.communities', '社区与社群', 'EX', [
-    ['long-term-residents', '长期居住群体'], ['student-renters', '学生租住群体'], ['older-residents', '老龄居民群体'],
-    ['multinational', '多国居民与交流'], ['music', '音乐社群'], ['art', '艺术社群'], ['lgbtq', 'LGBTQ社群'],
-    ['resident-organizations', '町会、自治会与居民组织'], ['language-culture', '语言与文化社群'],
-    ['mutual-aid', '社区互助'],
-  ]),
-  ...family('ex.living-conditions', '居住与生活状况', 'EX', [
-    ['housing-cost', '居住成本'], ['rental', '租住状况'], ['short-stay', '短期居住'], ['simple-lodging', '简易住宿'],
-    ['public-housing', '公共住宅'], ['income', '收入状况'], ['employment', '就业状况'],
-    ['student-housing', '学生居住'], ['company-housing', '企业宿舍与社宅'], ['housing-tenure', '自有与租赁居住'],
-  ]),
-  ...family('ex.sounds-smells', '声音与气味', 'EX', [
-    ['traffic', '车辆声音'], ['railway', '铁路声音'], ['shops', '店铺声音'], ['music', '音乐'], ['voices', '人声'],
-    ['school', '学校声音'], ['machinery', '机器与作业声音'], ['cooking', '烹饪气味'], ['seaside', '海边气味'],
-    ['plants', '植物气味'], ['water', '水声'], ['animals', '动物与鸣虫声音'],
-  ]),
-  ...family('ex.operating-state', '营业与维护状态', 'EX', [
-    ['open', '营业期间'], ['closed-hours', '休息与闭店时段'], ['vacant-shop', '空铺'], ['construction', '施工期间'],
-    ['cleaning', '清扫维护'], ['repairs', '修缮期间'], ['seasonal-decoration', '季节装饰'],
-    ['permanent-closure', '停业后的状态'], ['opening-preparation', '开业准备'],
-  ]),
-
   ...IN_PLACE_TAXONOMY_V3.map(({ id, name, parentId, layer, nodeRole, prefix, iconId }) => ({ id, name, parentId, layer, nodeRole, prefix, iconId })),
-  ...family('in.content-parts', '内容部位', 'IN', [
-    ['introduction', '简介与身份'], ['exterior', '外观'], ['entrance', '入口'], ['layout', '内部布局'],
-    ['floors', '楼层与分区'], ['seating', '座位'], ['display', '陈列'], ['equipment', '设备'], ['signage', '标识'],
-    ['light', '光线'], ['sound', '声音'], ['smell', '气味'], ['usage', '使用方式'], ['people', '使用人群'],
-  ]),
-
-  ...family('ev.calendar', '年中行事', 'EV', [
-    ['new-year', '正月与新年行事'], ['coming-of-age', '成人行事'], ['setsubun', '节分'], ['hina-matsuri', '女儿节'],
-    ['equinox', '春秋彼岸'], ['childrens-day', '端午与儿童节'], ['tanabata', '七夕'], ['obon', '盂兰盆行事'],
-    ['moon-viewing', '赏月行事'], ['shichi-go-san', '七五三'], ['year-end', '岁末行事'],
-    ['christmas', '圣诞季活动'], ['halloween', '万圣节活动'],
-  ]),
-  ...family('ev.traditional', '传统祭礼与宗教活动', 'EV', [
-    ['shrine-festival', '神社祭礼'], ['mikoshi-floats', '神轿与山车巡行'], ['temple-rites', '寺院法会与参拜活动'],
-    ['setsubun', '节分撒豆'], ['bon-dance', '盆踊'], ['traditional-dance', '传统舞蹈巡演'],
-    ['new-year', '年末年初行事'], ['local-rites', '地方传统仪式'],
-  ]),
-  ...family('ev.seasonal', '季节观赏与户外活动', 'EV', [
-    ['flowers', '花季活动'], ['autumn-leaves', '红叶活动'], ['illumination', '灯光与点灯活动'], ['fireworks', '烟火大会'],
-    ['snow-ice', '雪冰活动'], ['waterfront', '海岸与水边季节活动'], ['stargazing', '观星活动'], ['seasonal-opening', '季节性户外开放'],
-  ]),
-  ...family('ev.performance', '音乐、戏剧与街头演出', 'EV', [
-    ['music-festival', '音乐祭'], ['theater-festival', '剧场节'], ['street-music', '街头音乐'], ['marching', '巡行演奏'],
-    ['dance', '舞蹈演出'], ['street-artists', '街头艺人活动'], ['public-performance', '公共空间表演'], ['open-air-film', '露天电影与放映'],
-  ]),
-  ...family('ev.art', '艺术、展览与创作交流', 'EV', [
-    ['art-festival', '艺术节'], ['neighborhood-exhibition', '街区展览'], ['gallery-events', '画廊联合活动'],
-    ['open-studio', '开放工作室'], ['craft-exhibition', '工艺展示'], ['creative-workshop', '创作体验'],
-    ['books-authors', '读书与作者活动'], ['local-history', '历史与地方文化展示'],
-  ]),
-  ...family('ev.food', '饮食、物产与店铺联动', 'EV', [
-    ['food-festival', '饮食节'], ['themed-food', '咖喱等主题饮食活动'], ['tasting', '酒类品鉴'], ['regional-products', '地方物产活动'],
-    ['market-festival', '市场节庆'], ['shop-tour', '店铺巡游活动'], ['shopping-street', '商店街联合活动'], ['temporary-dining', '期间限定餐饮空间'],
-  ]),
-  ...family('ev.markets', '市集、交易与交换', 'EV', [
-    ['weekend', '周末市集'], ['antiques', '古物市'], ['flea-market', '跳蚤市场'], ['handmade', '手作市集'],
-    ['farmers', '农产品市集'], ['books-records', '书市与唱片市'], ['exchange', '社区交换活动'], ['temporary', '临时集市'],
-  ]),
-  ...family('ev.sports', '运动、游憩与竞赛', 'EV', [
-    ['community-sports', '地区运动会'], ['running-cycling', '跑步与自行车活动'], ['ball-games', '球类比赛'],
-    ['traditional-games', '传统竞技'], ['walking', '街区步行活动'], ['outdoor-experience', '户外体验'],
-    ['family-play', '亲子游憩'], ['open-practice', '公开练习与表演赛'],
-  ]),
-  ...family('ev.community', '社区、教育与公共参与', 'EV', [
-    ['neighborhood', '町会与自治会活动'], ['school-festival', '学校文化祭'], ['campus-open', '校园开放'],
-    ['residents', '居民交流'], ['cleanup', '社区清扫'], ['gardening', '园艺与绿地维护'], ['disaster-drill', '防灾演练'],
-    ['lectures', '公共讲座'], ['volunteering', '志愿服务'],
-  ]),
-  ...family('ev.civic', '社群、纪念与公共表达', 'EV', [
-    ['pride', 'Pride与LGBTQ社群活动'], ['language-culture', '国别或语言社群文化活动'], ['local-anniversary', '地方纪念活动'],
-    ['remembrance', '追悼活动'], ['celebration', '公共庆祝'], ['issue-exhibition', '议题展览'],
-    ['assembly-parade', '集会与游行'], ['cross-community', '跨社群交流'],
-  ]),
 ];
 
 export const MATERIAL_REGIONS = [

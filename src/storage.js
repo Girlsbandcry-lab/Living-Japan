@@ -121,7 +121,7 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
     if (importing && isMetroProfile(source) && source.placeExclusiveEntries) {
       source.placeExclusiveEntries = migrateMetroExclusiveTitles(source.placeExclusiveEntries);
     }
-    migratePersonalMaterialIds(source, { importing });
+    migratePersonalMaterialIds(source, { importing, japan:isMetroProfile(source) });
     keepNumberedPlaces(source);
     // LJ-R23-SUMMARY-DEFAULT: migrate once on load/import and keep later manual choices.
     const settings=isObject(source.livingJapanSettings) ? source.livingJapanSettings : {};
@@ -355,7 +355,7 @@ export function createUserStore({ transport, initialData = {}, knownSlots = null
         const match = /^LJ_USER_place-edit%3A(.+)$/i.exec(row?.packageId || '');
         return !match || isPlaceNumber(match[1]);
       });
-      const file = migrateLegacyTextFile(parsed);
+      const file = migrateLegacyTextFile(parsed, {japan:isMetroProfile(next)});
       records = kept(file.records);
       orphans = kept(file.orphans ?? []);
     }

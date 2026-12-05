@@ -1,5 +1,5 @@
 import { packageDisplayName } from '../src/place-metadata.js';
-import { MATERIAL_LAYER_LABELS, ZERO_PROSE_PLACE_TYPE_IDS, isLegacyVenueScaffold } from '../src/material-catalog.js';
+import { MATERIAL_LAYER_LABELS, ZERO_PROSE_PLACE_TYPE_IDS } from '../src/material-catalog.js';
 import { normalizeTnAutoRegional, regionalTnIds, tnLeafChoices, tnModes } from '../src/tn-auto-regional.js';
 import { materialPackageId, singleEntryCategoryTarget, materialFragmentHasContent, isPlaceBodyPackage, materialGroupId, materialLayerGroupId, materialRegionGroupId, materialCategoryNodeId, materialRegionPath, materialRegionRows, categoryPath, MATERIAL_ANY_REGION_ID } from '../src/material-library.js';
 import { readingData } from '../src/reading-data.js';
@@ -115,7 +115,7 @@ export function buildMaterialsModel(engine, { readingOnly = false } = {}) {
   const termNodes = new Set();
   for (const node of nodes.values()) {
     if (readingOnly && node.layer === 'TN' && node.kind !== 'layer' && !readableTimeNodes.has(node.id)) continue;
-    if ((ZERO_PROSE_PLACE_TYPE_IDS.has(node.categoryId) || isLegacyVenueScaffold(node.categoryId)) && !populated.has(node.categoryId)) continue;
+    if (ZERO_PROSE_PLACE_TYPE_IDS.has(node.categoryId) && !populated.has(node.categoryId)) continue;
     if (['layer', 'material-region', 'material-category'].includes(node.kind) || (node.package && !isPlaceBodyPackage(node.package))) {
       for (const parent of path(node.id)) termNodes.add(parent.id);
     }
