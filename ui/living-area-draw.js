@@ -216,6 +216,31 @@ export function createLivingAreaDraw({surface,map,district,draft,catalog,onCommi
     }
   }
 
+  // A tap after drawing can finish without a browser-generated click.
+  let confirmTap = null;
+  host.addEventListener('touchstart', event => {
+    const button = event.target.closest('button[data-area-action="preview"]:enabled');
+    const point = event.touches[0];
+    confirmTap = button && event.touches.length === 1
+      ? {button,id:point.identifier,x:point.clientX,y:point.clientY,start:event.timeStamp} : null;
+  }, {passive:true});
+  host.addEventListener('touchmove', event => {
+    const point = event.touches[0];
+    if (confirmTap && (event.touches.length !== 1 || Math.hypot(point.clientX - confirmTap.x,point.clientY - confirmTap.y) > 9)) {
+      confirmTap = null;
+    }
+  }, {passive:true});
+  for (const type of ['touchcancel','contextmenu']) host.addEventListener(type, () => { confirmTap = null; });
+  host.addEventListener('touchend', event => {
+    const tap = confirmTap, point = event.changedTouches[0];
+    confirmTap = null;
+    if (!tap || !event.cancelable || point?.identifier !== tap.id || tap.button.disabled) return;
+    if (event.timeStamp - tap.start >= 480 || Math.hypot(point.clientX - tap.x,point.clientY - tap.y) > 9) return;
+    if (!tap.button.contains(doc.elementFromPoint(point.clientX,point.clientY))) return;
+    event.preventDefault();
+    tap.button.click();
+  }, {passive:false});
+
   host.addEventListener('click',event=>{
     const action=event.target.closest('[data-area-action]')?.dataset.areaAction;
     if (!action) return;

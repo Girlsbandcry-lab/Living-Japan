@@ -414,13 +414,26 @@ async function caseMap({page,frame:f,context,click,scene,layout,sample,draft}) {
       [[left+8,top],[right-8,top],[right,top+8],[right,bottom-8],[right-8,bottom],[left+8,bottom],[left,bottom-8],[left,top+8],[left+8,top]];
     await gesture(page,context,layout,points.map(absolute));
     await f.waitForFunction(()=>!document.querySelector('[data-area-action="preview"]').disabled);
-    const trace = await f.evaluateHandle(()=>{
-      const events = [];
-      const record = event => events.push({type:event.type,pointer:event.pointerType,
-        action:event.target.closest?.('[data-area-action]')?.dataset.areaAction,target:event.target.tagName});
-      for (const type of ['pointerdown','pointerup','touchstart','touchend','click']) document.addEventListener(type,record,true);
-      return {events,remove(){for (const type of ['pointerdown','pointerup','touchstart','touchend','click']) document.removeEventListener(type,record,true);}};
-    });
+    const trace = await f.evaluateHandle(omitNativeClick=>{
+      const events=[], types=['pointerdown','pointerup','pointercancel','touchstart','touchend','touchcancel','click'];
+      let downButton;
+      const record=event=>{
+        const button=event.target.closest?.('[data-area-action]');
+        if (event.type==='pointerdown') downButton=button;
+        const detail={type:event.type,pointer:event.pointerType,pointerId:event.pointerId,
+          action:button?.dataset.areaAction,target:event.target.tagName,sameButton:button===downButton,
+          x:event.clientX,y:event.clientY,disabled:button?.disabled,touchAction:button && getComputedStyle(button).touchAction};
+        events.push(detail);
+        queueMicrotask(()=>{detail.prevented=event.defaultPrevented;detail.connected=button?.isConnected;});
+        if (omitNativeClick && event.type==='click' && button?.dataset.areaAction==='preview' && event.isTrusted &&
+            (event.pointerType==='touch' || event.sourceCapabilities?.firesTouchEvents)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      };
+      for (const type of types) document.addEventListener(type,record,true);
+      return {events,remove(){for (const type of types) document.removeEventListener(type,record,true);}};
+    },layout==='mobile' && process.env.LJ_R48_OMIT_TOUCH_CLICK==='1');
     const confirming=performance.now();
     try {
       await click(areaButton('preview'));
@@ -499,15 +512,41 @@ async function caseMap({page,frame:f,context,click,scene,layout,sample,draft}) {
     assert.equal(await parentOf(placements.two),area);
     return {member:placements.two,area,entryMs,confirmationMs:projected.confirmationMs};
   });
+  async function waitForAreaInk(id, stage) {
+    try {
+      await f.waitForFunction(id=>[...document.querySelectorAll('canvas[data-living-area-outline]')].some(node=>node.dataset.livingAreaOutline===id),id);
+    } catch (error) {
+      const data=await f.evaluate(async id=>{
+        const {ui,modules}=LivingJapanView;
+        const catalog=ui.bridge.catalog, entity=catalog.get(id), view=ui.state.mapView;
+        const boundary=entity && await Promise.race([
+          catalog.livingAreaBoundary(entity,{purpose:'display'}).catch(error=>({error:error.message})),
+          new Promise(resolve=>setTimeout(()=>resolve({timedOut:true}),2000)),
+        ]);
+        const canvases=[...document.querySelectorAll('.lj-map-surface canvas')].map(node=>{
+          const r=node.getBoundingClientRect();
+          return {outline:node.dataset.livingAreaOutline,x:r.x,y:r.y,width:r.width,height:r.height,visible:!!node.getClientRects().length};
+        });
+        return {entity:entity && {id:entity.id,role:entity.livingAreaRole,coordinates:entity.coordinates,
+          polygonPoints:entity.boundaryGeometry?.coordinates?.[0]?.length},boundary:boundary &&
+          {id:boundary.id,regionCode:boundary.regionCode,bounds:boundary.b,error:boundary.error,timedOut:boundary.timedOut},
+          current:ui.state.selected?.id,view,page:ui.state.page,canvases,
+          workshop:ui.bridge.workshop?.getTarget(),toolActive:modules.map.isLivingAreaDrawing(),
+          editor:ui.state.placeEditor?.id,dialogTitles:[...document.querySelectorAll('dialog[open] h3')].map(node=>node.textContent),
+          status:document.querySelector('#ljRuntimeStatus')?.textContent};
+      },id);
+      throw new Error(error.message+' '+JSON.stringify({id,stage,...data}));
+    }
+  }
   await scene('选择生活带与聊天子点触发红圈，切走即收起',async()=>{
     await showArea(area);
-    await f.waitForFunction(id=>[...document.querySelectorAll('canvas[data-living-area-outline]')].some(node=>node.dataset.livingAreaOutline===id),area);
+    await waitForAreaInk(area,'selected');
     await showArea(placements.foreign);
     const input=page.locator('#send_textarea');
     await input.fill('2026年12月18日12点，东京都 中央区 框选验收散点甲。');
     const focus=await f.evaluate(async()=> (await LivingJapanView.ui.bridge.session.preview(undefined,{calendarContext:true}))?.focusPlace?.id);
     assert.equal(focus,placements.one,'聊天只点名子点位');
-    await f.waitForFunction(id=>[...document.querySelectorAll('canvas[data-living-area-outline]')].some(node=>node.dataset.livingAreaOutline===id),area);
+    await waitForAreaInk(area,'child');
     await input.fill('2026年12月18日12点，东京都 台东区 浅草寺。');
     await f.waitForFunction(id=>![...document.querySelectorAll('canvas[data-living-area-outline]')].some(node=>node.dataset.livingAreaOutline===id),area);
     return {selected:true,byChild:true,removedOnLeave:true};
