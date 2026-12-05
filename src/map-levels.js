@@ -472,7 +472,9 @@ export function capitalCandidateProfile(row,{scale,written=false,favorite=false,
   // LJ-R28-LOCAL-BUILDINGS: a landmark role or independent content distinguishes a destination from a small building.
   const localBuilding = container && childCount < 50 && (row.categoryCode === '建' || type.endsWith('.palace-villa-heritage'));
   if (scale < 2.9 && localBuilding && role !== 'landmark' && !hasBody && !hasStar && !importantParent) return null;
-  const rank = hasBody ? 600 : hasStar ? 500 : importantParent ? 400 : venue ? 300 : 0;
+  // LJ-R47-LANDMARK-RANK: registered landmarks lead within their own manuscript or favorite tier.
+  const landmarkBonus = role === 'landmark' ? 20 : 0;
+  const rank = hasBody ? 600 + landmarkBonus : hasStar ? 500 + landmarkBonus : importantParent ? 400 : venue ? 300 : 0;
   if (rank) return {layer:shop ? 3 : 2,rank,childCount};
   if (area) return area === 'large' && scale >= 0.85 || scale >= 5.2 ? {layer:2,rank:15,childCount} : null;
   if (container && !office && !shop && !regional && childCount >= 50) return {layer:2,rank:250,childCount};

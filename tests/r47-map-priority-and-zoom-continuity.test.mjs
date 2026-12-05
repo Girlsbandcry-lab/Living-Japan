@@ -10,6 +10,32 @@ import {createRegionService} from '../src/catalog.js';
 const scales = [.45,.6,.84999,.85,1.6,2.9,4,5.19999,5.2,5.20001,9.5,18,35];
 const site = (id,rank,layer=2,x=0,y=0) => ({id,name:id,rank,layer,x,y});
 
+test('登记地标仅在自己的正文与收藏档内领先，保位、店名和下辖数量不能反转这四级顺序',()=>{
+  const base={name:'测试公园',kind:'facility',typeId:'ex.parks-gardens.urban-forest-park.metro-forest-park'};
+  const marked={...base,anchorRole:'landmark',mapPriority:'ordinary'};
+  const plain={...base,anchorRole:'facility',mapPriority:'landmark',childCount:200};
+  const profile=(row,options)=>capitalCandidateProfile(row,{scale:.45,...options});
+  assert.equal(profile({...marked,capitalWritten:true,capitalFavorite:true}).rank,620);
+  assert.equal(profile({...base,mapPriority:'landmark'},{personalFavorite:true}).rank,520);
+  assert.equal(profile({...marked,capitalFavoriteContainer:true,capitalNotableMemberCount:2}).rank,400);
+  assert.equal(profile(marked).rank,300);
+  assert.equal(profile({...plain,id:'05WC1',name:'浅草寺'},{written:true}).rank,600);
+  for(const scale of scales){
+    const choices=[[marked,{written:true,favorite:true},620],[plain,{written:true},600],
+      [marked,{favorite:true},520],[plain,{personalFavorite:true},500]].map(([row,flags,rank])=>{
+        const rated=capitalCandidateProfile(row,{scale,...flags});
+        assert.equal(rated.rank,rank);
+        return {...site('test-'+rank,rank),...rated};
+      });
+    for(const [index,first] of choices.slice(0,-1).entries()){
+      const lower={...choices[index+1],retainedLayer:2};
+      const attempts=[];
+      fillCapitalMapQuota([lower,first],scale,2,row=>{attempts.push(row.id);return true;});
+      assert.equal(attempts[0],first.id,'实际同子格首次派位 '+scale+' / '+first.rank);
+    }
+  }
+});
+
 test('铁路在四个相邻子格各有枢纽，最远一档仍给地标保留一个位置',()=>{
   const pitch=capitalQuotaPitch(.45);
   const hubs=[[0,0],[1,0],[0,1],[1,1]].map(([x,y],i)=>site('rail'+i,0,2,(x+.1)*pitch,(y+.1)*pitch));
@@ -51,7 +77,7 @@ test('临时文字避让在 5.2 倍前后均能跨层重试，三次碰撞不能
   }
 });
 
-test('上帧锚点仅在同分、同实际层保位，并重新通过当前帧的排布',()=>{
+test('仅开放第二档时，上帧第二档同分先试，超过当前视图范围的旧赢家按原顺序试排',()=>{
   const old={...site('z-old',500),retainedLayer:2};
   const first=site('a-new',500), written=site('written',600);
   const picks=(rows,place=()=>true)=>[...fillCapitalMapQuota(rows,.45,2,place).keys()];
@@ -59,6 +85,106 @@ test('上帧锚点仅在同分、同实际层保位，并重新通过当前帧�
   assert.deepEqual(picks([first,old],row=>row!==old),['a-new']);
   assert.deepEqual(picks([first,old,written]),['written']);
   assert.deepEqual(picks([first,{...old,retainedLayer:3}]),['a-new']);
+});
+
+test('可见舞台在更细层真实出场后，有机会回到本层；同分新点仍要让位，高分和真实碰撞继续生效',()=>{
+  const origin={...site('06IV9',600),retainedLayer:3};
+  const newcomer={...site('06IW5',600),childCount:12};
+  const landmark=site('higher',620);
+  // 两个地点的原位徽章真正相碰，同一帧只能画其中一个。
+  function resolve(rows,depth,reject) {
+    const calls=[];
+    const winners=fillCapitalMapQuota(rows,1.6,depth,(row,layer)=>{
+      calls.push([row.id,layer]);
+      return row.id!==reject && calls.every(([id])=>id===row.id || id===reject);
+    });
+    return {calls,winners:[...winners]};
+  }
+  assert.deepEqual(resolve([newcomer,origin],3).winners,[[origin.id,2]]);
+  assert.deepEqual(resolve([newcomer,origin],2).winners,[[newcomer.id,2]]);
+  assert.deepEqual(resolve([origin,newcomer,landmark],3).winners,[[landmark.id,2]]);
+  const fallback=resolve([origin,newcomer],3,origin.id);
+  assert.deepEqual(fallback.calls,[[origin.id,2],[newcomer.id,2]]);
+  assert.deepEqual(fallback.winners,[[newcomer.id,2]]);
+});
+
+test('相邻子格同分的新地点给上帧地点先试原位，受限调剂只增一个子格名额且三档逐级包含',()=>{
+  const stage=site('06IV9',600,2,644,635);
+  const prior={...stage,retainedLayer:3};
+  const neighbour=site('06IW5',600,2,647,647);
+  const higher=['06IJ4','04QIP','06HYJ','06I0K'].map((id,i)=>site(id,620,2,649+10*i,550));
+  const others=[site('06JB9',300,2,553,658),site('06JRS',600,3,568,628),site('06J2H',300,3,734,712)];
+  const rows=[...higher,neighbour,...others,prior];
+  function render(depth,canDrawOld=true) {
+    const drawn=new Set(), attempts=[];
+    const winners=fillCapitalMapQuota(rows,1.6,depth,(row,layer,pending)=>{
+      attempts.push([row.id,layer]);
+      if(row===neighbour){
+        if([...pending].includes(prior))return 'retention';
+        if(drawn.has(prior.id))return false;
+      }
+      if(row===prior && (!canDrawOld || drawn.has(neighbour.id)))return false;
+      drawn.add(row.id);return true;
+    });
+    assert.deepEqual(new Set(winners.keys()),drawn);
+    return {winners,attempts};
+  }
+  const coarse=render(2),detail=render(3),survey=render(4);
+  assert.ok(!coarse.winners.has(neighbour.id) && !coarse.winners.has(prior.id));
+  for(const fine of [detail,survey]){
+    assert.equal(fine.winners.get(prior.id),3);
+    assert.ok(!fine.winners.has(neighbour.id));
+    assert.deepEqual(higher.map(row=>fine.winners.has(row.id)),[true,true,true,true]);
+    assert.equal([...fine.winners].filter(([id])=>id===prior.id||higher.some(r=>r.id===id)).length,5);
+    assert.ok([...fine.winners].filter(([,layer])=>layer<=3).length<=8);
+  }
+  for(const id of coarse.winners.keys())assert.ok(detail.winners.has(id),id);
+  for(const id of detail.winners.keys())assert.ok(survey.winners.has(id),id);
+  const rejected=render(3,false);
+  assert.equal(rejected.winners.get(neighbour.id),2,'原位实物或文字失败时释放暂缓的同分地点，仍可回到二层');
+  assert.ok(!rejected.winners.has(prior.id));
+});
+
+test('严格更高分实绘、父格总额及倍率共同约束调剂，铁路、同分、低分或第二次借位均无额外名额',()=>{
+  const base=Array.from({length:4},(_,i)=>({...site('winner'+i,600),retainedLayer:3}));
+  const prior={...site('old',520),retainedLayer:3};
+  const every=()=>true;
+  const fill=(occupied,rows=[prior],scale=1.6,depth=3)=>fillCapitalMapQuota(rows,scale,depth,every,occupied);
+  const valid=fill(base);
+  assert.equal(valid.get(prior.id),3,'普通角色有稿的600分也强于520分');
+  assert.equal(fill(base,[prior,{...prior,id:'second'}]).size,5);
+  for(const row of [{...prior,retainedLayer:null},{...prior,rank:499}])assert.ok(!fill(base,[row]).has(row.id));
+  assert.ok(!fill([{...base[0],rank:520},...base.slice(1)]).has(prior.id));
+  assert.ok(!fill([{...base[0],retainedLayer:undefined},...base.slice(1)]).has(prior.id));
+  const smaller=base.slice(0,2).map(row=>({...row,retainedLayer:3}));
+  assert.ok(!fill(smaller,[prior],.45).has(prior.id),'广域三级两个普通名额不触发调剂');
+  const p=capitalQuotaPitch(1.6),siblings=base.map((r,i)=>({...r,id:'sibling'+i,x:p}));
+  assert.ok(!fill([...base,...siblings]).has(prior.id),'父格8/8全为高分时保持硬上限');
+  const layerFour=Array.from({length:6},(_,i)=>({...site('four'+i,620),retainedLayer:4}));
+  const oldFourth={...site('old-fourth',600,4),retainedLayer:4};
+  assert.equal(fill(layerFour,[oldFourth],1.6,4).get(oldFourth.id),4,'排摸的第4层也可使用一次调剂');
+});
+
+test('同父格的末一个可用选材名额给已显示的高分点，后来高分实际落败则补回低分舞台',()=>{
+  const row=(id,rank,layer,x,y)=>site(id,rank,layer,x,y);
+  const old={...row('old',600,2,0,0),retainedLayer:3};
+  const stage=[row('a',620,2,0,0),row('b',620,2,0,0)];
+  const newLow=[row('low-a',300,2,130,0),row('low-b',300,2,0,130)];
+  const high=[row('c',620,3,0,0),row('d',620,3,0,0),row('e',620,3,130,0),row('f',620,3,0,130)];
+  const rows=[...stage,...high,...newLow,old];
+  const draw=(depth,reject)=>fillCapitalMapQuota(rows,1.6,depth,r=>r.id!==reject);
+  const stageView=draw(2),detail=draw(3),survey=draw(4);
+  assert.equal(detail.size,8);
+  assert.equal(detail.get(old.id),3);
+  for(const r of [...stage,...high])assert.ok(detail.has(r.id));
+  assert.equal(newLow.filter(r=>detail.has(r.id)).length,1);
+  for(const id of stageView.keys())assert.ok(detail.has(id));
+  for(const id of detail.keys())assert.ok(survey.has(id));
+  for(const rejected of ['old','f']) {
+    const restored=draw(3,rejected);
+    assert.equal(restored.size,8);
+    assert.ok(newLow.every(r=>restored.get(r.id)===2),'预估候选实际没画出时，低分地点可以补回原来的舞台额度');
+  }
 });
 
 test('三次撞字后，有空额的原三档公共舞台仍须真实试排，同分新舞台继续限次',()=>{

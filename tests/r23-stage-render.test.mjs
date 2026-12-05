@@ -912,16 +912,34 @@ test('实物地点使用自身EX叶的日夜图标色，室内文化体育仍走
 
 test('低倍国家地标可覆盖次站轻环，贴近控件时只换文字方向', async t => {
   const point = {regionCode:'13',coordinates:{x:100,y:100}};
-  const station = {...point,id:'secondary',name:'神田站',kind:'station',type:'车站',mapRole:'station',railLineCount:5};
+  const station = {...point,id:'secondary',name:'支线换乘站',kind:'station',type:'车站',mapRole:'station',railLineCount:3};
   const tower = {...point,id:'051X1',name:'东京铁塔',kind:'facility',type:'观景塔',materialTypeId:'ex.streets-bridges.deck-tunnel-landmark.outdoor-tower-monument',mapPriority:'landmark',anchorRole:'landmark'};
   const button = {left:410,right:485,top:102,bottom:138};
   const fixture = scene(t,[station,tower],{},{getPickObstacles:()=>[button]});
+  fixture.renderer.setPlaceMarks({proseIds:[tower.id],bodyIds:[tower.id]});
+  const towerCircle=()=>fixture.drawn.some(row=>row.radius===11 && row.x===400 && row.y===120);
   for (const mode of ['map','detail','ultra']) {
+    button.left=411;
     await fixture.paint(mode,1.2);
-    assert.ok(fixture.drawn.some(row=>row.radius===10 && row.x===400 && row.y===120),mode+' 应保留原坐标的完整圆标');
+    assert.ok(!towerCircle() && !fixture.drawn.some(row=>row.text==='东'),mode+' 圆外侧描边进入按钮时退场');
+    button.left=412;
+    await fixture.paint(mode,1.2);
+    assert.ok(towerCircle(),mode+' 应保留原坐标的完整圆标');
     const glyph = fixture.drawn.find(row=>row.text==='东');
     assert.ok(glyph && glyph.x<400,mode+' 地名应避开右侧实物控件');
   }
+  const newcomer=scene(t,[station,tower]);
+  await newcomer.paint('detail',1.2);
+  assert.ok(!newcomer.drawn.some(row=>row.radius===10 || row.text==='东'),'无稿且上一帧未出场的地标不能覆盖同坐标微点');
+  assert.ok(newcomer.drawn.some(row=>row.radius===1.4 && row.x===400 && row.y===120));
+  newcomer.click(400,120);assert.deepEqual(newcomer.selected,[station.id]);
+  const trunk={...station,id:'trunk',name:'神田站',railLineCount:5};
+  const protectedStation=scene(t,[trunk,tower]);
+  protectedStation.renderer.setPlaceMarks({proseIds:[tower.id],bodyIds:[tower.id]});
+  await protectedStation.paint('detail',1.2);
+  assert.ok(!protectedStation.drawn.some(row=>row.radius===11 || row.text==='东'),'低倍的五线主干仍占真实站点');
+  assert.ok(protectedStation.drawn.some(row=>row.radius===1.4 && row.x===400 && row.y===120));
+  protectedStation.click(400,120);assert.deepEqual(protectedStation.selected,[trunk.id]);
 });
 
 test('千代田区的行政名称给皇居正圆让位，两者都能辨认', async t => {
@@ -956,8 +974,10 @@ test('地名只靠近画布或控件边缘时保留完整圆和字',async t=>{
   const h=scene(t,[park],{},{getPickObstacles:()=>[{left:432.5,right:490,top:218,bottom:239}]});
   h.renderer.setPlaceMarks({bodyIds:[park.id]});
   await h.paint('map',4.5);
+  assert.ok(!h.drawn.some(row=>row.radius===9 || row.text==='公'),'230.7处的圆描边越过240高的画布');
+  await h.paint('map',4.5,[100,100+1/4.5]);
   assert.ok(h.drawn.map(row=>row.text||'').join('').includes(park.name));
-  assert.ok(h.drawn.some(row=>row.x===400 && Math.abs(row.y-230.7)<.01 && row.radius===9));
+  assert.ok(h.drawn.some(row=>row.x===400 && Math.abs(row.y-229.7)<.01 && row.radius===9));
 });
 
 test('四条边越界的地点退场，按钮下的地点把本格机会交给下一个可见地点',async t=>{
@@ -1066,24 +1086,185 @@ test('缩进保留同分旧地标且仍需画出图名，同镜切档继承；�
   hold.resolve({entities:both,anchors:both});await obsolete;
 });
 
-test('旧地标进入两块控件之间六像素狭缝时，原点、可读区圆标和完整名称均指向同一地点',async t=>{
+test('六像素控件夹缝或出界的徽章容不下时退场，空间恢复后圆标与名称在原址可点击',async t=>{
   const park={id:'retained-slit',name:'夹缝庭园',kind:'facility',typeId:'ex.parks-gardens.urban-forest-park.metro-forest-park',regionCode:'13',coordinates:{x:100,y:100}};
   let obstacles=[];
   const fixture=scene(t,[park],{}, {getPickObstacles:()=>obstacles});
   fixture.renderer.setPlaceMarks({proseIds:[park.id],bodyIds:[park.id]});
+  const icon=()=>fixture.drawn.find(row=>row.radius===9);
+  const label=()=>fixture.drawn.find(row=>row.text==='夹');
   await fixture.paint('detail',.85);
+  assert.ok(label() && icon().x===400 && icon().y===120);
   obstacles=[{left:220,right:580,top:45,bottom:117},{left:220,right:580,top:123,bottom:195}];
   await fixture.paint('detail',1.6);
-  const truePoint=fixture.drawn.find(row=>row.x===400 && row.y===120 && row.radius===1.75);
-  const icon=fixture.drawn.find(row=>row.radius===9 && (row.y+9<=45 || row.y-9>=195));
-  const label=fixture.drawn.find(row=>row.text==='夹');
-  assert.ok(truePoint && icon && label,'三项都从画布实绘确认');
-  function selectAt(x,y) {
-    fixture.click(x,y);
-    assert.equal(fixture.selected.at(-1),park.id);
-    fixture.renderer.syncSelection(null);
+  assert.ok(!icon() && !label(),'屏内圆心附近的六像素缝隙不足以画出图标');
+  fixture.click(400,120);assert.ok(!fixture.selected.includes(park.id),'退场的圆标不保留原点点击区');
+  obstacles=[];
+  await fixture.paint('detail',2.9);
+  assert.ok(label() && icon().x===400 && icon().y===120);
+  const ink=label();
+  fixture.click(400,120);assert.equal(fixture.selected.at(-1),park.id);
+  fixture.renderer.syncSelection(null);fixture.selected.length=0;
+  fixture.click(ink.x+2,ink.y-3);assert.equal(fixture.selected.at(-1),park.id);
+  fixture.renderer.syncSelection(null);
+  // At x=10 the nine-pixel circle itself fits, but the writing badge on its upper left extends outside.
+  await fixture.paint('detail',4,[197.5,100]);
+  assert.ok(!icon() && !label(),'书签出界时圆标与名称一起退场');
+});
+
+test('连续缩进和换档的每个实际绘圆和对应拾取圆心均等于正向投影坐标',async t=>{
+  const source=new URL('../src/national-map.js',import.meta.url);
+  let code=await readFile(source,'utf8');
+  const paint='drawCircleIcon(ctx,icon.entity,icon.x,icon.y,icon.radius,pal,color);';
+  const finish='paintedView = { center: [...center], scale };';
+  assert.ok(code.includes(paint) && code.includes(finish));
+  code=code.replace(paint,paint+' globalThis.__r47Centers.draw.push([icon.entity.id,icon.x,icon.y]);')
+    .replace(finish,finish+' globalThis.__r47Centers.picks=capitalMarkers.filter(m=>m.named && m.quotaLayer).map(m=>[m.entity.id,m.x,m.y]);')
+    .replace(/from '(\.{1,2}\/[^']+)'/g,(_,p)=>"from '"+new URL(p,source).href+"'");
+  const {createNationalMap:observed}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  const previous=globalThis.__r47Centers, events=globalThis.__r47Centers={draw:[],picks:[]};
+  t.after(()=>{if(previous===undefined)delete globalThis.__r47Centers;else globalThis.__r47Centers=previous;});
+  const make=(id,x,y)=>({id,name:id,kind:'facility',mapPriority:'landmark',typeId:'ex.parks-gardens.urban-forest-park.metro-forest-park',coordinates:{x,y}});
+  const rows=[make('北园',77,90),make('中园',101,99),make('南园',125,110),make('紧邻公园',102,98),make('西园',54,94)];
+  const places=new Map(rows.map(r=>[r.id,r]));
+  let controls=[];
+  const fixture=scene(t,rows,{}, {getPickObstacles:()=>controls},observed);
+  fixture.renderer.setPlaceMarks({bodyIds:[...places.keys()],proseIds:[...places.keys()]});
+  for(const scale of [.45,.85,1.6,2.9,4,5.2,9.5]){
+    controls=scale===4 ? [{left:381,right:425,top:96,bottom:113},{left:381,right:425,top:119,bottom:135}] : [];
+    for(const mode of ['map','detail','ultra']){
+      events.draw.length=0;
+      await fixture.paint(mode,scale);
+      assert.ok(events.picks.length && events.draw.length,mode+' / '+scale);
+      for(const [id,x,y] of [...events.draw,...events.picks]){
+        const p=places.get(id).coordinates;
+        assert.ok(Math.hypot(x-(400+(p.x-100)*scale),y-(120+(p.y-100)*scale))<1e-8,id+' / '+mode+' / '+scale);
+      }
+      assert.deepEqual(new Set(events.picks.map(p=>p[0])),new Set(events.draw.map(p=>p[0])));
+    }
   }
-  selectAt(icon.x,icon.y);selectAt(label.x+2,label.y-3);selectAt(truePoint.x,truePoint.y);
-  const leaders=fixture.drawn.filter(r=>r.line && r.lineWidth===1);
-  assert.ok(leaders.every(r=>Math.hypot(r.line[1][0]-r.line[0][0],r.line[1][1]-r.line[0][1])<=8),'狭缝只留下短端线');
+});
+
+test('低倍无名次站为第三级递补的舞台地标与有稿选材点同时让出圆标和文字',async t=>{
+  const park=(id,name,x)=>({id,name,kind:'facility',mapPriority:'landmark',regionCode:'13',typeId:'ex.parks-gardens.urban-forest-park.metro-forest-park',coordinates:{x,y:100}});
+  const target=park('z','河滨庭园',100);
+  const reserved=[park('a','西园',10),park('b','中园',48)];
+  const station=(id,x)=>({id,name:'支线站',kind:'station',mapRole:'station',type:'车站',railLineCount:3,coordinates:{x,y:100}});
+  const stations=[station('near-symbol',100),station('near-name',117)];
+  // 原位圆标完整，只有右侧能容纳名称，且右侧字位正覆盖第二个无名次站。
+  const controls=[{left:335,right:387,top:106,bottom:134},{left:381,right:470,top:75,bottom:108},{left:381,right:470,top:132,bottom:165}];
+  const rows=[...reserved,target,...stations];
+  let available=[...reserved,target];
+  const h=scene(t,[],{viewport:async()=>({entities:available,anchors:available})},{getPickObstacles:()=>controls});
+  h.renderer.setPlaceMarks({proseIds:reserved.map(o=>o.id),bodyIds:reserved.map(o=>o.id)});
+  const name=()=>h.drawn.find(r=>r.text==='河');
+  await h.paint('map',1.55);assert.ok(!name(),'同格的两个有稿地点先取完舞台配额');
+  await h.paint('detail',1.55);
+  assert.ok(name(),'上一稳定帧中，无稿庭园确实已在第三级递补绘制');
+  available=rows;
+  await h.paint('detail',1.6);
+  assert.ok(name()?.x>400,'舞台地标第三级递补时仍使用圆标右侧的唯一字位');
+  assert.ok(h.drawn.some(r=>r.radius===10 && r.x===400 && r.y===120));
+  const shop={...target,id:'written-shop',name:'桔子餐厅',mapPriority:'ordinary',kind:'poi',typeId:'in.food-dining.nightlife-bar.cocktail-bar'};
+  const list=[shop,...stations];
+  const written=scene(t,list,{viewport:async()=>({entities:list,anchors:list,sourceLayers:{[shop.id]:3}})},{getPickObstacles:()=>controls});
+  written.renderer.setPlaceMarks({proseIds:[shop.id],bodyIds:[shop.id]});
+  await written.paint('detail',1.6);
+  assert.ok(written.drawn.some(r=>r.text==='桔' && r.x>400),'有稿第三级点同样让次站为圆和字腾出空间');
+  assert.ok(written.drawn.some(r=>r.radius===7 && r.x===400 && r.y===120));
+});
+
+test('高倍地标与无名站微点按实绘分开，直接打开或逐档放大都能点中真正显示的地点',async t=>{
+  const place={id:'049WT',name:'银座伊东屋本店',kind:'facility',regionCode:'13',typeId:'in.shopping-retail.department-store.specialty-store',coordinates:{x:100,y:100}};
+  const station=(dx,dy,extra={})=>({id:'049UL',name:'银座一丁目站',kind:'station',mapRole:'station',type:'车站',railLineCount:1,coordinates:{x:100+dx/5.2,y:100+dy/5.2},...extra});
+  const circle=(h,x,y,r)=>h.drawn.some(d=>d.radius===r && Math.hypot(d.x-x,d.y-y)<.01);
+  const hasPlace=h=>circle(h,400,120,9) && h.drawn.some(d=>d.text==='伊');
+  const make=(s,extra={},controls=[])=>{
+    const h=scene(t,[s,place],{},{getPickObstacles:()=>controls});
+    h.renderer.setPlaceMarks({proseIds:[place.id],bodyIds:[place.id],...extra});
+    return h;
+  };
+  const openGap=make(station(.66,-14.48));
+  await openGap.paint('detail',5.2);
+  assert.ok(circle(openGap,400.66,105.52,1.4) && hasPlace(openGap),'微点在徽章和圆之间的空白，两个对象都应画出');
+  openGap.click(400.66,105.52);assert.deepEqual(openGap.selected,['049UL']);
+  for (const [dx,dy,coexists] of [[-13,-13,true],[-10,-10.4,false]]) {
+    const h=make(station(dx,dy));
+    await h.paint('detail',5.2);
+    assert.ok(hasPlace(h),'接近书签时地标保持原位');
+    assert.equal(circle(h,400+dx,120+dy,1.4),coexists,'书签外接框的空角可容纳微点，墨迹实交时才遮点');
+    h.click(400+dx,120+dy);assert.deepEqual(h.selected,[coexists?'049UL':place.id]);
+  }
+  for (const mode of ['map','detail','ultra']) for (const scales of [[5.2],[1.6,2.9,4,5.2]]) {
+    const s=station(3.45,1.58), h=make(s);
+    for (const scale of scales) await h.paint(mode,scale);
+    assert.ok(hasPlace(h) && !circle(h,403.45,121.58,1.4),mode+' 真正重合时只绘地标 '+scales);
+    h.click(403.45,121.58);assert.deepEqual(h.selected,[place.id],mode+' 微点所在处只能点中地标');
+    assert.deepEqual(h.memberIds(),[]);
+  }
+  const s=station(3.45,1.58);
+  const controls=[{left:0,right:381,top:0,bottom:240},{left:413,right:800,top:0,bottom:240},
+    {left:381,right:413,top:0,bottom:104},{left:381,right:413,top:132,bottom:240}];
+  const blocked=make(s,{},controls);
+  await blocked.paint('detail',5.2);
+  assert.ok(!hasPlace(blocked) && circle(blocked,403.45,121.58,1.4),'地点文字放不下时，微点仍真实绘制');
+  blocked.click(403.45,121.58);assert.deepEqual(blocked.selected,[s.id]);
+  for(const [reason,properties,marks,mode] of [
+    ['五线主干',{railLineCount:5},{},'detail'],
+    ['自带站名的门户',{municipalGateway:true},{},'detail'],
+    ['有完整站环的两线站',{railLineCount:2},{},'detail'],
+    ['收藏车站',{},{favoriteIds:[s.id]},'detail'],
+    ['有稿车站',{},{bodyIds:[place.id,s.id],proseIds:[place.id,s.id]},'detail'],
+    ['电车地图',{},{},'schem'],
+  ]) {
+    const h=make(station(3.45,1.58,properties),marks);
+    await h.paint(mode,5.2);
+    assert.ok(!hasPlace(h),reason+'的原位不能被地标盖住');
+    assert.ok(h.drawn.some(d=>d.radius && Math.hypot(d.x-403.45,d.y-121.58)<.01),reason+'保留真实站点');
+    h.click(403.45,121.58);assert.deepEqual(h.selected,[s.id],reason+'仍能点中车站');
+  }
+});
+
+
+test('正文徽章占据地点左上侧时名称贴着徽章让开，完整圆标仍在地理投影',async t=>{
+  const site={id:'06I0K',name:'teamLab Planets TOKYO DMM',mapPriority:'landmark',kind:'facility',typeId:'in.culture-art.museum-gallery.art-museum',coordinates:{x:100,y:100}};
+  const controls=[{left:0,right:800,top:0,bottom:102},{left:0,right:800,top:135,bottom:240},{left:460,right:800,top:0,bottom:240}];
+  const h=scene(t,[site],{},{getPickObstacles:()=>controls});
+  h.renderer.setPlaceMarks({proseIds:[site.id],bodyIds:[site.id]});
+  await h.paint('detail',5.2);
+  assert.ok(h.drawn.some(r=>r.radius===11 && r.x===400 && r.y===120));
+  const glyphs=h.drawn.filter(r=>r.text);
+  assert.equal(glyphs.map(g=>g.text).join(''),site.name);
+  const medalLeft=h.drawn.filter(r=>r.polygon).flatMap(r=>r.polygon).reduce((left,[x])=>Math.min(left,x),Infinity);
+  assert.ok(Number.isFinite(medalLeft) && glyphs.at(-1).x+10<medalLeft,'长名称在左边，最右字母也要与徽章分开');
+  controls.push({left:0,right:381,top:0,bottom:240});
+  await h.paint('detail',5.2);
+  assert.ok(!h.drawn.some(r=>r.radius===11 || r.text==='t'),'左方文字空间被真正封住时整组让位');
+});
+
+test('上帧第三级已画的设施在高分挤满子格后仍画在原址，同父格相撞的新设施让位并保持切档包含',async t=>{
+  const museum=(id,name,x,y,rank=600)=>({id,name,kind:'facility',mapPriority:rank===620?'landmark':'facility',
+    regionCode:'13',typeId:'in.culture-art.museum-gallery.art-museum',coordinates:{x,y}});
+  const strong=[museum('alpha','甲馆',648,578,620),museum('beta','乙馆',691,620,620),
+    museum('gamma','丙馆',744,628,620),museum('delta','丁馆',745,575,620)];
+  const old=museum('museum','科学未来馆',644,637), fresh=museum('spa','温泉设施',647,643);
+  let available=[strong[0],strong[1],old];
+  const h=scene(t,[],{viewport:async()=>({entities:available,anchors:available})});
+  h.renderer.setPlaceMarks({bodyIds:[...strong,old,fresh].map(e=>e.id)});
+  const center=[686,613],words=()=>h.drawn.map(r=>r.text||'').join('');
+  await h.paint('map',.85,center);assert.ok(!words().includes(old.name),'上一镜头的舞台二层已经满额');
+  await h.paint('detail',.85,center);
+  assert.ok(words().includes(old.name),'上一稳定帧真实具名');
+  available=[...strong,old,fresh];
+  await h.paint('detail',1.6,center);
+  const expected=[400+(old.coordinates.x-center[0])*1.6,120+(old.coordinates.y-center[1])*1.6];
+  for(const mode of ['detail','map','detail','ultra']) {
+    await h.paint(mode,1.6,center);
+    assert.ok(!words().includes(fresh.name),mode+'的新增同分相撞地点不可抢占旧地标');
+    if(mode==='map')continue;
+    assert.ok(words().includes(old.name),mode+'保持第三级的真实名称');
+    assert.ok(strong.every(row=>words().includes(row.name)),mode+'保留小格内四个更高分地点');
+    assert.ok(h.drawn.some(r=>r.radius===9 && Math.hypot(r.x-expected[0],r.y-expected[1])<.01),mode+'保留原位完整圆标');
+  }
+  h.click(...expected);assert.deepEqual(h.selected,[old.id]);
 });
