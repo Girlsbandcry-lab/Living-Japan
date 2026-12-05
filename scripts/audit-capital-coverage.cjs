@@ -128,7 +128,7 @@ function instruments(source) {
     const auditLocation=e=>audit.locations[e.id] ||= {name:e.name||e.n||'',icon:mapPointIconId(e)};
     const auditDestination=e=>e && !isLivingArea(e) && roleOf(e)!=='station' && !e.railTier &&
       !['largeArea','smallArea','station'].includes(e.anchorRole || e.mapPriority) && !['administration','map-region','living_area','life_area','station'].includes(e.kind);`);
-  const actualText=source.match(/ctx\.fillStyle = label\.selected \? pal\.accent : label\.color; paintSpacedText\((?:ctx, )?label\.text, label\.x, label\.y, label\.spacing\);/)?.[0];
+  const actualText=source.match(/ctx\.fillStyle = label\.selected \? pal\.accent : label\.color; (?:drawText\(false\)|paintSpacedText\((?:ctx, )?label\.text, label\.x, label\.y, label\.spacing\));/)?.[0];
   if (!actualText) throw Error('Missing actual canvas text paint');
   insert(actualText,` if(auditFullText(label.rect) && !auditControls().some(r=>label.rect.left<r.right && label.rect.right>r.left && label.rect.top<r.bottom && label.rect.bottom>r.top)
     && !label.watermark && auditDestination(label.entity)){

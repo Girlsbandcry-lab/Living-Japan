@@ -1,6 +1,6 @@
 // LJ-METRO-CACHE-MIGRATION-20261204: v4.2 names, summaries and classifications use a fresh derived cache.
 // Change this only when identical packs, names and works would produce different cached rows.
-export const PLACE_CACHE_FORMAT = '20261206.1';
+export const PLACE_CACHE_FORMAT = '20261206.2';
 export const LEGACY_CACHE_MARK = '\u0000legacy-metro-cache-migration';
 
 function clearStoreOnce(database, table, keyPath) {

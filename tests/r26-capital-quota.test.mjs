@@ -80,7 +80,7 @@ test('each finer mode retains the same stage winners before filling its remainin
 test('an inherited transport cluster leaves room for a destination and never selects its own ID again', () => {
   const rails = [candidate('gateway',9),candidate('second-gateway',8)];
   const rows = [...rails,candidate('stage',4),candidate('reserve',3),candidate('shop',6,12,16,3)];
-  assert.deepEqual([...fillCapitalMapQuota(rows, 2.5, 3, always, rails)], [['stage',2],['shop',3]]);
+  assert.deepEqual([...fillCapitalMapQuota(rows, 2.5, 3, always, rails)], [['stage',2],['shop',3],['reserve',3]]);
 });
 
 test('zooming into child cells keeps previous winners and opens space for lower-ranked neighbours', () => {
@@ -113,7 +113,7 @@ test('a busy parent cell leaves lower-ranked neighbours for its finer zoom witho
 test('every real one-line shop enters selection at the broadest detail threshold without a star or personal manuscript', async () => {
   const {default:stores}=await import('../data/capital-map-curated.js');
   const {capitalCandidateProfile}=await import('../src/map-levels.js');
-  assert.equal(stores.length,7934);
+  assert.equal(stores.length,7666);
   for(const [id,name,longitude,latitude,type,classificationId,kind] of stores) {
     const row={id,name,type,classificationId,kind,coordinates:{longitude,latitude},hasSummary:true};
     assert.ok([2,3].includes(capitalCandidateProfile(row,{scale:0.45})?.layer),id);
@@ -136,7 +136,7 @@ test('中远景排摸只在原有名额之外递补未获位置的舞台、选�
     const stage=show(2),detail=show(3),ultra=show(4);
     assert.deepEqual(ultra.slice(0,detail.length),detail);
     assert.deepEqual(detail.slice(0,stage.length),stage);
-    assert.deepEqual(ultra.slice(detail.length),scale<.85 ? [['舞台乙',4],['空格里的公共设施',4]] : [['选材余项',4],['舞台余项',4],['空格里的公共设施',4]]);
+    assert.deepEqual(ultra.slice(detail.length),scale<.85 ? [['选材甲',4],['空格里的公共设施',4]] : [['选材余项',4],['舞台余项',4],['空格里的公共设施',4]]);
   }
   assert.deepEqual([...fillCapitalMapQuota(rows,5.2,4,always)],[...fillCapitalMapQuota(rows,5.2,3,always)]);
 });
@@ -154,7 +154,7 @@ test('第四档每个父格有共同上限；无名、只有处数、实际放�
   assert.ok(missing.every(row=>!accepted.includes(row.id)));
 });
 
-test('选材优先当地稿星及一句店；无选材名的父格递补一处具名舞台或公共休旅，下一档再接剩余者',()=>{
+test('选材按名次接收同父格的溢出舞台，公共休旅只向空父格补位，排摸再接其余地点',()=>{
   const p=capitalQuotaPitch(2.9);
   const at=(id,rank,parent,layer=2,extra={})=>({...candidate(id,rank,(2*parent+.2)*p,.2*p,layer),...extra});
   const rows=[
@@ -167,9 +167,9 @@ test('选材优先当地稿星及一句店；无选材名的父格递补一处�
   const stage=show(2), detail=show(3), ultra=show(4);
   assert.deepEqual([...detail].slice(0,stage.size),[...stage]);
   assert.deepEqual([...ultra].slice(0,detail.size),[...detail]);
-  for(const id of ['左三','中选材','空格温泉','右三'])assert.equal(detail.get(id),3);
-  for(const id of ['左四','中三','空格露天球场'])assert.equal(ultra.get(id),4);
-  assert.ok(!detail.has('中三')&&!detail.has('中休旅')&&!detail.has('无法安放'));
+  for(const id of ['左三','左四','中三','中选材','空格温泉','右三'])assert.equal(detail.get(id),3);
+  for(const id of ['中休旅','空格露天球场'])assert.equal(ultra.get(id),4);
+  assert.ok(!detail.has('中休旅')&&!detail.has('无法安放'));
 });
 
 test('平移保住每个旧地点实际出场档，新增舞台不能抢走子格内留给选材、排摸的位置',()=>{

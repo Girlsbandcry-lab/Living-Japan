@@ -11,6 +11,7 @@ import { createLivingAreaBoundaryReader, livingAreaGeometryParts } from './livin
 import { currentMetroNames } from './metro-names.js';
 import capitalCuratedPlaces from '../data/capital-map-curated.js';
 import { buildCapitalPlaceDirectory, applyCapitalPlaceDirectory, capitalTenantOwners, changedFacilityParents } from './capital-map-directory.js';
+import { capitalWorkTypes } from '../data/capital-map-medium/index.js';
 import { capitalMapLandmarkRoles } from '../data/capital-map-landmark-roles.js';
 import { getIdentityOverride, identityOverrides, sanitizeIdentity } from './place-identity-overrides.js';
 import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayRepresentative, isHiddenAggregateDisplayPoint } from './place-display-representatives.js';
@@ -27,7 +28,7 @@ import { buildStationNameRules, createStationPresenter } from './station-present
 import { normalizeCapitalZoom } from './map-levels.js';
 import { createCapitalMediumMap } from './capital-medium-map.js';
 import { chooseRelatedPlaces, chooseRelatedIntroductions } from './related-place-selection.js';
-import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalShopTier, cutMapName, capitalOrdinaryWorldPitch, compareCapitalStreetPoints, capitalOrdinaryVisible, capitalPointPriority, capitalStreetSelection, capitalBuildingKind, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations } from './map-levels.js';
+import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalShopTier, cutMapName, capitalOrdinaryWorldPitch, compareCapitalStreetPoints, capitalOrdinaryVisible, capitalPointPriority, capitalStreetSelection, capitalBuildingKind, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations, formalPlaceType, isNonCuratedSummaryType } from './map-levels.js';
 import { isRetiredLivingArea } from './living-area-retirement.js';
 import { regionSelectionRelations, applyRegionSelection } from './region-selections.js';
 import { createMapSearchSession } from './map-search-session.js';
@@ -430,7 +431,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       const directoryParts = index.canonicalPlaces?.geographicIndex?.parts;
       const directory = capitalRail && directoryParts?.length && raw.mapAnchors?.length
         ? await mediumMap?.placeDirectory() || await buildCapitalPlaceDirectory(directoryParts,read,
-          [...raw.mapAnchors.map(row=>row.id),...capitalCuratedPlaces.map(row=>row[0])],id=>canonical.resolveLight(id))
+          [...raw.mapAnchors.map(row=>row.id),...capitalCuratedPlaces.map(row=>row[0])],id=>canonical.resolveLight(id),capitalWorkTypes)
         : null;
       const nativeIds = new Set(raw.mapAnchors?.map(row=>row.id));
       const mapAnchors = raw.mapAnchors?.flatMap(rawAnchor => {
@@ -681,6 +682,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     const readLocal = region.railStations ? selectionView : policy.stations || policy.ordinary;
     const curatedOnly = selectionView && (mode === 'detail' || scale < 5.2);
     function curatedLocal(row) {
+      if (isNonCuratedSummaryType(formalPlaceType(row))) return Boolean(row.capitalWritten || row.capitalFavorite || row.capitalPersonalFavorite);
       const metadata = placeMetadata?.entities?.[row.id] || placeMetadata?.detailLinks?.[row.id];
       return capitalShopTier(row) >= 2 || Boolean(metadata?.summary || metadata?.hasSummary) || scale>=35 && capitalStreetSelection(row);
     }
@@ -824,6 +826,10 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
         const owner = region.indoorOwners.get(row.id);
         if (owner) tenantBuildings[row.id]=owner;
       }
+      for (const id of editedIds || []) {
+        const kind = region.indoorOwners.get(id);
+        if (kind) tenantBuildings[id]=kind;
+      }
     } else if (canonical && (mode === 'detail' || mode === 'ultra' || region.railStations && mode === 'map')) {
       if (capitalPool) for (const row of anchors) {
         const kind = capitalBuildingKind(row);
@@ -832,11 +838,15 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       const owners = new Map(countedRows.map(row=>[row.id,row]));
       if (region.railStations && scale<155) {
         const priorities=new Set(editedIds);
-        for (const row of entities) {
-          if (sourceLayers[row.id] === 4 && !priorities.has(row.id)) continue;
+        const queue = entities.filter(row=>sourceLayers[row.id] !== 4 || priorities.has(row.id));
+        const visited = new Set();
+        for (let i=0;i<queue.length;i++) {
+          const row = queue[i];
+          if (visited.has(row.id)) continue;
+          visited.add(row.id);
           for (const parentId of row.activationParentIds || []) {
             const parent=region.prioritizedRows?.get(parentId);
-            if (parent?.kind==='facility') owners.set(parentId,parent);
+            if (parent?.kind==='facility') { owners.set(parentId,parent); queue.push(parent); }
           }
         }
       }
@@ -850,15 +860,15 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       }
       await countFacilityAnchors([...owners.values()], signal);
       checkViewport(signal);
-      const membersInView=new Set([...entities.map(row=>row.id),...(editedIds || [])]);
+      const children = {};
       for (const owner of owners.values()) {
         const kind=capitalBuildingKind(owner);
-        if (!kind) continue;
-        buildingKinds[owner.id]=kind;
-        for (const id of facilityMembers.get(owner.id) || []) {
-          if (membersInView.has(id) && (!tenantBuildings[id] || kind === 'venue' || kind === 'ordinary' && tenantBuildings[id] === 'open')) tenantBuildings[id]=kind;
-        }
+        if (kind) buildingKinds[owner.id]=kind;
+        if (facilityMembers.has(owner.id)) children[owner.id]=facilityMembers.get(owner.id);
       }
+      const inherited = capitalTenantOwners({children,indoor:buildingKinds});
+      for (const id of [...entities.map(row=>row.id),...(editedIds || [])])
+        if (inherited.has(id)) tenantBuildings[id]=inherited.get(id);
     }
     const mapMemberCounts = {};
     for (const row of (region.directory ? entities : [...anchors,...countedRows])) {
@@ -2562,7 +2572,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         delete tenantBuildings[id];
         if (!parentId) continue;
         const owner=currentPoints.get(parentId) || await resolveRequestPlace(parentId);
-        const kind=capitalBuildingKind(owner);
+        const kind=tenantBuildings[parentId]==='venue' ? 'venue' : capitalBuildingKind(owner);
         if (kind) tenantBuildings[id]=kind;
       }
       const mapMemberCounts = sourceLayers ? await currentMapCounts(code,result.mapMemberCounts || {},currentPoints) : result.mapMemberCounts;

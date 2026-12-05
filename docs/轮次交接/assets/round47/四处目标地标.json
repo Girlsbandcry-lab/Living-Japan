@@ -1,0 +1,2743 @@
+{
+  "environment": {
+    "program": "SillyTavern 8964，桌面 Chrome，隔离账号存档，打开右侧面板和选材档",
+    "extensionVersion": "20261206.2",
+    "regionVersion": "SDQ20261206.1",
+    "mapRuntimeSha256": "7bdbcf2289e04a1ef0c9e1c1c7ffbf3f05e2ecf34f0fc0fae5707a854a891fb1",
+    "quotaRuntimeSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "method": "每处以程序解析的正式坐标摆在可用地图中央。使用地图放大按钮和鼠标滚轮，等候每一级稳定绘制；同时核对具名圆标与可点击文字命中。未出场的起始帧单列，已经出场且仍在无遮挡屏内的后续帧才计入保持率。",
+  "fourPlaces": {
+    "sevenScales": [
+      0.45,
+      0.85,
+      1.6,
+      2.9,
+      4,
+      5.2,
+      9.5
+    ],
+    "eligible": 11,
+    "retained": 11,
+    "losses": 0,
+    "targets": [
+      {
+        "id": "06BY9",
+        "name": "清澄庭园",
+        "center": [
+          701.9666585245868,
+          424.16862128493085
+        ],
+        "firstNamedScale": 4,
+        "retainedThrough9x5": 2,
+        "frames": [
+          {
+            "scale": 0.45,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 0.85,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 1.6,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 2.9,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 4,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.69,
+              372.69
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 5.2,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.747,
+              372.747
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 9.5,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.95,
+              372.95
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          }
+        ]
+      },
+      {
+        "id": "08YXG",
+        "name": "旧古河庭园",
+        "center": [
+          559.8482353564468,
+          212.33656002642238
+        ],
+        "firstNamedScale": 1.6,
+        "retainedThrough9x5": 4,
+        "frames": [
+          {
+            "scale": 0.45,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              3
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 0.85,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 1.6,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 3,
+            "content": true,
+            "favorite": true,
+            "trialLayers": [
+              3
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 2.9,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 3,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 3,
+            "trialLayers": [
+              3
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 4,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.69,
+              372.69
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 3,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 5.2,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.747,
+              372.747
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 9.5,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.95,
+              372.95
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          }
+        ]
+      },
+      {
+        "id": "04B85",
+        "name": "GINZA SIX",
+        "center": [
+          608.7335358526907,
+          462.9300235962728
+        ],
+        "firstNamedScale": 4,
+        "retainedThrough9x5": 2,
+        "frames": [
+          {
+            "scale": 0.45,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 0.85,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              3
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 1.6,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              3
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 2.9,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 4,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.69,
+              372.69
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 5.2,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.747,
+              372.747
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 9.5,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.95,
+              372.95
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          }
+        ]
+      },
+      {
+        "id": "05TOG",
+        "name": "东京巨蛋城",
+        "center": [
+          574.9899314270006,
+          339.8528582400904
+        ],
+        "firstNamedScale": 2.9,
+        "retainedThrough9x5": 3,
+        "frames": [
+          {
+            "scale": 0.45,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 0.85,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              3
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 1.6,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              3
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 2.9,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 4,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.69,
+              372.69
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 5.2,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.747,
+              372.747
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 9.5,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.95,
+              372.95
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 18,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              444.353,
+              373.353
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 35,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              445.159,
+              374.159
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 72,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              446.914,
+              375.914
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          }
+        ]
+      }
+    ]
+  },
+  "broadLandmarks": {
+    "note": "浅草寺和明治神宫各用自己的定点镜头。准入表列出各次分配时已在同父格的具名胜出者、名次和铁路枢纽；有真实碰撞时另列阻碍。不同中心的主镜头另见主验收，不混计。",
+    "targets": [
+      {
+        "id": "05WC1",
+        "name": "浅草寺",
+        "center": [
+          699.3648568835924,
+          309.0377667848952
+        ],
+        "firstNamedScale": 5.2,
+        "retainedThrough9x5": 1,
+        "frames": [
+          {
+            "scale": 0.45,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [],
+            "entryChecks": [
+              {
+                "layer": 2,
+                "key": "2,1",
+                "parent": "1,0",
+                "rank": 600,
+                "cellCount": 1,
+                "parentCount": 2,
+                "cellCap": 1,
+                "parentCap": 2,
+                "roomInCell": false,
+                "roomInParent": false,
+                "winners": [
+                  {
+                    "id": "04LX0",
+                    "name": "月岛西仲通商店街",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "03YE5",
+                    "sameCell": true
+                  }
+                ]
+              },
+              {
+                "layer": 3,
+                "key": "2,1",
+                "parent": "1,0",
+                "rank": 600,
+                "cellCount": 2,
+                "parentCount": 2,
+                "cellCap": 2,
+                "parentCap": 4,
+                "roomInCell": false,
+                "roomInParent": true,
+                "winners": [
+                  {
+                    "id": "04LX0",
+                    "name": "月岛西仲通商店街",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "03YE5",
+                    "sameCell": true
+                  }
+                ]
+              }
+            ],
+            "drawnManuscriptCount": 35,
+            "drawnCoreLandmarks": [],
+            "firstNamedManuscripts": [
+              [
+                "08AKP",
+                "中野百老汇",
+                600
+              ],
+              [
+                "0AR3W",
+                "南町田Grandberry Park",
+                600
+              ],
+              [
+                "03JP5",
+                "IKSPIARI",
+                600
+              ],
+              [
+                "02BW1",
+                "永旺梦乐城 幕张新都心",
+                600
+              ],
+              [
+                "04LX0",
+                "月岛西仲通商店街",
+                600
+              ],
+              [
+                "0BEUO",
+                "川崎LA CITTADELLA",
+                600
+              ]
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 0.85,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [],
+            "entryChecks": [
+              {
+                "layer": 2,
+                "key": "2,1",
+                "parent": "1,0",
+                "rank": 600,
+                "cellCount": 2,
+                "parentCount": 2,
+                "cellCap": 2,
+                "parentCap": 4,
+                "roomInCell": false,
+                "roomInParent": true,
+                "winners": [
+                  {
+                    "id": "04LX0",
+                    "name": "月岛西仲通商店街",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "03YE5",
+                    "sameCell": true
+                  }
+                ]
+              },
+              {
+                "layer": 3,
+                "key": "2,1",
+                "parent": "1,0",
+                "rank": 600,
+                "cellCount": 4,
+                "parentCount": 7,
+                "cellCap": 4,
+                "parentCap": 8,
+                "roomInCell": false,
+                "roomInParent": true,
+                "winners": [
+                  {
+                    "id": "04Y41",
+                    "name": "六本木之丘",
+                    "rank": 600,
+                    "actualLayer": 3,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "04LX0",
+                    "name": "月岛西仲通商店街",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "04G4C",
+                    "name": "筑地市场",
+                    "rank": 600,
+                    "actualLayer": 3,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "09PNK",
+                    "name": "水元公园",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "02F52",
+                    "name": "市川I-link Town",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "09RTZ",
+                    "name": "江户川赛艇场",
+                    "rank": 600,
+                    "actualLayer": 3,
+                    "sameCell": false
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "03YE5",
+                    "sameCell": true
+                  }
+                ]
+              }
+            ],
+            "drawnManuscriptCount": 28,
+            "drawnCoreLandmarks": [],
+            "firstNamedManuscripts": [
+              [
+                "08AKP",
+                "中野百老汇",
+                600
+              ],
+              [
+                "03JP5",
+                "IKSPIARI",
+                600
+              ],
+              [
+                "02BW1",
+                "永旺梦乐城 幕张新都心",
+                600
+              ],
+              [
+                "04LX0",
+                "月岛西仲通商店街",
+                600
+              ],
+              [
+                "06RK9",
+                "大井竞马场",
+                600
+              ],
+              [
+                "019ST",
+                "草加松原游步道",
+                600
+              ]
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 1.6,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              3
+            ],
+            "entryChecks": [
+              {
+                "layer": 2,
+                "key": "5,2",
+                "parent": "2,1",
+                "rank": 600,
+                "cellCount": 1,
+                "parentCount": 4,
+                "cellCap": 2,
+                "parentCap": 4,
+                "roomInCell": true,
+                "roomInParent": false,
+                "winners": [
+                  {
+                    "id": "069QN",
+                    "name": "东京晴空塔城",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "04Y41",
+                    "name": "六本木之丘",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "04LX0",
+                    "name": "月岛西仲通商店街",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "03YE5",
+                    "sameCell": false
+                  }
+                ]
+              },
+              {
+                "layer": 3,
+                "key": "5,2",
+                "parent": "2,1",
+                "rank": 600,
+                "cellCount": 1,
+                "parentCount": 7,
+                "cellCap": 4,
+                "parentCap": 8,
+                "roomInCell": true,
+                "roomInParent": true,
+                "winners": [
+                  {
+                    "id": "069QN",
+                    "name": "东京晴空塔城",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "04Y41",
+                    "name": "六本木之丘",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "04MIH",
+                    "name": "东京中城",
+                    "rank": 600,
+                    "actualLayer": 3,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "04LX0",
+                    "name": "月岛西仲通商店街",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "05SAD",
+                    "name": "东京大学本乡校区",
+                    "rank": 600,
+                    "actualLayer": 3,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "04G4C",
+                    "name": "筑地市场",
+                    "rank": 600,
+                    "actualLayer": 3,
+                    "sameCell": false
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "03YE5",
+                    "sameCell": false
+                  }
+                ]
+              }
+            ],
+            "iconObstruction": [
+              {
+                "id": "05XMH",
+                "kind": "station",
+                "secondary": false,
+                "body": null,
+                "ring": "浅草站",
+                "rect": [
+                  444.4223192151636,
+                  381.1012195737567,
+                  456.4223192151636,
+                  393.1012195737567
+                ]
+              }
+            ],
+            "drawnManuscriptCount": 26,
+            "drawnCoreLandmarks": [
+              [
+                "069QN",
+                "东京晴空塔城",
+                600
+              ],
+              [
+                "08YXG",
+                "旧古河庭园",
+                600
+              ]
+            ],
+            "firstNamedManuscripts": [
+              [
+                "02KDY",
+                "LaLaport东京湾",
+                600
+              ],
+              [
+                "06IDL",
+                "有明花园",
+                600
+              ],
+              [
+                "04LX0",
+                "月岛西仲通商店街",
+                600
+              ],
+              [
+                "02M9P",
+                "中山赛马场",
+                600
+              ],
+              [
+                "02F52",
+                "市川I-link Town",
+                600
+              ],
+              [
+                "09UK3",
+                "葛西临海公园",
+                600
+              ]
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 2.9,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 4,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.69,
+              372.69
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 5.2,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.747,
+              372.747
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 9.5,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.95,
+              372.95
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          }
+        ]
+      },
+      {
+        "id": "086K5",
+        "name": "明治神宫",
+        "center": [
+          432.05660047446145,
+          440.6519986624189
+        ],
+        "firstNamedScale": 2.9,
+        "retainedThrough9x5": 3,
+        "frames": [
+          {
+            "scale": 0.45,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [],
+            "entryChecks": [
+              {
+                "layer": 2,
+                "key": "1,1",
+                "parent": "0,0",
+                "rank": 600,
+                "cellCount": 1,
+                "parentCount": 2,
+                "cellCap": 1,
+                "parentCap": 2,
+                "roomInCell": false,
+                "roomInParent": false,
+                "winners": [
+                  {
+                    "id": "08AKP",
+                    "name": "中野百老汇",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "05DK2",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "07SAF",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "08N0D",
+                    "sameCell": false
+                  }
+                ]
+              },
+              {
+                "layer": 3,
+                "key": "1,1",
+                "parent": "0,0",
+                "rank": 600,
+                "cellCount": 2,
+                "parentCount": 3,
+                "cellCap": 2,
+                "parentCap": 4,
+                "roomInCell": false,
+                "roomInParent": true,
+                "winners": [
+                  {
+                    "id": "08AKP",
+                    "name": "中野百老汇",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "05DK2",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "07SAF",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "08N0D",
+                    "sameCell": false
+                  }
+                ]
+              }
+            ],
+            "drawnManuscriptCount": 38,
+            "drawnCoreLandmarks": [],
+            "firstNamedManuscripts": [
+              [
+                "00VTR",
+                "所泽Prope商店街",
+                600
+              ],
+              [
+                "08AKP",
+                "中野百老汇",
+                600
+              ],
+              [
+                "0AR3W",
+                "南町田Grandberry Park",
+                600
+              ],
+              [
+                "03JP5",
+                "IKSPIARI",
+                600
+              ],
+              [
+                "02BW1",
+                "永旺梦乐城 幕张新都心",
+                600
+              ],
+              [
+                "04LX0",
+                "月岛西仲通商店街",
+                600
+              ]
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 0.85,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [
+              3
+            ],
+            "entryChecks": [
+              {
+                "layer": 2,
+                "key": "1,1",
+                "parent": "0,0",
+                "rank": 600,
+                "cellCount": 2,
+                "parentCount": 3,
+                "cellCap": 2,
+                "parentCap": 4,
+                "roomInCell": false,
+                "roomInParent": true,
+                "winners": [
+                  {
+                    "id": "08AKP",
+                    "name": "中野百老汇",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "05DK2",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "07SAF",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "08N0D",
+                    "sameCell": false
+                  }
+                ]
+              },
+              {
+                "layer": 3,
+                "key": "1,1",
+                "parent": "0,0",
+                "rank": 600,
+                "cellCount": 3,
+                "parentCount": 5,
+                "cellCap": 4,
+                "parentCap": 8,
+                "roomInCell": true,
+                "roomInParent": true,
+                "winners": [
+                  {
+                    "id": "08AKP",
+                    "name": "中野百老汇",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "05QP9",
+                    "name": "早稻田大学",
+                    "rank": 600,
+                    "actualLayer": 3,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "0AN05",
+                    "name": "都立 神代植物公园",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "05DK2",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "07SAF",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "08N0D",
+                    "sameCell": false
+                  }
+                ]
+              }
+            ],
+            "iconObstruction": [
+              {
+                "id": "0862X",
+                "kind": "station",
+                "secondary": false,
+                "body": null,
+                "ring": "代代木站",
+                "rect": [
+                  441.6946098353655,
+                  344.0910749727431,
+                  453.6946098353655,
+                  356.0910749727431
+                ]
+              }
+            ],
+            "drawnManuscriptCount": 37,
+            "drawnCoreLandmarks": [],
+            "firstNamedManuscripts": [
+              [
+                "08AKP",
+                "中野百老汇",
+                600
+              ],
+              [
+                "03JP5",
+                "IKSPIARI",
+                600
+              ],
+              [
+                "02BW1",
+                "永旺梦乐城 幕张新都心",
+                600
+              ],
+              [
+                "04LX0",
+                "月岛西仲通商店街",
+                600
+              ],
+              [
+                "06RK9",
+                "大井竞马场",
+                600
+              ],
+              [
+                "0BPNJ",
+                "生田绿地",
+                600
+              ]
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 1.6,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": false,
+            "trialLayers": [],
+            "entryChecks": [
+              {
+                "layer": 2,
+                "key": "3,3",
+                "parent": "1,1",
+                "rank": 600,
+                "cellCount": 2,
+                "parentCount": 4,
+                "cellCap": 2,
+                "parentCap": 4,
+                "roomInCell": false,
+                "roomInParent": false,
+                "winners": [
+                  {
+                    "id": "08AKP",
+                    "name": "中野百老汇",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "080JF",
+                    "name": "竹下通",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "05QP9",
+                    "name": "早稻田大学",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "05DK2",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "07SAF",
+                    "sameCell": true
+                  }
+                ]
+              },
+              {
+                "layer": 3,
+                "key": "3,3",
+                "parent": "1,1",
+                "rank": 600,
+                "cellCount": 4,
+                "parentCount": 6,
+                "cellCap": 4,
+                "parentCap": 8,
+                "roomInCell": false,
+                "roomInParent": true,
+                "winners": [
+                  {
+                    "id": "08AKP",
+                    "name": "中野百老汇",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "080JF",
+                    "name": "竹下通",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "05QP9",
+                    "name": "早稻田大学",
+                    "rank": 600,
+                    "actualLayer": 2,
+                    "sameCell": false
+                  },
+                  {
+                    "id": "086JE",
+                    "name": "代代木公园",
+                    "rank": 600,
+                    "actualLayer": 3,
+                    "sameCell": true
+                  },
+                  {
+                    "id": "05JSW",
+                    "name": "MUFG体育场",
+                    "rank": 600,
+                    "actualLayer": 3,
+                    "sameCell": true
+                  }
+                ],
+                "rails": [
+                  {
+                    "id": "05DK2",
+                    "sameCell": true
+                  },
+                  {
+                    "id": "07SAF",
+                    "sameCell": true
+                  }
+                ]
+              }
+            ],
+            "drawnManuscriptCount": 31,
+            "drawnCoreLandmarks": [
+              [
+                "069QN",
+                "东京晴空塔城",
+                600
+              ]
+            ],
+            "firstNamedManuscripts": [
+              [
+                "06PMQ",
+                "户越银座商店街",
+                600
+              ],
+              [
+                "08AKP",
+                "中野百老汇",
+                600
+              ],
+              [
+                "03JP5",
+                "IKSPIARI",
+                600
+              ],
+              [
+                "06IDL",
+                "有明花园",
+                600
+              ],
+              [
+                "04LX0",
+                "月岛西仲通商店街",
+                600
+              ],
+              [
+                "07JQ4",
+                "驹泽奥林匹克公园",
+                600
+              ]
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 2.9,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.5,
+              372.5
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 4,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.69,
+              372.69
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 5.2,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.747,
+              372.747
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          },
+          {
+            "scale": 9.5,
+            "viewportMapSize": [
+              1345,
+              794
+            ],
+            "targetPixel": [
+              443.95,
+              372.95
+            ],
+            "usableMapCenter": [
+              443.5,
+              372.5
+            ],
+            "inFrame": true,
+            "covered": false,
+            "namedHitTarget": true,
+            "rank": 600,
+            "actualLayer": 2,
+            "content": true,
+            "favorite": true,
+            "priorLayer": 2,
+            "trialLayers": [
+              2
+            ],
+            "excludedExamplesDrawn": 0
+          }
+        ]
+      }
+    ]
+  },
+  "otherPublicStages": {
+    "note": "东京核心主镜头从4倍至5.2倍更替的六处均无稿无星，名次300。三种窗形按各自受测的主题和缩放重放，记录实际遇到的子格、父格和当时已获位置的对象。",
+    "frames": [
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "id": "048L9",
+        "name": "纸浆会馆",
+        "priorZoom": 4,
+        "zoom": 5.2,
+        "rank": 300,
+        "priorLayer": 3,
+        "observedReason": "原三档的父格八个名额已满，较高名次与上帧已在同层的公共舞台先出场。",
+        "checks": [
+          {
+            "layer": 2,
+            "local": "19,14",
+            "parent": "9,7",
+            "cellUsed": 1,
+            "parentUsed": 4,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 0,
+            "priorWinners": [
+              {
+                "id": "04B85",
+                "name": "GINZA SIX",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              },
+              {
+                "id": "04G4C",
+                "name": "筑地市场",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "04EH3",
+                "name": "滨离宫恩赐庭园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "0F0G7",
+                "name": "中银胶囊塔",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              }
+            ],
+            "transport": []
+          },
+          {
+            "layer": 3,
+            "local": "19,14",
+            "parent": "9,7",
+            "cellUsed": 2,
+            "parentUsed": 8,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 1,
+            "priorWinners": [
+              {
+                "id": "04B85",
+                "name": "GINZA SIX",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              },
+              {
+                "id": "04G4C",
+                "name": "筑地市场",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "04EH3",
+                "name": "滨离宫恩赐庭园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "040CP",
+                "name": "有乐町产直横丁",
+                "rank": 600,
+                "actual": 3,
+                "sameCell": false
+              },
+              {
+                "id": "03ZU0",
+                "name": "千代田区立日比谷图书文化馆",
+                "rank": 600,
+                "actual": 3,
+                "sameCell": false
+              },
+              {
+                "id": "049WT",
+                "name": "银座伊东屋本店",
+                "rank": 600,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": true
+              },
+              {
+                "id": "0F0G7",
+                "name": "中银胶囊塔",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "0EI0I",
+                "name": "新桥红砖通",
+                "rank": 300,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              }
+            ],
+            "transport": []
+          }
+        ]
+      },
+      {
+        "layout": "desktop",
+        "theme": "day",
+        "id": "04GAP",
+        "name": "筑地本愿寺",
+        "priorZoom": 4,
+        "zoom": 5.2,
+        "rank": 300,
+        "priorLayer": 3,
+        "observedReason": "原三档的父格八个名额已满，较高名次与上帧已在同层的公共舞台先出场。",
+        "checks": [
+          {
+            "layer": 2,
+            "local": "19,14",
+            "parent": "9,7",
+            "cellUsed": 1,
+            "parentUsed": 4,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 0,
+            "priorWinners": [
+              {
+                "id": "04B85",
+                "name": "GINZA SIX",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              },
+              {
+                "id": "04G4C",
+                "name": "筑地市场",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "04EH3",
+                "name": "滨离宫恩赐庭园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "0F0G7",
+                "name": "中银胶囊塔",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              }
+            ],
+            "transport": []
+          },
+          {
+            "layer": 3,
+            "local": "19,14",
+            "parent": "9,7",
+            "cellUsed": 2,
+            "parentUsed": 8,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 1,
+            "priorWinners": [
+              {
+                "id": "04B85",
+                "name": "GINZA SIX",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              },
+              {
+                "id": "04G4C",
+                "name": "筑地市场",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "04EH3",
+                "name": "滨离宫恩赐庭园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "040CP",
+                "name": "有乐町产直横丁",
+                "rank": 600,
+                "actual": 3,
+                "sameCell": false
+              },
+              {
+                "id": "03ZU0",
+                "name": "千代田区立日比谷图书文化馆",
+                "rank": 600,
+                "actual": 3,
+                "sameCell": false
+              },
+              {
+                "id": "049WT",
+                "name": "银座伊东屋本店",
+                "rank": 600,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": true
+              },
+              {
+                "id": "0F0G7",
+                "name": "中银胶囊塔",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "0EI0I",
+                "name": "新桥红砖通",
+                "rank": 300,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              }
+            ],
+            "transport": []
+          }
+        ]
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "id": "045TR",
+        "name": "如水会馆",
+        "priorZoom": 4,
+        "zoom": 5.2,
+        "rank": 300,
+        "priorLayer": 3,
+        "observedReason": "原三档的父格八个名额已满，较高名次与上帧已在同层的公共舞台先出场。",
+        "checks": [
+          {
+            "layer": 2,
+            "local": "18,12",
+            "parent": "9,6",
+            "cellUsed": 1,
+            "parentUsed": 4,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 0,
+            "priorWinners": [
+              {
+                "id": "04GRT",
+                "name": "八重洲地下街",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "03ZTW",
+                "name": "日比谷公园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "047Y8",
+                "name": "皇居东御苑",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              }
+            ],
+            "transport": [
+              [
+                "03YE5",
+                false
+              ]
+            ]
+          },
+          {
+            "layer": 3,
+            "local": "18,12",
+            "parent": "9,6",
+            "cellUsed": 3,
+            "parentUsed": 8,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 0,
+            "priorWinners": [
+              {
+                "id": "04GRT",
+                "name": "八重洲地下街",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "03ZTW",
+                "name": "日比谷公园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "047Y8",
+                "name": "皇居东御苑",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              },
+              {
+                "id": "0480T",
+                "name": "皇居外苑",
+                "rank": 600,
+                "actual": 3,
+                "sameCell": false
+              },
+              {
+                "id": "03YI6",
+                "name": "东京站画廊",
+                "rank": 600,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              },
+              {
+                "id": "047Y7",
+                "name": "皇居",
+                "rank": 400,
+                "actual": 3,
+                "sameCell": true
+              },
+              {
+                "id": "03XUD",
+                "name": "大手町会议中心",
+                "rank": 300,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": true
+              }
+            ],
+            "transport": [
+              [
+                "03YE5",
+                false
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "layout": "portrait",
+        "theme": "night",
+        "id": "04LLN",
+        "name": "胜哄Marina",
+        "priorZoom": 4,
+        "zoom": 5.2,
+        "rank": 300,
+        "priorLayer": 3,
+        "observedReason": "原三档的父格八个名额已满，较高名次与上帧已在同层的公共舞台先出场。",
+        "checks": [
+          {
+            "layer": 2,
+            "local": "19,15",
+            "parent": "9,7",
+            "cellUsed": 1,
+            "parentUsed": 4,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 0,
+            "priorWinners": [
+              {
+                "id": "04B85",
+                "name": "GINZA SIX",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "04G4C",
+                "name": "筑地市场",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              },
+              {
+                "id": "04EH3",
+                "name": "滨离宫恩赐庭园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "0F0G7",
+                "name": "中银胶囊塔",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              }
+            ],
+            "transport": []
+          },
+          {
+            "layer": 3,
+            "local": "19,15",
+            "parent": "9,7",
+            "cellUsed": 1,
+            "parentUsed": 8,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 0,
+            "priorWinners": [
+              {
+                "id": "04B85",
+                "name": "GINZA SIX",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "04G4C",
+                "name": "筑地市场",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              },
+              {
+                "id": "04CL6",
+                "name": "博品馆TOY PARK银座本店",
+                "rank": 600,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              },
+              {
+                "id": "04EH3",
+                "name": "滨离宫恩赐庭园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "040CP",
+                "name": "有乐町产直横丁",
+                "rank": 600,
+                "actual": 3,
+                "sameCell": false
+              },
+              {
+                "id": "049WT",
+                "name": "银座伊东屋本店",
+                "rank": 600,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              },
+              {
+                "id": "0F0G7",
+                "name": "中银胶囊塔",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "048L9",
+                "name": "纸浆会馆",
+                "rank": 300,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              }
+            ],
+            "transport": []
+          }
+        ]
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "id": "052VT",
+        "name": "新桥乌森通",
+        "priorZoom": 4,
+        "zoom": 5.2,
+        "rank": 300,
+        "priorLayer": 2,
+        "observedReason": "原二档被四个600分地点占满父格。递补三档时本子格已累计四次真实碰撞，未以旧二档身份获三档免限资格。",
+        "checks": [
+          {
+            "layer": 2,
+            "local": "18,14",
+            "parent": "9,7",
+            "cellUsed": 2,
+            "parentUsed": 4,
+            "roomInCell": false,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 0,
+            "priorWinners": [
+              {
+                "id": "04B85",
+                "name": "GINZA SIX",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "04G4C",
+                "name": "筑地市场",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "040CP",
+                "name": "有乐町产直横丁",
+                "rank": 600,
+                "actual": 2,
+                "sameCell": true
+              },
+              {
+                "id": "0F0G7",
+                "name": "中银胶囊塔",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              }
+            ],
+            "transport": []
+          },
+          {
+            "layer": 3,
+            "local": "18,14",
+            "parent": "9,7",
+            "cellUsed": 3,
+            "parentUsed": 6,
+            "roomInCell": true,
+            "roomInParent": true,
+            "physicalTrial": "not offered",
+            "priorMisses": 4,
+            "priorWinners": [
+              {
+                "id": "04B85",
+                "name": "GINZA SIX",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "04G4C",
+                "name": "筑地市场",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "04CL6",
+                "name": "博品馆TOY PARK银座本店",
+                "rank": 600,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": true
+              },
+              {
+                "id": "040CP",
+                "name": "有乐町产直横丁",
+                "rank": 600,
+                "actual": 2,
+                "sameCell": true
+              },
+              {
+                "id": "049WT",
+                "name": "银座伊东屋本店",
+                "rank": 600,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              },
+              {
+                "id": "0F0G7",
+                "name": "中银胶囊塔",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": true
+              }
+            ],
+            "transport": []
+          }
+        ]
+      },
+      {
+        "layout": "mobile",
+        "theme": "night",
+        "id": "04JN4",
+        "name": "日本桥船着场",
+        "priorZoom": 4,
+        "zoom": 5.2,
+        "rank": 300,
+        "priorLayer": 3,
+        "observedReason": "原三档的父格八个名额已满，较高名次与上帧已在同层的公共舞台先出场。",
+        "checks": [
+          {
+            "layer": 2,
+            "local": "19,12",
+            "parent": "9,6",
+            "parentUsed": 4,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 0,
+            "priorWinners": [
+              {
+                "id": "04GRT",
+                "name": "八重洲地下街",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "03ZTW",
+                "name": "日比谷公园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "047Y8",
+                "name": "皇居东御苑",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              }
+            ],
+            "transport": [
+              [
+                "03YE5",
+                false
+              ]
+            ]
+          },
+          {
+            "layer": 3,
+            "local": "19,12",
+            "parent": "9,6",
+            "parentUsed": 8,
+            "roomInCell": true,
+            "roomInParent": false,
+            "physicalTrial": "not offered",
+            "priorMisses": 0,
+            "priorWinners": [
+              {
+                "id": "04GRT",
+                "name": "八重洲地下街",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "03ZTW",
+                "name": "日比谷公园",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "047Y8",
+                "name": "皇居东御苑",
+                "rank": 600,
+                "actual": 2,
+                "ret": 2,
+                "sameCell": false
+              },
+              {
+                "id": "0480T",
+                "name": "皇居外苑",
+                "rank": 600,
+                "actual": 3,
+                "sameCell": false
+              },
+              {
+                "id": "03YI6",
+                "name": "东京站画廊",
+                "rank": 600,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              },
+              {
+                "id": "03XUD",
+                "name": "大手町会议中心",
+                "rank": 300,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              },
+              {
+                "id": "045TR",
+                "name": "如水会馆",
+                "rank": 300,
+                "actual": 3,
+                "ret": 3,
+                "sameCell": false
+              }
+            ],
+            "transport": [
+              [
+                "03YE5",
+                false
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

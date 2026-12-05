@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
-import { capitalCandidateProfile } from '../../src/map-levels.js';
+import { capitalCandidateProfile, formalPlaceType, isNonCuratedSummaryType } from '../../src/map-levels.js';
 
 const [base, shopsFile, output] = process.argv.slice(2);
 const manifest = JSON.parse(fs.readFileSync(path.join(base, 'manifests/metro.json')));
@@ -34,8 +34,9 @@ for (const part of entries) {
     assert.equal(row.summary, item.summary.trim(), row.id);
     assert.equal(row.hasSummary, true, row.id);
     const { longitude, latitude } = row.coordinates || {};
-    const layer = capitalCandidateProfile(row, { scale:0.45 })?.layer;
-    if (![longitude, latitude].every(Number.isFinite) || ![2, 3].includes(layer)) {
+    const profile = capitalCandidateProfile(row, { scale:0.45 });
+    if (![longitude, latitude].every(Number.isFinite) || ![2, 3].includes(profile?.layer) ||
+        isNonCuratedSummaryType(formalPlaceType(row)) && profile.rank < 500) {
       excluded.push(row.id);
       continue;
     }

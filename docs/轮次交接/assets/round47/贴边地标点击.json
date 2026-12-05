@@ -1,0 +1,162 @@
+{
+  "version": "20261206.2",
+  "runtimeMapSha256": "7bdbcf2289e04a1ef0c9e1c1c7ffbf3f05e2ecf34f0fc0fae5707a854a891fb1",
+  "host": "http://127.0.0.1:8964",
+  "region": "SDQ20261206.1",
+  "method": "本机 Chrome 手机触屏模拟。每次开独立浏览器，从隔离空存档、同一东京中心、展开地点卡、未选地点开始。程序使用 8964 候选运行文件，仅在测试上下文内读取绘制坐标和可点范围。",
+  "layout": "mobile",
+  "theme": "day",
+  "viewport": {
+    "width": 360,
+    "height": 844
+  },
+  "canvas": [
+    358,
+    760
+  ],
+  "scale": 9.5,
+  "cameraCenter": [
+    613.5365,
+    449.6177175804351
+  ],
+  "place": {
+    "id": "04G4C",
+    "name": "筑地市场"
+  },
+  "geometry": {
+    "coordinateUnit": "CSS pixels relative to map canvas",
+    "anchor": [
+      267.42778220312556,
+      731.3168224385994
+    ],
+    "circle": [
+      267.42778220312556,
+      592.0625
+    ],
+    "radius": 9,
+    "label": {
+      "left": 143.42778220312556,
+      "top": 577.0625,
+      "right": 248.42778220312556,
+      "bottom": 593.0625
+    },
+    "badge": {
+      "left": 254.29452220312555,
+      "top": 578.9292399999999,
+      "right": 266.16804220312554,
+      "bottom": 590.80276
+    },
+    "displacement": 139.2543224385994,
+    "distanceFromAnchorToNearestObstacleOrEdge": 0.4331775614006119,
+    "markerAndLabelAvoidControls": true,
+    "anchorAndVisibleLeaderAvoidControls": true,
+    "allPaintedBoundsInsideViewport": true
+  },
+  "initialSelection": null,
+  "actions": [
+    {
+      "target": "displayed circle",
+      "point": [
+        267.42778220312556,
+        592.0625
+      ],
+      "input": "touch",
+      "domHit": "CANVAS",
+      "selected": {
+        "id": "04G4C",
+        "name": "筑地市场"
+      },
+      "selectedCorrectPlace": true,
+      "zoomAfter": 5.2
+    },
+    {
+      "target": "displayed name",
+      "point": [
+        195.92778220312556,
+        585.0625
+      ],
+      "input": "touch",
+      "domHit": "CANVAS",
+      "selected": {
+        "id": "04G4C",
+        "name": "筑地市场"
+      },
+      "selectedCorrectPlace": true,
+      "zoomAfter": 5.2
+    },
+    {
+      "target": "original geographic dot center",
+      "point": [
+        267.42778220312556,
+        731.3168224385994
+      ],
+      "input": "touch",
+      "domHit": "DIV",
+      "domClass": "full-route is-route-idle",
+      "selected": {
+        "id": null,
+        "name": null
+      },
+      "selectedCorrectPlace": false
+    },
+    {
+      "target": "original dot visible rim",
+      "point": [
+        267.42778220312556,
+        730.3168224385994
+      ],
+      "input": "touch",
+      "domHit": "CANVAS",
+      "selected": {
+        "id": "04G4C",
+        "name": "筑地市场"
+      },
+      "selectedCorrectPlace": true
+    }
+  ],
+  "neighborControl": {
+    "id": "dockToggle",
+    "label": "收起地点卡片",
+    "point": [
+      331.078125,
+      623.5625
+    ],
+    "receives": true,
+    "nearby": {
+      "left": 9,
+      "top": 605.0625,
+      "right": 349,
+      "bottom": 725.75
+    },
+    "clearance": 4,
+    "expandedBefore": true,
+    "expandedAfter": false,
+    "selectedAfter": null,
+    "input": "touch"
+  },
+  "pageErrors": [],
+  "desktopExactAnchor": {
+    "viewport": {
+      "width": 1360,
+      "height": 850
+    },
+    "scale": 0.85,
+    "place": {
+      "id": "039OK",
+      "name": "市原绿地运动公园"
+    },
+    "initialSelection": null,
+    "anchor": [
+      1162.5815465,
+      790.971082
+    ],
+    "circle": [
+      1306,
+      783
+    ],
+    "displacement": 143.63979585262007,
+    "domHit": "CANVAS",
+    "input": "mouse"
+  },
+  "notes": "手机筑地市场原位小点距离路线条几何边界仅约0.43像素。Chrome 实际将小点正中心的触摸交给路线条，未选地点。向上1像素仍在原位小点内，再次独立触摸成功选中筑地市场。"
+}

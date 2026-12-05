@@ -994,3 +994,96 @@ test('四条边越界的地点退场，按钮下的地点把本格机会交给�
   assert.equal(independent,panned,'独立定位与拖入同一视野的绘制结果一致');
   assert.ok(independent.includes('甲园') && independent.includes('乙园') && !independent.includes('丙园'),'独立定位按原始数据顺序分配名额');
 });
+
+test('次站保留站环，在已画地标之后找字位；地标文字可用外缘间隙但不能覆盖站环本体',async t=>{
+  const place={id:'garden',name:'稿庭园',kind:'facility',mapPriority:'landmark',typeId:'ex.parks-gardens.urban-forest-park.metro-forest-park',coordinates:{x:100,y:100}};
+  const station={id:'minor',name:'次级换乘站',kind:'station',mapRole:'station',municipalGateway:true,railLineCount:2,coordinates:{x:92,y:100}};
+  const hub={...station,id:'hub',name:'主干换乘站',railLineCount:5,coordinates:{x:150,y:100}};
+  const fixture=scene(t,[station,hub,place]);
+  fixture.renderer.setPlaceMarks({proseIds:[place.id],bodyIds:[place.id]});
+  const glyph=ch=>fixture.drawn.find(r=>r.text===ch);
+  for(const mode of ['map','detail','ultra']) {
+    await fixture.paint(mode,4);
+    assert.ok(glyph('稿'),mode+' 次站的首选字位原本压在地标圆心上');
+    assert.ok(glyph('主') && glyph('次'),mode+' 两个站名均有空位');
+    assert.ok(fixture.drawn.some(r=>r.x===368 && r.y===120 && r.radius===3),mode+' 次站有真实站环');
+  }
+  station.coordinates={x:108.75,y:103.125};
+  await fixture.paint('map',4);
+  assert.ok(glyph('稿').x>400,'环的实体未及文字底边，地标可以用原本预留的间隙');
+  station.coordinates={x:108.75,y:102.875};
+  await fixture.paint('map',4);
+  assert.ok(glyph('稿').x<400,'地标文字换到左侧避开站环的实体');
+  const tight=scene(t,[station,place],{}, {getPickObstacles:()=>[
+    {left:0,top:0,right:800,bottom:108},{left:0,top:137,right:800,bottom:240},
+    {left:0,top:0,right:387,bottom:240},{left:448,top:0,right:800,bottom:240},
+  ]});
+  station.coordinates={x:108.75,y:103.125};
+  tight.renderer.setPlaceMarks({proseIds:[place.id],bodyIds:[place.id]});
+  await tight.paint('detail',4);
+  assert.ok(!tight.drawn.some(r=>r.text==='次'),'无字位的次站仍显示实体小环');
+  assert.ok(tight.drawn.some(r=>r.x===435 && r.y===132.5 && r.radius===3));
+});
+
+test('缩进保留同分旧地标且仍需画出图名，同镜切档继承；大跳、筛选和未完成画面不抢位',async t=>{
+  const park=(id,name,x)=>({id,name,kind:'facility',mapPriority:'landmark',typeId:'ex.parks-gardens.urban-forest-park.metro-forest-park',coordinates:{x,y:100}});
+  const old=park('z','旧园',100), fresh=park('a','新园',100), rows=[old,fresh];
+  let controls=[];
+  const fixture=scene(t,[],{viewport:async(_code,_box,{scale})=>{
+    const choices=scale<=.85?[old]:rows;
+    return {entities:choices,anchors:choices};
+  }},{getPickObstacles:()=>controls});
+  fixture.renderer.setPlaceMarks({proseIds:rows.map(r=>r.id),bodyIds:rows.map(r=>r.id)});
+  const names=()=>fixture.drawn.map(r=>r.text||'').join('');
+  await fixture.paint('detail',.85);assert.ok(names().includes('旧园'));
+  await fixture.paint('detail',1.6);assert.ok(names().includes('旧园') && !names().includes('新园'));
+  for(const mode of ['map','ultra','detail']){
+    await fixture.paint(mode,1.6);assert.ok(names().includes('旧园'),mode+' 应复现同一镜头的地标顺序');
+  }
+  await fixture.paint('detail',9.5);assert.ok(names().includes('新园'),'大于四倍的跳转重新选点');
+  await fixture.paint('detail',.85);assert.ok(names().includes('旧园'));
+  fixture.renderer.setReadingFilter(true);
+  await fixture.paint('detail',1.6);assert.ok(names().includes('新园'),'更换筛选后重新排布');
+  controls=[{left:389,top:107,right:411,bottom:132}];
+  await fixture.paint('detail',2.9);assert.ok(!names().includes('新园') && !names().includes('旧园'),'面板下不保位');
+  controls=[];
+  const ghost=park('zz','过渡园',700), replacement=park('aa','到达园',700);
+  const both=[ghost,replacement], hold=Promise.withResolvers();
+  const interim=scene(t,[],{viewport:async(_code,_box,{scale})=>{
+    if(scale===1.6)return hold.promise;
+    const sites=scale===.85?[old,ghost]:both;
+    return {entities:sites,anchors:sites};
+  }});
+  interim.renderer.setPlaceMarks({bodyIds:[old.id,...both.map(r=>r.id)],proseIds:[old.id,...both.map(r=>r.id)]});
+  await interim.paint('detail',.85);
+  assert.ok(!interim.drawn.some(r=>r.text==='过'));
+  const obsolete=interim.renderer.setView({regionCode:'metro',mode:'detail',scale:1.6,center:[700,100]});
+  await new Promise(resolve=>setImmediate(resolve));
+  interim.drawn.length=0;interim.renderer.paintLayout();
+  assert.ok(interim.drawn.some(r=>r.text==='过'),'读取未完时，此临时帧确实画到了旧清单里的点');
+  await interim.paint('detail',2.9,[700,100]);
+  assert.ok(interim.drawn.some(r=>r.text==='到') && !interim.drawn.some(r=>r.text==='过'),'过渡帧的名称不能当成保位依据');
+  hold.resolve({entities:both,anchors:both});await obsolete;
+});
+
+test('旧地标进入两块控件之间六像素狭缝时，原点、可读区圆标和完整名称均指向同一地点',async t=>{
+  const park={id:'retained-slit',name:'夹缝庭园',kind:'facility',typeId:'ex.parks-gardens.urban-forest-park.metro-forest-park',regionCode:'13',coordinates:{x:100,y:100}};
+  let obstacles=[];
+  const fixture=scene(t,[park],{}, {getPickObstacles:()=>obstacles});
+  fixture.renderer.setPlaceMarks({proseIds:[park.id],bodyIds:[park.id]});
+  await fixture.paint('detail',.85);
+  obstacles=[{left:220,right:580,top:45,bottom:117},{left:220,right:580,top:123,bottom:195}];
+  await fixture.paint('detail',1.6);
+  const truePoint=fixture.drawn.find(row=>row.x===400 && row.y===120 && row.radius===1.75);
+  const icon=fixture.drawn.find(row=>row.radius===9 && (row.y+9<=45 || row.y-9>=195));
+  const label=fixture.drawn.find(row=>row.text==='夹');
+  assert.ok(truePoint && icon && label,'三项都从画布实绘确认');
+  function selectAt(x,y) {
+    fixture.click(x,y);
+    assert.equal(fixture.selected.at(-1),park.id);
+    fixture.renderer.syncSelection(null);
+  }
+  selectAt(icon.x,icon.y);selectAt(label.x+2,label.y-3);selectAt(truePoint.x,truePoint.y);
+  const leaders=fixture.drawn.filter(r=>r.line && r.lineWidth===1);
+  assert.ok(leaders.every(r=>Math.hypot(r.line[1][0]-r.line[0][0],r.line[1][1]-r.line[0][1])<=8),'狭缝只留下短端线');
+});

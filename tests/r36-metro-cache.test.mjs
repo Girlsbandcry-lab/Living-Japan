@@ -51,9 +51,9 @@ function browserStores(t) {
   return stores;
 }
 
-test('v4.2 地点更新采用新缓存格式，两个旧派生库只清一次', async t => {
+test('地图优先级热修采用新缓存格式，两个旧派生库只清一次', async t => {
   const stores = browserStores(t);
-  assert.equal(PLACE_CACHE_FORMAT, '20261206.1');
+  assert.equal(PLACE_CACHE_FORMAT, '20261206.2');
   await clearLegacyMetroCaches();
   assert.equal(stores.size,2);
   for (const item of stores.values()) {
