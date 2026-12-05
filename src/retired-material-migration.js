@@ -101,10 +101,14 @@ export function purgeRetiredMaterialScaffolds(source) {
   }
   for (const name of ['records','orphans']) {
     for (const [slot,record] of entries(texts[name])) {
+      if (record?.packageId?.startsWith('LJ_ARCHIVE_')) {
+        if (retired(record.retiredMaterial?.originalCategoryId) && typeof record.body === 'string' && !record.body.trim()) delete texts[name][slot];
+        continue;
+      }
       const at = slot.indexOf(packagePrefix);
       const id = packageFragment(record?.packageId) || (at >= 0 ? packageFragment(slot.slice(at)) : '');
       const change = id && changeFor(id);
-      if (!change || record?.packageId?.startsWith('LJ_ARCHIVE_')) continue;
+      if (!change) continue;
       const {next} = change;
       if (next === id) continue;
       delete texts[name][slot];
