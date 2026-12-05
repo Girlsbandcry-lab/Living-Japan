@@ -1,6 +1,7 @@
 import { compactLegacySharedId } from './material-identifiers.js';
 import { samePublicationContent } from './portable-components.js';
 import { purgeRetiredMaterialScaffolds } from './retired-material-migration.js';
+import { isPlaceEntityId, workPlaceIdPattern } from './place-numbers.js';
 
 // LJ-PERSONAL-SHARED-IDS: migrate identity fields before matching personal drafts and switches to the installed work.
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -65,10 +66,11 @@ function remap(owner, name, keyFor, adjust) {
   owner[name] = Object.fromEntries(result);
 }
 
+const placeEditBinding = new RegExp('^place-edit:([0-9A-Z]{5}|' + workPlaceIdPattern + '):(.+)$');
 function bindingIdentity(id) {
   if (typeof id !== 'string') return null;
   if (id.startsWith('place-edit:')) {
-    const match = /^place-edit:([0-9A-Z]{5}):(.+)$/.exec(id);
+    const match = placeEditBinding.exec(id);
     return match ? { key: 'place-edit:' + match[1] + ':' + category(match[2]) } : null;
   }
   if (!id.startsWith('[')) return null;
@@ -83,7 +85,7 @@ function bindingIdentity(id) {
     entityId = parts[0];
     categoryId = category(parts[1]);
   }
-  if (!/^[0-9A-Z]{5}$/.test(entityId) || !/^@T[0-9A-Z]{8}$/.test(categoryId)) return null;
+  if (!isPlaceEntityId(entityId) || !/^@T[0-9A-Z]{8}$/.test(categoryId)) return null;
   return { key: JSON.stringify([entityId, categoryId]), entityId, categoryId };
 }
 

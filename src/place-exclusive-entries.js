@@ -1,5 +1,5 @@
 import { placeStorageId } from './place-identities.js';
-import { isPlaceNumber } from './place-numbers.js';
+import { isPlaceEntityId, legacyOfficialExclusiveId } from './place-numbers.js';
 import { clock, monthDay, evaluateConditionWindow, validateConditions, formatWeekdaysLabel, normalizeWeekdays, WEEKDAY_ORDER, WEEKDAY_SHORT_LABELS } from './material-conditions.js';
 import { createSmartTextScanner } from './smart-name-folding.js';
 
@@ -61,6 +61,7 @@ export function normalizePlaceExclusiveEntry(raw = {}, fallbackPlaceId = '', { a
   return {
     id,
     placeId,
+    ...(legacyOfficialExclusiveId(raw.legacyOfficialEntry) ? { legacyOfficialEntry:raw.legacyOfficialEntry } : {}),
     title,
     enabled: raw.enabled !== false,
     conditions: {
@@ -87,7 +88,7 @@ export function normalizePlaceExclusiveMap(rawMap = {}, options = {}) {
   if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return {};
   const output = {};
   for (const [placeId, list] of Object.entries(rawMap)) {
-    if (!isPlaceNumber(placeId)) continue;
+    if (!isPlaceEntityId(placeId)) continue;
     const items = Array.isArray(list) ? list : Object.values(list || {});
     const normalized = items.map(item => normalizePlaceExclusiveEntry(item, placeId, options)).filter(Boolean);
     if (normalized.length) output[placeId] = normalized;
@@ -122,11 +123,11 @@ export function mergePlaceExclusiveEntriesForPlace(placeId, authorList = [], use
     .filter(Boolean);
   if (!authItems.length) return userItems.filter(item => !item.withdrawn && !item.stateOnly);
   if (!userItems.length) return authItems;
-  const authIds = new Set(authItems.map(item => item.id));
+  const authIds = new Set(authItems.flatMap(item => [item.id,legacyOfficialExclusiveId(item.legacyOfficialEntry)]).filter(Boolean));
   const userById = new Map(userItems.map(item => [item.id, item]));
   const merged = [];
   for (const auth of authItems) {
-    const over = userById.get(auth.id);
+    const over = userById.get(auth.id) || userById.get(legacyOfficialExclusiveId(auth.legacyOfficialEntry));
     if (!over) {
       merged.push(auth);
       continue;
@@ -137,7 +138,7 @@ export function mergePlaceExclusiveEntriesForPlace(placeId, authorList = [], use
       continue;
     }
     const customized = !sameExclusiveEntryContent(auth, over, { ignoreEnabled: true });
-    const nextItem = { ...over, source: 'author' };
+    const nextItem = { ...over, id:auth.id, ...(auth.legacyOfficialEntry ? {legacyOfficialEntry:auth.legacyOfficialEntry} : {}), source: 'author' };
     if (customized) nextItem.customized = true;
     else delete nextItem.customized;
     merged.push(nextItem);
@@ -155,7 +156,7 @@ export function mergePlaceExclusiveEntriesForPlace(placeId, authorList = [], use
 export function mergePlaceExclusiveMaps(authorMap = {}, userOverlayMap = {}) {
   const aValid = authorMap && typeof authorMap === 'object' && !Array.isArray(authorMap) ? authorMap : {};
   const uValid = userOverlayMap && typeof userOverlayMap === 'object' && !Array.isArray(userOverlayMap) ? userOverlayMap : {};
-  const pids = new Set([...Object.keys(aValid), ...Object.keys(uValid)].filter(isPlaceNumber));
+  const pids = new Set([...Object.keys(aValid), ...Object.keys(uValid)].filter(isPlaceEntityId));
   const output = {};
   for (const pid of pids) {
     const merged = mergePlaceExclusiveEntriesForPlace(pid, aValid[pid], uValid[pid]);
@@ -185,13 +186,14 @@ export function computeUserExclusiveOverlayForPlace(placeId, authorList = [], de
   const delta = [];
   for (const auth of authItems) {
     const target = desiredById.get(auth.id);
+    const stableId = legacyOfficialExclusiveId(auth.legacyOfficialEntry) || auth.id;
     if (!target || target.withdrawn) {
-      delta.push({ id: auth.id, placeId: pid, title: auth.title, withdrawn: true });
+      delta.push({ id: stableId, placeId: pid, title: auth.title, withdrawn: true });
       continue;
     }
     if (!sameExclusiveEntryContent(auth, target)) {
       const customized = !sameExclusiveEntryContent(auth, target, { ignoreEnabled: true });
-      delta.push(customized ? { ...target, source: 'author', customized: true } : { id: auth.id, enabled: target.enabled, stateOnly: true });
+      delta.push(customized ? { ...target, id:stableId, source: 'author', customized: true } : { id: stableId, enabled: target.enabled, stateOnly: true });
     }
   }
   for (const item of desiredItems) {
@@ -352,7 +354,8 @@ export function renderPlaceExclusiveSection(ui, entity, { context = 'detail', si
     }).join('')}</ul>`
     : `<p class="lj-exclusive-note">非常驻 · 仅命中本地点且满足前置时段／天气／触发词时生效，留在本地点名下，不混入公共「词条」库${cap.ready ? '。' : '（前端接口已预留，待引擎接入判定后启用）。'}</p>`;
 
-  const withdrawn = simple ? [] : (ui.bridge.store?.read?.()?.[PLACE_EXCLUSIVE_STORAGE_KEY]?.[placeId] || []).filter(item => item.withdrawn);
+  const withdrawn = simple || ui.bridge.workshop?.getTarget().type === 'work' ? []
+    : (ui.bridge.store?.read?.()?.[PLACE_EXCLUSIVE_STORAGE_KEY]?.[placeId] || []).filter(item => item.withdrawn);
   const restoreRows = withdrawn.length ? '<details class="lj-withdrawn"><summary>已撤下 ' + withdrawn.length + ' 条自带词条 · 展开恢复</summary>' +
     withdrawn.map(item => '<div class="lj-withdrawn-row"><span>' + esc(item.title || item.id) + '</span><button type="button" data-exclusive-action="restore" data-entry-id="' + esc(item.id) + '" data-place-id="' + esc(placeId) + '">恢复</button></div>').join('') + '</details>' : '';
   return `<section class="lj-exclusive-card${cardFolded ? ' is-browse-folded' : ''}" data-exclusive-section="${esc(context)}" data-exclusive-prose-scope="${esc(context)}" data-exclusive-ready="${cap.ready}">` +
@@ -373,13 +376,19 @@ export async function handlePlaceExclusiveAction(ui, buttonNode, entity, {onAfte
   if (['create','edit','duplicate'].includes(cmd) && typeof runtime?.openPlaceExclusiveEditor === 'function') {
     const id = buttonNode.dataset.entryId;
     const args = [entity, cmd === 'edit' ? id : null, buttonNode.ownerDocument];
-    if (ui.ask || onAfterSave || cmd === 'duplicate') args.push({ask:ui.ask, onAfterSave, duplicateFromId:cmd === 'duplicate' ? id : null});
+    if (ui.ask || onAfterSave || cmd === 'duplicate' || ui.writeTargetBadge) args.push({ask:ui.ask, onAfterSave,
+      duplicateFromId:cmd === 'duplicate' ? id : null,
+      renderWriteTarget:(target,options) => ui.writeTargetBadge?.(target,{...options,id:resolveExclusivePlaceId(ui,entity)}),
+      onPersonal:() => ui.authorDrafts?.usePersonal(), onCompare:() => ui.authorDrafts?.comparePersonal(resolveExclusivePlaceId(ui,entity))});
     return runtime.openPlaceExclusiveEditor(...args);
   }
   if (cmd === 'toggle') {
     const placeId = resolveExclusivePlaceId(ui, entity);
-    const rows = listPlaceExclusiveEntries(ui, entity).map(item => item.id === buttonNode.dataset.entryId ? {...item,enabled:item.enabled===false} : item);
-    await runtime.savePlaceExclusiveEntries(placeId,rows);
+    if (runtime.togglePlaceExclusive) await runtime.togglePlaceExclusive(placeId,buttonNode.dataset.entryId);
+    else {
+      const rows = listPlaceExclusiveEntries(ui, entity).map(item => item.id === buttonNode.dataset.entryId ? {...item,enabled:item.enabled===false} : item);
+      await runtime.savePlaceExclusiveEntries(placeId,rows);
+    }
     return true;
   }
   if (cmd === 'restore') {
@@ -466,7 +475,7 @@ function confirmExclusiveDraft(doc, ask, switching) {
   });
 }
 
-export async function openPlaceExclusiveModal({doc, entity, entryId = null, duplicateFromId, existingEntries = [], authorEntries = [], publicEvents = [], ask, onSave, onAfterSave}) {
+export async function openPlaceExclusiveModal({doc, entity, entryId = null, duplicateFromId, existingEntries = [], authorEntries = [], publicEvents = [], ask, onSave, onAfterSave, writeTargetMarkup = '', onPersonal, onCompare}) {
   if (!doc?.body || !entity) return false;
   if (doc.querySelector?.('[data-lj-exclusive-modal]') && !await requestLeavePlaceExclusiveModal(doc, ask)) return false;
   let liveEntries = [...existingEntries];
@@ -512,6 +521,7 @@ export async function openPlaceExclusiveModal({doc, entity, entryId = null, dupl
       '<header><div class="lj-ex-head-title"><h2 id="lj-ex-heading">'+heading()+'</h2><span>'+esc(entity.name||entity.id)+'</span></div>'+
       '<button type="button" class="lj-button lj-ex-head-close" data-ex-cancel aria-label="关闭">×</button>'+
       '<nav data-ex-navigation aria-label="同地点专属词条">'+navigation()+'</nav></header>'+
+      writeTargetMarkup+
       '<div class="lj-ex-scroll">'+field('标题','title','text',current?.title)+
       '<label>正文<textarea data-ex-body rows="4">'+esc(current?.body||'')+'</textarea></label>'+
       '<label>有效触发词（每行一个）<textarea data-ex-kw rows="2">'+esc((current?.activationKeywords||[]).join('\n'))+'</textarea></label>'+
@@ -582,12 +592,12 @@ export async function openPlaceExclusiveModal({doc, entity, entryId = null, dupl
       const focused = doc.activeElement;
       saving = true;
       try {
-        const saved = await onSave(list);
-        liveEntries = Array.isArray(saved) ? [...saved] : list;
+        const saved = await onSave(list,item);
+        liveEntries = Array.isArray(saved) ? [...saved] : saved?.entries || list;
         savedAny = true;
         if (item) {
-          activeEntryId = item.id;
-          current = liveEntries.find(row => row.id === item.id) || item;
+          activeEntryId = saved?.id || item.id;
+          current = liveEntries.find(row => row.id === activeEntryId) || item;
           initialSnapshot = snapshot;
           wrap.querySelector('#lj-ex-heading').textContent = heading();
           get('navigation').innerHTML = navigation();
@@ -670,6 +680,12 @@ export async function openPlaceExclusiveModal({doc, entity, entryId = null, dupl
       }
       const btn = ev.target.closest('button');
       if (!btn || saving || confirming) return;
+      if (btn.hasAttribute('data-workshop-personal') || btn.hasAttribute('data-workshop-compare')) {
+        ev.stopPropagation();
+        try { await (btn.hasAttribute('data-workshop-personal') ? onPersonal?.() : onCompare?.()); }
+        catch (error) { if (wrap.isConnected) status(error.message,true); }
+        return;
+      }
       if (btn.hasAttribute('data-ex-cancel')) { await wrap.requestExclusiveLeave(); return; }
       if (btn.dataset.exNav) { await navigate(btn.dataset.exNav); return; }
       if (btn.hasAttribute('data-ex-add-event') || btn.hasAttribute('data-ex-remove-event')) {

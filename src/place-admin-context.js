@@ -1,5 +1,5 @@
 import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
-import { isPlaceNumber } from './place-numbers.js';
+import { isPlaceEntityId } from './place-numbers.js';
 import textScript from './legacy/text-script.js';
 
 // LJ-ADMIN-PLACE-PAIR-20261103: named places and appended routes share the same saved administrative identity.
@@ -54,7 +54,7 @@ function administrativeNodes(data, entities = []) {
 export function placeAdministrativeIdentity(entity, data = {}) {
   if (!entity) return null;
   if (typeof entity === 'string') entity = { id: entity };
-  const exact = isPlaceNumber(entity.placeId || entity.id), ids = exact ? [entity.placeId || entity.id] : idsOf(entity), contexts = data.canonicalPlaceContexts || {};
+  const exact = isPlaceEntityId(entity.placeId || entity.id), ids = exact ? [entity.placeId || entity.id] : idsOf(entity), contexts = data.canonicalPlaceContexts || {};
   const canonical = exact ? contexts.rows?.[ids[0]] : ids.map(id => contexts.rows?.[contexts.aliases?.[id] || id]).find(Boolean);
   const place = (data.places || []).find(row => ids.includes(row.placeId));
   const allIds = exact ? ids : [...ids, ...idsOf(canonical)];

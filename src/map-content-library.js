@@ -2,7 +2,8 @@ import { cleanAuthorFile } from './author-prose.js';
 import { withFileWriteLock } from './file-write-lock.js';
 import { createContentReleases, canonicalContent } from './content-releases.js';
 import { packSha256 } from './region-pack-resources.js';
-import { nextAuthorPlaceId, validateContentFile } from './content-file.js';
+import { upgradeLegacyWorkExclusiveIds, validateContentFile } from './content-file.js';
+import { isOfficialPlaceNumber, isWorkPlaceId, parseLegacyOfficialExclusiveId, reserveWorkPlaceId } from './place-numbers.js';
 import { checkCollectionFiles, indexPublications, componentKey, samePublicationContent } from './portable-components.js';
 import { copyPublications } from './publication-copy.js';
 import { installDownloadedFile } from './downloaded-publication.js';
@@ -13,13 +14,34 @@ const blank = () => ({ format: 'living-japan-author-catalog', schemaVersion: 2, 
 const workKey = (authorId, workId) => JSON.stringify([authorId, workId]);
 const snapshot = geometry => geometry ? { authorId:geometry.authorId, name:geometry.name, baseBoardId:geometry.baseBoardId,
   release:geometry.release ? {version:geometry.release.version,hash:geometry.release.hash} : null, withdrawnIds:[...(geometry.withdrawnIds || [])] } : null;
-const workOf = map => map?.works.find(work => workKey(work.authorId, work.workId) === map.selected);
+const keyOf = work => workKey(work.authorId, work.workId);
+const lineageOf = work => work.lineageId || work.authorId + '/' + work.workId;
+const enabledEntries = map => (map?.enabledWorks || []).flatMap(key => {
+  const entry = map.works.find(work => keyOf(work) === key);
+  return entry && !entry.bundled ? [entry] : [];
+});
+function effectiveEntries(map) {
+  const entries = enabledEntries(map), bundle = map?.bundledWork;
+  return bundle && !entries.some(work => lineageOf(work) === lineageOf(bundle)) ? [bundle, ...entries] : entries;
+}
+// The external artwork may choose a geometry version; the standing bundled text does not take that choice away.
+const workOf = map => enabledEntries(map).at(-1);
+function normalizeEnabled(map) {
+  const lineages = new Set();
+  map.enabledWorks = enabledEntries(map).reverse().filter(entry => {
+    const lineage = lineageOf(entry);
+    if (lineages.has(lineage)) return false;
+    lineages.add(lineage);
+    return true;
+  }).reverse().map(keyOf);
+}
 const ownedGeometry = (map, authorId) => map.geometries.find(geometry => geometry.authorId === authorId);
 function geometryOf(map, work = workOf(map)) {
   if (!map) return null;
-  if (work) return ownedGeometry(map, work.authorId) || work.mapSnapshot || null;
   const choice = map.mapSelection;
-  return choice?.snapshot || ownedGeometry(map, choice?.authorId) || map.geometries[0] || null;
+  const preferred = choice?.snapshot || ownedGeometry(map,choice?.authorId);
+  const authored = work && (ownedGeometry(map,work.authorId) || work.mapSnapshot);
+  return (choice?.explicit ? preferred : authored) || preferred || map.geometries[0] || null;
 }
 function rememberGeometry(map, geometry) {
   const own = geometry && ownedGeometry(map, geometry.authorId);
@@ -45,22 +67,27 @@ function normalizeIndex(value) {
         work.mapSnapshot = snapshot(prior);
       delete map.owner; delete map.release; delete map.withdrawnIds;
     }
+    if (!Array.isArray(map.enabledWorks)) map.enabledWorks = map.selected ? [map.selected] : [];
+    map.enabledWorks = [...new Set(map.enabledWorks)];
+    delete map.selected;
+    normalizeEnabled(map);
     summarize(map);
   }
   index.schemaVersion = 2;
   return index;
 }
-function checked(input, knownBoards) {
-  let file = input;
-  if (typeof input === 'string') {
-    try { file = JSON.parse(input.replace(/^\uFEFF/, '')); }
-    catch { throw new Error('作者文件不是有效的 JSON'); }
-  }
-  const result = validateContentFile(file, { knownBoards });
+function parseContent(input) {
+  if (typeof input !== 'string') return input;
+  try { return JSON.parse(input.replace(/^\uFEFF/, '')); }
+  catch { throw new Error('作者文件不是有效的 JSON'); }
+}
+function checked(input, knownBoards, options) {
+  const file = parseContent(input);
+  const result = validateContentFile(file, { knownBoards, ...options });
   if (!result.valid) throw Object.assign(new Error(result.errors.map(issue => issue.path + ' ' + issue.message).join('\n')), { issues: result.errors });
   return copy(file);
 }
-export function createMapContentLibrary({ transportFor, knownBoards, onActiveChange, readHighWater,
+export function createMapContentLibrary({ transportFor, knownBoards, onActiveChange,
   validatePlacement, placementKey, copyWithPublicBase, loadBundledPlaces } = {}) {
   const indexFile = transportFor(catalogName);
   const bundledFiles = new Map();
@@ -73,20 +100,23 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
   let lastPlacement = null;
   function cacheRelease(hash, value) {
     releaseCache.delete(hash); releaseCache.set(hash, value);
-    while (releaseCache.size > 2) releaseCache.delete(releaseCache.keys().next().value);
+    while (releaseCache.size > 8) releaseCache.delete(releaseCache.keys().next().value);
   }
   // LJ-OFFICIAL-PLACE-WORK: the published work shares the normal author identity; only account choices are saved.
   function prepareBundle() {
     if (!loadBundledPlaces) return;
     bundledPreparation ??= (async () => {
       const { work, favoriteIds, previousReleaseHashes = [] } = await loadBundledPlaces();
-      const file = installableFile(work), hash = await releases.hash(file), plan = await releases.planAuthor(file);
+      const ids = new Set(work.places.flatMap(row=>(row.exclusiveEntries || [])
+        .filter(entry=>parseLegacyOfficialExclusiveId(entry.id,row.id)).map(entry=>entry.id)));
+      const officialLegacyEntries = {lineageId:lineageOf(work),ids};
+      const file = installableFile(work,{officialLegacyEntries}), hash = await releases.hash(file), plan = await releases.planAuthor(file);
       const key = workKey(file.authorId, file.workId);
       const entry = { authorId: file.authorId, workId: file.workId, title: file.title, version: file.version,
-        hash, indexHash: plan.indexHash, proseVersion: 1 };
+        hash, indexHash: plan.indexHash, proseVersion: 1, lineageId:lineageOf(file) };
       bundledFiles.set('living-japan-author-release-' + hash + '.json', plan.manifest);
       for (const [id, body] of plan.bodies) bundledFiles.set('living-japan-content-block-' + id + '.json', body);
-      bundledWork = { mapId:file.mapId, key, entry, favoriteIds, previousReleaseHashes, highWater:file.places.at(-1)?.id };
+      bundledWork = { mapId:file.mapId, key, entry, favoriteIds, previousReleaseHashes, officialLegacyEntries, highWater:file.places.reduce((max,row)=>isOfficialPlaceNumber(row.id) && row.id > max ? row.id : max,'00003') };
       return bundledWork;
     })();
     return bundledPreparation;
@@ -97,26 +127,29 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     let map = index.maps.find(row => row.mapId === bundle.mapId);
     if (!map) {
       map = { mapId:bundle.mapId, baseBoardId:bundle.mapId, name:bundle.mapId,
-        selected:bundle.key, mapSelection:null, geometries:[], works:[] };
+        enabledWorks:[], mapSelection:null, geometries:[], works:[] };
       index.maps.push(map);
     }
-    const slot = map.works.findIndex(work => workKey(work.authorId, work.workId) === bundle.key);
+    const slot = map.works.findIndex(work => keyOf(work) === bundle.key);
+    map.bundledWork = { ...bundle.entry, bundled:true };
     if (slot === -1) {
-      map.works.push({ ...bundle.entry, bundled:true });
+      map.works.push(map.bundledWork);
     } else {
       // LJ-R8-BUNDLE: project an exact official predecessor and retain its stored history.
       const installed = map.works[slot];
-      if (installed.version <= bundle.entry.version && bundle.previousReleaseHashes.includes(installed.hash)) {
+      if (installed.hash === bundle.entry.hash || installed.version <= bundle.entry.version && bundle.previousReleaseHashes.includes(installed.hash)) {
         const { previous = [], ...prior } = installed;
-        map.works[slot] = { ...bundle.entry, bundled:true, installedBase:installed,
-          mapSnapshot:installed.mapSnapshot, previous:[...previous, prior] };
+        map.works[slot] = map.bundledWork = { ...map.bundledWork, installedBase:installed,
+          mapSnapshot:installed.mapSnapshot, previous:installed.hash === bundle.entry.hash ? previous : [...previous,prior] };
       }
     }
     if (bundle.highWater && !(map.highWater >= bundle.highWater)) map.highWater = bundle.highWater;
+    normalizeEnabled(map);
+    summarize(map);
     return index;
   }
   function bundledFavoriteIds(work) {
-    if (!work || !bundledWork || work.mapId !== bundledWork.mapId || workKey(work.authorId, work.workId) !== bundledWork.key) return [];
+    if (!work || !bundledWork || work.mapId !== bundledWork.mapId || lineageOf(work) !== lineageOf(bundledWork.entry)) return [];
     const ids = new Set(work.places.map(row => row.id));
     return bundledWork.favoriteIds.filter(id => ids.has(id));
   }
@@ -136,7 +169,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     return result;
   }
   async function persist(index) {
-    const account = { ...index, maps:index.maps.map(map => ({ ...map, works:map.works.flatMap(work => work.bundled ? (work.installedBase ? [work.installedBase] : []) : [work]) })) };
+    const account = { ...index, maps:index.maps.map(({bundledWork,...map}) => ({ ...map, works:map.works.flatMap(work => work.bundled ? (work.installedBase ? [work.installedBase] : []) : [work]) })) };
     await indexFile.write(account);
     if (JSON.stringify(await indexFile.read()) !== JSON.stringify(account)) throw new Error('作者文件目录未保存，请重试');
   }
@@ -195,7 +228,13 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
   }
   async function list() {
     const index = await readIndex();
-    return withBundle(needsCleaning(index) ? await serialized(async()=>cleanIndex(await readIndex())) : index);
+    const current = await withBundle(needsCleaning(index) ? await serialized(async()=>cleanIndex(await readIndex())) : index);
+    for (const map of current.maps) {
+      for (const work of map.works) work.lineageId ||= lineageOf(work);
+      map.enabledLineages = effectiveEntries(map).map(lineageOf);
+      map.bundledEnabled = effectiveEntries(map).some(entry => entry.bundled);
+    }
+    return current;
   }
   async function readRelease(entry, { verify = false, runtime = false } = {}) {
     if (!entry) return null;
@@ -203,9 +242,10 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     let pending = !verify && releaseCache.get(key);
     if (!pending) {
       pending = releases.read(entry, { runtime: compact }).then(file => {
-        if (!compact) return checked(file, knownBoards);
+        const options = {officialLegacyEntries:bundledWork?.officialLegacyEntries ?? null,readingStoredRelease:true};
+        if (!compact) return checked(file, knownBoards,options);
         const places = file.places.map(({ authorBodyRef, ...row }) => authorBodyRef ? { ...row, body: '' } : row);
-        checked({ ...file, places }, knownBoards);
+        checked({ ...file, places },knownBoards,options);
         return file;
       });
       cacheRelease(key, pending);
@@ -215,9 +255,9 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
   }
   async function validatePair(file, index, context) {
     if (!validatePlacement) return undefined;
-    const work = context.work && index.maps.find(map => map.mapId === file.mapId)?.works.find(row => row.authorId === context.work.authorId && row.workId === context.work.workId);
-    const key = JSON.stringify([context.baseBoardId, context.geometry?.release?.hash, work?.hash,
-      context.withdrawnIds, !!context.work?.places.some(row => row.authorBodyRef), await placementKey?.(context)]);
+    if (context.ephemeral) return validatePlacement(file,index,context);
+    const key = JSON.stringify([context.baseBoardId, context.geometry?.release?.hash, context.layerHashes,
+      context.withdrawnIds, context.knownWorkPlaceIds, await placementKey?.(context)]);
     if (lastPlacement?.key === key) return copy(lastPlacement.value);
     const value = await validatePlacement(file, index, context);
     lastPlacement = { key, value:copy(value) };
@@ -225,16 +265,19 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
   }
   async function active(mapId, index, options) {
     const map = (index || await list()).maps.find(item => item.mapId === mapId);
-    if (!map?.selected) return null;
-    const work = workOf(map);
-    if (!work) throw new Error('当前选择的作者文件记录缺失');
-    return readRelease(work, options);
+    return readRelease(effectiveEntries(map).at(-1),options);
   }
-  async function resolveSelection(mapId, index, options) {
+  async function resolveSelection(mapId, index, { replacement, ...options } = {}) {
     const current = index || await list(), map = current.maps.find(item => item.mapId === mapId);
-    const geometry = geometryOf(map);
-    const [work, mapFile] = await Promise.all([active(mapId,current,options),readRelease(geometry?.release)]);
-    return { work, mapFile,
+    const geometry = geometryOf(map), entries = effectiveEntries(map);
+    const read = (entry, opts) => entry && replacement?.hash === entry.hash ? replacement.file : readRelease(entry,opts);
+    const [works, mapFile] = await Promise.all([
+      Promise.all(entries.map(entry=>read(entry,options))),
+      read(geometry?.release),
+    ]);
+    return { work:works.at(-1) || null, works, mapFile,
+      layerHashes:entries.map(entry => options.runtime && entry.indexHash || entry.hash),
+      knownWorkPlaceIds:[...new Set((map?.works || []).flatMap(entry=>entry.workPlaceIds || []))],
       geometry: snapshot(geometry), baseBoardId: geometry?.baseBoardId || map?.baseBoardId || mapId,
       withdrawnIds: [...(geometry?.withdrawnIds || [])] };
   }
@@ -264,7 +307,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
       next.maps.forEach(summarize);
       const selection = index => {
         const map = index.maps.find(item => item.mapId === mapId);
-        return JSON.stringify([geometryOf(map)?.release?.hash, workOf(map)?.hash]);
+        return JSON.stringify([geometryOf(map)?.release?.hash, effectiveEntries(map).map(work=>work.hash)]);
       };
       let attempted = false;
       const commit = async () => { attempted = true; await persist(next); };
@@ -276,12 +319,12 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
         if (attempted) await persist(previous);
         throw error;
       }
-      return true;
+      return changed?.receipt || true;
     };
     return serialized(run);
   }
-  function installableFile(input) {
-    const validated = cleanAuthorFile(checked(input, knownBoards));
+  function installableFile(input, options) {
+    const validated = cleanAuthorFile(checked(input,knownBoards,{officialLegacyEntries:bundledWork?.officialLegacyEntries ?? null,...options}));
     if (!['living-japan-map', 'living-japan-author-places'].includes(validated.format))
       throw new Error('该文件可校验；对应的本地启用功能留待后续版本');
     return canonicalContent(validated);
@@ -298,6 +341,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     return { sameVersionModified: true, version: file.version, currentHash: existing.hash };
   }
   async function inspectInstall(input) {
+    await prepareBundle();
     const file = installableFile(input);
     const index = await list();
     return installDecision(file, installedRelease(index.maps.find(item => item.mapId === file.mapId), file), await releases.hash(file));
@@ -312,6 +356,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     }));
   }
   async function install(input, { allowOverwriteSameVersion = false, expectedSameVersionHash } = {}) {
+    await prepareBundle();
     const file = installableFile(input), hash = await releases.hash(file);
     return transaction(file.mapId, async index => {
       let map = index.maps.find(item => item.mapId === file.mapId);
@@ -320,7 +365,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
         throw new Error('请先安装此作者文件所需的地图 ' + file.mapId);
       if (!map) {
         map = { mapId: file.mapId, baseBoardId: isMap ? file.baseBoardId : file.mapId,
-          selected: null, mapSelection: null, geometries: [], works: [] };
+          enabledWorks: [], mapSelection: null, geometries: [], works: [] };
         index.maps.push(map);
       }
       const geometry = ownedGeometry(map, file.authorId);
@@ -331,7 +376,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
       if (decision.sameVersionModified && (!allowOverwriteSameVersion ||
         expectedSameVersionHash !== undefined && expectedSameVersionHash !== decision.currentHash)) return decision;
       const plan = isMap ? null : await releases.planAuthor(file);
-      map.highWater = file.places.reduce((maximum, row) => row.id > maximum ? row.id : maximum, map.highWater || '00003');
+      if (isMap) map.highWater = file.places.reduce((maximum,row)=>isOfficialPlaceNumber(row.id) && row.id > maximum ? row.id : maximum,map.highWater || '00003');
       const revision = { version: file.version, hash, ...(plan ? { indexHash: plan.indexHash,proseVersion:1 } : {}) };
       if (existing) revision.previous = [...(existing.previous || []), { version: existing.version, hash: existing.hash,
         ...(existing.indexHash ? { indexHash: existing.indexHash,proseVersion:existing.proseVersion } : {}),
@@ -345,56 +390,173 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
         for (const id of current) withdrawn.delete(id);
         const nextGeometry = { authorId: file.authorId, name: file.mapName, baseBoardId: file.baseBoardId,
           release: revision, withdrawnIds: [...withdrawn].sort() };
-        const selectedWork = workOf(map);
-        const work = selectedWork?.authorId === file.authorId ? await readRelease(selectedWork, { runtime: true }) : null;
-        context = { mapFile: file, work, geometry: nextGeometry, baseBoardId: nextGeometry.baseBoardId, withdrawnIds: nextGeometry.withdrawnIds };
+        context = { mapFile:file, works:[], geometry:nextGeometry, baseBoardId:nextGeometry.baseBoardId,
+          withdrawnIds:nextGeometry.withdrawnIds, layerHashes:[] };
         if (geometry) Object.assign(geometry, nextGeometry); else map.geometries.push(nextGeometry);
         if (!map.mapSelection) map.mapSelection = { authorId: file.authorId };
       } else {
         const selectedGeometry = geometry || existing?.mapSnapshot || geometryOf(map);
-        const entry = { authorId: file.authorId, workId: file.workId, title: file.title, ...revision,
+        const entry = { authorId:file.authorId, workId:file.workId, title:file.title, lineageId:lineageOf(file), ...revision,
+          ...(file.basedOn ? {basedOn:file.basedOn} : {}),
+          workPlaceIds:file.places.map(row=>row.id).filter(isWorkPlaceId),
           ...(!geometry && selectedGeometry ? { mapSnapshot: snapshot(selectedGeometry) } : {}) };
         const mapFile = await readRelease(selectedGeometry?.release);
-        context = { mapFile, work: releases.runtimeWork(plan.manifest), geometry: snapshot(selectedGeometry), baseBoardId: selectedGeometry?.baseBoardId || map.baseBoardId,
-          withdrawnIds: [...(selectedGeometry?.withdrawnIds || [])] };
-        if (existing) { delete existing.sourceHashes; delete existing.bundled; delete existing.installedBase; Object.assign(existing, entry); } else map.works.push(entry);
+        const work = releases.runtimeWork(plan.manifest);
+        context = { mapFile, work, works:[work], layerHashes:[plan.indexHash],
+          geometry:snapshot(selectedGeometry), baseBoardId:selectedGeometry?.baseBoardId || map.baseBoardId,
+          withdrawnIds:[...(selectedGeometry?.withdrawnIds || [])] };
+        if (existing && !existing.bundled) {
+          delete existing.sourceHashes; delete existing.basedOn;
+          Object.assign(existing,entry);
+        } else if (existing) map.works.splice(map.works.indexOf(existing),1,entry);
+        else map.works.push(entry);
+        normalizeEnabled(map);
       }
-      const resolved = await validatePair(file, index, context);
+      await validatePair(file,index,context);
+      const applies = isMap ? geometryOf(map)?.release?.hash === hash : effectiveEntries(map).some(entry=>entry.hash === hash);
+      const resolved = applies ? (await prepareSelection(file.mapId,index,{runtime:true,replacement:{hash,file:context.work || file}})).resolved : undefined;
       await releases.save(file, hash, plan);
       if (plan) cacheRelease('index:' + plan.indexHash, Promise.resolve(copy(context.work)));
       else cacheRelease(hash, Promise.resolve(copy(file)));
-      // The edited file may be unselected: mount only a resolution for the actual active pair.
-      const chosen = workOf(map), effective = geometryOf(map);
-      const applies = isMap ? effective?.authorId === file.authorId && effective?.release?.hash === hash
-        : chosen?.authorId === file.authorId && chosen?.workId === file.workId;
-      return { resolved: applies ? resolved : undefined };
-    });
-  }
-  function select(mapId, authorId, workId) {
-    return transaction(mapId, async index => {
-      const map = index.maps.find(item => item.mapId === mapId);
-      if (!map) throw new Error('该地图尚未安装作者文件');
-      const priorWork = map.selected, priorGeometry = geometryOf(map);
-      if (authorId === null && workId === null) {
-        map.selected = null; rememberGeometry(map, priorGeometry);
-      } else if (workId === null) {
-        const geometry = ownedGeometry(map, authorId);
-        if (!geometry) throw new Error('请从本地图已安装的制图作者中选择');
-        map.selected = null; map.mapSelection = { authorId };
-      } else {
-        const key = workKey(authorId, workId);
-        const work = map.works.find(item => workKey(item.authorId, item.workId) === key);
-        if (!work) throw new Error('请从本地图已安装的作者作品中选择');
-        map.selected = key; rememberGeometry(map, geometryOf(map, work));
-      }
-      const geometry = geometryOf(map);
-      if (map.selected === priorWork && geometry?.release?.hash === priorGeometry?.release?.hash) return false;
-      const chosen = workOf(map), work = chosen ? await readRelease(chosen, { runtime: true }) : null, mapFile = await readRelease(geometry?.release);
-      const context = { mapFile, work, geometry: snapshot(geometry), baseBoardId: geometry?.baseBoardId || map.baseBoardId,
-        withdrawnIds: [...(geometry?.withdrawnIds || [])] };
-      const resolved = (work || mapFile) ? await validatePair(work || mapFile, index, context) : null;
       return { resolved };
     });
+  }
+  function workMap(index,mapId) {
+    const map = index.maps.find(item=>item.mapId===mapId);
+    if (!map) throw new Error('该地图尚未安装作者文件');
+    return map;
+  }
+  function installedWork(map,authorId,workId) {
+    const entry = map.works.find(work=>work.authorId===authorId && work.workId===workId);
+    if (!entry) throw new Error('请从本地图已安装的作者作品中选择');
+    return entry;
+  }
+  function select(mapId, authorId, workId) {
+    return transaction(mapId,async index => {
+      const map = workMap(index,mapId);
+      if (workId != null && !installedWork(map,authorId,workId).bundled) {
+        return changeWorkEnabled(mapId,index,map,authorId,workId,true,{receipt:false});
+      }
+      const before = JSON.stringify([map.enabledWorks,geometryOf(map)?.release?.hash,map.mapSelection]);
+      if (workId == null && authorId != null) {
+        const geometry = ownedGeometry(map,authorId);
+        if (!geometry) throw new Error('请从本地图已安装的制图作者中选择');
+        map.mapSelection = {authorId};
+      } else rememberGeometry(map,geometryOf(map));
+      map.enabledWorks = workId == null ? [] : enabledEntries(map)
+        .filter(entry => lineageOf(entry) !== lineageOf(map.bundledWork)).map(keyOf);
+      if (JSON.stringify([map.enabledWorks,geometryOf(map)?.release?.hash,map.mapSelection]) === before) return false;
+      return { resolved:(await prepareSelection(mapId,index,{runtime:true})).resolved };
+    });
+  }
+  function setMapGeometry(mapId,authorId) {
+    return transaction(mapId,async index => {
+      const map = workMap(index,mapId);
+      if (authorId != null && !ownedGeometry(map,authorId)) throw new Error('请从本地图已安装的制图作者中选择');
+      const preference = authorId == null ? null : {authorId,explicit:true};
+      if (JSON.stringify(map.mapSelection) === JSON.stringify(preference)) return false;
+      map.mapSelection = preference;
+      return { resolved:(await prepareSelection(mapId,index,{runtime:true})).resolved };
+    });
+  }
+  function workReceipt(work) {
+    return {authorId:work.authorId,workId:work.workId,title:work.title};
+  }
+  async function restoreBundle(mapId,index,map) {
+    const official = map.bundledWork;
+    if (!official) return false;
+    const replaced = enabledEntries(map).filter(work=>lineageOf(work)===lineageOf(official));
+    if (!replaced.length) return false;
+    const keys = new Set(replaced.map(keyOf));
+    map.enabledWorks = map.enabledWorks.filter(key=>!keys.has(key));
+    return { resolved:(await prepareSelection(mapId,index,{runtime:true})).resolved,
+      receipt:{ changed:true,replaced:replaced.map(workReceipt),overlaps:[] } };
+  }
+  function useBundledWork(mapId) {
+    return transaction(mapId,index=>restoreBundle(mapId,index,workMap(index,mapId)));
+  }
+  function overlapWarnings(plan, changed, others) {
+    const rows = new Map((plan.resolved?.content?.places || plan.resolved?.places || []).map(row=>[row.id,row]));
+    function changesByAdmin(work) {
+      const result = new Map();
+      for (const patch of work.places) {
+        const row = rows.get(patch.id), adminNodeId = row?.adminNodeId;
+        if (!adminNodeId) continue;
+        const admin = row.adminNodes?.find(node=>node.id===adminNodeId);
+        const info = result.get(adminNodeId) || {adminNodeId,adminName:admin?.name || admin?.label || adminNodeId,count:0};
+        info.count++;
+        result.set(adminNodeId,info);
+      }
+      return result;
+    }
+    const current = changesByAdmin(changed), overlaps = [];
+    for (const other of others) for (const [id,info] of changesByAdmin(other)) {
+      if (info.count >= 5 && current.get(id)?.count >= 5) overlaps.push({
+        title:other.title, authorId:other.authorId, workId:other.workId,
+        adminNodeId:id, adminName:info.adminName,
+      });
+    }
+    return overlaps;
+  }
+  async function changeWorkEnabled(mapId,index,map,authorId,workId,enabled,{receipt=true}={}) {
+    const entry = installedWork(map,authorId,workId), key = keyOf(entry);
+    if (entry.bundled) return enabled ? restoreBundle(mapId,index,map) : false;
+    if (map.enabledWorks.includes(key) === enabled) return false;
+    const previous = effectiveEntries(map);
+    if (enabled) {
+      map.enabledWorks.push(key);
+      normalizeEnabled(map);
+    } else map.enabledWorks = map.enabledWorks.filter(item=>item!==key);
+    const plan = await prepareSelection(mapId,index,{runtime:true});
+    if (!receipt) return { resolved:plan.resolved };
+    const replaced = enabled ? previous.filter(work=>lineageOf(work)===lineageOf(entry) && (work.bundled || keyOf(work)!==key))
+      .map(workReceipt) : [];
+    const changed = plan.works.find(work=>keyOf(work)===key);
+    const others = plan.works.filter(work=>lineageOf(work)!==lineageOf(entry) && lineageOf(work)!==bundledWork?.entry.lineageId);
+    return { resolved:plan.resolved,
+      receipt:{ changed:true,replaced,overlaps:enabled && changed ? overlapWarnings(plan,changed,others) : [] } };
+  }
+  function setWorkEnabled(mapId,authorId,workId,enabled) {
+    return transaction(mapId,index=>changeWorkEnabled(mapId,index,workMap(index,mapId),authorId,workId,Boolean(enabled)));
+  }
+  function moveEnabledWork(mapId,authorId,workId,delta) {
+    return transaction(mapId,async index => {
+      const map = workMap(index,mapId), i = map.enabledWorks.indexOf(workKey(authorId,workId)), j = i + delta;
+      if (i < 0 || !Number.isInteger(delta) || i === j || j < 0 || j >= map.enabledWorks.length) return false;
+      const [key] = map.enabledWorks.splice(i,1);
+      map.enabledWorks.splice(j,0,key);
+      return { resolved:(await prepareSelection(mapId,index,{runtime:true})).resolved };
+    });
+  }
+  async function prepareDraftPreview(drafts,mapId) {
+    const index = await list();
+    const pair = await resolveSelection(mapId,index,{runtime:true});
+    const works = [...pair.works,...drafts.filter(file=>file.mapId===mapId)];
+    const work = works.at(-1) || null;
+    const placement = work || pair.mapFile;
+    return placement ? validatePair(placement,index,{...pair,works,work,ephemeral:true}) : null;
+  }
+  function checkDraftText(file) {
+    for (const row of file.places) {
+      if (typeof row.body === 'string' && !row.body.trim()) throw new Error('地点 ' + row.id + ' 的常驻正文是空白，请填写或移出该项');
+      if (row.exclusiveEntries?.some(entry=>!entry.body?.trim())) throw new Error('地点 ' + row.id + ' 有未填写正文的专属条件词条');
+      if (row.boundaryGeometry && (!Number.isFinite(row.coordinates?.latitude) || !Number.isFinite(row.coordinates?.longitude)))
+        throw new Error('生活带 ' + row.id + ' 有范围圈，请补充有效主坐标');
+    }
+  }
+  const upgradeDraftOfficialEntries = file => upgradeLegacyWorkExclusiveIds(file,bundledWork?.officialLegacyEntries ?? null);
+  async function preflightDraftExport(input) {
+    await prepareBundle();
+    const file = installableFile(upgradeDraftOfficialEntries(parseContent(input)),{strictWorkRelease:true});
+    checkDraftText(file);
+    const index = await list(), map = index.maps.find(item=>item.mapId===file.mapId);
+    const existing = installedRelease(map,file);
+    const geometry = map && (ownedGeometry(map,file.authorId) || existing?.mapSnapshot || geometryOf(map));
+    const mapFile = await readRelease(geometry?.release);
+    const work = releases.runtimeWork((await releases.planAuthor(file)).manifest);
+    await validatePair(file,index,{ mapFile,work,works:[work], geometry:snapshot(geometry),ephemeral:true,
+      baseBoardId:geometry?.baseBoardId || map?.baseBoardId || file.mapId,withdrawnIds:[...(geometry?.withdrawnIds || [])] });
+    return file;
   }
   async function draftFile(mapId, authorId, workId) {
     if (![mapId, authorId, workId].every(value => typeof value === 'string' && value.trim())) throw new Error('草稿缺少地图、作者或作品标识');
@@ -408,20 +570,17 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
   }
   async function reservePlaceIds(mapId, count = 1) {
     if (!Number.isSafeInteger(count) || count < 1) throw new Error('请填写有效的分配数量');
-    const ids = [];
-    await transaction(mapId, async index => {
-      let map = index.maps.find(item => item.mapId === mapId);
-      if (!map) {
-        if (!knownBoards.includes(mapId)) throw new Error('请先安装需要分配短 ID 的地图');
-        map = { mapId, baseBoardId: mapId, selected: null, mapSelection: null, geometries: [], works: [] }; index.maps.push(map);
-      }
-      const baseHighWater = await readHighWater(map.baseBoardId);
-      if (!/^[0-9A-T][0-9A-Z]{4}$/.test(baseHighWater) || baseHighWater < '00003') throw new Error('底图缺少有效的发号记录');
-      let last = map.highWater > baseHighWater ? map.highWater : baseHighWater;
-      for (let i = 0; i < count; i++) { last = nextAuthorPlaceId(last); ids.push(last); }
-      map.highWater = last; return true;
+    // Historical callers address the currently selected work draft by map.
+    return serialized(async()=>{
+      const map = (await withBundle(await readIndex())).maps.find(item=>item.mapId===mapId);
+      const work = effectiveEntries(map).at(-1);
+      if (!work) throw new Error('请先打开要分配作品编号的草稿');
+      const storage = await draftFile(mapId,work.authorId,work.workId), draft = await storage.read();
+      if (!draft) throw new Error('请先打开要分配作品编号的草稿');
+      const ids = Array.from({length:count},()=>reserveWorkPlaceId(draft));
+      await storage.write(draft);
+      return ids;
     });
-    return ids;
   }
   async function matchingRevision(record, file) {
     if (!record) return null;
@@ -455,11 +614,18 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     input.withdrawnIds = [...withdrawn];
     return copyWithPublicBase ? copyWithPublicBase(input) : copyPublications(input);
   }
-  return { list, active, mapFile, resolveSelection, prepareSelection, readVersion, verifyVersion, install, inspectInstall, preflightCollection, select, saveDraft, reservePlaceIds,
+  return { list, active, mapFile, resolveSelection, prepareSelection, readVersion, verifyVersion, install, inspectInstall, preflightCollection,
+    select, setMapGeometry, useBundledWork, setWorkEnabled, moveEnabledWork, prepareDraftPreview, preflightDraftExport, upgradeDraftOfficialEntries, saveDraft, reservePlaceIds,
     readAuthorBody: releases.readBody, bundledFavoriteIds,
     readDraft: async (mapId, authorId, workId) => (await draftFile(mapId, authorId, workId)).read(),
-    validate: file => validateContentFile(file, { knownBoards }),
-    exportFile: file => JSON.stringify(cleanAuthorFile(checked(file, knownBoards)), null, 2),
+    validate:file=>validateContentFile(file,{knownBoards,officialLegacyEntries:bundledWork?.officialLegacyEntries ?? null}),
+    exportFile(input) {
+      const file = parseContent(input);
+      if (file?.format !== 'living-japan-author-places') return JSON.stringify(checked(file,knownBoards),null,2);
+      const release = installableFile(upgradeDraftOfficialEntries(file),{strictWorkRelease:true});
+      checkDraftText(release);
+      return JSON.stringify(release,null,2);
+    },
     copyPublications: copyFromInstalled,
     installDownloaded: (bytes, expectedSha256, options) => installDownloadedFile(bytes, expectedSha256, input => install(input, options)),
   };

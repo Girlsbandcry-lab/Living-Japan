@@ -1,13 +1,14 @@
 const independentPackage = pkg => Boolean(pkg && !pkg.materialFragmentId && !pkg.materialAnchor && (pkg.hasBody || String(pkg.body || '').trim()));
 import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
 import { suggestPlaceCategories, placeCategoryPath } from './place-category-search.js';
-import { isPlaceNumber } from './place-numbers.js';
+import { isPlaceEntityId, isWorkPlaceId } from './place-numbers.js';
 import {requestCache} from './request-cache.js';
 import {mergePlaceTopology} from './place-topology.js';
 import { hiddenPlaceId, normalizeHiddenPlaceIds } from './place-hidden.js';
-import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf, completePlaceNames } from './place-surface-names.js';
+import { usesSurfaceNames, surfaceNameOf, registeredAliasesOf, completePlaceNames, searchableFullPlaceNames } from './place-surface-names.js';
 import { extractLivingAreaStems } from './living-area-stems.js';
-import { createLivingAreaBoundaryReader, livingAreaGeometryParts } from './living-area-map.js';
+import { createLivingAreaBoundaryReader, isLivingArea, livingAreaGeometryParts } from './living-area-map.js';
+import { isLivingAreaDistrict, withLivingAreaParentFallback } from './living-area-draw.js';
 import { currentMetroNames } from './metro-names.js';
 import capitalCuratedPlaces from '../data/capital-map-curated.js';
 import { buildCapitalPlaceDirectory, applyCapitalPlaceDirectory, capitalTenantOwners, changedFacilityParents } from './capital-map-directory.js';
@@ -128,6 +129,20 @@ function simplifyPath(path, tolerance = 1, thinExplicitLines = false) {
 }
 
 /** Runs inside the dedicated worker in browsers; inline only for small Node fixtures. */
+export function findPreparedWorkCandidates(entries,{tokens,seen,requiredOwn=[],exactWorkId=null,categoryMatches}) {
+  const candidates = [], couldMatch = !exactWorkId && !categoryMatches && canMatchOwn(tokens);
+  for (const entry of entries) {
+    const row = entry.row;
+    if (seen.has(row.id)) continue;
+    if (couldMatch) {
+      if (!couldMatch(entry.searchFields)) continue;
+      const direct = matchesPreparedSearchFields(entry.searchFields,tokens,entry.contextFields,requiredOwn);
+      if (direct || !row.livingAreaRole) candidates.push({entry,direct});
+    } else if (exactWorkId ? row.id===exactWorkId : categoryMatches(row)) candidates.push({entry,direct:true});
+  }
+  return candidates;
+}
+
 export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch, staticFetcher = globalThis.fetch, maxRegions = 2, maxDecodedBytes = 128 * 1024 * 1024, stationNames = {}, placeMetadata, onSearchUpdate = () => {} }) {
   const unassignedId = index.identityScheme?.unassignedId || oldUnassignedId;
   const admin = administration(index), cache = new Map(), pending = new Map();
@@ -1136,9 +1151,10 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   // LJ-PRIVATE-PLACE-20261030: retired public points remain accessible only from saved personal snapshots.
   const personalPlaces = new Map();
   const authorPlaces = new Map(), authorRows = new Map(), authorByRegion = new Map(), authorByName = new Map(), authorPointTiles = new Map();
+  personalState.activeWorkPlaces = authorPlaces;
   const authorTopology = new Map();
   function completeAuthorPlace(id) {
-    if (!index.canonicalPlaces) return Promise.resolve(authorPlaces.get(id));
+    if (!index.canonicalPlaces || isWorkPlaceId(id)) return Promise.resolve(authorPlaces.get(id));
     if (authorTopology.has(id)) return authorTopology.get(id);
     const overlay=authorPlaces.get(id);
     const read=runRemembered('canonicalResolve',id).then(base=>{
@@ -1179,10 +1195,12 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const row = projectPersonal(entity);
       const names = activationNames(row);
       const entry = { row, names };
-      entry.searchFields = prepareSearchFields(supplementFields(row));
-      entry.contextFields = prepareSearchFields(supplementContextFields(row));
       authorRows.set(entity.id, entry);
-      append(authorByRegion, regionKey(row.regionCode), entry);
+      if (!row.authorSearchMatchesBase || row.personalEdited) {
+        entry.searchFields = prepareSearchFields(supplementFields(row, { includeActivationNames:true }));
+        entry.contextFields = prepareSearchFields(supplementContextFields(row));
+        append(authorByRegion, regionKey(row.regionCode), entry);
+      }
       const prefixes = new Set();
       for (const name of names) {
         prefixes.add(Array.from(name).slice(0, 2).join(''));
@@ -1206,8 +1224,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   }
   function scopedAuthorEntries(code, allowed) {
     const codes = authorScopeCodes(code);
-    if (allowed) return Array.from(allowed, id => authorRows.get(id)).filter(entry => entry && (!codes || codes.has(regionKey(entry.row.regionCode))));
-    return codes ? [...codes].flatMap(region => authorByRegion.get(region) || []) : authorRows.values();
+    if (allowed) return Array.from(allowed, id => authorRows.get(id)).filter(entry => entry?.searchFields && (!codes || codes.has(regionKey(entry.row.regionCode))));
+    return codes ? [...codes].flatMap(region => authorByRegion.get(region) || []) : [...authorByRegion.values()].flat();
   }
   function visibleAuthorPoints(code, bounds, visibility) {
     const codes = authorScopeCodes(code), found = new Map();
@@ -1280,6 +1298,15 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     return [entity.adminNodeId, ...(entity.adminPath || []).slice().reverse()].find(id => admin?.nodes.has(id)) || unassignedId;
   }
   let searchHiddenIds = new Set(), hiddenSignature = '[]';
+  function syncLivingAreaParents() {
+    editedParents.clear(); personalChildren.clear();
+    for (const [id, record] of Object.entries({...personalState.placeEdits.overrides, ...personalState.placeEdits.created})) {
+      const patch = withLivingAreaParentFallback(record,authorPlaces);
+      if (!Object.hasOwn(patch,'parentId')) continue;
+      editedParents.set(id,patch.parentId);
+      if (patch.parentId) append(personalChildren,patch.parentId,id);
+    }
+  }
   function setPersonalPlaces(container = {}) {
     const hidden = normalizeHiddenPlaceIds(container.livingJapanSettings?.hiddenPlaceIds).sort();
     const visibility = JSON.stringify(hidden);
@@ -1291,13 +1318,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (nextFavoriteSignature !== favoriteSignature) { favoriteIds = nextFavorites; favoriteSignature = nextFavoriteSignature; favoriteRevision++; }
     const nextEdits = normalizePlaceEdits(container.placeEdits), nextSignature = JSON.stringify(nextEdits);
     if (nextSignature !== editSignature) {
-      personalState = { placeEdits: nextEdits }; editSignature = nextSignature; supplementVersion++;
-      editedParents.clear(); personalChildren.clear();
-      for (const [id, patch] of Object.entries({...nextEdits.overrides, ...nextEdits.created})) {
-        if (!Object.hasOwn(patch,'parentId')) continue;
-        editedParents.set(id,patch.parentId);
-        if (patch.parentId) append(personalChildren,patch.parentId,id);
-      }
+      personalState = { placeEdits: nextEdits, activeWorkPlaces:authorPlaces }; editSignature = nextSignature; supplementVersion++;
+      syncLivingAreaParents();
       for (const [id, row] of builtinEntities) entities.set(id, projectPersonal(row));
       for (const [id, row] of rawBuiltinEntities) if (entities.has(id)) entities.set(id, projectPersonal(row));
       for (const [id, row] of Object.entries(nextEdits.created)) entities.set(id, projectPersonal({ id, kind: 'content_object', canonicalPlace: true, personalPlace: true, userCreated: true, packageIds: [placeEditPackageId(id)], ...row }));
@@ -1357,7 +1379,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     }
     return null;
   }
-  function supplementFields(entity) {
+  function supplementFields(entity, { includeActivationNames = false } = {}) {
     if (admin.nodes.has(entity.id)) {
       const names = registeredAdminNames(entity);
       const own = names || [entity.name, entity.nameJa, ...(entity.aliases || [])].filter(Boolean);
@@ -1367,7 +1389,11 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       const wards = names || [entity.nameJa].filter(Boolean);
       return [...own, ...cities.flatMap(city => wards.map(ward => city + ward))];
     }
-    if (usesSurfaceNames(entity) || index?.canonicalPlaces?.nameSurfaceVersion === 1) return [surfaceNameOf(entity), ...registeredAliasesOf(entity),entity.displayType,...placeCategoryPath(entity).map(id=>categoryNames.get(id))];
+    if (usesSurfaceNames(entity) || index?.canonicalPlaces?.nameSurfaceVersion === 1) return [
+      surfaceNameOf(entity), ...registeredAliasesOf(entity),
+      ...(includeActivationNames ? searchableFullPlaceNames(entity) : []),
+      entity.displayType, ...placeCategoryPath(entity).map(id=>categoryNames.get(id)),
+    ];
     return [entity.name, entity.nameJa, entity.activationName, entity.shortName,
       ...(entity.aliases || []), ...(entity.searchAliases || []), ...(entity.fullNames || []), ...(entity.chainSearchOnlyNames || []),
       entity.type, entity.displayType, entity.subtype].filter(Boolean);
@@ -1381,13 +1407,15 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if(entity.livingAreaRole)return parents.flatMap(parent=>[surfaceNameOf(parent),...registeredAliasesOf(parent)]);
     const group = groupByRegion.get(entity.regionCode);
     if (group && group.id !== entity.id) parents.push(group);
-    const container = entities.get(entity.parentId || entity.related?.find(edge => edge.kind === 'within')?.id);
+    const parentId = entity.parentId || entity.related?.find(edge => edge.kind === 'within')?.id;
+    const authorParent = authorPlaces.get(parentId);
+    const container = authorParent ? projectPersonal(authorParent) : entities.get(parentId);
     if (isLivingAreaSearchParent(container)) parents.push(container);
     return parents.flatMap(parent=>[surfaceNameOf(parent),...registeredAliasesOf(parent)]);
   }
   const concreteTerms=query=>placeQueryIntent(query,adminSearchTerms,categoryNames).requiredOwn;
   async function matchesEditedSearch(row,query,requiredOwn=concreteTerms(query)){
-    const tokens=tokenizeSearchQuery(query),own=prepareSearchFields(supplementFields(row)),context=prepareSearchFields(supplementContextFields(row));
+    const tokens=tokenizeSearchQuery(query),own=prepareSearchFields(supplementFields(row,{includeActivationNames:true})),context=prepareSearchFields(supplementContextFields(row));
     if(matchesPreparedSearchFields(own,tokens,context,requiredOwn))return true;
     if(row.livingAreaRole || !canMatchOwn(tokens)(own))return false;
     const graph=await getDirectory();
@@ -1406,17 +1434,17 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (!isCurrent()) return [];
     const seen = new Set(baseline.map(row => row.id));
     const tokens = categoryId ? null : tokenizeSearchQuery(query), requiredOwn=tokens?.length>1 ? concreteTerms(query) : [];
-    const candidates=[],couldMatch=tokens && canMatchOwn(tokens);
-    for (const entry of scopedAuthorEntries(regionCode, allowed)) {
-      const row=entry.row;
-      if(seen.has(row.id))continue;
-      const direct=categoryId ? matches(row) : matchesPreparedSearchFields(entry.searchFields,tokens,entry.contextFields,requiredOwn);
-      const possible=!row.livingAreaRole && couldMatch && couldMatch(entry.searchFields);
-      if(editedParents.has(row.id) && !direct && !categoryId){
-        if(await matchesEditedSearch(row,query,requiredOwn))candidates.push({entry,direct:true});
-        continue;
-      }
-      if(direct || possible)candidates.push({entry,direct});
+    const exactWorkId = !categoryId && isWorkPlaceId(query) ? query : null;
+    const scope = exactWorkId && (!allowed || allowed.has(exactWorkId)) ? new Set([exactWorkId]) : allowed;
+    const hits = findPreparedWorkCandidates(scopedAuthorEntries(regionCode,scope),{
+      tokens,seen,requiredOwn,exactWorkId,categoryMatches:categoryId ? matches : null,
+    });
+    const candidates = [];
+    for (const hit of hits) {
+      const { entry,direct } = hit, row = entry.row;
+      if (!direct && (editedParents.has(row.id) || row.authoredParentOverride)) {
+        if (await matchesEditedSearch(row,query,requiredOwn)) candidates.push({entry,direct:true});
+      } else candidates.push(hit);
     }
     // Author text overlays retain their real parent paths, including the grandparent living area.
     const pending=candidates.filter(({entry,direct})=>!entry.spatial && (!direct || entry.row.kind==='facility'));
@@ -1466,12 +1494,12 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     if (entity.canonicalIndexOnly && complete?.canonicalPlace && !complete.canonicalIndexOnly) return applyRegionSelection(complete, regionSelections);
     if (entity.canonicalPlace) {
       const sourceIds = [...new Set([entity.id, ...(entity.allSourceIds || entity.sourceIds || []), entity.legacyPlaceId].filter(Boolean))];
-      const packageIds = [...new Set([...(entity.packageIds || []), ...(isPlaceNumber(entity.id) ? [entity.id] : sourceIds).flatMap(id => byPlace.get(id) || [])])].filter(id => !baseData.runtimeTextManifest || basePackages.has(id) || id.startsWith('LJ_USER_') || id.startsWith('LJ_MATERIAL_'));
+      const packageIds = [...new Set([...(entity.packageIds || []), ...(isPlaceEntityId(entity.id) ? [entity.id] : sourceIds).flatMap(id => byPlace.get(id) || [])])].filter(id => !baseData.runtimeTextManifest || basePackages.has(id) || id.startsWith('LJ_USER_') || id.startsWith('LJ_MATERIAL_'));
       const legacyPlaceId = entity.legacyPlaceId || sourceIds.find(id => baselineIds.has(id));
       entity = { ...entity, allSourceIds: sourceIds, packageIds, ...(legacyPlaceId ? { legacyPlaceId } : {}), bodyStatus: packageIds.some(id => independentPackage(basePackages.get(id))) ? 'builtin' : entity.bodyStatus || 'empty' };
       for (const id of sourceIds) canonicalIds.set(id, entity.id);
     }
-    const legacy = !isPlaceNumber(entity.id) && entity.type === '车站' && railLegacy.get(`n02_station_${entity.source?.group}`);
+    const legacy = !isPlaceEntityId(entity.id) && entity.type === '车站' && railLegacy.get(`n02_station_${entity.source?.group}`);
     if (legacy) entity = { ...entity, legacyPlaceId: legacy.id, packageIds: legacy.packageIds, adminPath: legacy.adminPath, adminNodes: legacy.adminNodes, bodyStatus: legacy.bodyStatus };
     if (entity.personalEdited) entity = originalEntity(entity.id) || entity;
     entity = presentCatalogEntity(entity, baseData);
@@ -2054,8 +2082,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     entities.set(value.id, value);
     return value;
   }
-  const mappedIds = ids => ids?.map(id => isPlaceNumber(id) ? id : canonicalIds.get(id) || id);
-  const excludedPublicPlaces = () => [...new Set([...withdrawnPlaces, ...authorRows.keys(), ...mappedIds(Object.keys(personalState.placeEdits.overrides))])];
+  const mappedIds = ids => ids?.map(id => isPlaceEntityId(id) ? id : canonicalIds.get(id) || id);
+  const excludedPublicPlaces = () => [...new Set([...withdrawnPlaces, ...Array.from(authorRows.values(),entry=>entry.searchFields && entry.row.id).filter(Boolean), ...mappedIds(Object.keys(personalState.placeEdits.overrides))])];
   let rankSource, rankSourceVersion, rankSnapshot, rankSignature, rankVersion=0,rankPending;
   function refreshRank(){
     const version=rankSource?.version() ?? 0;
@@ -2084,6 +2112,28 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     return { ...result, items: (await Promise.all(result.items.map(hydrateDirectoryNode))).filter(Boolean) };
   }
   async function browseChildren(id, options = {}) { return (await browsePage(id, options)).items; }
+  async function livingAreaDirectory(districtId, targetId = null) {
+    const graph = await getDirectory(), district = await browseNode(districtId);
+    if (!isLivingAreaDistrict(district)) return null;
+    const owner = {...district,adminNodeId:district.id};
+    async function members(id) {
+      const nodes = await graph.directMembers(id);
+      const byId = new Map((await requestPeerRows(nodes.filter(row=>row.ref).map(row=>row.id),owner,{includeSummaries:true}))
+        .map(row=>[row.id,row]));
+      return Promise.all(nodes.map(async node => {
+        const row = byId.get(node.id) || await hydrateDirectoryNode(node) || node;
+        return {...row,adminNodeId:node.adminNodeId,parents:node.parents,childCount:node.childCount};
+      }));
+    }
+    const [direct, previous, official] = await Promise.all([
+      members(districtId), targetId ? members(targetId) : [], requestPeerAreaRows(owner),
+    ]);
+    const areas = new Map();
+    const allAreas = [...official,...[...authorRows.values()].map(entry=>entry.row),
+      ...direct,...Object.keys(personalState.placeEdits.created).map(getEntity)];
+    for (const row of allAreas) if (row?.adminNodeId===districtId && isLivingArea(row)) areas.set(row.id,row);
+    return {district,direct,previous,areas:[...areas.values()]};
+  }
   async function mapDirectChildren(parent, favoriteIds) {
     const graph=await getDirectory();
     const {items}=await graph.page(parent.id,await directoryOptions({limit:Number.MAX_SAFE_INTEGER,favoriteIds}));
@@ -2184,9 +2234,16 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   }
   const geometryParts = () => index?.canonicalPlaces?.livingAreaGeometryIndex?.parts || [];
   async function livingAreaBoundary(entity, options) {
-    if (!entity?.id || entity.userCreated) return null;
+    if (!entity?.id) return null;
     await loadIndex();
-    if (!geometryParts().length) return null;
+    const current = getEntity(entity.id) || entity;
+    const inline = isLivingArea(current) && current.boundaryGeometry ? current : entity;
+    if (isLivingArea(inline) && inline.boundaryGeometry) {
+      const { id, adminNodeId, livingAreaRole, boundaryGeometry, regionCode } = inline;
+      const boundary = await run('livingAreaBoundary',{id,adminNodeId,livingAreaRole,boundaryGeometry},options);
+      if (boundary) return {...boundary,regionCode};
+    }
+    if (current.userCreated || !geometryParts().length) return null;
     let source = geometryIdentity(entity);
     if (!source?.adminNodeId || !source.livingAreaRole) source = await run('canonicalResolveLight', entity.id);
     // LJ-AREA-SHARED-OUTLINE-20261122: a reference-point area is drawn with the outline of the area it refers to.
@@ -2197,6 +2254,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     return boundary ? { ...boundary, regionCode } : null;
   }
   function hasLivingAreaBoundaryPart(entity) {
+    if (isLivingArea(entity) && entity.boundaryGeometry) return true;
     if (!entity?.livingAreaRole || entity.userCreated) return false;
     const source = geometryIdentity(entity);
     // A restored edited selection can precede its original identity in the cache. Resolve it only on explicit location.
@@ -2395,6 +2453,12 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         authorPlaces.set(row.id, entity);
         if (!admin?.nodes.has(row.id)) { rawBuiltinEntities.delete(row.id); builtinEntities.set(row.id, entity); }
       }
+      syncLivingAreaParents();
+      for (const [id,row] of entities) {
+        if (!row.livingAreaSourceAdminId) continue;
+        const raw = builtinEntities.get(id) || rawBuiltinEntities.get(id) || personalState.placeEdits.created[id];
+        if (raw) entities.set(id,projectPersonal({...row,...raw,id}));
+      }
       indexAuthorPlaces();
       for (const [id, entry] of authorRows) entities.set(id, entry.row);
       // LJ-WITHDRAWAL-DIRECTORY-20261119: changed source exclusions rebuild loaded edges; stale refreshes own only their old graph.
@@ -2402,6 +2466,12 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         directory = null; directoryRefresh = null;
       }
       supplementVersion++; directoryVersion = -1;
+    },
+    async resolveTerrain(id) {
+      if (isWorkPlaceId(id)) return null;
+      await loadIndex();
+      if (admin.nodes.has(id)) return admin.nodes.get(id);
+      return index.canonicalPlaces ? runRemembered('canonicalResolve',id) : rawBuiltinEntities.get(id) || null;
     },
     async resolveBuiltin(id) {
       await loadIndex();
@@ -2474,7 +2544,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       }
       return [...found.values()];
     }, landOverview: () => run('landOverview'), adminBoundary: id => run('adminBoundary', id),
-    livingAreaBoundary, hasLivingAreaBoundaryPart,
+    livingAreaBoundary, hasLivingAreaBoundaryPart, livingAreaDirectory,
     regions: () => [...(index?.views || []), ...(index?.regions || [])].map(region => { const group = groupByRegion.get(region.code); return group ? { ...region, groupId: group.id, groupCode: group.code, groupName: group.name } : region; }),
     schematicEntity: (id, fallback) => presentCatalogEntity(getEntity(id) || (!withdrawnPlaces.has(id) && fallback) || null, baseData) || null,
     async viewport(code, bounds, options = {}) {

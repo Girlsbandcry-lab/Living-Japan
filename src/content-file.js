@@ -1,10 +1,12 @@
 // LJ-AUTHOR-FILE-20261119: the validator and the portable JSON Schema use the same field definitions.
 import { WRAPPER_IDS } from './wrapper-modes.js';
-import { isPlaceNumber } from './place-numbers.js';
+import { isOfficialPlaceNumber, isWorkPlaceId, isWorkExclusiveId, legacyOfficialExclusiveId, parseLegacyOfficialExclusiveId,
+  reserveWorkExclusiveId, workPlaceIdPattern, workIdentityPart, workNamespace } from './place-numbers.js';
 
 import { text, label, identifier, shortId, boolean, list, record, inspect } from './file-format.js';
 import { componentSchemas, validateComponentFile } from './portable-components.js';
 import { validateConditions } from './material-conditions.js';
+import { normalizeLivingAreaBoundary } from './living-area-draw.js';
 
 const coordinate = record({
   latitude: { type: 'number', minimum: -90, maximum: 90 },
@@ -37,9 +39,47 @@ const authorExclusiveCondition = record({
   endTime: text,
   weatherTypes: list(label),
 });
+const publicPlaceId = { type: 'string', pattern: '^(?:' + spatialFields.id.pattern.slice(1, -1) + '|' + workPlaceIdPattern + ')$' };
+const workParentId = { type: ['string', 'null'], pattern: '^(?:[0-9A-T][0-9A-Z]{4}|' + workPlaceIdPattern + ')$' };
+const workHeaderId = { type: 'string', pattern: '^' + workIdentityPart + '$' };
+const legacyOfficialReference = record({placeId:spatialFields.id,seq:{type:'integer',minimum:1}},['placeId','seq']);
+const lineageOf = file => file.lineageId || file.authorId + '/' + file.workId;
+function matchesOfficialReference(row,ref,official) {
+  const id = legacyOfficialExclusiveId(ref);
+  return Boolean(id && ref.placeId===row.id && (official === undefined || official?.ids.has(id)));
+}
+function officialReferenceFromLegacy(row,id,official) {
+  const ref = parseLegacyOfficialExclusiveId(id,row.id);
+  if (!matchesOfficialReference(row,ref,official))
+    throw new Error('地点 ' + row.id + ' 找不到可继承的官方旧词条，请从作品中移出该个人编号');
+  return ref;
+}
+export function upgradeLegacyWorkExclusiveIds(source,official = null) {
+  const file = structuredClone(source);
+  for (const row of file.places) {
+    for (const entry of row.exclusiveEntries || []) {
+      if (entry.id.startsWith('@work:')) continue;
+      if (entry.id.startsWith('pex_')) {
+        const ref = officialReferenceFromLegacy(row,entry.id,official);
+        const sequence = (ref.seq - 1) * 36 ** 5 + parseInt(ref.placeId,36);
+        entry.id = '@work:' + official.lineageId + '/ex_' + String(sequence).padStart(4,'0');
+        entry.legacyOfficialEntry = ref;
+      } else entry.id = reserveWorkExclusiveId(file);
+    }
+    const oldWithdrawals = row.withdrawnExclusiveEntryIds?.filter(id=>id.startsWith('pex_'));
+    if (oldWithdrawals?.length) {
+      row.withdrawnLegacyOfficialEntries = [...(row.withdrawnLegacyOfficialEntries || []),
+        ...oldWithdrawals.map(id=>officialReferenceFromLegacy(row,id,official))];
+      row.withdrawnExclusiveEntryIds = row.withdrawnExclusiveEntryIds.filter(id=>!id.startsWith('pex_'));
+      if (!row.withdrawnExclusiveEntryIds.length) delete row.withdrawnExclusiveEntryIds;
+    }
+  }
+  return file;
+}
 const authorExclusiveEntry = record(
   {
     id: label,
+    legacyOfficialEntry: legacyOfficialReference,
     title: label,
     enabled: boolean,
     conditions: authorExclusiveCondition,
@@ -52,10 +92,21 @@ const authorExclusiveEntry = record(
 const authorPlace = record(
   {
     ...spatialFields,
+    id: publicPlaceId,
+    parentId: workParentId,
+    mapStationId: workParentId,
+    subtype: text,
+    livingAreaSourceAdminId: { ...label, type: ['string', 'null'] },
+    boundaryGeometry: { ...record({
+      type: { const: 'Polygon' },
+      coordinates: list(list(list({ type: 'number' }))),
+    }, ['type', 'coordinates']), type: ['object', 'null'] },
     summary: text,
     body: { type: ['string', 'null'] },
     defaultEnabled: boolean,
     exclusiveEntries: list(authorExclusiveEntry),
+    withdrawnExclusiveEntryIds: list(label),
+    withdrawnLegacyOfficialEntries: list(legacyOfficialReference),
   },
   ['id'],
 );
@@ -74,6 +125,12 @@ export const authorFileSchema = {
       title: label,
       version: { type: 'integer', minimum: 1 },
       places: list(authorPlace),
+      lineageId: { type: 'string', pattern: '^' + workNamespace + '$' },
+      basedOn: record({ authorId: identifier, workId: identifier, version: { type: 'integer', minimum: 1 }, title: label },
+        ['authorId', 'workId', 'version', 'title']),
+      nextPlaceSeq: { type: 'integer', minimum: 1 },
+      nextExclusiveSeq: { type: 'integer', minimum: 1 },
+      withdrawnPlaceIds: list({ type: 'string', pattern: '^' + workPlaceIdPattern + '$' }),
       defaultSettings: record({
         masterEnabled: boolean,
         namedPlaceBodiesEnabled: boolean,
@@ -159,7 +216,7 @@ export function validateMapCoordinates(places, { baseBoardId, sheets, canProject
   return { valid: !errors.length, errors };
 }
 
-export function validateContentFile(value, { knownBoards } = {}) {
+export function validateContentFile(value, { knownBoards, strictWorkRelease = false, officialLegacyEntries, readingStoredRelease = false } = {}) {
   if (Object.hasOwn(componentSchemas, value?.format)) return validateComponentFile(value);
   const errors = [];
   const isMap = value?.format === 'living-japan-map';
@@ -169,19 +226,37 @@ export function validateContentFile(value, { knownBoards } = {}) {
     errors.push({ path: '$.baseBoardId', message: '缺少所依赖的底图' });
   if (isMap && knownBoards?.includes(value.mapId) && value.mapId !== value.baseBoardId)
     errors.push({ path: '$.mapId', message: '这个地图标识已属于另一张内置底图' });
-  const places = new Map(),
-    checked = new Set();
+  const places = new Map(), checked = new Set(), workEntries = new Set();
+  const modern = !isMap && (strictWorkRelease || Boolean(value.lineageId || value.basedOn) ||
+    ['nextPlaceSeq','nextExclusiveSeq','withdrawnPlaceIds'].some(key => Object.hasOwn(value, key)) ||
+    value.places.some(row => isWorkPlaceId(row.id) || row.withdrawnLegacyOfficialEntries || row.exclusiveEntries?.some(entry=>isWorkExclusiveId(entry.id))));
+  if (modern) {
+    for (const key of ['authorId', 'workId']) inspect(value[key], workHeaderId, '$.' + key, errors);
+  }
   value.places.forEach((row, i) => {
     const issue = (field, message) => errors.push({ path: '$.places[' + i + '].' + field, message });
-    if (row.id < '00004' || row.id >= 'U0000') issue('id', '地点编号占用了导航或个人地点的保留范围');
-    if (places.has(row.id)) issue('id', '同图短 ID 重复，首次位于第 ' + (places.get(row.id).index + 1) + ' 条');
+    if (!isOfficialPlaceNumber(row.id) && (isMap || !isWorkPlaceId(row.id))) issue('id', '地点编号占用了导航或个人地点的保留范围');
+    if (places.has(row.id)) issue('id', '同图地点编号重复，首次位于第 ' + (places.get(row.id).index + 1) + ' 条');
     places.set(row.id, { row, index: i });
     if (!isMap && Object.keys(row).length === 1) issue('id', '此条没有填写任何作者内容');
     if (!isMap && Array.isArray(row.exclusiveEntries)) {
       const seenEntryIds = new Set();
       row.exclusiveEntries.forEach((entry, j) => {
-        if (seenEntryIds.has(entry.id)) issue('exclusiveEntries[' + j + '].id', '同地点专属条件词条编号重复');
+        const field = 'exclusiveEntries[' + j + '].id';
+        const namespaced = isWorkExclusiveId(entry.id);
+        const legacy = entry.id.startsWith('pex_') ? parseLegacyOfficialExclusiveId(entry.id,row.id) : null;
+        const legacyId = legacyOfficialExclusiveId(entry.legacyOfficialEntry);
+        if (!namespaced && (modern || entry.id.startsWith('@work:'))) issue(field,'专属词条须使用作品编号');
+        const storedOfficial = readingStoredRelease && officialLegacyEntries?.lineageId===lineageOf(value);
+        if (entry.id.startsWith('pex_') && (!matchesOfficialReference(row,legacy,storedOfficial ? undefined : officialLegacyEntries) ||
+              officialLegacyEntries && lineageOf(value)!==officialLegacyEntries.lineageId) ||
+            entry.legacyOfficialEntry && (!namespaced || !matchesOfficialReference(row,entry.legacyOfficialEntry,officialLegacyEntries)))
+          issue(field,'找不到可继承的官方旧词条');
+        if (seenEntryIds.has(entry.id) || namespaced && workEntries.has(entry.id) || legacyId && seenEntryIds.has(legacyId))
+          issue(field,'专属条件词条编号重复');
         seenEntryIds.add(entry.id);
+        if (legacyId) seenEntryIds.add(legacyId);
+        if (namespaced) workEntries.add(entry.id);
         try {
           validateConditions(entry.conditions || {});
         } catch (err) {
@@ -189,6 +264,12 @@ export function validateContentFile(value, { knownBoards } = {}) {
         }
       });
     }
+    if (!isMap && row.withdrawnExclusiveEntryIds?.some(id => !isWorkExclusiveId(id)))
+      issue('withdrawnExclusiveEntryIds','撤下词条须使用作品编号');
+    if (!isMap && row.withdrawnLegacyOfficialEntries?.some(ref=>!matchesOfficialReference(row,ref,officialLegacyEntries)))
+      issue('withdrawnLegacyOfficialEntries','找不到可撤下的官方旧词条');
+    if (!isMap && row.boundaryGeometry && !normalizeLivingAreaBoundary(row.boundaryGeometry))
+      issue('boundaryGeometry','生活带范围须有至少三个有效的顶点');
     const c = row.coordinates;
     if (c) {
       const geo = c.latitude !== undefined || c.longitude !== undefined,
@@ -236,7 +317,14 @@ export function validateContentFile(value, { knownBoards } = {}) {
         errors.push({ path: '$.withdrawnIds[' + i + ']', message: '撤下编号重复或仍在本版地点中' });
       withdrawn.add(id);
     }
-  } else if (value.mapId === 'japan') errors.push(...validateMapCoordinates(value.places, { baseBoardId: 'japan' }).errors);
+  } else {
+    if (value.mapId === 'japan') errors.push(...validateMapCoordinates(value.places, { baseBoardId: 'japan' }).errors);
+    const withdrawn = new Set();
+    for (const [i, id] of (value.withdrawnPlaceIds || []).entries()) {
+      if (places.has(id) || withdrawn.has(id)) errors.push({ path: '$.withdrawnPlaceIds[' + i + ']', message: '撤下编号重复或仍在本版地点中' });
+      withdrawn.add(id);
+    }
+  }
   for (const id of places.keys()) {
     let current = id;
     const seen = new Set();
@@ -265,10 +353,4 @@ export async function validatePlaceReferences(file, findBasePlace) {
       errors.push({ path: '$.places[' + i + '].parentId', message: '目标底图中找不到上级 ' + parent });
   }
   return { valid: !errors.length, errors };
-}
-
-export function nextAuthorPlaceId(highWater = '00003') {
-  if (!isPlaceNumber(highWater) || highWater < '00003' || highWater >= 'TZZZZ')
-    throw new Error('作者短 ID 分配记录无效或已用完');
-  return (parseInt(highWater, 36) + 1).toString(36).toUpperCase().padStart(5, '0');
 }

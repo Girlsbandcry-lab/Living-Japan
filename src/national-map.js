@@ -326,8 +326,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   let pointVisibility = normalizeMapPointVisibility(), visibilityKey = JSON.stringify(pointVisibility);
   let hasSize = false, pendingFit = null, pendingFitAvoidControls = false, outline = null, locateEpoch = 0;
   // LJ-LIVING-AREA-FOCUS-20261118: only explicit location owns a temporary outline, independent of the details selection.
-  let livingFocusId = null;
-  const outlinePaths = new Map();
+  let livingFocusId = null, contextLivingOutline = null;
+  let livingAreaDrawing = null, rangeStroke = null;
+  const outlinePaths = new Map(), contextOutlinePaths = new Map(), drawingPaths = new Map();
   function releaseLivingFocus(nextId = null) {
     if (!livingFocusId || nextId === livingFocusId) return;
     ++locateEpoch;
@@ -434,6 +435,17 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   // LJ-R26-PAN-LABELS: the neighbours of an edge label participate before they enter the viewport.
   const labelMargin = () => map?.capitalRailVersion===1 && mode!=='schem' && scale>=.45 ? 160 : 0;
   const localPoint = event => { const r = dragPreview?.rect || canvas.getBoundingClientRect(); return [event.clientX - r.left, event.clientY - r.top]; };
+  function coordinatesAt(point) {
+    const projection=catalog.projection(), [x,y]=world(point);
+    if (!geographicView() || !projection?.xScale || !projection?.yScale) return null;
+    return [(x-projection.xOffset)/projection.xScale,(y-projection.yOffset)/projection.yScale];
+  }
+  function drawingOutline(geometry) {
+    const ring=geometry?.coordinates?.[0]?.map(project);
+    if (!ring?.length || ring.some(point=>!point)) return null;
+    const x=ring.map(point=>point[0]), y=ring.map(point=>point[1]);
+    return {b:[Math.min(...x),Math.min(...y),Math.max(...x),Math.max(...y)],d:'M'+ring.join('L')+'Z'};
+  }
   const path = (d, cache = paths) => { if (typeof Path2D === 'undefined') return null; if (!cache.has(d)) cache.set(d, new Path2D(d)); return cache.get(d); };
   function insideGeographyClip(row) {
     const b=row.b, view=geographyClip;
@@ -446,6 +458,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const p = path(record.d, cache); if (!p) return;
     if (fill) { ctx.fillStyle = fill; ctx.fill(p); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = strokeWidth / scale; ctx.stroke(p); }
+    return true;
   }
   // LJ-MAP-STABLE-LABELS-20261031: fixed positions share measured collision space; gestures only retain existing names until settled.
   const overlaps = (a, b) => a.left < b.right + 2 && a.right > b.left - 2 && a.top < b.bottom + 2 && a.bottom > b.top - 2;
@@ -2625,13 +2638,51 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (!map) return;
     ctx.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * (width / 2 - center[0] * scale), ratio * (viewportHeight / 2 - center[1] * scale));
     paintGeographicBase();
-    if (outline && geographicView()) {
+    const livingRed = theme === 'night' ? '#ffca70' : '#b83f22';
+    const visibleOutline = livingAreaDrawing ? null : outline?.livingArea ? outline : contextLivingOutline || outline;
+    let paintedLivingArea='';
+    if (visibleOutline && geographicView()) {
       ctx.save();
-      if (outline.livingArea) ctx.lineJoin = 'round';
-      drawPath(outline, null, theme === 'night' ? '#ffca70' : '#b83f22', outline.livingArea ? 2.5 : 2, outline.livingArea ? outlinePaths : paths);
+      if (visibleOutline.livingArea) ctx.lineJoin = 'round';
+      const painted=drawPath(visibleOutline, null, livingRed, visibleOutline.livingArea ? 2.5 : 2,
+        visibleOutline===contextLivingOutline ? contextOutlinePaths : visibleOutline.livingArea ? outlinePaths : paths);
+      if (painted && visibleOutline.livingArea) paintedLivingArea=visibleOutline.id;
+      ctx.restore();
+    }
+    canvas.dataset.livingAreaOutline=paintedLivingArea;
+    if (livingAreaDrawing && geographicView()) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.setLineDash([5/scale,5/scale]);
+      for (const other of livingAreaDrawing.others || [])
+        drawPath(other,null,theme==='night' ? '#9da6b2a5' : '#626e7c75',1.5,drawingPaths);
+      ctx.setLineDash([]);
+      if (livingAreaDrawing.outline)
+        drawPath(livingAreaDrawing.outline,null,livingRed,2.5,drawingPaths);
+      const anchor = project(livingAreaDrawing.anchor);
+      if (anchor) {
+        ctx.beginPath(); ctx.arc(anchor[0],anchor[1],5/scale,0,Math.PI*2);
+        ctx.fillStyle = livingRed; ctx.fill();
+        ctx.lineWidth=2/scale; ctx.strokeStyle=palette.land; ctx.stroke();
+      }
       ctx.restore();
     }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (rangeStroke?.points.length>1) {
+      const points=rangeStroke.points;
+      ctx.save();
+      ctx.strokeStyle=livingRed; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.lineCap='round';
+      ctx.beginPath();
+      if (livingAreaDrawing.mode==='box') {
+        const [x,y]=points[0], [u,v]=points.at(-1);
+        const left=Math.min(x,u), top=Math.min(y,v), w=Math.abs(x-u), h=Math.abs(y-v);
+        ctx.roundRect(left,top,w,h,Math.min(14,w*.2,h*.2));
+      } else {
+        ctx.moveTo(...points[0]);
+        for (const point of points.slice(1)) ctx.lineTo(...point);
+      }
+      ctx.stroke(); ctx.restore();
+    }
     ctx.font = '13px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif'; ctx.textBaseline = 'alphabetic';
     if (map.capitalRailVersion !== 1 && (mode !== 'schem' || map.capitalRailVersion === 1)) {
       ctx.font = '12px "LJ Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif';
@@ -3422,7 +3473,12 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     for (const { entity: e } of displayed) { if (hitRole(e) === 'region') continue; const p = xy(e); if (!p) continue; const s = drawnScreen(p), d = Math.hypot(s[0] - point[0], s[1] - point[1]); if (d < distance) { closest = e; distance = d; } }
     return closest;
   }
-  function syncSelection(entity) { selected = entity; schedule(); }
+  function syncSelection(entity) {
+    if (entity?.id !== selected?.id) releaseLivingFocus(entity?.id);
+    else if (livingFocusId && livingFocusId===entity?.id && entity.boundaryGeometry!==selected?.boundaryGeometry &&
+        JSON.stringify(entity.boundaryGeometry)!==JSON.stringify(selected?.boundaryGeometry)) releaseLivingFocus();
+    selected = entity; schedule();
+  }
   // LJ-MAP-DESELECT-20261122: on the capital map a click on open ground, or one more click on the selected place,
   // lets go of the selection once the host takes that report. The second case waits out the double-click and
   // double-tap window, because those gestures append the name of the place and keep it selected. Only the main
@@ -3451,6 +3507,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   }
   listen('wheel', event => {
     event.preventDefault();
+    if (rangeStroke) return;
     const delta=-event.deltaY/(event.deltaMode===1 ? 3 : 100);
     wheelActive=true;
     if (map?.capitalRailVersion!==1) {
@@ -3481,6 +3538,14 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     });
   }, { passive: false });
   listen('pointerdown', event => {
+    if (livingAreaDrawing) {
+      if (event.button!==0 || rangeStroke || !livingAreaDrawing.interactive) return;
+      event.preventDefault();
+      cancelWheel();
+      canvas.setPointerCapture?.(event.pointerId);
+      rangeStroke={id:event.pointerId,points:[localPoint(event)]};
+      return;
+    }
     const awaitingWheel=wheelActive && wheelPreviewAvailable() && (pendingRefresh!==null || readingView!==null);
     cancelWheel();
     wheelActive=Boolean(awaitingWheel);
@@ -3489,6 +3554,14 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (touches.size === 2) { beginDragPreview(); const [a, b] = [...touches.values()]; pinch = { distance: Math.hypot(a[0] - b[0], a[1] - b[1]), center: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; }
   });
   listen('pointermove', event => {
+    if (livingAreaDrawing) {
+      if (rangeStroke?.id!==event.pointerId || livingAreaDrawing.pickAnchor) return;
+      const point=localPoint(event), last=rangeStroke.points.at(-1);
+      if (livingAreaDrawing.mode==='box') rangeStroke.points.splice(1,1,point);
+      else if (Math.hypot(point[0]-last[0],point[1]-last[1])>=3) rangeStroke.points.push(point);
+      schedule();
+      return;
+    }
     if (!touches.has(event.pointerId)) return; const p = localPoint(event); touches.set(event.pointerId, p);
     if (touches.size === 2 && pinch) {
       const [a, b] = [...touches.values()], distance = Math.hypot(a[0] - b[0], a[1] - b[1]), middle = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -3502,7 +3575,21 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     center[0] -= (p[0] - drag.point[0]) / scale; center[1] -= (p[1] - drag.point[1]) / scale; drag.point = p; changed(true, 100, event.timeStamp, drag.moved);
   });
+  function finishRangePointer(event) {
+    if (rangeStroke?.id!==event.pointerId) return;
+    const {points}=rangeStroke;
+    rangeStroke=null;
+    if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    schedule();
+    if (event.type!=='pointerup') return;
+    const end=localPoint(event);
+    if (livingAreaDrawing.pickAnchor) {
+      const point=coordinatesAt(end);
+      if (point) livingAreaDrawing.onAnchor({longitude:point[0],latitude:point[1]});
+    } else livingAreaDrawing.onStroke([...points,end],coordinatesAt);
+  }
   const pointerEnd = event => {
+    if (livingAreaDrawing) { finishRangePointer(event); return; }
     const was = drag; touches.delete(event.pointerId); canvas.releasePointerCapture?.(event.pointerId); if (touches.size < 2) pinch = null;
     const committed = !touches.size && Boolean(dragPreview) && (was?.moved || !was?.inheritedPreview);
     // Chrome can send a native double-click after two short touch drags.
@@ -3581,7 +3668,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
   };
   listen('pointerup', pointerEnd); listen('pointercancel', pointerEnd);
-  listen('dblclick', event => { event.preventDefault(); cancelDeselect(); if (positionPicking || tapsSinceDrag<2 || Date.now() < suppressDoubleClickUntil) return;
+  listen('lostpointercapture', event => { if (livingAreaDrawing) finishRangePointer(event); });
+  listen('dblclick', event => { event.preventDefault(); cancelDeselect(); if (livingAreaDrawing || positionPicking || tapsSinceDrag<2 || Date.now() < suppressDoubleClickUntil) return;
     const point = localPoint(event), target = hit(point), pin = target?.searchVisual, entity = pin?.entity || target;
     if (pin?.kind === 'cluster') showSearchGroup(pin,point);
     else if (entity?.capitalPickList) showCapitalPickList(entity.capitalPickList, entity.capitalPickPoint);
@@ -3782,6 +3870,22 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       ++viewEpoch; clearRefreshTimer();
       if (readingView !== null) { catalog.cancelViewport?.(viewportScope); readingView = null; }
       schedule(); refresh();
+    },
+    setContextLivingOutline(value) {
+      if (contextLivingOutline?.d===value?.d && contextLivingOutline?.id===value?.id) return;
+      contextLivingOutline=value || null; contextOutlinePaths.clear(); schedule();
+    },
+    setLivingAreaDrawing(value) {
+      const previous=livingAreaDrawing;
+      livingAreaDrawing=value ? {...value,outline:drawingOutline(value.geometry)} : null;
+      if (!value && rangeStroke) {
+        const {id}=rangeStroke;
+        rangeStroke=null;
+        if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+      }
+      if (previous?.geometry!==value?.geometry || previous?.others!==value?.others) drawingPaths.clear();
+      canvas.style.cursor=value?.interactive ? 'crosshair' : 'grab';
+      cancelDeselect(); schedule();
     },
     setPositionPick(value,position=null){positionPicking=Boolean(value);pickedPosition=position;lastTouch=null;cancelDeselect();if(positionPicking){releaseLivingFocus();if(!geographicView())setMode('detail');}canvas.style.cursor=positionPicking?'crosshair':'grab';endDragPreview();schedule();},
     async select(entity, { locate: shouldLocate = !isLivingArea(entity) } = {}) {

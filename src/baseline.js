@@ -15,7 +15,7 @@ import { completePlaceNames, surfaceActivationNames, usesSurfaceNames } from './
 import { applyPersonalPlaceContexts, personalPrimarySlots, projectPersonalBodies } from './personal-place-data.js';
 import { applyAuthorPlaces } from './author-place-data.js';
 import { mergePlaceExclusiveMaps, normalizePlaceExclusiveMap } from './place-exclusive-entries.js';
-import { isPlaceNumber } from './place-numbers.js';
+import { isPlaceEntityId } from './place-numbers.js';
 
 // LJ-EXT-BASELINE
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -141,7 +141,7 @@ export function addUserSlotsToData(baseData, customSlots = {}, { author = false,
   const packageIds = new Set(data.packages.map(item => item.id));
   let order = data.packages.reduce((max,item)=>Math.max(max,item.order || 0),0) + 1;
   for (const slot of slots) {
-    if(slot?.entityId&&!isPlaceNumber(slot.entityId))continue;
+    if(slot?.entityId&&!isPlaceEntityId(slot.entityId))continue;
     if (!slot?.id || !slot.entityId || !String(slot.name || '').trim() || !['EX', 'IN'].includes(slot.layer)) throw new Error('用户正文空位缺少稳定身份、完整名称或 EX/IN 层级');
     const chain = chainPlaceIdentity({ ...slot, id: slot.entityId }, data), name = chain?.name || slot.name;
     const id = packageIdFor(slot);

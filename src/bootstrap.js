@@ -30,11 +30,8 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,o
   const readProgramVersion = () => programVersion ||= fetch(new URL('manifest.json',root),{cache:'no-store'})
     .then(response=>response.ok ? response.json() : null).then(manifest=>manifest?.version).catch(()=>{ programVersion=null; });
   const profiles = createBoardProfiles({definitions:BOARD_DEFINITIONS,transportFor});
-  const library = createMapContentLibrary({transportFor,loadBundledPlaces,knownBoards:BOARD_DEFINITIONS.map(b=>b.id),onActiveChange:applyAuthorChange,validatePlacement,placementKey:placementRuntimeKey,copyWithPublicBase:copyFromPublicBoard,readHighWater:async id=>{
-    if(id===JAPAN_BOARD_ID)return core?.nationalManifest?.identityScheme?.highWater;
-    const board=await loadBoardDefinition(id,root);
-    return [...board.groups,...board.places].reduce((max,p)=>p.id>max?p.id:max,'00003');
-  }});
+  const library = createMapContentLibrary({transportFor,loadBundledPlaces,knownBoards:BOARD_DEFINITIONS.map(b=>b.id),
+    onActiveChange:applyAuthorChange,validatePlacement,placementKey:placementRuntimeKey,copyWithPublicBase:copyFromPublicBoard});
   async function loadBundledPlaces() {
     const [work, stars] = await Promise.all(['japan-metro-places-SDQ20261130-v4.json', 'japan-metro-place-favorites-v3.json'].map(async filename => {
       const response = await fetch(new URL('data/materials/' + filename,root));
@@ -60,9 +57,10 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,o
     const selection = validated || await library.resolveSelection(mapId,index,{ runtime:true });
     const [base,profile] = await Promise.all([loadBoardDefinition(selection.baseBoardId || map?.baseBoardId || mapId,root),
       existingStore ? {store:existingStore} : profiles.open(mapId)]);
-    const {work,mapFile}=selection;
+    const {work,works,mapFile}=selection;
     const board={...base,mapId,name:mapFile?.mapName || (map?.name !== mapId ? map?.name : null) || base.name,maps:mapFile?.sheets || base.maps,
-      work,mapFile,bundledFavoriteIds:library.bundledFavoriteIds(work),mapWithdrawals:selection.withdrawnIds || []};
+      work,works,mapFile,bundledFavoriteIds:(works || []).flatMap(item=>library.bundledFavoriteIds(item)),
+      knownWorkPlaceIds:selection.knownWorkPlaceIds,mapWithdrawals:selection.withdrawnIds || []};
     return {board,store:profile.store};
   }
   const mapPreferences = createFloatingMapPreferences(transportFor('living-japan-map-ui.json'));
@@ -132,9 +130,11 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,o
     const pair=selection || await library.resolveSelection(file.mapId,index,{ runtime:true });
     const board=await loadBoardDefinition(pair.baseBoardId || file.mapId,root);
     if(board.id===JAPAN_BOARD_ID && manager)await loadRegionPacks();
-    const placed={...board,mapId:file.mapId,work:pair.work,mapFile:pair.mapFile,mapWithdrawals:pair.withdrawnIds || []};
-    const identity=board.id===JAPAN_BOARD_ID && manager ? await packSha256(packJsonBytes([PLACE_CACHE_FORMAT,core.version,file.mapId,pair.work,pair.mapFile,placed.mapWithdrawals,
-      placementRuntimeKey({baseBoardId:board.id}),currentMetroNames()])) : null;
+    const placed={...board,mapId:file.mapId,work:pair.work,works:pair.works,mapFile:pair.mapFile,
+      knownWorkPlaceIds:pair.knownWorkPlaceIds,mapWithdrawals:pair.withdrawnIds || []};
+    const identity=!pair.ephemeral && board.id===JAPAN_BOARD_ID && manager ? await packSha256(packJsonBytes([
+      PLACE_CACHE_FORMAT,core.version,file.mapId,pair.layerHashes,pair.geometry?.release?.hash,placed.mapWithdrawals,
+      pair.knownWorkPlaceIds,placementRuntimeKey({baseBoardId:board.id}),currentMetroNames()])) : null;
     const remembered=identity && await compositions.read(file.mapId,identity);
     if(remembered)return {board:placed,content:remembered,...pair};
     const {fetcher,snapshot}=buildFetcher(board);
@@ -160,7 +160,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,o
   }
   async function buildWorkspace(resolvedContent) {
     const waitingForMetro = packages.required;
-    const board = waitingForMetro ? {...active.board,work:null,mapFile:null,mapWithdrawals:[],bundledFavoriteIds:[]} : active.board;
+    const board = waitingForMetro ? {...active.board,work:null,works:[],mapFile:null,mapWithdrawals:[],bundledFavoriteIds:[]} : active.board;
     if(!resolvedContent && !waitingForMetro && (board.work || board.mapFile))
       resolvedContent=(await library.prepareSelection(board.mapId,authorIndex,{runtime:true})).resolved;
     const {startLivingJapan:mount} = await import('./app.js');
@@ -227,7 +227,7 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,o
   const pendingWorkChanges = new Set();
   function trackWorkChange(operation, refreshSelection = false) {
     const change = operation.then(async result => {
-      if (refreshSelection || result === true) await refreshMaps();
+      if (refreshSelection || result === true || result?.changed) await refreshMaps();
       return result;
     });
     pendingWorkChanges.add(change);
@@ -240,7 +240,11 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,o
     },
     install: (...args) => trackWorkChange(library.install(...args)),
     installDownloaded: (...args) => trackWorkChange(library.installDownloaded(...args)),
-    select: (...args) => trackWorkChange(library.select(...args), true)
+    select: (...args) => trackWorkChange(library.select(...args), true),
+    setMapGeometry: (...args) => trackWorkChange(library.setMapGeometry(...args)),
+    useBundledWork: (...args) => trackWorkChange(library.useBundledWork(...args)),
+    setWorkEnabled: (...args) => trackWorkChange(library.setWorkEnabled(...args)),
+    moveEnabledWork: (...args) => trackWorkChange(library.moveEnabledWork(...args))
   };
   function selectBoard(id) {
     return serialize(async () => {

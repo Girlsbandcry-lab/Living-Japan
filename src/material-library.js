@@ -1,7 +1,7 @@
 import { completePlaceNames, normalizeSurfacePlaceEntity, surfaceActivationNames, usesSurfaceNames } from './place-surface-names.js';
 import { GENERIC_IN_FALLBACK_LIMIT, GENERIC_EX_FALLBACK_LIMIT } from './generic-venue-intents.js';
 import { isSharedMaterialId } from './material-identifiers.js';
-import { isPlaceNumber } from './place-numbers.js';
+import { isPlaceEntityId } from './place-numbers.js';
 import { BUILTIN_MATERIAL_CATEGORIES, isRetiredLegacyMaterialId, LEGACY_TN_CATEGORY_REDIRECTS, MATERIAL_LAYER_LABELS, MATERIAL_REGIONS } from './material-catalog.js';
 import { normalizeTnAutoRegional, regionalTnIds, tnLeafChoices } from './tn-auto-regional.js';
 import { BUILTIN_METRO_TN_FRAGMENTS } from './builtin-metro-tn-materials.js';
@@ -365,7 +365,7 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
   for (const place of Object.values(library.places)) {
     if (!place.name?.trim()) throw new Error('已挂地点缺少名称');
     if (place.climateRegionId && !library.regions[place.climateRegionId]) throw new Error('已挂地点的适用地域不存在');
-    const placeId = isPlaceNumber(place.id) ? place.id : place.legacyPlaceId || place.id;
+    const placeId = isPlaceEntityId(place.id) ? place.id : place.legacyPlaceId || place.id;
     if (data.packages.some(p => p.placeId === placeId && !p.materialFragmentId)) continue;
     const id = 'LJ_MATERIAL_ANCHOR_' + encodeURIComponent(place.id);
     const surfaceMode = usesSurfaceNames(place) || Boolean(data.isolatedBoardRuntime);
@@ -524,7 +524,7 @@ export function selectMaterialFragments({ data, settings, eventVenueIds, eventSt
   const contexts = [...placeContexts, ...recognizedPackages.filter(p => ['EX', 'IN'].includes(p.layer) && p.placeId).map(p => ({ package: p }))];
   for (const source of contexts) {
     const p = source.package || {};
-    const explicit = library.places[p.materialEntityId || p.placeId] || (p.placeId && !isPlaceNumber(p.placeId) && Object.values(library.places).find(e => e.legacyPlaceId === p.placeId));
+    const explicit = library.places[p.materialEntityId || p.placeId] || (p.placeId && !isPlaceEntityId(p.placeId) && Object.values(library.places).find(e => e.legacyPlaceId === p.placeId));
     const canonical = canonicalPlaceContext(source.entity?.id || p.placeId, data);
     const entity = canonical || source.entity || explicit || data.places.find(e => e.placeId === p.placeId);
     if (!entity) continue;

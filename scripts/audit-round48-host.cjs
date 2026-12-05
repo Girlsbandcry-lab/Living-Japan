@@ -1,0 +1,176 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createHash, randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { startHostGate } = require('./host-readonly-gate.cjs');
+
+const origin = 'http://127.0.0.1:8964';
+const extension = '/scripts/extensions/third-party/Living-Japan/';
+const viewports = {desktop:{width:1360,height:850},portrait:{width:760,height:1000},mobile:{width:360,height:844}};
+const mime = {'.js':'text/javascript; charset=utf-8','.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
+  '.json':'application/json','.gz':'application/gzip','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2'};
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const publicFiles = new Set(['README.md','assets','data','index.js','manifest.json','src','style.css','ui']);
+const regionFile = name => name === 'living-japan-region-packs.json' || /^living-japan-pack-[0-9a-f]+\.json\.gz$/.test(name);
+
+function authHeaders(requestHeaders) {
+  const keys=['cookie','x-csrf-token','origin','referer'];
+  return { 'content-type':'application/json', ...Object.fromEntries(keys.filter(key => requestHeaders[key]).map(key => [key,requestHeaders[key]])) };
+}
+
+async function isolateContext(context, root, report) {
+  const scope = 'test-r48-' + randomUUID() + '-';
+  const files = new Map();
+  const writes = report.nativeWrites = [], reads = report.nativeReads = [];
+  let headers;
+  await context.route('**/*', async route => {
+    const request=route.request(), url=new URL(request.url());
+    if (!['http:','https:'].includes(url.protocol)) return route.continue();
+    if (url.origin !== origin) return route.abort();
+    const pathname=decodeURIComponent(url.pathname);
+    if (pathname.startsWith(extension)) {
+      const relative=pathname.slice(extension.length);
+      if (!publicFiles.has(relative.split('/')[0]) || relative.split('/').some(part=>!part || part==='.' || part==='..' || part.includes('\\'))) return route.abort();
+      const local=path.join(root,...relative.split('/'));
+      if (!fs.existsSync(local) || !fs.statSync(local).isFile()) return route.fulfill({status:404,body:''});
+      return route.fulfill({path:local,contentType:mime[path.extname(local)] || 'application/octet-stream'});
+    }
+    if (pathname === '/api/files/upload') {
+      const {name,data}=request.postDataJSON();
+      assert.match(name,/^living-japan-[A-Za-z0-9_.-]+\.json$/);
+      assert(!regionFile(name),'地区资料文件禁止进入真实测试写入');
+      headers=authHeaders(await request.allHeaders());
+      const isolated=scope+name;
+      const response=await fetch(origin+pathname,{method:'POST',headers,body:JSON.stringify({name:isolated,data}),signal:AbortSignal.timeout(15000)});
+      if (!response.ok) return route.fulfill({status:response.status,json:{error:'8964 未确认隔离测试写入'}});
+      const saved=await response.json();
+      assert(saved.path.endsWith('/'+isolated));
+      files.set(name,{nativePath:saved.path,isolated});
+      const confirmation=await fetch(origin+'/user/files/'+isolated,{headers,cache:'no-store',signal:AbortSignal.timeout(15000)});
+      assert.equal(confirmation.status,200,'8964 测试文件真实落盘回读');
+      const bytes=Buffer.from(await confirmation.arrayBuffer());
+      assert.deepEqual(bytes,Buffer.from(data,'base64'));
+      writes.push({name,bytes:bytes.length,sha256:sha(bytes)});
+      return route.fulfill({json:{path:'/user/files/'+name}});
+    }
+    if (pathname.startsWith('/user/files/')) {
+      const name=pathname.slice('/user/files/'.length);
+      if (files.has(name)) {
+        const saved=files.get(name);
+        const response=await fetch(origin+'/user/files/'+saved.isolated,{headers,cache:'no-store',signal:AbortSignal.timeout(15000)});
+        if (!response.ok) return route.fulfill({status:response.status,body:''});
+        const bytes=Buffer.from(await response.arrayBuffer());
+        reads.push({name,bytes:bytes.length});
+        return route.fulfill({body:bytes,contentType:'application/json'});
+      }
+      if (name.startsWith('living-japan-') && !regionFile(name)) return route.fulfill({status:404,body:''});
+    }
+    if (request.method()==='POST' && /\/api\/(settings\/save|chats\/(save|new|delete)|stats\/update)$/.test(pathname)) return route.fulfill({json:{ok:true}});
+    return route.continue();
+  });
+  return async () => {
+    const cleaned=report.cleanedFiles=[];
+    for (const [name,{nativePath,isolated}] of files) {
+      assert(isolated.startsWith(scope) && nativePath.endsWith('/'+isolated));
+      const response=await fetch(origin+'/api/files/delete',{method:'POST',headers,body:JSON.stringify({path:nativePath}),signal:AbortSignal.timeout(15000)});
+      cleaned.push({name,status:response.status});
+    }
+    assert(cleaned.every(item=>[200,404].includes(item.status)),'本轮隔离测试文件清理失败');
+  };
+}
+
+async function workFrame(page, layout) {
+  await page.waitForFunction(name => {
+    const viewport = document.getElementById('living-japan-viewport');
+    return viewport?.dataset.layout === name && Array.from(viewport.querySelectorAll('iframe')).some(frame=>frame.offsetWidth && frame.contentWindow?.LivingJapanView?.ui);
+  },layout,{timeout:60000});
+  const frame=await (await page.locator('#living-japan-viewport iframe:visible').first().elementHandle()).contentFrame();
+  await frame.locator('#ljLoading:visible').waitFor({state:'hidden',timeout:60000});
+  return frame;
+}
+
+async function openCandidate(page, layout) {
+  await page.goto(origin,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.LivingJapanReady,null,{timeout:60000});
+  await page.evaluate(async name=>{
+    const bridge=await LivingJapanReady;
+    await bridge.store.update(s=>{s.extensionUi||={};return s;});
+    await bridge.open({offerTour:false});
+    await bridge.setLayout(name);
+  },layout);
+  const invitation=page.locator('#living-japan-workflow-tour[open] [data-workflow-role-exit]');
+  if (await invitation.isVisible()) await invitation.click();
+  return workFrame(page,layout);
+}
+
+async function run({layout,theme,kind,runCases,expectedVersion='20261206.3'}) {
+  assert(viewports[layout]);
+  assert(['day','night'].includes(theme));
+  const root=path.resolve(process.env.LJ_R48_CANDIDATE || path.join(__dirname,'..'));
+  const out=path.resolve(process.env.LJ_R48_OUTPUT || path.join(root,'docs/轮次交接/assets/round48'));
+  fs.mkdirSync(out,{recursive:true});
+  const file=path.join(out,`${layout}-${theme}-${kind}.json`);
+  const report={host:origin,extension:'候选原始文件在隔离浏览器加载',layout,theme,kind,viewport:viewports[layout],
+    touchSimulated:layout==='mobile',scenes:[],pageErrors:[]};
+  const gate=await startHostGate();
+  let browser, context, cleanup;
+  const diskBefore=sha(await (await fetch(origin+'/user/files/living-japan-user-data.json',{cache:'no-store'})).arrayBuffer().then(Buffer.from));
+  try {
+    const {chromium}=require(process.env.PLAYWRIGHT_MODULE || path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+    browser=await chromium.launch({args:gate.chromeArgs,executablePath:path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),headless:true});
+    context=await browser.newContext({viewport:viewports[layout],hasTouch:layout==='mobile',isMobile:layout==='mobile',serviceWorkers:'block',acceptDownloads:true});
+    cleanup=await isolateContext(context,root,report);
+    const page=await context.newPage();
+    page.setDefaultTimeout(14000);
+    page.on('pageerror',error=>report.pageErrors.push(String(error.message)));
+    const frame=await openCandidate(page,layout);
+    const manifest=await page.evaluate(async url=>(await fetch(url)).json(),extension+'manifest.json');
+    assert.equal(manifest.version,expectedVersion);
+    report.version=manifest.version;
+    report.regionPacks=await frame.evaluate(()=>{
+      const snapshot=LivingJapanView.ui.bridge.packages?.manager?.getRuntimeSnapshot();
+      return (snapshot?.manifests || []).map(({id,version})=>({id,version}));
+    });
+    const themeButton=frame.locator('#themeButton:visible,button[title^="切换明暗"]:visible').first();
+    if (await frame.locator('body').getAttribute('data-theme')!==theme) {
+      await (layout==='mobile' ? themeButton.tap() : themeButton.click());
+      await frame.waitForFunction(name=>document.body.dataset.theme===name,theme);
+    }
+    assert.equal(await page.evaluate(()=>navigator.maxTouchPoints>0),layout==='mobile');
+    assert.deepEqual(page.viewportSize(),viewports[layout]);
+    report.frame=await frame.evaluate(()=>[innerWidth,innerHeight,document.body.dataset.layout]);
+    const click=async locator=>layout==='mobile'?locator.tap():locator.click();
+    const scene=async (name,action)=>{
+      const started=performance.now();
+      try {
+        const result=await action();
+        report.scenes.push({name,ok:true,milliseconds:Math.round(performance.now()-started),result});
+        console.log('PASS',layout,theme,name);
+        return result;
+      } catch (error) {
+        report.scenes.push({name,ok:false,error:error.message});
+        throw error;
+      }
+    };
+    await runCases({page,frame,context,click,scene,out,report,layout,theme});
+    assert.deepEqual(report.pageErrors,[]);
+  } catch (error) {
+    report.error=error.stack || String(error);
+    throw error;
+  } finally {
+    await context?.close();
+    let cleanupError;
+    try { await cleanup?.(); } catch (error) { cleanupError=error; report.cleanupError=error.message; }
+    await browser?.close();
+    await gate.close();
+    const diskAfter=sha(await (await fetch(origin+'/user/files/living-japan-user-data.json',{cache:'no-store'})).arrayBuffer().then(Buffer.from));
+    report.originalProfileUnchanged=diskBefore===diskAfter;
+    fs.writeFileSync(file,JSON.stringify(report,null,2)+'\n');
+    assert(report.originalProfileUnchanged,'原 8964 个人文件发生了变化');
+    if (cleanupError) throw cleanupError;
+  }
+}
+
+module.exports={run,workFrame};

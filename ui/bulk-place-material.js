@@ -3,7 +3,7 @@ import { renderDrillButton } from './drill-button.js';
 import { placeBindingGroups } from '../src/place-identities.js';
 import { placeEditPermissions } from '../src/place-edits.js';
 import { capturePersonalPlace } from '../src/personal-place-data.js';
-import { isPlaceNumber } from '../src/place-numbers.js';
+import { isPlaceEntityId } from '../src/place-numbers.js';
 import { categoryPath } from '../src/material-library.js';
 import { MATERIAL_LAYER_LABELS } from '../src/material-catalog.js';
 import { buildPlaceMaterialIndex, materialPickerPage, summarizeCategoryContent, materialContentLabels, materialPickerHome, foldedRegionalRows, regionalPickerNote } from './place-materials.js';
@@ -12,7 +12,7 @@ import { interfaceMode } from './interface-mode.js';
 
 // LJ-BULK-PLACE-MATERIAL-V3: review additions and removals per place before saving.
 const nameOf = row => row.name || row.originalName || row.label || row.id;
-const eligible = row => Boolean(row && isPlaceNumber(row.id) && !row.browseOnly && !row.isNavigation &&
+const eligible = row => Boolean(row && isPlaceEntityId(row.id) && !row.browseOnly && !row.isNavigation &&
   placeEditPermissions(row, row.userCreated).structure);
 const control = (action, label, attrs = '') => {
   let cls = 'lj-button', rest = String(attrs || '');
@@ -291,6 +291,7 @@ export function createBulkPlaceMaterial(ui, list, redraw) {
       choices: [{ id: 'cancel', label: '返回重选' }, ...(placePlans.length ? [{ id: 'apply', label: `确认${actionNoun} (${totalChanges})`, primary: true }] : [])],
     });
     if (choice !== 'apply' || !placePlans.length) return;
+    if (ui.bridge.workshop?.getTarget().type === 'work') throw new Error('公共词条挂接使用个人存档，请先切回个人存档。');
     await store.update(draft => {
       for (const { place, bindings, toChange } of placePlans) {
         const table = Object.hasOwn(draft.placeEdits.created, place.id) ? draft.placeEdits.created : draft.placeEdits.overrides;

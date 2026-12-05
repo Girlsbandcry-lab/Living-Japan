@@ -4,19 +4,30 @@ import { normalizeSurfacePlaceEntity } from './place-surface-names.js';
 import { projectLoadedText } from './text-resources.js';
 import { refreshPlaceReadingBody } from './place-reading.js';
 import { materialOwnFragmentId, materialPackageId, normalizeMaterialLibrary } from './material-library.js';
-import { computeUserExclusiveOverlayForPlace, normalizePlaceExclusiveOverlayMap, openPlaceExclusiveModal, PLACE_EXCLUSIVE_STORAGE_KEY } from './place-exclusive-entries.js';
+import { computeUserExclusiveOverlayForPlace, normalizePlaceExclusiveEntry, normalizePlaceExclusiveOverlayMap, openPlaceExclusiveModal, sameExclusiveEntryContent, PLACE_EXCLUSIVE_STORAGE_KEY } from './place-exclusive-entries.js';
 import { migrateLegacyTextFile } from './personal-material-ids.js';
-import { applyPlaceEdit, isEditableRailStationType, normalizePlaceEdits, placeEditRecord, placeEditPermissions, permitsPlaceField, placeEditValues, placeEditIdentityIds, placeEditSlotId, placeEditPackageId } from './place-edits.js';
+import { applyPlaceEdit, isEditableRailStationType, livingAreaTypeRole, normalizePlaceEdits, placeEditRecord, placeEditPermissions, permitsPlaceField, placeEditValues, placeEditIdentityIds, placeEditSlotId, placeEditPackageId } from './place-edits.js';
 import { canonicalPlaceContext, placeIdentityIds, placeBindingGroups } from './place-identities.js';
 import { placeIntroduction } from './place-metadata.js';
-import { reservePlaceNumber,isPlaceNumber } from './place-numbers.js';
-import { removeCreatedPlaceData, personalPlaceReferenceIds, capturePersonalPlace, migratePlaceBodyRecords, placeBodyTarget, updateSparseSettings,stripProjectedPlaceRecords,prunePersonalPlaces,placeBodyRecord } from './personal-place-data.js';
+import { reservePlaceNumber, isPlaceEntityId, legacyOfficialExclusiveId, reserveWorkPlaceId, reserveWorkExclusiveId } from './place-numbers.js';
+import { removeCreatedPlaceData, personalPlaceReferenceIds, hasPersonalPlaceWork, capturePersonalPlace, migratePlaceBodyRecords, placeBodyTarget, updateSparseSettings,stripProjectedPlaceRecords,prunePersonalPlaces,placeBodyRecord } from './personal-place-data.js';
+import { draftPlace, draftPlaceFields, draftExclusiveFields, writeDraftPlace } from './author-workshop.js';
+import { directlyUnder, livingAreaMembershipChanges } from './living-area-draw.js';
 
 // LJ-EXT-SESSION
 const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-export function createSession({ engine: initialEngine, store, context = {}, onChange = () => {}, prepareUserData, textResources, ensureSharedBodies, canCapturePersonalPlaces = true } = {}) {
+export function createSession({ engine: initialEngine, store, context = {}, onChange = () => {}, prepareUserData, textResources, ensureSharedBodies, canCapturePersonalPlaces = true, workshop } = {}) {
   let engine = initialEngine;
+  let usingDraftPreviews = false;
   const newPlaceDrafts = new Set();
+  const personalTarget = Object.freeze({type:'personal'});
+  const currentTarget = () => workshop?.getTarget() || personalTarget;
+  function writingTo(expected) {
+    const target = currentTarget();
+    if (expected && (expected.type !== target.type || expected.key !== target.key || expected.mapId !== target.mapId))
+      throw new Error('写入目标已切换，请重新打开编辑页。');
+    return target;
+  }
   let started = false;
   let slotSignature = null;
   let settings, textOverrides, uiPreferences;
@@ -146,7 +157,9 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     if (packages.length) await ensureBodies(packages.map(item=>item.id));
     migratePlaceBodyRecords(engine.data,candidate);
     for (const id of ids) {
-      const entity=await prepareUserData?.resolveBuiltin?.(id) || await prepareUserData?.resolve?.(id) || engine.data.canonicalPlaceContexts?.rows?.[id];
+      const entity = usingDraftPreviews && prepareUserData?.resolveWorkshopPlace
+        ? await prepareUserData.resolveWorkshopPlace(id) || candidate.personalPlaces?.[id]
+        : await prepareUserData?.resolveBuiltin?.(id) || await prepareUserData?.resolve?.(id) || engine.data.canonicalPlaceContexts?.rows?.[id];
       if (entity) capturePersonalPlace(engine.data,candidate,entity);
     }
     prunePersonalPlaces(candidate);
@@ -487,7 +500,162 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     return { started: true, duplicate: false };
   }
 
-  async function placeEditModel(entityOrId, { isNew = false, parentId } = {}) {
+  const entityIdOf = entity => typeof entity === 'string' ? entity : entity?.id;
+  const fallbackPlace = id => canonicalPlaceContext(id, initialEngine.data) || (initialEngine.data.places || []).find(row => row.placeId === id);
+  const publicPlace = id => prepareUserData?.resolveWorkshopPlace ? prepareUserData.resolveWorkshopPlace(id)
+    : Promise.resolve(prepareUserData?.resolveBuiltin?.(id)).then(row => row || fallbackPlace(id) || prepareUserData?.browseNode?.(id));
+
+  function parentFields(parent) {
+    const administrative = parent?.type === '行政区' || parent?.isAdministrative;
+    return {
+      parentMembershipKind: parent?.kind === 'station' || parent?.kind === 'facility' ? 'facility_member' : null,
+      parentIsNavigation: Boolean(parent?.isNavigation || parent?.kind === 'navigation-region'),
+      adminNodeId: administrative ? parent.id : parent?.adminNodeId || parent?.adminPath?.at(-1) || null,
+      adminPath: administrative ? [...(parent.adminPath || []).filter(value => value !== parent.id), parent.id] : parent?.adminPath || [],
+      adminNodes: parent?.adminNodes || [], regionCode: parent?.regionCode || engine.data.boardId || '00',
+    };
+  }
+
+  async function workNode(file, id, seen = new Set()) {
+    if (!id) return null;
+    const row = draftPlace(file, id), inherited = await publicPlace(id);
+    if (!row) return inherited;
+    const current = {...inherited, ...row, id};
+    if (Object.hasOwn(row,'parentId')) current.parents = row.parentId ? [{id:row.parentId}] : [];
+    if (row.parentId && !seen.has(id)) {
+      seen.add(id);
+      const parent = await workNode(file, row.parentId, seen);
+      if (parent) Object.assign(current, parentFields(parent));
+    }
+    return current;
+  }
+
+  async function validateParent(id, parentId, lookup) {
+    const parent = parentId ? await lookup(parentId) : null;
+    if (parentId && !parent) throw new Error('找不到所选上级');
+    const seen = new Set(), pending = [parent];
+    while (pending.length) {
+      const current = pending.pop();
+      if (!current) continue;
+      if (current.id === id) throw new Error('地点不能归属到自己或自己的下辖地点');
+      if (seen.has(current.id)) continue;
+      seen.add(current.id);
+      const parents = current.parents?.length ? current.parents.map(entityIdOf) : [current.parentId];
+      for (const next of parents) if (next) pending.push(await lookup(next));
+    }
+    return parent;
+  }
+
+  async function membershipPatches(areaId, membership, area, lookup) {
+    if (!membership) return [];
+    const { adminNodeId, adoptIds = [], releaseIds = [] } = membership;
+    if (!livingAreaTypeRole(area.typeId) && !area.livingAreaRole || !adminNodeId || area.adminNodeId !== adminNodeId)
+      throw new Error('生活带或所属市区町村已变化，请重新框选。');
+    const changes = livingAreaMembershipChanges(membership, areaId);
+    if (new Set([...adoptIds, ...releaseIds]).size !== adoptIds.length + releaseIds.length)
+      throw new Error('点位选择有重复，请重新框选。');
+    for (const change of changes) {
+      const row = await lookup(change.id);
+      if (!row || row.isAdministrative || row.isNavigation || row.browseOnly || row.adminNodeId !== adminNodeId || row.id === areaId ||
+        !directlyUnder(row,change.parentId === areaId ? adminNodeId : areaId) ||
+        change.parentId !== areaId && row.livingAreaSourceAdminId !== adminNodeId)
+        throw new Error('「' + (row?.name || change.id) + '」的归属已变化，请重新框选。');
+      if (change.parentId === areaId) await validateParent(change.id,areaId,key => key === areaId ? {...area,id:areaId} : lookup(key));
+    }
+    return changes;
+  }
+
+  async function workshopPlaceModel(entityOrId, { isNew = false, parentId, writeTarget } = {}) {
+    let id = entityIdOf(entityOrId);
+    if (!id && isNew) {
+      id = await workshop.update(writeTarget.key, reserveWorkPlaceId, {refresh:false});
+      newPlaceDrafts.add(id);
+    }
+    if (!isPlaceEntityId(id)) throw new Error('请选择要编辑的地点');
+    const file = await workshop.read(writeTarget.key), row = draftPlace(file, id);
+    const source = await publicPlace(id);
+    const draftNew = isNew && !row;
+    if (!source && !row && !draftNew) throw new Error('当前作品草稿和底图均找不到该地点。');
+    const parent = draftNew && parentId ? await workNode(file, parentId) : null;
+    const original = normalizeSurfacePlaceEntity({id, name:'', type:'具名地点', ...(source || {}),
+      ...(draftNew && parentId ? {parentId, ...parentFields(parent)} : {})});
+    const editable = normalizeSurfacePlaceEntity(row ? {...original,...await workNode(file,id)} : original);
+    const builtin = placeEditValues(original), values = placeEditValues(editable);
+    const publicBody = source ? await prepareUserData?.readWorkshopBody?.(id) : null;
+    const body = ownBody(row) ? row.body || '' : publicBody || '';
+    const personal = store.read();
+    return {
+      id, hasBuiltin:Boolean(source), isNew:draftNew, canDeletePersonalPlace:false, personalPlace:false,
+      administrativeReferenceOnly: !engine.data.isolatedBoardRuntime && Boolean(source?.isAdministrative || source?.type === '行政区'),
+      writeTarget, personalShadowed: hasPersonalPlaceWork(personal, id), values, builtin, bindings:[],
+      overriddenFields:Object.keys(draftPlaceFields(row)), permissions:placeEditPermissions(original, draftNew || !source),
+      bodyVariants:[{slotKey:'W/' + id, packageId:null, calendarSegmentId:null, title:values.name || '地点正文',
+        body, builtinBody:publicBody || '', custom:ownBody(row), userSlot:false, virtual:!source && !ownBody(row)}],
+    };
+  }
+
+  const ownBody = row => Boolean(row && Object.hasOwn(row, 'body'));
+
+  async function saveWorkshopPlace(id, options, target) {
+    if (Object.hasOwn(options,'bindings') || options.restoreFields?.includes('bindings'))
+      throw new Error('公共词条挂接使用个人存档，请先切回个人存档。');
+    if (options.isNew && !newPlaceDrafts.has(id)) throw new Error('此新地点草稿的编号已失效，请重新打开新增地点');
+    const model = await workshopPlaceModel(id, {...options,writeTarget:target});
+    const input = draftPlaceFields(options.fields);
+    await workshop.update(target.key, async file => {
+      const before = draftPlace(file, id);
+      const patch = {...before};
+      if (options.restoreAll && model.hasBuiltin) {
+        for (const key of Object.keys(draftPlaceFields(before))) delete patch[key];
+        delete patch.body;
+      }
+      for (const key of options.restoreFields || []) delete patch[key];
+      if (model.isNew) Object.assign(patch, draftPlaceFields(model.values));
+      for (const [key,value] of Object.entries(input)) {
+        if (!permitsPlaceField(model.permissions, key)) continue;
+        if (!model.hasBuiltin || JSON.stringify(value) !== JSON.stringify(model.builtin[key])) patch[key] = clone(value);
+        else delete patch[key];
+      }
+      if (Object.hasOwn(input,'parentId') || (options.restoreFields || []).includes('parentId')) {
+        const parent = await validateParent(id, patch.parentId, key => workNode(file, key));
+        delete patch.livingAreaSourceAdminId;
+        if (parent) patch.regionCode = parentFields(parent).regionCode;
+      }
+      if (input.mapStationId && Object.hasOwn(patch,'mapStationId')) {
+        const station = await workNode(file, patch.mapStationId);
+        if (!station || station.id === id || (station.kind !== 'station' && !isEditableRailStationType(station.typeId)) ||
+          station.mapStationId || station.officialRail?.mapStationId && station.officialRail.mapStationId !== station.id)
+          throw new Error('请选择一个有效的地图车站');
+      }
+      if (model.isNew && !patch.coordinates) throw new Error('请先在地图上选择地点落点');
+      if (patch.boundaryGeometry && !Object.hasOwn(patch,'coordinates') && model.values.coordinates)
+        Object.assign(patch,draftPlaceFields({coordinates:model.values.coordinates}));
+      if ((Object.hasOwn(patch,'name') || !model.hasBuiltin) && !String(patch.name || '').trim()) throw new Error('请填写地点表面名');
+      if (options.restoreBodies?.length) delete patch.body;
+      for (const text of Object.values(options.bodies || {})) {
+        if (typeof text !== 'string') throw new Error('正文应为文字');
+        patch.body = text;
+      }
+      const area = {...model.values,...input};
+      if (Object.hasOwn(input,'parentId') && input.parentId) Object.assign(area,parentFields(await workNode(file,input.parentId)));
+      const members = await membershipPatches(id, options.livingAreaMembership, area, key => workNode(file, key));
+      if (patch.typeId === '') delete patch.typeId;
+      delete patch.id;
+      writeDraftPlace(file, id, patch);
+      for (const {id:memberId, parentId, livingAreaSourceAdminId} of members) {
+        const member = {...draftPlace(file, memberId),parentId,livingAreaSourceAdminId};
+        if (!livingAreaSourceAdminId) delete member.livingAreaSourceAdminId;
+        writeDraftPlace(file, memberId, member);
+      }
+    });
+    newPlaceDrafts.delete(id);
+    notify('place-edited');
+    return workshopPlaceModel(id, {writeTarget:target});
+  }
+
+  async function placeEditModel(entityOrId, { isNew = false, parentId, writeTarget } = {}) {
+    const target = writingTo(writeTarget);
+    if (target.type === 'work') return workshopPlaceModel(entityOrId, {isNew,parentId,writeTarget:target});
     const state = store.read(), edits = normalizePlaceEdits(state.placeEdits);
     let id = typeof entityOrId === 'string' ? entityOrId : entityOrId?.id;
     if (!id && isNew) {
@@ -534,20 +702,22 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     const overriddenFields = Object.keys(record?.fields || {});
     if (placeIdentityIds(resolved || entity, engine.data).some(key => Object.hasOwn(state.materialLibrary?.places?.[key] || {}, 'summary')) && !overriddenFields.includes('summary')) overriddenFields.push('summary');
     if (bindings.length && !overriddenFields.includes('bindings')) overriddenFields.push('bindings');
-    return { id, canDeletePersonalPlace, hasBuiltin:Boolean(builtinEntity && !builtinEntity.personalPlace && !draftNew && !existingCreated), personalPlace:Boolean(source.personalPlace), administrativeReferenceOnly: !engine.data.isolatedBoardRuntime && Boolean(source.isAdministrative || source.type === '行政区'), editOwnerId: record?.id || id, identityIds: [...ids], isNew: draftNew, values, builtin, permissions: placeEditPermissions(builtinEntity || source, Boolean(existingCreated || draftNew)), bodyVariants, overriddenFields, bindings };
+    return { id, writeTarget:target, canDeletePersonalPlace, hasBuiltin:Boolean(builtinEntity && !builtinEntity.personalPlace && !draftNew && !existingCreated), personalPlace:Boolean(source.personalPlace), administrativeReferenceOnly: !engine.data.isolatedBoardRuntime && Boolean(source.isAdministrative || source.type === '行政区'), editOwnerId: record?.id || id, identityIds: [...ids], isNew: draftNew, values, builtin, permissions: placeEditPermissions(builtinEntity || source, Boolean(existingCreated || draftNew)), bodyVariants, overriddenFields, bindings };
   }
 
   async function savePlaceEdit(id, options = {}) {
+    const target = writingTo(options.writeTarget);
+    if (target.type === 'work') return saveWorkshopPlace(id, options, target);
     if (options.isNew && (!newPlaceDrafts.has(id) || Object.hasOwn(store.read().placeEdits?.created || {}, id))) throw new Error('此新地点草稿的编号已失效，请重新打开新增地点');
-    const model = await placeEditModel(id, { isNew: options.isNew }), before = store.read(), created = model.isNew || Object.hasOwn(before.placeEdits?.created || {}, model.id);
+    const model = await placeEditModel(id, { isNew: options.isNew,writeTarget:target }), before = store.read(), created = model.isNew || Object.hasOwn(before.placeEdits?.created || {}, model.id);
     const candidate = clone(before); candidate.placeEdits = normalizePlaceEdits(candidate.placeEdits);
     const table = created ? candidate.placeEdits.created : candidate.placeEdits.overrides;
     const owner = created ? model.id : model.editOwnerId;
     const previous = table[owner] || {};
     let patch = options.restoreAll && !created ? {} : clone(previous);
     const restoreFields = new Set(options.restoreFields || []);
-    const parentFields = ['parentIsNavigation','parentMembershipKind','adminNodeId', 'adminPath', 'adminNodes', 'regionCode'];
-    if (restoreFields.has('parentId')) for (const key of parentFields) restoreFields.add(key);
+    const parentStateKeys = ['parentIsNavigation','parentMembershipKind','adminNodeId', 'adminPath', 'adminNodes', 'regionCode','livingAreaSourceAdminId'];
+    if (restoreFields.has('parentId')) for (const key of parentStateKeys) restoreFields.add(key);
     if (restoreFields.has('type') || restoreFields.has('typeId')) for (const key of ['type', 'typeId', 'subtype']) restoreFields.add(key);
     if (options.restoreAll && !created) for (const key of [...model.overriddenFields, 'summary', 'bindings']) restoreFields.add(key);
     for (const key of restoreFields) delete patch[key];
@@ -558,7 +728,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       else { delete patch[key]; restoreFields.add(key); }
     }
     if (created && model.isNew) patch = { ...model.values, ...patch };
-    if (restoreFields.has('parentId')) for (const key of parentFields) delete patch[key];
+    if (restoreFields.has('parentId')) for (const key of parentStateKeys) delete patch[key];
     if (model.builtin.nameSurfaceVersion === 1) {
       if (!(patch.name ?? model.builtin.name)?.trim()) throw new Error('请填写地点表面名');
       if (Object.keys(patch).some(field => field !== 'nameSurfaceVersion')) patch.nameSurfaceVersion = 1;
@@ -572,23 +742,9 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       if (!target || (target.kind !== 'station' && !isEditableRailStationType(target.typeId)) || target.mapStationId || target.officialRail?.mapStationId && target.officialRail.mapStationId !== target.id) throw new Error('请选择一个有效的地图车站');
     }
     if (Object.hasOwn(input, 'parentId') && permitsPlaceField(model.permissions,'parentId') && !restoreFields.has('parentId')) {
-      const parentId = input.parentId, seen = new Set(), pending = [parentId];
-      while (pending.length) {
-        const current = pending.pop();
-        if (!current) continue;
-        if (current === model.id) throw new Error('地点不能归属到自己或自己的下辖地点');
-        if (seen.has(current)) continue;
-        seen.add(current);
-        const parent = await prepareUserData?.browseNode?.(current);
-        if (parent) pending.push(...(parent.parents || []).map(ref => typeof ref === 'string' ? ref : ref.id));
-      }
-      const parent = parentId ? await prepareUserData?.browseNode?.(parentId) : null;
-      if (parentId && !parent) throw new Error('找不到所选上级');
-      patch.parentMembershipKind = parent?.kind === 'station' || parent?.kind === 'facility' ? 'facility_member' : null;
-      patch.parentIsNavigation = Boolean(parent?.isNavigation || parent?.kind === 'navigation-region');
-      patch.adminNodeId = parent?.type === '行政区' ? parent.id : parent?.adminNodeId || parent?.adminPath?.at(-1) || null;
-      patch.adminPath = parent?.type === '行政区' ? [...(parent.adminPath || []).filter(value => value !== parent.id), parent.id] : parent?.adminPath || [];
-      patch.adminNodes = parent?.adminNodes || []; patch.regionCode = parent?.regionCode || engine.data.boardId || '00';
+      const parent = await validateParent(model.id, input.parentId, key => prepareUserData?.browseNode?.(key));
+      Object.assign(patch,parentFields(parent));
+      delete patch.livingAreaSourceAdminId;
     }
     if (created && !patch.coordinates) throw new Error('请先在地图上选择地点落点');
     if (!created && restoreFields.size) for (const other of model.identityIds) {
@@ -597,6 +753,13 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       if (!Object.keys(table[other]).length) delete table[other];
     }
     if (Object.keys(patch).length) table[owner] = patch; else delete table[owner];
+    for (const {id:memberId,parentId,livingAreaSourceAdminId} of await membershipPatches(model.id, options.livingAreaMembership,
+      {...model.values,...input,adminNodeId:patch.adminNodeId || model.values.adminNodeId}, key => prepareUserData?.browseNode?.(key))) {
+      const members = Object.hasOwn(candidate.placeEdits.created, memberId) ? candidate.placeEdits.created : candidate.placeEdits.overrides;
+      const member = (members[memberId] ||= {});
+      Object.assign(member,{parentId,parentMembershipKind:null,parentIsNavigation:false,livingAreaSourceAdminId});
+      if (!livingAreaSourceAdminId) delete member.livingAreaSourceAdminId;
+    }
     candidate.placeEdits = normalizePlaceEdits(candidate.placeEdits);
     const ids = new Set(placeIdentityIds({ id: model.id }, engine.data)); ids.add(model.id);
     if (restoreFields.has('summary')) for (const key of ids) if (candidate.materialLibrary?.places?.[key]) delete candidate.materialLibrary.places[key].summary;
@@ -636,9 +799,10 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     return placeEditModel(model.id);
   }
 
-  async function deletePlaceEdit(id) {
+  async function deletePlaceEdit(id, {writeTarget} = {}) {
+    if (writingTo(writeTarget).type === 'work') throw new Error('请在作品草稿箱中移出这项作品改动。');
     const targetId = String(id || '').trim();
-    if (!targetId || !isPlaceNumber(targetId)) throw new Error('无效点位编号');
+    if (!isPlaceEntityId(targetId)) throw new Error('无效点位编号');
     const before = store.read();
     const createdRecord = before.placeEdits?.created?.[targetId];
     if (!createdRecord || await prepareUserData?.resolveBuiltin?.(targetId)) throw new Error('只能删除个人自建点位');
@@ -650,6 +814,63 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     await prepareUserData?.(saved);
     refreshCaches(true);
     notify('place-edited');
+    return result;
+  }
+
+  async function publicExclusiveEntries(id) {
+    const authored = await prepareUserData?.readWorkshopExclusive?.(id) || engine.authorPlaceExclusiveEntriesFor?.(id) || [];
+    return authored.map(row => normalizePlaceExclusiveEntry(row,id,{defaultSource:'author'})).filter(Boolean);
+  }
+
+  const stableExclusiveId = entry => legacyOfficialExclusiveId(entry.legacyOfficialEntry) || entry.id;
+
+  function workExclusiveEntries(file, id, base) {
+    const row = draftPlace(file,id), hidden = new Set([...(row?.withdrawnExclusiveEntryIds || []),
+      ...(row?.withdrawnLegacyOfficialEntries || []).map(legacyOfficialExclusiveId)]);
+    const rows = new Map(base.filter(entry => !hidden.has(entry.id) && !hidden.has(stableExclusiveId(entry))).map(entry => [stableExclusiveId(entry),entry]));
+    for (const entry of row?.exclusiveEntries || []) rows.set(stableExclusiveId(entry), normalizePlaceExclusiveEntry(entry,id,{defaultSource:'author'}));
+    return [...rows.values()].filter(Boolean);
+  }
+
+  async function saveWorkshopExclusive(id, desiredEntries, target, activeEntryId) {
+    const base = await publicExclusiveEntries(id), inherited = new Map(base.map(row => [stableExclusiveId(row),row]));
+    const result = await workshop.update(target.key, async file => {
+      if (!await workNode(file,id)) throw new Error('当前作品草稿和底图均找不到该地点。');
+      const row = {...draftPlace(file,id)}, prior = new Map((row.exclusiveEntries || []).map(entry => [entry.id,entry]));
+      const special = new Map(), visible = new Set(), displayed = new Set();
+      let savedId = activeEntryId;
+      for (const entry of desiredEntries || []) {
+        const stable = stableExclusiveId(entry), same = inherited.get(stable), previous = prior.get(entry.id);
+        displayed.add(stable);
+        if (same) visible.add(stable);
+        if (same && sameExclusiveEntryContent(same,entry) && !previous) continue;
+        const entryId = same || previous ? entry.id : reserveWorkExclusiveId(file);
+        if (entry.id === activeEntryId) savedId = entryId;
+        special.set(entryId,{...draftExclusiveFields(previous),...draftExclusiveFields(entry),id:entryId});
+      }
+      if (special.size) row.exclusiveEntries = [...special.values()];
+      else delete row.exclusiveEntries;
+      const withdrawn = new Set((row.withdrawnExclusiveEntryIds || []).filter(id => !displayed.has(id)));
+      for (const id of inherited.keys()) if (!visible.has(id)) withdrawn.add(id);
+      const oldWithdrawn = new Map((row.withdrawnLegacyOfficialEntries || []).filter(ref => !displayed.has(legacyOfficialExclusiveId(ref)))
+        .map(ref => [legacyOfficialExclusiveId(ref),ref]));
+      for (const old of prior.values()) {
+        if (displayed.has(stableExclusiveId(old))) continue;
+        if (old.legacyOfficialEntry) {
+          oldWithdrawn.set(stableExclusiveId(old),old.legacyOfficialEntry);
+        }
+      }
+      for (const old of oldWithdrawn.keys()) withdrawn.delete(old);
+      if (withdrawn.size) row.withdrawnExclusiveEntryIds = [...withdrawn];
+      else delete row.withdrawnExclusiveEntryIds;
+      if (oldWithdrawn.size) row.withdrawnLegacyOfficialEntries = [...oldWithdrawn.values()];
+      else delete row.withdrawnLegacyOfficialEntries;
+      writeDraftPlace(file,id,row);
+      Object.assign(file,workshop.upgradeOfficial(file));
+      const entries = workExclusiveEntries(file,id,base);
+      return {entries,id:entries.find(entry => stableExclusiveId(entry) === savedId)?.id || savedId};
+    });
+    notify('refreshed');
     return result;
   }
 
@@ -679,9 +900,11 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     start, stop, handleGeneration, expandMacro, previewCurrent,
     readPlaceEdit: placeEditModel,
     savePlaceEdit,
-    async savePlaceExclusiveEntries(placeId, entries) {
+    async savePlaceExclusiveEntries(placeId, entries, {writeTarget} = {}) {
       const pid = String(placeId || '').trim();
-      if (!isPlaceNumber(pid)) throw new Error('无效点位编号');
+      if (!isPlaceEntityId(pid)) throw new Error('无效点位编号');
+      const target = writingTo(writeTarget);
+      if (target.type === 'work') return (await saveWorkshopExclusive(pid,entries,target)).entries;
       const authorList = engine.authorPlaceExclusiveEntriesFor ? engine.authorPlaceExclusiveEntriesFor(pid) : (engine.data?.authorPlaceExclusiveEntries?.[pid] || []);
       const overlayDelta = computeUserExclusiveOverlayForPlace(pid, authorList, entries);
       await store.update(draft => {
@@ -695,30 +918,51 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       notify('refreshed');
       return clone(engine.placeExclusiveEntriesFor ? engine.placeExclusiveEntriesFor(pid, store.read()) : overlayDelta.filter(x => !x.withdrawn));
     },
+    async togglePlaceExclusive(pid, entryId) {
+      const target = currentTarget();
+      const list = target.type === 'work' ? workExclusiveEntries(await workshop.read(target.key),pid,await publicExclusiveEntries(pid))
+        : engine.placeExclusiveEntriesFor?.(pid,store.read()) || [];
+      if (!list.some(entry => entry.id === entryId)) throw new Error('当前写入目标没有这条专属词条，可先打开编辑页核对。');
+      return runtime.savePlaceExclusiveEntries(pid,list.map(entry => entry.id === entryId ? {...entry,enabled:entry.enabled === false} : entry),{writeTarget:target});
+    },
     async restoreWithdrawnExclusive(pid, entryId) {
-      const author = engine.authorPlaceExclusiveEntriesFor?.(pid)?.find(item => item.id === entryId);
+      const target = currentTarget(), inWork = target.type === 'work';
+      const base = inWork ? await publicExclusiveEntries(pid) : engine.authorPlaceExclusiveEntriesFor?.(pid) || [];
+      const author = base.find(item => item.id === entryId);
       if (!author) throw new Error('当前作者版本已移除此条');
-      const current = engine.placeExclusiveEntriesFor(pid, store.read());
-      await runtime.savePlaceExclusiveEntries(pid, [...current.filter(item => item.id !== entryId), author]);
+      const current = inWork ? workExclusiveEntries(await workshop.read(target.key),pid,base) : engine.placeExclusiveEntriesFor(pid, store.read());
+      await runtime.savePlaceExclusiveEntries(pid, [...current.filter(item => item.id !== entryId), author],{writeTarget:target});
       return true;
     },
-    async openPlaceExclusiveEditor(entity, entryId = null, ownerDocument, {ask, onAfterSave, duplicateFromId} = {}) {
+    async openPlaceExclusiveEditor(entity, entryId = null, ownerDocument, {ask, onAfterSave, duplicateFromId, renderWriteTarget, onPersonal, onCompare} = {}) {
       const target = typeof entity === 'string' ? { id: entity, name: entity } : entity;
       const pid = String(target?.id || '').trim();
-      if (!isPlaceNumber(pid)) return false;
-      const currentList = engine.placeExclusiveEntriesFor ? engine.placeExclusiveEntriesFor(pid, store.read()) : [];
-      const authorList = engine.authorPlaceExclusiveEntriesFor ? engine.authorPlaceExclusiveEntriesFor(pid) : [];
+      if (!isPlaceEntityId(pid)) return false;
+      const writeTarget = currentTarget(), work = writeTarget.type === 'work';
+      const authorList = work ? await publicExclusiveEntries(pid) : engine.authorPlaceExclusiveEntriesFor?.(pid) || [];
+      const currentList = work ? workExclusiveEntries(await workshop.read(writeTarget.key),pid,authorList)
+        : engine.placeExclusiveEntriesFor?.(pid,store.read()) || [];
+      if (entryId && !currentList.some(entry => entry.id === entryId)) throw new Error('当前作品草稿没有这条个人专属词条。');
+      const doc = ownerDocument || globalThis.document?.querySelector('#living-japan-shell iframe:not([hidden])')?.contentDocument;
+      const ui = doc?.defaultView?.LivingJapanView?.ui;
+      const badge = renderWriteTarget || ((target,options) => ui?.writeTargetBadge?.(target,{...options,id:pid}));
       return openPlaceExclusiveModal({
-        doc: ownerDocument || globalThis.document?.querySelector('#living-japan-shell iframe:not([hidden])')?.contentDocument,
+        doc,
         entity: target,
         entryId,
         duplicateFromId,
         ask,
         onAfterSave,
         existingEntries: currentList,
-        authorEntries: authorList,
+        authorEntries: work ? authorList.map(entry => {
+          const current = currentList.find(row => stableExclusiveId(row) === stableExclusiveId(entry));
+          return current ? {...entry,id:current.id,legacyOfficialEntry:current.legacyOfficialEntry} : entry;
+        }) : authorList,
+        writeTargetMarkup:badge(writeTarget,{shadowed:work && hasPersonalPlaceWork(store.read(),pid)}),
+        onPersonal:onPersonal || (() => ui?.authorDrafts?.usePersonal()),onCompare:onCompare || (() => ui?.authorDrafts?.comparePersonal(pid)),
         publicEvents: Object.values(engine.data.materialLibrary?.fragments || {}).filter(f=>f.officialEventSourceId || !f.ownBody && engine.data.materialLibrary?.categories[f.categoryId]?.layer==='EV'),
-        onSave: list => runtime.savePlaceExclusiveEntries(pid, list),
+        onSave: (list,item) => work ? saveWorkshopExclusive(pid,list,writingTo(writeTarget),item?.id)
+          : runtime.savePlaceExclusiveEntries(pid,list,{writeTarget}),
       });
     },
     restorePlaceEdit: (id, fields) => savePlaceEdit(id, fields ? { restoreFields: fields } : { restoreAll: true }),
@@ -779,11 +1023,16 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       await prepareUserData?.(store.read());
       refreshCaches(true);
     },
-    async saveTextOverride(packageId, calendarSegmentId, body) {
+    async saveTextOverride(packageId, calendarSegmentId, body, {writeTarget} = {}) {
       const variant = engine.editableVariantsForPackage(packageId).find(item => (item.calendarSegmentId || null) === (calendarSegmentId || null));
       if (!variant) throw new Error('找不到当前资料包正文分支');
       const clearFragment = engine.data.packages.some(item => item.id === packageId && item.materialFragmentId) && typeof body === 'string' && !body.trim();
       const target=placeBodyTarget(engine.data,packageId,calendarSegmentId), candidate=store.read();
+      if (target && writingTo(writeTarget).type === 'work') {
+        if (target.branch !== 'main') throw new Error('作品草稿箱仅接收常驻正文，请切回个人存档编辑这一分支。');
+        await saveWorkshopPlace(target.id,{bodies:{main:body}},currentTarget());
+        return clone(textOverrides);
+      }
       const item=engine.data.packages.find(row=>row.id===packageId);
       if (item?.placeId && !item.materialFragmentId && !item.materialAnchor) await textPlaceSnapshot(candidate,item.placeId);
       await store.update(draft => {
@@ -795,16 +1044,21 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
         }
         const next = engine.normalizeTextOverrides(draft[engine.data.textOverrideKey]);
         if (clearFragment) delete next.records[variant.slotKey];
-        else next.records[variant.slotKey] = {...engine.createOverrideRecord(variant, body),...(!item?.materialFragmentId&&!item?.materialAnchor&&isPlaceNumber(item?.placeId)?{placeId:item.placeId}:{})};
+        else next.records[variant.slotKey] = {...engine.createOverrideRecord(variant, body),...(!item?.materialFragmentId&&!item?.materialAnchor&&isPlaceEntityId(item?.placeId)?{placeId:item.placeId}:{})};
         delete next.orphans[variant.slotKey];
         draft[engine.data.textOverrideKey] = stripProjectedPlaceRecords(engine.data,draft,next);
       });
       refreshCaches(Boolean(await prepareUserData?.(store.read())) || true); return clone(textOverrides);
     },
-    async removeTextOverride(packageId, calendarSegmentId) {
+    async removeTextOverride(packageId, calendarSegmentId, {writeTarget} = {}) {
       const variant = engine.editableVariantsForPackage(packageId).find(item => (item.calendarSegmentId || null) === (calendarSegmentId || null));
       if (!variant) throw new Error('找不到当前资料包正文分支');
       const target=placeBodyTarget(engine.data,packageId,calendarSegmentId);
+      if (target && writingTo(writeTarget).type === 'work') {
+        if (target.branch !== 'main') throw new Error('作品草稿箱仅接收常驻正文，请切回个人存档编辑这一分支。');
+        await saveWorkshopPlace(target.id,{restoreBodies:['main']},currentTarget());
+        return clone(textOverrides);
+      }
       await store.update(draft => { const next = clone(draft[engine.data.textOverrideKey]); delete next.records[variant.slotKey]; delete next.orphans[variant.slotKey]; draft[engine.data.textOverrideKey] = stripProjectedPlaceRecords(engine.data,draft,next);if(target){delete draft.placeBodyOverrides?.[target.id]?.[target.branch];if(!Object.keys(draft.placeBodyOverrides?.[target.id]||{}).length)delete draft.placeBodyOverrides?.[target.id];}prunePersonalPlaces(draft); });
       refreshCaches(Boolean(await prepareUserData?.(store.read())) || true); return clone(textOverrides);
     },
@@ -816,5 +1070,16 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     }
   };
   refreshCaches();
-  return { get runtime() { return runtime; }, get engine() { return engine; }, start, stop, ensureBodies, ensureSummaries, prepareCalendarLocation, async refresh(force = false) { const changed = await prepareUserData?.(store.read()); refreshCaches(force || Boolean(changed)); notify('refreshed'); return engine; }, preview: previewCurrent };
+  return { get runtime() { return runtime; }, get engine() { return engine; }, start, stop, ensureBodies, ensureSummaries, prepareCalendarLocation,
+    async replaceContent(nextEngine, nextPrepare, nextTexts, preview) {
+      initialEngine = nextEngine;
+      prepareUserData = nextPrepare;
+      textResources = nextTexts;
+      usingDraftPreviews = preview;
+      previewSerial++;
+      fixedPeers = {}; previewPeers = {};
+      refreshCaches(true);
+      notify('refreshed');
+    },
+    async refresh(force = false) { const changed = await prepareUserData?.(store.read()); refreshCaches(force || Boolean(changed)); notify('refreshed'); return engine; }, preview: previewCurrent };
 }

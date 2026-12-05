@@ -31,7 +31,7 @@ export function createReader(ui) {
     return resolvedByData.get(data);
   }
   const overrides = () => engine().normalizeTextOverrides(ui.bridge.store.read().livingJapanTextOverrides);
-  const saved = v => v ? (v.virtualPlacePrimary ? '' : overrides().records[v.slotKey]?.body ?? v.body ?? '') : '';
+  const saved = v => v ? (v.workshopBody ? v.body : v.virtualPlacePrimary ? '' : overrides().records[v.slotKey]?.body ?? v.body ?? '') : '';
 
   function packageIds(entity) {
     return readingPackageIds(engine().data,entity);
@@ -89,6 +89,7 @@ export function createReader(ui) {
   }
 
   function isDirty() { return Boolean(active?.variant && buffer !== base); }
+  const introDirty = () => Boolean(active?.introOpen && active.introDraft !== active.introBase);
 
   function rememberPosition() {
     if (!active || !overlay) return;
@@ -108,11 +109,22 @@ export function createReader(ui) {
     const target = active.variant, body = buffer;
     busy = true; render();
     try {
+      if (target.workshopBody) {
+        const result = await ui.bridge.session.runtime.savePlaceEdit(target.placeId,
+          {writeTarget:target.writeTarget,bodies:{[target.slotKey]:body}});
+        buffers.delete(target.slotKey);
+        const variant = {...target,...result.bodyVariants[0]};
+        active.variants = [variant];
+        bindVariant(variant);
+        await ui.refresh();
+        ui.notify('作品草稿正文已保存');
+        return true;
+      }
       if (target.virtualPlacePrimary) {
         const snap = await ui.bridge.session.runtime.readPlaceEdit(active.entity.id);
         const v0 = snap.bodyVariants[0];
         if (!v0) throw new Error('无法为当前点位建立主正文槽位');
-        await ui.bridge.session.runtime.savePlaceEdit(snap.id, { bodies: { [v0.slotKey]: body } });
+        await ui.bridge.session.runtime.savePlaceEdit(snap.id, { writeTarget:active.writeTarget,bodies: { [v0.slotKey]: body } });
         buffers.delete(target.slotKey);
         await ui.refresh();
         active.variants = variantsFor(active.entity);
@@ -120,7 +132,7 @@ export function createReader(ui) {
         ui.notify('点位正文已保存');
         return true;
       }
-      await ui.bridge.session.runtime.saveTextOverride(target.packageId, target.calendarSegmentId, body);
+      await ui.bridge.session.runtime.saveTextOverride(target.packageId, target.calendarSegmentId, body,{writeTarget:active.writeTarget});
       base = saved(target); buffer = base; buffers.delete(target.slotKey);
       ui.notify('修改稿已保存并读回');
       await ui.refresh();
@@ -135,20 +147,22 @@ export function createReader(ui) {
   }
 
   async function saveInlineIntro() {
-    if (!active?.entity || busy) return;
+    if (!active?.entity || busy) return false;
     const input = overlay?.querySelector('[data-reader-intro-input]');
-    if (!input) return;
+    if (!input) return false;
     const nextSummary = input.value.trim();
     busy = true; render();
     try {
       const storageId = placeStorageId(active.entity, engine().data) || active.entity.id;
-      await ui.bridge.session.runtime.savePlaceEdit(storageId, { fields: { summary: nextSummary } });
+      await ui.bridge.session.runtime.savePlaceEdit(storageId, { writeTarget:active.introTarget,fields: { summary: nextSummary } });
       active.introOpen = false;
       delete active.introDraft;
       await ui.refresh();
       ui.notify('一句话介绍已保存');
+      return true;
     } catch (error) {
       ui.notify(error.message, 'error');
+      return false;
     } finally {
       busy = false;
       render();
@@ -158,12 +172,19 @@ export function createReader(ui) {
   async function leave(ask = ui.ask) {
     if (busy) { ui.notify('正在保存并读回，请稍候'); return false; }
     rememberPosition();
-    if (!isDirty()) return true;
+    if (!isDirty() && !introDirty()) return true;
     const owner = active, request = openRequest;
     const result = await confirmTextDraftExit(ui, 0, ask);
     if (request !== openRequest || active !== owner) return false;
-    if (result === 'save') return save();
-    if (result === 'discard') { buffers.delete(active.variant.slotKey); buffer = base; return true; }
+    if (result === 'save') {
+      if (introDirty() && !await saveInlineIntro()) return false;
+      return !isDirty() || save();
+    }
+    if (result === 'discard') {
+      if (active.variant) buffers.delete(active.variant.slotKey);
+      active.introDraft = active.introBase; buffer = base;
+      return true;
+    }
     return false;
   }
 
@@ -268,6 +289,22 @@ export function createReader(ui) {
 
   async function edit() {
     if (interfaceMode(ui) === 'simple') return false;
+    const writeTarget = ui.bridge.workshop?.getTarget();
+    active.writeTarget = writeTarget;
+    const entity = active.entity, variant = active.variant;
+    const placeId = placeStorageId(entity, engine().data) || entity.id;
+    if (writeTarget?.type === 'work' && placeId && !entity.materialFragmentId &&
+      (!variant?.packageId || isPlaceBodyPackage(packageById(variant.packageId)))) {
+      if (variant?.calendarSegmentId) {
+        ui.notify('作品草稿箱接收常驻正文，请切回个人存档编辑这一分支');
+        return false;
+      }
+      const {bodyVariants,personalShadowed} = await ui.bridge.session.runtime.readPlaceEdit(placeId,{writeTarget});
+      const work = {...bodyVariants[0],placeId,writeTarget,workshopBody:true};
+      active.personalShadowed = personalShadowed;
+      active.variants = [work];
+      bindVariant(work);
+    }
     if (!active.variant) {
       const entity = active.entity;
       if (!entity.materialFragmentId && (placeStorageId(entity, engine().data) || entity.id)) {
@@ -372,6 +409,12 @@ export function createReader(ui) {
         if (active) { active.infoOpen = false; openInfo.querySelector('.lj-reader-identity')?.replaceChildren(); }
       }
       const target = event.target.closest('[data-reader]');
+      if (event.target.closest('[data-workshop-personal],[data-workshop-compare]')) {
+        event.stopPropagation();
+        if (event.target.closest('[data-workshop-personal]')) await ui.authorDrafts?.usePersonal();
+        else await ui.authorDrafts?.comparePersonal(placeStorageId(active.entity,engine().data) || active.entity.id);
+        return;
+      }
       if (!target || busy) return;
       const action = target.dataset.reader;
       rememberPosition();
@@ -389,11 +432,15 @@ export function createReader(ui) {
             if(active===owner)render();
           };
           if(action==='exclusive-toggle'){
-            const rows=proseStats(entity).entries.map(e=>e.id===target.dataset.entryId?{...e,enabled:e.enabled===false}:e);
-            await runtime.savePlaceExclusiveEntries(entity.id,rows);
+            const id = placeStorageId(entity,engine().data) || entity.id;
+            if (runtime.togglePlaceExclusive) await runtime.togglePlaceExclusive(id,target.dataset.entryId);
+            else await runtime.savePlaceExclusiveEntries(id,proseStats(entity).entries.map(e=>e.id===target.dataset.entryId?{...e,enabled:e.enabled===false}:e));
           } else {
-            const updated=await runtime.openPlaceExclusiveEditor(entity,action==='exclusive-edit'?target.dataset.entryId:null,
-              target.ownerDocument,{ask:ui.ask,onAfterSave:refresh,duplicateFromId:action==='exclusive-duplicate'?target.dataset.entryId:null});
+            const id = placeStorageId(entity,engine().data) || entity.id;
+            const updated=await runtime.openPlaceExclusiveEditor({...entity,id},action==='exclusive-edit'?target.dataset.entryId:null,
+              target.ownerDocument,{ask:ui.ask,onAfterSave:refresh,duplicateFromId:action==='exclusive-duplicate'?target.dataset.entryId:null,
+                renderWriteTarget:(selected,options) => ui.writeTargetBadge?.(selected,{...options,id}),
+                onPersonal:() => ui.authorDrafts?.usePersonal(), onCompare:() => ui.authorDrafts?.comparePersonal(id)});
             if(!updated)return;
           }
           await refresh();
@@ -433,7 +480,13 @@ export function createReader(ui) {
         if (action === 'place-materials') await openPlaceTab('bindings');
         if (action === 'toggle-intro' || action === 'introduction') {
           active.introOpen = !active.introOpen;
-          if (active.introOpen) active.introDraft = placeIntroduction(active.entity, engine().data) || '';
+          if (active.introOpen) {
+            active.introTarget = ui.bridge.workshop?.getTarget();
+            const id = placeStorageId(active.entity,engine().data) || active.entity.id;
+            const model = active.introTarget?.type === 'work' ? await ui.bridge.session.runtime.readPlaceEdit(id,{writeTarget:active.introTarget}) : null;
+            active.introBase = model?.values.summary ?? (placeIntroduction(active.entity, engine().data) || '');
+            active.introDraft = active.introBase; active.personalShadowed = model?.personalShadowed;
+          }
           $('[data-reader-info]', overlay)?.removeAttribute('open');
           active.infoOpen = false;
           render();
@@ -466,19 +519,26 @@ export function createReader(ui) {
         if (action === 'region') await ui.locateRegion(active.entity);
         if (action === 'children') await ui.locateRegion(active.entity, { children: true, pathIds: active.pathIds.length ? active.pathIds : undefined });
         if (action === 'new') {
+          if (ui.bridge.workshop?.getTarget().type === 'work' && !active.entity.materialFragmentId) {
+            await openPlaceTab('text'); return;
+          }
           if (!(await leave())) return;
           const entity = active.entity, id = await newSlot(entity);
           if (id) await open(entity, id, true);
         }
-        if (action === 'restore' && active.variant?.packageId) {
+        if (action === 'restore' && (active.variant?.packageId || active.variant?.workshopBody)) {
           const confirmed = await ui.ask({
             title: '恢复当前正文的内置原文',
             message: '只移除当前这份修改稿，恢复为内置原文；其他正文与空位保持不变。',
             choices: [{ id: 'cancel', label: '取消' }, { id: 'restore', label: '恢复原文', primary: true }],
           });
           if (confirmed === 'restore') {
-            await ui.bridge.session.runtime.removeTextOverride(active.variant.packageId, active.variant.calendarSegmentId);
-            base = saved(active.variant); buffer = base; buffers.delete(active.variant.slotKey);
+            const variant = active.variant;
+            if (variant.workshopBody) {
+              const result = await ui.bridge.session.runtime.savePlaceEdit(variant.placeId,{writeTarget:variant.writeTarget,restoreBodies:[variant.slotKey]});
+              Object.assign(variant,result.bodyVariants[0]);
+            } else await ui.bridge.session.runtime.removeTextOverride(variant.packageId,variant.calendarSegmentId,{writeTarget:active.writeTarget});
+            base = saved(variant); buffer = base; buffers.delete(variant.slotKey);
             ui.notify('当前正文已恢复原文'); await ui.refresh(); render();
           }
         }
@@ -585,7 +645,7 @@ export function createReader(ui) {
     const targetObj = p ? placeBodyTarget(engine().data, p.id, v?.calendarSegmentId,lookup()) : null;
     const placeOverrideRec = targetObj ? ui.bridge.store.read().placeBodyOverrides?.[targetObj.id]?.[targetObj.branch] : null;
     const textOverrideRec = v && !v.virtualPlacePrimary ? overrides().records[v.slotKey] : null;
-    const record = textOverrideRec || placeOverrideRec || null;
+    const record = v?.workshopBody ? (v.custom ? v : null) : textOverrideRec || placeOverrideRec || null;
     const changed = textOverrideRec && textOverrideRec.baseBuiltinSha256 !== v.bodySha256;
 
     const fragment = p?.materialFragmentId && engine().data.materialLibrary?.fragments[p.materialFragmentId];
@@ -608,7 +668,7 @@ export function createReader(ui) {
 
     const adminTrail = (entity.adminNodes || []).filter(n => n.id !== entity.id && (ui.bridge.board?.id && ui.bridge.board.id !== 'japan' || n.kind !== 'country'));
     const adminLinks = ancestorLinks([adminTrail], parentLink);
-    const actualBody = mode === 'edit' ? buffer : mode === 'original' ? (v?.body || '') : saved(v);
+    const actualBody = mode === 'edit' ? buffer : mode === 'original' ? (v?.workshopBody ? v.builtinBody : v?.body || '') : saved(v);
     const charCount = v ? String(actualBody || '').length : 0;
     const text = mode === 'edit' ? buffer : mode === 'original' ? (v?.body || '此空位没有内置原文。') : (actualBody || (v ? '此空位尚未保存正文。' : simple ? '此点位尚无正文。' : '此点位尚无正文；点击上方「编辑修改稿」即可原地撰写。'));
 
@@ -705,9 +765,10 @@ export function createReader(ui) {
       ? '<div class="lj-reader-place-return"><button type="button" class="lj-nav-back-accent" data-reader="return-place">← 返回地点编辑</button><span>词条正文单独保存；点位草稿已保留。</span></div>'
       : '';
 
-    const showFooter = !simple && (mode === 'edit' || Boolean(record && v?.packageId));
+    const canRestore = Boolean(record && (v?.packageId || v?.workshopBody));
+    const showFooter = !simple && (mode === 'edit' || canRestore);
     const footerHTML = showFooter
-      ? `<footer class="lj-reader-footer"><span class="lj-status" data-reader-state>${busy ? '正在保存并确认…' : isDirty() ? '● 有未保存修改' : record ? '当前使用修改稿' : '原地编辑模式'}</span>${record && v?.packageId ? `<button type="button" class="${desktop ? 'loc10-button' : 'btn'}" data-reader="restore">恢复原版</button>` : ''}${mode === 'edit' ? `<button type="button" class="${desktop ? 'loc10-button primary' : 'btn primary'}${isDirty() && !busy ? ' is-dirty-ready' : ''}" data-reader="save" ${busy || !isDirty() ? 'disabled' : ''}>${isDirty() ? '● 保存修改稿' : '保存修改稿'}</button>` : ''}</footer>`
+      ? `<footer class="lj-reader-footer"><span class="lj-status" data-reader-state>${busy ? '正在保存并确认…' : isDirty() ? '● 有未保存修改' : record ? '当前使用修改稿' : '原地编辑模式'}</span>${canRestore ? `<button type="button" class="${desktop ? 'loc10-button' : 'btn'}" data-reader="restore">恢复原版</button>` : ''}${mode === 'edit' ? `<button type="button" class="${desktop ? 'loc10-button primary' : 'btn primary'}${isDirty() && !busy ? ' is-dirty-ready' : ''}" data-reader="save" ${busy || !isDirty() ? 'disabled' : ''}>${isDirty() ? '● 保存修改稿' : '保存修改稿'}</button>` : ''}</footer>`
       : '';
 
     const conditionStrip = fragment
@@ -716,7 +777,7 @@ export function createReader(ui) {
 
     overlay.innerHTML =
       `<header class="lj-reader-head">${docked ? '' : `<button type="button" class="lj-reader-back lj-nav-back-accent" data-reader="close">‹ 返回</button>`}<strong>${esc(v?.title || entity.name)}</strong>${ownControl}${info}</header>` +
-      `${placeReturn}` +
+      `${hasPlaceIdentity && (mode === 'edit' || active.introOpen) ? ui.writeTargetBadge?.(active.introOpen ? active.introTarget : active.writeTarget,{shadowed:active.personalShadowed,id:placeStorageId(entity,engine().data) || entity.id}) || '' : ''}${placeReturn}` +
       `<div class="lj-reader-subbar"><div class="lj-reader-subbar-left">${modeSeg}${variantsSelect}${desktop ? '' : primaryJump}</div><div class="lj-reader-subbar-right">${surfaceActions}${desktop ? primaryJump : ''}</div></div>` +
       `${introDrawer}${boundDrawer}${conditionStrip}` +
       `<div class="lj-reader-main">${hasPlaceIdentity && !docked && mode==='read' ? placeReaderSections(entity,proseStats(entity),String(actualBody||''),!simple,ui) : mode === 'edit' && v && !simple ? `<textarea class="text-editor" aria-label="编辑修改稿" spellcheck="false" placeholder="在此输入正文内容…">${esc(buffer)}</textarea>` : (!actualBody && mode === 'read') ? `<article class="text-view is-empty-body" tabindex="0"><div class="lj-reader-empty-box"><strong>${esc(v ? '此空位尚未保存正文' : '此点位尚无独立正文')}</strong><p>${esc(simple ? '当前条目暂无独立正文，仅按分类开关或名称参与联动。' : '词条分类与点位正文均可保持为空；需要补充风貌描写时，可原地撰写保存。')}</p>${!simple ? '<button type="button" class="lj-button is-accent" data-reader="edit">✎ 立即撰写修改稿</button>' : ''}</div></article>` : `<article class="text-view" tabindex="0">${esc(text)}</article>`}</div>` +
@@ -736,7 +797,7 @@ export function createReader(ui) {
     if (shownBoundPlaces.some(r => r.needsResolve)) void hydrateBoundPlaces(active, shownBoundPlaces);
   }
 
-  window.addEventListener('beforeunload', event => { if (isDirty()) { event.preventDefault(); event.returnValue = ''; } });
+  window.addEventListener('beforeunload', event => { if (isDirty() || introDirty()) { event.preventDefault(); event.returnValue = ''; } });
 
   async function refreshActive() {
     if (!active) return;

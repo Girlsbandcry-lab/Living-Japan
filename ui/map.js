@@ -18,6 +18,9 @@ import { createSearchResultItem } from '../src/search-result.js';
 import { prepareInjectionEndpoints } from '../src/injection-names.js';
 import { directSpaceParentIds, resolveSpatialParentChain } from '../src/place-surface-names.js';
 import { isLivingArea, navigationCoordinates } from '../src/living-area-map.js';
+import { isLivingAreaDistrict } from '../src/living-area-draw.js';
+import { livingAreaTypeRole } from '../src/place-edits.js';
+import { createLivingAreaDraw } from './living-area-draw.js';
 import { effectiveFavoritePlaceIds, isFavoritePlace, normalizeFavoritePlaceIds, toggleFavoriteInSettings } from '../src/place-favorites.js';
 import { openRailLineEditor } from './rail-line-editor.js';
 import { isRailStation } from '../src/station-presentation.js';
@@ -229,7 +232,8 @@ export function mountMap(ui, initialState = ui.state) {
   let sideRailButton, idleRailButton, fullRailButton;
   let map, mounting, dead = false, focusRequest = 0, timer = null, searchEpoch = 0, searchPageRequest = 0, composingInput = null, transitPromise, estimates = {}, routeStatus = '', selectedEndpoints = null;
   let regionRequest = 0, regionLoading = null, returningPathFocus = null;
-  let desktopPointFocus = null;
+  let desktopPointFocus = null, areaDrawing = null;
+  let livingOutlineKey = '', livingOutlineTicket = 0, livingOutlineTimer;
   let firstHistoryPress = null, delayedHistory = null;
   let layoutActive = true, mapReady = false;
   const endpointRequests = { origin:0, destination:0 };
@@ -587,6 +591,8 @@ export function mountMap(ui, initialState = ui.state) {
           syncSearchRecenter();
         },
       });
+      map.onLivingAreaSelection=syncContextLivingArea;
+      map.cancelLivingOutlineSync=cancelLivingOutlineSync;
       map.setTheme(document.body.dataset.theme);
       await map.setPointVisibility(bridge.store.read().extensionUi?.mapPointVisibility);
       map.setHiddenPlaces(bridge.store.read().livingJapanSettings?.hiddenPlaceIds,ui.engine.data);
@@ -1452,6 +1458,7 @@ export function mountMap(ui, initialState = ui.state) {
     await ui.selectEntity(null);
     state.selected = null; state.selectedId = null; local.parentContext = null;
     renderSelection(); map?.syncSelection(null);
+    map?.onLivingAreaSelection?.();
     if (map) state.mapView = map.getView();
     renderControls(); return true;
   }
@@ -1477,6 +1484,7 @@ export function mountMap(ui, initialState = ui.state) {
     remember(entity); renderSelection(); await ensureMap();
     if (!focusCurrent(ticket)) return;
     map.syncSelection(entity);
+    map.onLivingAreaSelection?.();
     if (options.locate === true) await locate(entity, ticket, true, options.animate === true, options.areaVisit === true);
     if (!focusCurrent(ticket)) return;
     state.mapView = map.getView(); local.mode = state.mapView.mode; renderControls();
@@ -1625,6 +1633,132 @@ export function mountMap(ui, initialState = ui.state) {
       await reconcileSearch();
       await refreshFullSearchViewport();
     }
+  }
+  // The borrowing editor shares the full map but owns its temporary range and return view.
+  async function beginLivingAreaDraw({district,draft} = {}) {
+    if (board || areaDrawing || state.placeEditor?.picker) return false;
+    if (interfaceMode(ui)==='simple') return false;
+    const ticket = {draft, returnPage:state.page, writeTarget:structuredClone(
+      draft?.writeTarget || bridge.workshop?.getTarget?.() || {type:'personal'})};
+    areaDrawing=ticket;
+    try {
+      if (draft) {
+        const parent = draft.values.parentId ? await catalog.browseNode(draft.values.parentId) : null;
+        const adminId = isLivingAreaDistrict(parent) ? parent.id : parent?.adminNodeId || draft.values.adminNodeId;
+        district = adminId ? await catalog.browseNode(adminId) : null;
+      }
+      if (!isLivingAreaDistrict(district)) {
+        ui.notify('先为生活带选择所属市区町村');
+        await cancelLivingAreaDraw({returnToSource:false});
+        ui.placeEditor?.render();
+        return false;
+      }
+      if (areaDrawing!==ticket) return false;
+      await ensureMap();
+      if (areaDrawing!==ticket) return false;
+      ticket.saved = {view:map.getView(),full:local.full,fullSearchOpen:local.fullSearchOpen,
+        fullRelatedOpen:local.fullRelatedOpen,fullPickOpen:local.fullPickOpen};
+      if (!(await ui.showPage('map',{keepPlaceDraft:Boolean(draft)}))) {
+        await cancelLivingAreaDraw({returnToSource:false}); return false;
+      }
+      if (areaDrawing!==ticket) return false;
+      if (draft) draft.rangeEditing=true;
+      local.full=true;
+      local.fullSearchOpen=local.fullRelatedOpen=local.fullPickOpen=false;
+      map.closePickList?.();
+      local.areaDrawingActive=true;
+      document.body.classList.add('lj-living-area-drawing');
+      applyFullMap();
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      if (areaDrawing!==ticket) return false;
+      const target = draft && {...catalog.get(draft.id),...draft.values,id:draft.id,
+        livingAreaRole:livingAreaTypeRole(draft.values.typeId)};
+      await map.locate(target && map.hasAnchor(target) ? target : district,{avoidControls:true,
+        isCurrent:()=>areaDrawing===ticket});
+      if (areaDrawing!==ticket) return false;
+      ticket.control=createLivingAreaDraw({surface,map,catalog,district,draft,notify:(...args)=>ui.notify(...args),
+        onCancel:()=>cancelLivingAreaDraw(),
+        onCommit:async ({action,geometry,anchor,membership,targetId})=>{
+          if (areaDrawing!==ticket) return;
+          if (action==='existing') {
+            await bridge.session.runtime.savePlaceEdit(targetId,{writeTarget:ticket.writeTarget,livingAreaMembership:membership});
+          } else if (draft) {
+            draft.values.boundaryGeometry=geometry;
+            draft.values.coordinates=anchor;
+            draft.livingAreaMembership=membership;
+          }
+          await cancelLivingAreaDraw();
+          if (action==='new') {
+            await ui.placeEditor.open(null,{isNew:true,parentId:district.id,writeTarget:ticket.writeTarget,
+              initialLivingArea:{boundaryGeometry:geometry,coordinates:anchor,livingAreaMembership:membership}});
+          } else if (action==='existing') await ui.refresh();
+        },
+      });
+      return true;
+    } catch (error) {
+      if (areaDrawing===ticket) await cancelLivingAreaDraw();
+      throw error;
+    }
+  }
+  async function cancelLivingAreaDraw({returnToSource=true} = {}) {
+    const ticket=areaDrawing;
+    if (!ticket) return;
+    areaDrawing=null;
+    ticket.control?.destroy();
+    delete local.areaDrawingActive;
+    document.body.classList.remove('lj-living-area-drawing');
+    if (ticket.draft) delete ticket.draft.rangeEditing;
+    if (ticket.saved && map) {
+      const {view,...layout}=ticket.saved;
+      Object.assign(local,layout);
+      applyFullMap();
+      await map.setView(view);
+      state.mapView=map.getView(); local.mode=state.mapView.mode;
+      state.regionCode=local.regionCode=state.mapView.regionCode;
+    }
+    if (returnToSource) await ui.showPage(ticket.returnPage,{keepPlaceDraft:Boolean(ticket.draft)});
+  }
+  ui.beginLivingAreaDraw=beginLivingAreaDraw;
+
+  const chatDocument=document.defaultView?.frameElement?.ownerDocument;
+  function syncContextLivingArea() {
+    if (board || dead || !layoutActive || !map || areaDrawing || state.placeEditor?.picker || state.page!=='map') return;
+    const selection=current(), selected=isLivingArea(selection) && catalog.get(selection.id) ? selection : null;
+    if (isLivingArea(selection) && !selected) map.releaseLivingFocus?.();
+    const chat=chatDocument?.defaultView?.SillyTavern?.getContext?.()?.chat || bridge.context?.chat || [];
+    const input=chatDocument?.getElementById('send_textarea');
+    const key=JSON.stringify([selected?.id,selected?.boundaryGeometry,bridge.store.read().revision,
+      catalog.relatedDisplayRevision(),chat.length,chat.slice(-8).map(item=>item?.mes),input?.value]);
+    if (key===livingOutlineKey) return;
+    livingOutlineKey=key;
+    const own=++livingOutlineTicket;
+    const currentTicket=()=>own===livingOutlineTicket && !dead && layoutActive && !areaDrawing && state.page==='map';
+    clearTimeout(livingOutlineTimer);
+    livingOutlineTimer=setTimeout(async()=>{
+      try {
+        let area=selected;
+        if (!area) {
+          const context=await bridge.session.preview(undefined,{calendarContext:true});
+          if (!currentTicket()) return;
+          const focus=context?.focusPlace;
+          if (focus) {
+            const spatial=await catalog.resolve(focus.id) || focus;
+            area=isLivingArea(spatial) ? spatial : (await resolveSpatialParentChain(spatial,catalog,isLivingArea)).findLast(isLivingArea);
+          }
+        }
+        if (!currentTicket()) return;
+        const boundary=area && await catalog.livingAreaBoundary(area,{purpose:'display'});
+        if (currentTicket()) map.setContextLivingOutline?.(boundary);
+      } catch {
+        if (currentTicket()) map.setContextLivingOutline?.(null);
+      }
+    },selected ? 0 : 180);
+  }
+  function cancelLivingOutlineSync() {
+    ++livingOutlineTicket; livingOutlineKey=''; clearTimeout(livingOutlineTimer);
+  }
+  function composerChanged(event) {
+    if (event.target.id==='send_textarea') syncContextLivingArea();
   }
   async function beginPositionPick(position){
     const draft=state.placeEditor;if(!draft)return;
@@ -1804,6 +1938,7 @@ export function mountMap(ui, initialState = ui.state) {
     }
     const node = target.closest('[data-lj-map]'); if (!node) return;
     const cmd = node.dataset.ljMap;
+    if (local.areaDrawingActive && !['zoom-in','zoom-out'].includes(cmd)) return;
     if(cmd==='edit-rail-lines'){if(interfaceMode(ui)==='simple')return;await openRailLineEditor({ui,service:await transitService(),afterSave:render});return;}
     if(cmd==='reading-filter'){local.readingFilter=!local.readingFilter;map?.setReadingFilter?.(local.readingFilter);renderControls();return;}
     if (cmd === 'search-recenter' && !recenterButton.hidden) {
@@ -1971,6 +2106,7 @@ export function mountMap(ui, initialState = ui.state) {
   }
   let touchedPlace = null;
   const touchEvents = new AbortController();
+  if (!board) chatDocument?.addEventListener('input',composerChanged,{signal:touchEvents.signal});
   if (!desktop && !board) surface.addEventListener('pointerup', event=>{
     if (!local.history.length && event.target.tagName==='CANVAS' && event.button===0) {
       firstHistoryPress={x:event.clientX,y:event.clientY,until:performance.now()+(event.pointerType==='touch'?350:500)};
@@ -2002,6 +2138,9 @@ export function mountMap(ui, initialState = ui.state) {
   const doubleClick = event => { const titleEl = event.target.closest('[data-map-title]'); if (titleEl && current()) { pulseCue(titleEl, 'is-cue-pulse', 520); const nearBtn = $$('[data-lj-map="append"]:not([data-map-entity])').find(b => b.offsetParent); void ui.append(current(), nearBtn); } };
   const pageChange = event => { if (event.target.matches('[data-map-search-page]')) run(() => searchPage(event.target.value, true)); };
   const pageKeyDown = event => {
+    if (areaDrawing && event.key==='Escape' && !event.defaultPrevented) {
+      event.preventDefault(); event.stopPropagation(); run(()=>cancelLivingAreaDraw()); return;
+    }
     if (event.key === ' ' && event.target.matches?.('a.lj-ancestor-link')) {
       event.preventDefault();event.target.click();return;
     }
@@ -2077,7 +2216,8 @@ export function mountMap(ui, initialState = ui.state) {
     map.setHiddenPlaces(bridge.store.read().livingJapanSettings?.hiddenPlaceIds,ui.engine.data);
     syncPlaceMarks();
     if(state.placeEditor?.picker){local.full=true;if(local.mode==='schem')await map.setMode('detail');map.setPositionPick(true,state.placeEditor.picker.candidate);applyFullMap();renderPicker();}
-    else{map.setPositionPick(false);surface.querySelector('[data-position-picker]')?.remove();document.body.classList.remove('lj-position-picking');}
+    else if (!local.areaDrawingActive) {map.setPositionPick(false);surface.querySelector('[data-position-picker]')?.remove();document.body.classList.remove('lj-position-picking');}
+    map.onLivingAreaSelection?.();
     await reconcileSearch();
     await refreshRoute();
   }
@@ -2089,6 +2229,7 @@ export function mountMap(ui, initialState = ui.state) {
     map?.setHoveredSearchEntity?.(null);
     map?.closePickList?.();
     layoutActive = false; ++focusRequest; ++regionRequest;
+    map?.cancelLivingOutlineSync?.();
     map?.suspendLayout?.();
     if (timer !== null || searchState.busy || searchState.paging) invalidateSearch();
   }
@@ -2103,6 +2244,7 @@ export function mountMap(ui, initialState = ui.state) {
       map.syncSelection(current());
       await map.setView(saved);
     }
+    map.onLivingAreaSelection?.();
     if (layoutActive && !dead && (cleared || renderedQuery !== local.query ||
         local.query.trim() && !matchesSearch(searchState.query,searchState.regionCode,searchState.categoryId))) {
       renderControls();
@@ -2117,5 +2259,5 @@ export function mountMap(ui, initialState = ui.state) {
     if (desktop && local.fullMapDock.desktop) local.details = !local.fullMapDock.desktop.collapsed;
     if (splitter) splitter.useState(local.splitHeights ||= preparedHeights || {});
   }
-  return { render, select, locate, clearSearch, focusIntent, focusCurrent, setRegion, setFullMap, renderBrandControl, beginPositionPick, previewPosition, prewarm, useLiveState, suspendLayout, activateLayout, destroy() { touchEvents.abort(); readResize?.disconnect(); ++focusRequest; dead = true; if (layoutActive) invalidateSearch(); composingInput = null; splitter?.destroy(); bottomSheet?.destroy(); parentSelection.destroy(); relatedSelection.destroy(); routeRefresh.destroy(); if (map && layoutActive) state.mapView = map.getView(); map?.destroy(); document.defaultView?.removeEventListener('blur', leaveMapWindow); document.removeEventListener('click', handleClick); document.removeEventListener('dblclick', doubleClick); document.removeEventListener('change', pageChange); document.removeEventListener('keydown', pageKeyDown); } };
+  return { render, select, locate, clearSearch, focusIntent, focusCurrent, setRegion, setFullMap, renderBrandControl, beginPositionPick, previewPosition, beginLivingAreaDraw, cancelLivingAreaDraw, isLivingAreaDrawing:()=>Boolean(areaDrawing), prewarm, useLiveState, suspendLayout, activateLayout, destroy() { areaDrawing?.control?.destroy(); clearTimeout(livingOutlineTimer); touchEvents.abort(); readResize?.disconnect(); ++focusRequest; dead = true; if (layoutActive) invalidateSearch(); composingInput = null; splitter?.destroy(); bottomSheet?.destroy(); parentSelection.destroy(); relatedSelection.destroy(); routeRefresh.destroy(); if (map && layoutActive) state.mapView = map.getView(); map?.destroy(); document.defaultView?.removeEventListener('blur', leaveMapWindow); document.removeEventListener('click', handleClick); document.removeEventListener('dblclick', doubleClick); document.removeEventListener('change', pageChange); document.removeEventListener('keydown', pageKeyDown); } };
 }
