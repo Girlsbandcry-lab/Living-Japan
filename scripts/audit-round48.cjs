@@ -110,10 +110,21 @@ async function caseWorks({page,frame,click,scene,layout,sample}) {
         newMatches.push({word,present:items.some(row=>row.id===target)});
       }
       const oldMatches=await b.catalog.search(old,{regionCode:'metro',limit:24});
-      return {newMatches,oldGhost:oldMatches.some(row=>row.id===venue),endToEndMs:performance.now()-ms};
+      const endToEndMs=performance.now()-ms;
+      const preview=method=>new Promise((resolve,reject)=>{
+        const start=performance.now();
+        b.catalog[method]('青澄侧门',{regionCode:'metro',requestScope:'r48-'+method,onUpdate:event=>{
+          if (event.type==='error') reject(Error(event.result.message));
+          if (event.type==='first' && event.result.items.some(row=>row.id===id)) resolve({method,first:true,ms:performance.now()-start});
+          else if (event.type==='complete') resolve({method,first:false,ms:performance.now()-start});
+        }}).catch(reject);
+      });
+      const early=await Promise.all(['startMapSearch','startTextSearch'].map(preview));
+      return {newMatches,oldGhost:oldMatches.some(row=>row.id===venue),endToEndMs,early};
     },{id:inheritedId,venue:facilityId,old:sample.originalName});
     assert(result.newMatches.every(item=>item.present),JSON.stringify(result));
     assert.equal(result.oldGhost,false);
+    assert(result.early.every(item=>item.first),JSON.stringify(result.early));
     return result;
   });
   return files;

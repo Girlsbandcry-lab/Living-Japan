@@ -313,9 +313,17 @@ test('地图与目录查得作品新编号、别名和完整激活名，并拦�
     canonicalPlaces:{parts:[],categories:[],catalogIndex:{parts:[light]},nameSurfaceVersion:1} };
   const payloads = {'manifest.json':index,'light.json':{rows:[base]},'detail.json':{rows:[base]}};
   const catalog = createCatalog({baseUrl:new URL('https://fixture.test/ext/'),useWorker:false,fetcher:async url=>Response.json(payloads[new URL(url).pathname.split('/data/national/')[1]])});
-  const run = (method, query) => new Promise((resolve,reject) => {
+  const run = (method, query, expectedPreview) => new Promise((resolve,reject) => {
+    const first = new Set();
     catalog[method](query,{regionCode:'00',requestScope:method,onUpdate:event=>{
-      if(event.type==='complete')resolve(event.result.items.map(item=>item.id));
+      if(event.type==='first') for (const item of event.result.items) first.add(item.id);
+      if(event.type==='complete') {
+        if (expectedPreview && !first.has(expectedPreview)) {
+          reject(Error(`${method} 应在底表读完前先给出已命中的作品别名或编号 ${query}`));
+          return;
+        }
+        resolve(event.result.items.map(item=>item.id));
+      }
       if(event.type==='error')reject(Error(event.result.message));
     }}).catch(reject);
   });
@@ -326,10 +334,10 @@ test('地图与目录查得作品新编号、别名和完整激活名，并拦�
       {id:placeId,name:'作品新建孤词',nameSurfaceVersion:1,regionCode:'14',adminNodeId:'00004',kind:'poi'},
     ]);
     for (const method of ['startMapSearch','startTextSearch']) {
-      assert.deepEqual(await run(method,'新登记别名'),['00120']);
-      assert.deepEqual(await run(method,'完整激活孤词'),['00120']);
+      assert.deepEqual(await run(method,'新登记别名','00120'),['00120']);
+      assert.deepEqual(await run(method,'完整激活孤词','00120'),['00120']);
       assert.deepEqual(await run(method,'作品新建孤词'),[placeId]);
-      assert.deepEqual(await run(method,placeId),[placeId]);
+      assert.deepEqual(await run(method,placeId,placeId),[placeId]);
       assert.deepEqual(await run(method,'旧错译孤词'),[]);
       assert.deepEqual(await run(method,'展示档案原文'),[]);
     }
