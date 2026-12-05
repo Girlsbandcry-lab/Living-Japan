@@ -18,6 +18,7 @@ import { createPlaceMaterialNavigation } from './place-material-navigation.js';
 import { createContextReturn } from './context-return.js';
 import { isHiddenPlace, hiddenPlaceId } from '../src/place-hidden.js';
 import { readThemePreference } from '../src/ui-preferences.js';
+import { mountTextareaHeights } from './textarea-heights.js';
 import { interfaceMode, showInterfaceMode, changeInterfaceMode } from './interface-mode.js';
 
 // LJ-EXT-VIEW: the approved three layouts share the same live state and operations.
@@ -558,6 +559,7 @@ document.addEventListener('click',async event=>{
 });
 document.addEventListener('living-japan-settings-tab',event=>{ui.openSettings(event.detail?.tab||event.detail||'reading',event.detail?.channel).catch(error=>ui.notify(error.message,'error'));});
 let unsubscribe, disposed=false, activation=0, retainedMap, revisionTimer, seenRevision;
+let detachTextareaHeights;
 function mapSignature(){
   const s=ui.state;
   if(s.page!=='map'||s.placeEditor||$('#ljLoading'))return null;
@@ -568,6 +570,7 @@ function suspendLayout(){
   if(!unsubscribe)return;
   ++activation; ++selectionRequest; ++readerRequest;
   unsubscribe(); unsubscribe=null;
+  detachTextareaHeights?.();
   ui.updateIndicator?.destroy(); ui.updateIndicator=null;
   clearTimeout(revisionTimer);
   headerQuick.close();
@@ -580,7 +583,9 @@ async function activateLayout(resume){
   if(disposed || unsubscribe)return;
   const ticket=++activation;
   storyCalendar.activateLayout(); modules.diagnostic?.activateLayout?.();
-  seenRevision=bridge.store.read().revision;
+  const saved = bridge.store.read();
+  seenRevision=saved.revision;
+  detachTextareaHeights=mountTextareaHeights(document,bridge.store,saved.livingJapanUIPreferences,ui.notify);
   unsubscribe=bridge.subscribe(()=>{
     renderTools();
     if(['diagnostic','map'].includes(ui.state.page))modules[ui.state.page]?.render?.();

@@ -579,7 +579,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   };
   document.addEventListener('click',outsideClick);
   const unsubscribeStore=store.subscribe((data, change) => {
-    if (change === 'birdScale') return;
+    if (change === 'birdScale' || change === 'textareaHeights') return;
     ambient?.settingsChanged(data[session.engine.data.settingsKey]);
     pinned=isPinned(data); syncShellTheme(data);
     if (layoutWrite && layoutWrite.revision === data.revision && layoutWrite.value === data.extensionUi?.layout) { layoutWrite = null; return; }

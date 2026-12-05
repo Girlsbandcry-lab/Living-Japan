@@ -263,14 +263,76 @@ export function exclusiveEntryConditionText(entry) {
 }
 
 export const exclusiveBodyChars = entry => String(entry.body || '').trim().length;
-export function renderPlaceExclusiveSection(ui, entity, { context = 'detail', simple = false, entries = listPlaceExclusiveEntries(ui, entity) } = {}) {
+export function exclusiveCharTag(item) {
+  const label = item.source === 'author' ? (item.customized ? '自带已改' : '自带') : '个人';
+  return '<span class="lj-exclusive-char-tag">'+label+' · '+exclusiveBodyChars(item)+'字</span>';
+}
+export function exclusiveConditionPills(item) {
+  return '<div class="lj-exclusive-conditions">'+exclusiveEntryConditionText(item).split(' · ')
+    .map(text => '<span class="lj-exclusive-cond">'+esc(text)+'</span>').join('')+'</div>';
+}
+export function exclusivePausedBadge(item) {
+  return item.enabled === false ? '<span class="lj-paused-badge">⏸ 已暂停</span>' : '';
+}
+export function exclusiveCountMarkup(entries) {
+  const paused = entries.filter(entry => entry.enabled === false).length;
+  const chars = entries.reduce((sum,item) => sum + exclusiveBodyChars(item), 0);
+  return entries.length+' 条 · '+(paused ? '<span class="lj-paused-count">'+paused+' 暂停</span> · ' : '')+'共 '+chars+'字';
+}
+
+// LJ-R46-EXCLUSIVE-FOLD: keep display choices for the current location in each view.
+const proseViews = new WeakMap();
+export function exclusiveProseView(ui, entity, context, entries, compact = false) {
+  let views = ui && proseViews.get(ui);
+  if (!views) { views = new Map(); if (ui) proseViews.set(ui, views); }
+  let state = views.get(context);
+  if (!state || state.place !== entity.id) {
+    state = {place:entity.id, override:null, rows:new Map()};
+    views.set(context,state);
+  }
+  const defaultFold = compact && (entries.length >= 4 || entries.reduce((sum,e) => sum + exclusiveBodyChars(e),0) > 1200);
+  const collapsed = item => state.rows.get(item.id) ?? state.override ?? defaultFold;
+  const allCollapsed = entries.every(collapsed);
+  return {
+    rowClass: item => collapsed(item) ? ' is-prose-collapsed' : '',
+    title: item => '<button type="button" class="lj-exclusive-prose-title" data-exclusive-prose="one" aria-expanded="'+!collapsed(item)+'">'+esc(item.title)+'</button>',
+    toggleAll: entries.length < 2 ? '' : '<button type="button" class="lj-button lj-mini-act" data-exclusive-prose="all" aria-pressed="'+allCollapsed+'">'+(allCollapsed?'展开正文':'收起正文')+'</button>',
+  };
+}
+export function toggleExclusiveProse(ui, event) {
+  const button = event.target.closest('[data-exclusive-prose]');
+  if (!button) return false;
+  const section = button.closest('[data-exclusive-prose-scope]');
+  const state = proseViews.get(ui)?.get(section?.dataset.exclusiveProseScope);
+  if (!state) return false;
+  const rows = [...section.querySelectorAll('[data-exclusive-entry]')];
+  const single = button.dataset.exclusiveProse === 'one';
+  const changed = single ? [button.closest('[data-exclusive-entry]')] : rows;
+  const fold = changed.some(row => !row.classList.contains('is-prose-collapsed'));
+  if (!single) { state.override = fold; state.rows.clear(); }
+  for (const row of changed) {
+    if (single) state.rows.set(row.dataset.exclusiveEntry,fold);
+    row.classList.toggle('is-prose-collapsed',fold);
+    row.querySelector('[data-exclusive-prose="one"]').setAttribute('aria-expanded',String(!fold));
+  }
+  const all = section.querySelector('[data-exclusive-prose="all"]');
+  if (all) {
+    const allCollapsed = rows.every(row => row.classList.contains('is-prose-collapsed'));
+    all.setAttribute('aria-pressed',String(allCollapsed));
+    all.textContent = allCollapsed ? '展开正文' : '收起正文';
+  }
+  event.stopPropagation();
+  return true;
+}
+export function renderPlaceExclusiveSection(ui, entity, { context = 'detail', simple = false, entries = listPlaceExclusiveEntries(ui, entity), compact = false, heading = '<strong>点位专属条件词条</strong>', cardFolded = false } = {}) {
   if (!entity || entity.browseOnly) return '';
   if (simple && !entries.length) return '';
   const cap = placeExclusiveCapability(ui);
   const placeId = resolveExclusivePlaceId(ui, entity);
+  const view = exclusiveProseView(ui,entity,context,entries,compact);
 
   const badgeHTML = entries.length
-    ? `<span class="lj-exclusive-badge is-count">${entries.length} 条 · 共 ${entries.reduce((sum, item) => sum + exclusiveBodyChars(item), 0)}字</span>`
+    ? `<span class="lj-exclusive-badge is-count">${exclusiveCountMarkup(entries)}</span>`
     : cap.ready
       ? '<span class="lj-exclusive-badge">暂无</span>'
       : '<span class="lj-exclusive-badge is-reserved" title="前端数据契约与展示槽位已就绪，待底层引擎接入点位专属条件词条判定逻辑后自动开放">接口预留 · 待引擎接入</span>';
@@ -283,22 +345,18 @@ export function renderPlaceExclusiveSection(ui, entity, { context = 'detail', si
 
   const listHTML = entries.length
     ? `<ul class="lj-exclusive-list">${entries.map(item => {
-      const condText = exclusiveEntryConditionText(item);
-      const bodyLen = exclusiveBodyChars(item);
-      const sourcePrefix = item.source === 'author' ? (item.customized ? '自带已改 · ' : '自带 · ') : '个人 · ';
       const action = (cmd, label) => `<button type="button" class="lj-button lj-mini-act" data-exclusive-action="${cmd}" data-place-id="${esc(placeId)}" data-entry-id="${esc(item.id)}">${label}</button>`;
-      const controls = !simple && cap.ready ? action('edit','编辑') + action('duplicate','复制') + action('toggle',item.enabled===false?'恢复':'暂停') : '';
-      const pills = condText.split(' · ').map(text=>'<span class="lj-exclusive-cond">'+esc(text)+'</span>').join('');
+      const controls = !simple && cap.ready ? action('edit','编辑') + action('duplicate','复制') + action('toggle',item.enabled===false?'▶ 恢复':'暂停') : '';
       const body = '<p class="lj-exclusive-prose">'+esc(item.body || '尚无正文')+'</p>';
-      return '<li class="lj-exclusive-item'+(item.enabled===false?' is-paused':'')+'" data-exclusive-entry="'+esc(item.id)+'" tabindex="-1"><div class="lj-exclusive-item-main"><span class="lj-exclusive-item-caption"><strong>'+esc(item.title)+'</strong><span class="lj-exclusive-char-tag">'+sourcePrefix+bodyLen+'字</span></span><span class="lj-exclusive-tools">'+controls+'</span></div><div class="lj-exclusive-conditions">'+pills+'</div>'+(item.enabled===false?'<small>已暂停</small>':'')+body+'</li>';
+      return '<li class="lj-exclusive-item'+view.rowClass(item)+(item.enabled===false?' is-paused':'')+'" data-exclusive-entry="'+esc(item.id)+'" tabindex="-1"><div class="lj-exclusive-item-main"><span class="lj-exclusive-item-caption"><strong>'+view.title(item)+'</strong>'+exclusiveCharTag(item)+exclusivePausedBadge(item)+'</span><span class="lj-exclusive-tools">'+controls+'</span></div>'+exclusiveConditionPills(item)+body+'</li>';
     }).join('')}</ul>`
     : `<p class="lj-exclusive-note">非常驻 · 仅命中本地点且满足前置时段／天气／触发词时生效，留在本地点名下，不混入公共「词条」库${cap.ready ? '。' : '（前端接口已预留，待引擎接入判定后启用）。'}</p>`;
 
   const withdrawn = simple ? [] : (ui.bridge.store?.read?.()?.[PLACE_EXCLUSIVE_STORAGE_KEY]?.[placeId] || []).filter(item => item.withdrawn);
   const restoreRows = withdrawn.length ? '<details class="lj-withdrawn"><summary>已撤下 ' + withdrawn.length + ' 条自带词条 · 展开恢复</summary>' +
     withdrawn.map(item => '<div class="lj-withdrawn-row"><span>' + esc(item.title || item.id) + '</span><button type="button" data-exclusive-action="restore" data-entry-id="' + esc(item.id) + '" data-place-id="' + esc(placeId) + '">恢复</button></div>').join('') + '</details>' : '';
-  return `<section class="lj-exclusive-card" data-exclusive-section="${esc(context)}" data-exclusive-ready="${cap.ready}">` +
-    `<header class="lj-exclusive-head"><div class="lj-exclusive-title"><strong>点位专属条件词条</strong>${badgeHTML}</div>${actionHTML}</header>` +
+  return `<section class="lj-exclusive-card${cardFolded ? ' is-browse-folded' : ''}" data-exclusive-section="${esc(context)}" data-exclusive-prose-scope="${esc(context)}" data-exclusive-ready="${cap.ready}">` +
+    `<header class="lj-exclusive-head"><div class="lj-exclusive-title">${heading}${badgeHTML}</div><div class="lj-exclusive-head-actions">${view.toggleAll}${actionHTML}</div></header>` +
     `${listHTML}${restoreRows}</section>`;
 }
 

@@ -229,7 +229,10 @@ body[data-layout="desktop"] #ljMapPage .lj-reader-overlay{width:var(--side)}
 .lj-reader-head{display:flex;gap:10px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);min-height:44px}.lj-reader-head strong{flex:1;min-width:0;font-size:17px;line-height:1.4}
 .lj-reader-tabs{display:flex;align-items:center;gap:5px;padding:5px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .lj-reader-main{flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 16px;gap:8px}.lj-reader-main article{flex:1;min-height:0;overflow:auto;white-space:pre-wrap;font-size:15px;line-height:1.9;overflow-wrap:anywhere}
-.lj-reader-main textarea{flex:1;min-height:120px;width:100%;resize:none;box-sizing:border-box;padding:10px;border:1px solid var(--control-line);border-radius:4px;background:var(--panel,#f8f7f3);font-size:15px;line-height:1.85}
+.lj-reader-main textarea{flex:1;min-height:120px;width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--control-line);border-radius:4px;background:var(--panel,#f8f7f3);font-size:15px;line-height:1.85}
+body[data-layout] textarea:not([readonly]):not(:disabled){resize:vertical;max-width:100%;box-sizing:border-box}
+body[data-layout] textarea.lj-textarea-sized{flex:none}
+.lj-reader-main:has(textarea.lj-textarea-sized){overflow-y:auto}
 .lj-reader-footer{display:flex;gap:8px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);flex-wrap:wrap}
 .lj-reader-footer .lj-status{flex:1;min-width:100px}.lj-dialog{max-width:440px;width:calc(100% - 36px);box-sizing:border-box;border:1px solid var(--control-line);border-radius:6px;padding:16px;background:var(--panel,#f8f7f3);color:inherit;box-shadow:0 14px 48px #0004}.lj-dialog::backdrop{background:#15201966}.lj-dialog h3{margin:0 0 8px;font-size:17px}.lj-dialog p{font-size:13.5px;line-height:1.65;white-space:pre-line}.lj-dialog input,.lj-dialog select{box-sizing:border-box;width:100%;margin:6px 0 10px;padding:7px;border:1px solid var(--control-line);background:transparent;border-radius:4px}.lj-dialog-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .lj-find{display:flex;gap:6px;align-items:center;padding:5px 10px}.lj-find input{flex:1;min-width:0;padding:7px;background:transparent;border:1px solid var(--control-line);border-radius:4px;font-size:14px}.lj-find select{max-width:120px}
@@ -5008,7 +5011,7 @@ body[data-layout="portrait"] .lj-diagnostic-narrow>.mobile-diag-scope{
 
 /* LJ-R12-EXCLUSIVE: scoped to the same warm-paper / deep-blue workspace as the shared editor. */
 [data-lj-exclusive-modal]{position:fixed;inset:0;z-index:16000;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;background:rgba(9,22,39,.42);color:var(--ink)}
-.lj-ex-dialog{--ex-sheet:#fbf9f4;--ex-action:#1b5c9e;box-sizing:border-box;display:flex;flex-direction:column;gap:9px;width:min(520px,calc(100% - 20px));max-height:calc(100% - 20px);min-width:0;padding:15px;border:1px solid var(--line);border-radius:14px;background:var(--ex-sheet);box-shadow:0 10px 40px rgba(5,14,26,.26);font:inherit}
+.lj-ex-dialog{--ex-sheet:#fbf9f4;--ex-action:#1b5c9e;box-sizing:border-box;display:flex;flex-direction:column;gap:9px;width:min(640px,calc(100% - 20px));max-height:calc(100% - 20px);min-width:0;padding:15px;border:1px solid var(--line);border-radius:14px;background:var(--ex-sheet);box-shadow:0 10px 40px rgba(5,14,26,.26);font:inherit}
 body[data-theme="night"] .lj-ex-dialog{--ex-sheet:#101b2a;--ex-action:#7ec2fa;color-scheme:dark}
 .lj-ex-dialog header,.lj-ex-dialog footer{display:flex;align-items:center;gap:8px;flex:none}
 .lj-ex-dialog header{border-bottom:1px solid var(--line);padding-bottom:8px;flex-wrap:wrap}
@@ -5021,10 +5024,10 @@ body[data-theme="night"] .lj-ex-dialog{--ex-sheet:#101b2a;--ex-action:#7ec2fa;co
 .lj-ex-scroll{display:grid;align-content:start;gap:10px;min-height:0;overflow:auto;padding:1px 5px 2px 1px}
 .lj-ex-dialog :is(fieldset,input,textarea,button,label){box-sizing:border-box;min-width:0;max-width:100%}
 .lj-ex-dialog :is(input,textarea,button){width:100%;font:inherit}
-#lj-place-exclusive-editor textarea[data-ex-body]{font-family:var(--lj-font-prose,sans-serif);font-weight:400;letter-spacing:.01em;color:var(--ink)}
-.lj-ex-dialog label{display:grid;gap:3px;color:var(--ink);font-size:12px}
-.lj-ex-dialog :is(input,textarea){border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);padding:5px 8px}
-.lj-ex-dialog textarea{resize:vertical}
+/* LJ-R46-EXCLUSIVE-TYPE: keep long prose readable independently of compact labels and chips. */
+#lj-place-exclusive-editor textarea[data-ex-body]{font-family:var(--lj-font-prose,sans-serif);font-size:15px;line-height:1.8;min-height:180px;padding:8px 10px;font-weight:400;letter-spacing:.01em;color:var(--ink)}
+.lj-ex-dialog label{display:grid;gap:3px;color:var(--ink);font-size:12.5px}
+.lj-ex-dialog :is(input,textarea){border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);padding:5px 8px;font-size:14px;line-height:1.55}
 .lj-ex-dialog fieldset{display:grid;gap:5px;border:1px solid var(--line);border-radius:8px;padding:5px 8px 8px;margin:0}
 .lj-ex-dialog legend{padding:0 3px;color:var(--ink);font-size:12px}
 .lj-ex-dialog .lj-button{min-height:27px;line-height:1.2;height:auto;white-space:normal;padding:4px 6px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);cursor:pointer;font-size:12px}
@@ -5048,6 +5051,55 @@ body[data-theme="night"] .lj-ex-dialog{--ex-sheet:#101b2a;--ex-action:#7ec2fa;co
 .lj-exclusive-item-main{display:flex;justify-content:space-between;align-items:flex-start;min-width:0;gap:5px}.lj-exclusive-tools{display:flex;flex:none;gap:4px}
 .lj-exclusive-conditions{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.lj-exclusive-cond,.lj-exclusive-badge{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:5px;padding:1px 5px}
 .lj-exclusive-prose{margin:7px 0 2px;color:var(--ink);font:400 14px/1.7 var(--lj-font-prose,sans-serif);letter-spacing:.01em;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* LJ-R46-DETAIL-NAV: keep the fold-up action in reach while reading a narrow inline detail. */
+[data-page-root="region"] [data-browse-detail] > .lj-mobile-detail-head {
+  position:sticky; top:0; z-index:6; display:flex; align-items:center; flex-wrap:nowrap;
+  gap:5px; padding:4px 0; margin:0; border-bottom:1px solid var(--line); background:var(--panel);
+}
+[data-page-root="region"] .lj-mobile-detail-head h3 {
+  flex:1 1 auto; min-width:0; margin:0; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.lj-detail-quick-nav {display:flex; flex:none; align-items:center; gap:3px}
+.lj-detail-quick-nav button, .lj-detail-close-top, .lj-detail-close-bottom {
+  flex:none; min-height:25px; width:auto; padding:2px 6px; border:1px solid var(--control-line);
+  border-radius:6px; color:var(--accent); background:var(--panel); font:600 12px/1.35 var(--lj-font-ui); cursor:pointer;
+}
+.lj-detail-quick-nav button { border-radius:99px; font-size:11.5px; }
+.lj-detail-close-top, .lj-detail-close-bottom { background:var(--soft); }
+.lj-detail-close-bottom {width:100%; white-space:normal; overflow-wrap:anywhere; min-height:29px;}
+[data-page-root="region"] [data-browse-detail] > section {scroll-margin-top:37px}
+.is-browse-folded > :not(header), [data-exclusive-entry].is-prose-collapsed .lj-exclusive-prose {display:none!important}
+.lj-exclusive-head, .lj-exclusive-item-main {flex-wrap:wrap}
+.lj-exclusive-head-actions {display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; margin-inline-start:auto}
+.lj-detail-disclosure, [data-exclusive-entry] .lj-exclusive-prose-title {
+  appearance:none; width:auto; min-width:0; min-height:0; height:auto; padding:0; margin:0; border:0;
+  background:transparent; color:inherit; text-align:left; font:inherit; font-weight:700; cursor:pointer; overflow-wrap:anywhere;
+}
+.lj-detail-disclosure::before, .lj-exclusive-prose-title::before {content:'▾'; margin-inline-end:.28em; color:var(--muted)}
+.lj-detail-disclosure[aria-expanded="false"]::before, .lj-exclusive-prose-title[aria-expanded="false"]::before {content:'▸'}
+
+/* LJ-R46-PAUSE-BADGES: the same pause colors apply to authored entries, links and their source text. */
+body[data-layout] {
+  --lj-pause-fill:#d4501a; --lj-pause-text:#fff; --lj-pause-edge:#a8380b; --lj-pause-ink:#923306;
+}
+body[data-layout][data-theme="night"] {
+  --lj-pause-fill:#f59e0b; --lj-pause-text:#14100b; --lj-pause-edge:#fbbf24; --lj-pause-ink:#fbbf24;
+}
+body[data-layout] .lj-paused-badge, body[data-layout] .lj-bind-state.lj-paused-badge,
+body[data-layout] [data-action="browse-own-body-switch"].lj-paused-badge {
+  display:inline-flex; align-items:center; flex:none; align-self:center; white-space:nowrap;
+  border:1px solid var(--lj-pause-edge)!important; border-radius:999px!important; padding:1px 8px;
+  background:var(--lj-pause-fill)!important; color:var(--lj-pause-text)!important; font:700 11.5px/1.45 var(--lj-font-ui);
+}
+.lj-paused-count {color:var(--lj-pause-ink); font-weight:700}
+body[data-layout] :is(.lj-exclusive-item,.lj-reading-entry,.lj-inline-prose-card).is-paused {
+  border-inline-start:3.5px solid var(--lj-pause-fill); background:color-mix(in srgb,var(--lj-pause-fill) 7%,var(--panel));
+}
+body[data-layout] .is-paused :is(.lj-exclusive-prose,.lj-inline-prose-body) {opacity:.58}
+body[data-layout] .is-paused :is([data-exclusive-action="toggle"],[data-reader="exclusive-toggle"]) {
+  color:var(--lj-pause-ink)!important; border-color:var(--lj-pause-edge)!important;
+}
 @media(max-width:460px){.lj-ex-dialog{padding:11px}.lj-ex-pills{grid-template-columns:repeat(4,minmax(0,1fr))}[data-ex-group="weatherTypes"] .lj-ex-pills{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:340px){.lj-ex-pair{grid-template-columns:minmax(0,1fr)}}
 

@@ -39,7 +39,13 @@ body[data-theme="night"] .lj-place-medal .lj-mark-sep { stroke-width: 0.24; }
 .lj-place-reading h3{margin:0 auto 0 0;font-size:14px;color:var(--accent)}
 .lj-place-reading p{margin:5px 0;white-space:pre-wrap;line-height:1.6;font-size:14px}
 .lj-place-reading small{color:var(--muted);font-size:11px}
-.lj-reading-entry{margin-top:7px}
+/* LJ-R46-READER-SECTIONS: distinguish the standing body from each conditional entry. */
+.lj-place-reading [data-place-reading-section="body"]>header,
+.lj-place-reading [data-place-reading-section="exclusive"]>header{border-inline-start:3px solid var(--accent);padding-inline-start:7px}
+.lj-place-reading [data-place-reading-section="exclusive"]>header{border-color:var(--lj-exclusive-ink,#843e59)}
+.lj-place-reading [data-place-reading-section="exclusive"]>header h3{color:var(--lj-exclusive-ink,#843e59);margin-right:0}
+.lj-reading-entry{border:1px solid var(--line);border-radius:7px;padding:8px 10px;background:var(--panel);margin-top:8px;min-width:0}
+.lj-reader-exclusive-actions{display:flex;flex-wrap:wrap;gap:4px;margin-inline-start:auto}
 .lj-reading-generic{margin-top:4px}
 .lj-reading-generic>summary{cursor:pointer;font-weight:600;padding:4px 0}
 
