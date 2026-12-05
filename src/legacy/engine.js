@@ -701,6 +701,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       savedAt: typeof record.savedAt === 'string' ? record.savedAt : '',
       sourceRelease: typeof record.sourceRelease === 'string' ? record.sourceRelease : '',
       ...(typeof record.placeId === 'string' ? {placeId:record.placeId} : {}),
+      ...(record.retiredMaterial ? {retiredMaterial:clone(record.retiredMaterial)} : {}),
       slotKey: slotKey
     };
   }
@@ -826,7 +827,8 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         body: record.body,
         baseBuiltinSha256: record.baseBuiltinSha256 || '',
         savedAt: record.savedAt || '',
-        sourceRelease: record.sourceRelease || ''
+        sourceRelease: record.sourceRelease || '',
+        ...(record.retiredMaterial ? {retiredMaterial:record.retiredMaterial} : {})
       };
     });
   }

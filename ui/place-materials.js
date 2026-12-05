@@ -1,5 +1,5 @@
 import {categoryBranchState} from './materials.js';
-import {ZERO_PROSE_PLACE_TYPE_IDS,isLegacyVenueScaffold} from '../src/material-catalog.js';
+import {ZERO_PROSE_PLACE_TYPE_IDS} from '../src/material-catalog.js';
 import {categoryPath,materialFragmentHasContent,resolveAutoPlaceTypeCategory,autoTypeReplaced} from '../src/material-library.js';
 import { esc } from './dom.js';
 import { drillButtonInnerHTML, renderDrillButton } from './drill-button.js';
@@ -101,7 +101,6 @@ export function materialPickerPage(model, state, bindings, pageSize = 48, conten
   else if (tokens.length) rows = model.rows.filter(row => tokens.every(token => row.search.includes(token)));
   else rows = model.rows.filter(row => (!state.layer || row.category.layer === state.layer) && row.parentId === state.parentId);
   if (contentStats) rows = rows.filter(row => !ZERO_PROSE_PLACE_TYPE_IDS.has(row.id) || contentStats.get(row.id)?.hasSubtreeProse || bindings.some(binding => binding.categoryId === row.id));
-  if (contentStats) rows=rows.filter(row=>!isLegacyVenueScaffold(row.id) || contentStats.get(row.id)?.hasSubtreeProse);
   if (regional && !state.showGlobal && state.list !== 'pending') rows=rows.filter(row=>!regional.hidden.has(row.id));
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const page = Math.min(Math.max(0, state.page || 0), pageCount - 1);

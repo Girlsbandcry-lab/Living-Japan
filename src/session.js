@@ -806,7 +806,7 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     },
     exportTextOverrides: () => engine.serializeTextOverrides(textOverrides),
     async importTextOverrides(value) {
-      const parsed = engine.parseTextOverrideImport(migrateLegacyTextFile(value), textOverrides);
+      const parsed = engine.parseTextOverrideImport(migrateLegacyTextFile(value, {japan:!engine.data.isolatedBoardRuntime}), textOverrides);
       parsed.store = await saveField(engine.data.textOverrideKey, parsed.store, engine.normalizeTextOverrides);
       return clone(parsed);
     }

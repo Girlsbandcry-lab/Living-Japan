@@ -2,10 +2,11 @@ import { completePlaceNames, normalizeSurfacePlaceEntity, surfaceActivationNames
 import { GENERIC_IN_FALLBACK_LIMIT, GENERIC_EX_FALLBACK_LIMIT } from './generic-venue-intents.js';
 import { isSharedMaterialId } from './material-identifiers.js';
 import { isPlaceNumber } from './place-numbers.js';
-import { BUILTIN_MATERIAL_CATEGORIES, RETIRED_LEGACY_SCAFFOLD_PREFIXES, LEGACY_TN_CATEGORY_REDIRECTS, MATERIAL_LAYER_LABELS, MATERIAL_REGIONS, defaultMaterialConditions } from './material-catalog.js';
+import { BUILTIN_MATERIAL_CATEGORIES, isRetiredLegacyMaterialId, LEGACY_TN_CATEGORY_REDIRECTS, MATERIAL_LAYER_LABELS, MATERIAL_REGIONS } from './material-catalog.js';
 import { normalizeTnAutoRegional, regionalTnIds, tnLeafChoices } from './tn-auto-regional.js';
 import { BUILTIN_METRO_TN_FRAGMENTS } from './builtin-metro-tn-materials.js';
 import { VENUE_MATERIAL_CATEGORIES } from './venue-material-catalog.js';
+import { ownCategory, purgeRetiredMaterialScaffolds } from './retired-material-migration.js';
 import { LEGACY_CATEGORY_REDIRECTS } from './place-taxonomy-v3.js';
 import { canonicalPlaceContext, placeIdentityIds, personalPlaceRecord } from './place-identities.js';
 import { chainPlaceIdentity, chainPlaceTriggers } from './chain-place-names.js';
@@ -53,9 +54,10 @@ export function materialPromptHeading(fragment = {}, category = {}) {
   return { mode, title };
 }
 
-export function normalizeMaterialLibrary(raw = {}) {
+export function normalizeMaterialLibrary(raw = {}, legacyContainer) {
   if (!object(raw)) throw new Error('词条登记必须是有效对象');
   if (Number(raw.schemaVersion || 1) !== 1) throw new Error('词条登记版本暂不支持');
+  let hasRetiredCategory = false;
   const result = { schemaVersion: 1 };
   for (const key of maps) {
     if (raw[key] !== undefined && !object(raw[key])) throw new Error('词条登记的' + key + '格式无效');
@@ -63,12 +65,21 @@ export function normalizeMaterialLibrary(raw = {}) {
     for (const [id, row] of Object.entries(result[key])) {
       if (!id || !object(row) || (row.id && row.id !== id)) throw new Error('词条登记编号不一致：' + id);
       row.id = id;
+      if (legacyContainer && !hasRetiredCategory) {
+        hasRetiredCategory = isRetiredLegacyMaterialId(row.categoryId) ||
+          (key === 'categories' && (isRetiredLegacyMaterialId(id) || isRetiredLegacyMaterialId(row.parentId))) ||
+          (key === 'fragments' && isRetiredLegacyMaterialId(ownCategory(id)));
+      }
       if (key === 'fragments' && (row.sourceNotes !== undefined || row.sourceCondition !== undefined || row.sourcePath || typeof row.pendingCondition === 'string')) {
         const {body,...fields}=row;
         result[key][id] = cleanMaterialFragment(fields, result.categories?.[row.categoryId]?.layer);
         if (Object.hasOwn(row,'body')) result[key][id].body=body;
       }
     }
+  }
+  if (hasRetiredCategory) {
+    legacyContainer.livingJapanTextOverrides ??= { records: {}, orphans: {} };
+    purgeRetiredMaterialScaffolds({ materialLibrary: result, livingJapanTextOverrides: legacyContainer.livingJapanTextOverrides });
   }
   return result;
 }
@@ -90,7 +101,6 @@ export const regionPath = (library, id) => hierarchy(library.regions, id);
 const prefectures = '北海道 青森 岩手 宫城 秋田 山形 福岛 茨城 栃木 群马 埼玉 千叶 东京 神奈川 新潟 富山 石川 福井 山梨 长野 岐阜 静冈 爱知 三重 滋贺 京都 大阪 兵库 奈良 和歌山 鸟取 岛根 冈山 广岛 山口 德岛 香川 爱媛 高知 福冈 佐贺 长崎 熊本 大分 宫崎 鹿儿岛 冲绳'.split(' ');
 const prefecturesJa = '北海道 青森 岩手 宮城 秋田 山形 福島 茨城 栃木 群馬 埼玉 千葉 東京 神奈川 新潟 富山 石川 福井 山梨 長野 岐阜 静岡 愛知 三重 滋賀 京都 大阪 兵庫 奈良 和歌山 鳥取 島根 岡山 広島 山口 徳島 香川 愛媛 高知 福岡 佐賀 長崎 熊本 大分 宮崎 鹿児島 沖縄'.split(' ');
 export function defaultMaterialRegion(library) { return library.isolatedBoard ? MATERIAL_ANY_REGION_ID : 'jp'; }
-export function materialConditionsFor(library, categoryId) { return library.isolatedBoard ? {} : defaultMaterialConditions(categoryId); }
 export function inferClimateRegion(entity = {}, library, data = null) {
   if (!entity || typeof entity !== 'object') return null;
   if (entity.climateRegionId) return entity.climateRegionId;
@@ -161,30 +171,8 @@ export function boardMaterialRegistrations(data, personal) {
   return seed;
 }
 
-// LJ-JAPAN-EV-CATALOG: keep legacy paths only where users still have work or settings.
-function retainedLegacyCategories(candidates, user, data, container) {
-  const old = new Map(candidates.map(row => [row.id, row]));
-  const used = new Set();
-  const keep = id => {
-    while (old.has(id) && !used.has(id)) {
-      used.add(id);
-      id = old.get(id).parentId;
-    }
-  };
-  for (const row of Object.values(user.categories)) { keep(row.id); keep(row.parentId); }
-  for (const row of [...Object.values(user.fragments), ...Object.values(user.bindings)]) keep(row.categoryId);
-  const texts = container[data.textOverrideKey] || {};
-  const settings = container[data.settingsKey] || {};
-  for (const id of old.keys()) {
-    const pkg = materialPackageId(materialOwnFragmentId(id));
-    if (texts.records?.['P/' + pkg] || texts.orphans?.['P/' + pkg] ||
-      Object.hasOwn(settings.groups || {}, materialGroupId(id)) || settings.packages?.[pkg] === false) keep(id);
-  }
-  return used;
-}
-
 export function addMaterialLibraryToData(data, raw = {}, container = {}) {
-  const user = normalizeMaterialLibrary(raw);
+  const user = normalizeMaterialLibrary(raw, data.isolatedBoardRuntime ? undefined : container);
   // LJ-VENUE-CLASS-20261101 & LJ-BUILTIN-TN-SDQ20261126.7: align dispatched IN & 110 builtin TN nodes; coalesce shared TN receipts onto builtin switches.
   const mergedBuiltinFields = new Map();
   if (!data.isolatedBoardRuntime) {
@@ -267,12 +255,7 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
     library = { ...user, isolatedBoard: true };
   } else {
     const builtin = [...BUILTIN_MATERIAL_CATEGORIES.filter(category => category.layer !== 'IN'), ...VENUE_MATERIAL_CATEGORIES];
-    const retired = builtin.filter(row => data.usesOfficialJapanEvents && row.layer === 'EV' ||
-      data.usesOfficialJapanVenues && data.keepLegacyMaterialScaffolds !== true && RETIRED_LEGACY_SCAFFOLD_PREFIXES.some(prefix => row.id === prefix || row.id.startsWith(prefix + '.')));
-    const retiredIds = new Set(retired.map(row => row.id));
-    const retained = retainedLegacyCategories(retired, user, data, container);
-    const builtinCategories = builtin.filter(row => !retiredIds.has(row.id) || retained.has(row.id));
-    const seededCategories = Object.fromEntries(builtinCategories.map(c => {
+    const seededCategories = Object.fromEntries(builtin.map(c => {
       const copyCat = clone(c);
       Object.assign(copyCat, mergedBuiltinFields.get(c.id));
       return [c.id, copyCat];
@@ -320,7 +303,7 @@ export function addMaterialLibraryToData(data, raw = {}, container = {}) {
     for (const regionId of category.layer === 'TN' ? materialRegionRows(library).map(region => region.id) : ['']) {
       const id = materialOwnFragmentId(category.id, regionId);
       const saved = library.fragments[id] || {};
-      library.fragments[id] = { regionId: defaultMaterialRegion(library), conditions: materialConditionsFor(library, category.id), ...saved,
+      library.fragments[id] = { regionId: defaultMaterialRegion(library), conditions: {}, ...saved,
         id, title: saved.title || category.name, categoryId: category.id, ownBody: true, familyId: '@own',
         ...(category.layer === 'TN' ? { regionId } : {}) };
     }

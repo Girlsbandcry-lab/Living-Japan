@@ -12,14 +12,14 @@ const catalog = [...IN_PLACE_TAXONOMY_V3,...EX_PLACE_TAXONOMY_V3];
 const leaf = suffix => catalog.find(row => row.id.endsWith('.'+suffix)).id;
 const mall = leaf('shopping-mall'), puzzle='ex.streetscape-puzzle.ambient-community.rail-elevated-rumble';
 const json = name => readFile(new URL('../data/'+name,import.meta.url),'utf8').then(JSON.parse);
-async function officialData(saved={}) {
+async function officialData(saved={},container={}) {
   const [base,ev,venue,outdoor]=await Promise.all(['empty-runtime.json','materials/japan-ev-SDQ20261126.4.json','materials/japan-venues-gemini-v2.json','materials/japan-outdoor-gemini-v2.json'].map(json));
   const shared=createSharedMaterials({mapId:'japan',bundledRelease:ev,otherBundledReleases:[venue,outdoor],transportFor:()=>({read:async()=>null,write:async()=>{}})});
   await shared.load(); const official=shared.registration();
   const personal = Object.fromEntries(['categories','regions','fragments','places','bindings'].map(k=>[k,{...official[k],...saved[k]}]));
   Object.assign(base,{usesOfficialJapanEvents:true,usesOfficialJapanVenues:true});
-  addMaterialLibraryToData(base,personal);
-  return {base};
+  addMaterialLibraryToData(base,personal,container);
+  return {base,container};
 }
 test('R22-01 十二类预置行的名称、类别和完整路径给出同一结果，个人改类与正式百货保留',()=>{
   const rows=[
@@ -38,15 +38,18 @@ test('R22-01 十二类预置行的名称、类别和完整路径给出同一结�
   const department={name:'银座三越',materialTypeId:leaf('department-store')};assert.equal(reconcileCanonicalPlaceTaxonomy(department),department);
   assert.equal(resolveCanonicalTypeId('cat.商.mall'),mall);assert.equal(resolveCanonicalTypeId('cat.商.department_store'),leaf('department-store'));
 });
-test('R22-02 官方词条目录只留下正式组，个人旧分类局部保留，三个手动街景切片可读',async()=>{
+test('R22-02 官方词条目录只留下正式组，直接载入旧稿也不复活空壳，三个手动街景切片可读',async()=>{
   const {base}=await officialData();const library=base.materialLibrary, model=buildMaterialsModel({data:base});
   for(const [layer,n] of [['EX',10],['IN',16],['EV',13]]) assert.equal(model.nodes.get('layer:'+layer).children.filter(id=>model.nodes.get(id).kind==='material-category').length,n);
   assert.equal(ZERO_PROSE_PLACE_TYPE_IDS.size,11);assert.equal(RETIRED_LEGACY_SCAFFOLD_PREFIXES.length,11);
   for(const node of model.termNodes) assert.equal(ZERO_PROSE_PLACE_TYPE_IDS.has(model.nodes.get(node).categoryId),false);
   for(const id of RETIRED_LEGACY_SCAFFOLD_PREFIXES) assert.equal(library.categories[id],undefined);
   assert.equal(Object.values(library.categories).filter(c=>c.parentId==='ex.streetscape-puzzle.ambient-community').length,3);
-  const old='ex.architecture.height';const {base:personal}=await officialData({fragments:{personal:{id:'personal',categoryId:old,title:'私人词条',regionId:'@any',body:'个人稿'}}});
-  assert.ok(personal.materialLibrary.categories[old]);assert.ok(personal.materialLibrary.categories['ex.architecture']);assert.equal(personal.materialLibrary.categories['ex.greenery'],undefined);
+  const old='ex.architecture.height';const {base:personal,container}=await officialData({fragments:{personal:{id:'personal',categoryId:old,title:'私人词条',regionId:'@any',body:'个人稿'}}});
+  for (const id of [old, 'ex.architecture', 'ex.greenery', 'ev.calendar', 'in.content-parts', 'in.community']) {
+    assert.equal(personal.materialLibrary.categories[id],undefined);
+  }
+  assert.ok(Object.values(container.livingJapanTextOverrides.orphans).some(row => row.body === '个人稿'));
 });
 test('R22-03 地点默认类型、手动拼图、单点停用和恢复在实际筛选与阅读计数中一致',async()=>{
   const {base}=await officialData(), entity={id:'0CI5C',name:'Baytown本牧5番街',materialTypeId:mall}, lib=base.materialLibrary;

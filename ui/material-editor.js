@@ -1,5 +1,5 @@
-import { normalizeMaterialLibrary, materialPackageId, materialCategoryNodeId, materialOwnFragmentId, categoryPath, regionPath, inferClimateRegion, defaultMaterialRegion, materialConditionsFor, MATERIAL_ANY_REGION_ID, materialRegionRows, materialRegionPath, isUniversalMaterial, materialFragmentHasContent } from '../src/material-library.js';
-import { BUILTIN_MATERIAL_CATEGORIES, MATERIAL_LAYER_LABELS, MATERIAL_REGIONS, isLegacyVenueScaffold } from '../src/material-catalog.js';
+import { normalizeMaterialLibrary, materialPackageId, materialCategoryNodeId, materialOwnFragmentId, categoryPath, regionPath, inferClimateRegion, defaultMaterialRegion, MATERIAL_ANY_REGION_ID, materialRegionRows, materialRegionPath, isUniversalMaterial } from '../src/material-library.js';
+import { BUILTIN_MATERIAL_CATEGORIES, MATERIAL_LAYER_LABELS, MATERIAL_REGIONS } from '../src/material-catalog.js';
 import { VENUE_MATERIAL_CATEGORIES } from '../src/venue-material-catalog.js';
 import { isSharedMaterialId } from '../src/material-identifiers.js';
 import { formatWeekdaysLabel, normalizeWeekdays, validateConditions } from '../src/material-conditions.js';
@@ -254,7 +254,7 @@ export function createMaterialEditor(ui) {
         const title = (result.values.title || '').trim();
         if (!title) { ui.notify('请填写片段名称', 'error'); continue; }
         const id = crypto.randomUUID(), value = raw();
-        value.fragments[id] = { id, title, categoryId: node.categoryId, regionId: result.values.regionId, familyId: '', conditions: materialConditionsFor(library(), node.categoryId) };
+        value.fragments[id] = { id, title, categoryId: node.categoryId, regionId: result.values.regionId, familyId: '', conditions: {} };
         await persist(value);
         const packageId = materialPackageId(id);
         await ui.locateMaterial(ui.getEntityForPackage(packageId), packageId, true);
@@ -479,7 +479,7 @@ export function createMaterialEditor(ui) {
         const value = raw();
         if(own && value.fragments[id]?.body) {
           const {body,categoryId,regionId}=value.fragments[id];
-          value.fragments[id]={id,body,categoryId,regionId,title:cat.name,conditions:materialConditionsFor(library(),cat.id)};
+          value.fragments[id]={id,body,categoryId,regionId,title:cat.name,conditions:{}};
         } else if(baseFragment || own || fragment.builtin) delete value.fragments[id];
         if(value.categories[cat.id]) {
           if(sourceCategory?.activationKeywords) value.categories[cat.id].activationKeywords=[...sourceCategory.activationKeywords];
@@ -572,14 +572,9 @@ export function createMaterialEditor(ui) {
   async function chooseCategory(actionLabel = '挂接此词条') {
     if (!isAuthor()) return null;
     let query = '', layer = '', selected = '';
-    const lib=library(), visibleLegacy=new Set();
-    for(const pkg of ui.engine.data.packages) {
-      const fragment=lib.fragments[pkg.materialFragmentId];
-      if(fragment && isLegacyVenueScaffold(fragment.categoryId) && materialFragmentHasContent(fragment,pkg,ui.engine.data))
-        for(const node of categoryPath(lib,fragment.categoryId)) visibleLegacy.add(node.id);
-    }
+    const lib = library();
     while (true) {
-      const rows = Object.values(lib.categories).filter(category => (!isLegacyVenueScaffold(category.id) || visibleLegacy.has(category.id)) && (!layer || category.layer === layer) && (!query || compactName(library(), category.id).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
+      const rows = Object.values(lib.categories).filter(category => (!layer || category.layer === layer) && (!query || compactName(lib, category.id).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
       const result = await ui.ask({
         title: '选择已查证的词条',
         message: rows.length + ' 个词条；可输入名称筛选。',

@@ -1,5 +1,6 @@
 import { compactLegacySharedId } from './material-identifiers.js';
 import { samePublicationContent } from './portable-components.js';
+import { purgeRetiredMaterialScaffolds } from './retired-material-migration.js';
 
 // LJ-PERSONAL-SHARED-IDS: migrate identity fields before matching personal drafts and switches to the installed work.
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -144,7 +145,8 @@ function migrateDrafts(texts, importing) {
   }
 }
 
-export function migratePersonalMaterialIds(source, { importing = false } = {}) {
+export function migratePersonalMaterialIds(source, { importing = false, japan = true } = {}) {
+  if (japan) purgeRetiredMaterialScaffolds(source);
   const library = source.materialLibrary;
   for (const [name, convert] of [['categories', category], ['regions', region]]) {
     remap(library, name, convert, row => { field(row, 'id', convert); field(row, 'parentId', convert); });
@@ -163,7 +165,7 @@ export function migratePersonalMaterialIds(source, { importing = false } = {}) {
   migrateDrafts(source.livingJapanTextOverrides, importing);
 }
 
-export function migrateLegacyTextFile(value) {
+export function migrateLegacyTextFile(value, { japan = true } = {}) {
   const file = typeof value === 'string' ? JSON.parse(value) : value;
   if (!object(file) || file.format !== 'living-japan-text-overrides') return file;
   const result = { ...file };
@@ -174,6 +176,18 @@ export function migrateLegacyTextFile(value) {
       textRecord(row);
       return row;
     });
+  }
+  if (japan && Array.isArray(result.records) && Array.isArray(result.orphans || [])) {
+    const texts = {};
+    for (const name of ['records','orphans']) {
+      const rows = result[name] || [];
+      if (rows.some(row => !object(row) || typeof row.slotKey !== 'string')) return result;
+      texts[name] = Object.fromEntries(rows.map(row => [row.slotKey,row]));
+      if (Object.keys(texts[name]).length !== rows.length) return result;
+    }
+    purgeRetiredMaterialScaffolds({livingJapanTextOverrides:texts});
+    result.records = Object.values(texts.records);
+    result.orphans = Object.values(texts.orphans);
   }
   return result;
 }

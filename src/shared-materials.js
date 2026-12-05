@@ -26,7 +26,7 @@ function mergeLeafBatch(previous, next) {
     bindings:merge(previous.bindings,next.bindings,b => JSON.stringify([b.entityId,b.categoryId])) };
 }
 
-// LJ-SHARED-MATERIALS: receipts store body references; only an explicitly adopted release enters this board.
+// LJ-SHARED-MATERIALS: local receipts hold body references and selections for this board.
 export function createSharedMaterials({ mapId, transportFor, bundledRelease, otherBundledReleases = [] }) {
   const catalogName = 'living-japan-material-receipts-' + mapId + '.json';
   const catalog = transportFor(catalogName);
@@ -37,18 +37,23 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, oth
   const bundledWorks = new Map(), bundledBodies = new Map();
   const workKey = file => digest(JSON.stringify([mapId, file.authorId, file.workId]));
 
-  // LJ-JAPAN-OFFICIAL-EV: share the receipt identity with the installed edition and preserve the user's selection.
+  // LJ-R44-BUNDLED-ADOPTION: an installed edition is the minimum active version until the user turns that work off.
+  function currentVersion(active, bundled) {
+    return bundled ? Math.max(active ?? 0, bundled.active) : active;
+  }
   function worksFor(source) {
     const works = new Map(source.works.map(work => [sourceKey(work), work]));
     for (const [key, bundled] of bundledWorks) {
       const existing = works.get(key), version = bundled.versions[0];
-      if (!existing) works.set(key, bundled);
-      else if (workVersion(existing, version.version)) {
-        works.set(key, { ...existing, versions:existing.versions.map(v => v.version === version.version ? version : v) });
-      } else {
-        const autoAdvance = existing.versions.length === 0 && existing.active !== null && existing.active < version.version;
-        works.set(key, { ...existing, ...(autoAdvance ? { active: version.version } : {}), versions:[version, ...existing.versions] });
+      if (!existing) {
+        works.set(key, bundled);
+        continue;
       }
+      const active = existing.disabledByUser === true ? null : currentVersion(existing.active, bundled);
+      const versions = workVersion(existing, version.version)
+        ? existing.versions.map(v => v.version === version.version ? version : v)
+        : [version, ...existing.versions];
+      works.set(key, { ...existing, active, versions });
     }
     return [...works.values()];
   }
@@ -221,7 +226,14 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, oth
     return edit(async next => {
       const work = worksFor(next).find(w => w.key === key);
       if (!work || (version !== null && !workVersion(work, version))) throw new Error('找不到要采用的词条作品版本');
-      if (work.active !== version) saveWork(next, work).active = version;
+      const saved = saveWork(next, work);
+      if (version === null) {
+        saved.active = null;
+        saved.disabledByUser = true;
+      } else {
+        saved.active = currentVersion(version, bundledWorks.get(sourceKey(work)));
+        delete saved.disabledByUser;
+      }
       if (validate) await validate(registration(next, regions));
     });
   }
