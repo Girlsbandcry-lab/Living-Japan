@@ -1135,7 +1135,7 @@ export function mountSettings(ui,{renderInitially=true}={}) {
     narrowSaveBar?.remove();
     closeUpdateLog();
   }
-  document.defaultView?.addEventListener('unload', destroy, { once: true });
+  document.defaultView?.addEventListener('pagehide', event => { if (!event.persisted) destroy(); });
   if (renderInitially) render();
   return { render, requestLeave, openTab, destroy, hasUnsaved, activateLayout, suspendLayout, quotaEditsForScene };
 }

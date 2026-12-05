@@ -22,7 +22,7 @@ import { normalizePeerPlaceQuotas } from '../peer-place-selection.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from '../place-favorites.js';
 import { matchPlaceExclusiveEntry, mergePlaceExclusiveMaps, normalizePlaceExclusiveEntry, normalizePlaceExclusiveMap, PLACE_EXCLUSIVE_STORAGE_KEY } from '../place-exclusive-entries.js';
 import { normalizeHiddenPlaceIds, isHiddenPlace } from '../place-hidden.js';
-import { createAdministrativePlaceMatcher, isSpatialPlace } from '../place-admin-context.js';
+import { createAdministrativePlaceMatcher, isSpatialPlace, isGreetingPlaceName } from '../place-admin-context.js';
 import { completePlaceNames, directSpaceParentIds, guardPersonalActivationNames, surfaceActivationNames, surfaceContextActivationNames, usesSurfaceNames } from '../place-surface-names.js';
 
 // LJ-R30-MAP-APPEND: adjacent map picks keep a readable boundary in the composer.
@@ -1978,7 +1978,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         found = datedFound;
         reason = 'date_conditional_direct';
       }
-      function addPlaceMatch(found, reason) {
+      function addPlaceMatch(found, reason, isFull = found === fullFound) {
         result.push({
           item: item,
           trigger: found.trigger,
@@ -1990,10 +1990,20 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
           position: found.index,
           triggerEnd: found.end,
           triggerLength: found.length,
-          triggerTier: found === fullFound ? 'full' : (namedIdentity ? 'alias' : 'standard')
+          triggerTier: isFull ? 'full' : (namedIdentity ? 'alias' : 'standard')
         });
       }
       if (found) addPlaceMatch(found, reason);
+      if (found && found === fullFound && isGreetingPlaceName(found.trigger) && !fullNameSpans) {
+        // A later spoken greeting must not erase an earlier visit to the same shop.
+        let earlier = found;
+        while (earlier.index > 0) {
+          const before = normalizeText(entry.text).slice(0, earlier.index);
+          earlier = findNamedDirectTriggerDetailed(before, directNames, exclusions, item, entry.text);
+          if (!earlier) break;
+          addPlaceMatch(earlier, 'direct', true);
+        }
+      }
       // The same station can be written twice: first its full name, then its district in a new scene.
       if (cascade?.areaFallback && (!found || cascade.areaFallback.index >= found.end))
         addPlaceMatch(cascade.areaFallback, 'direct');
@@ -2178,6 +2188,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       return compareLocationPriority(left, right) || left.item.order - right.item.order;
     });
     var rejected = [], paired = [];
+    const ignored = new Set();
     for (const match of eligible) {
       const latest = paired[0];
       if (latest && compareLocationPriority(match, latest) !== 0) break;
@@ -2186,6 +2197,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         continue;
       }
       const pairing = administrative.pair(match.item, match.entry, match.position, match.triggerEnd, match);
+      if (pairing.ignored) { ignored.add(match); continue; }
       if (pairing.matched) {
         match.administrativePair = pairing;
         paired.push(match);
@@ -2198,6 +2210,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
     result.administrativeRejections = rejected;
     if (!paired.length && rejected.length) result.stopReason = rejected[0].reason;
     if (matches.length && !eligible.length) result.stopReason = 'no_paired_place_in_context';
+    if (eligible.length && ignored.size === eligible.length) result.stopReason = 'no_match';
     var winner = paired[0];
     const spatialMatches = paired.filter(match => match.matchedSpatialParent);
     if (spatialMatches.length) { paired = spatialMatches; winner = paired[0]; }
@@ -2227,7 +2240,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
       winner = null;
     }
     result.matches = winner ? paired.filter(function (match) { return identity(match) === identity(winner); }) : [];
-    result.suppressedMatches = matches.filter(function (match) { return !result.matches.includes(match); }).map(function (match) {
+    result.suppressedMatches = matches.filter(function (match) { return !ignored.has(match) && !result.matches.includes(match); }).map(function (match) {
       return Object.assign(matchSummary(match), {
         suppressionReason: match.administrativeRejectionReason ?? (eligible.includes(match) ? 'later_valid_place' : 'covered_by_full_name'),
         keptId: winner ? winner.item.id : null

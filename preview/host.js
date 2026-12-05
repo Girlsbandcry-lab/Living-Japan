@@ -47,7 +47,10 @@ const eventSource = {
 const context = {
   chat:[],eventTypes,event_types:eventTypes,eventSource,extensionSettings:{},
   getRequestHeaders:()=>({'Content-Type':'application/json'}),
-  registerMacro:(name,fn)=>macros.set(name,fn),unregisterMacro:name=>macros.delete(name),
+  macros: {
+    register: (name, definition) => macros.set(name, typeof definition === 'function' ? definition : definition.handler),
+    registry: { unregisterMacro: name => macros.delete(name) },
+  },
   saveSettingsDebounced(){},stopGeneration(){}
 };
 globalThis.SillyTavern={getContext:()=>context};

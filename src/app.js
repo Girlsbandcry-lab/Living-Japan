@@ -120,9 +120,9 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   baseline.engine = createBaselineEngine(baseline.data);
   const readContext = () => suppliedContext || globalThis.SillyTavern.getContext();
   let ambient;
-  const session = createSession({ engine: baseline.engine, store, context: readContext, canCapturePersonalPlaces: !packages?.required, onChange: ({type, guardKind}) => {
+  const session = createSession({ engine: baseline.engine, store, context: readContext, canCapturePersonalPlaces: !packages?.required, onChange: ({type, guardKind, hasDate}) => {
     if (type === 'generation-guard') {
-      entry.setGuardSummary?.({kind:guardKind});
+      entry.setGuardSummary?.({kind:guardKind, hasDate});
       return;
     }
     if (type === 'chat-changed') entry.setGuardSummary?.({kind:'none', chatChanged:true});

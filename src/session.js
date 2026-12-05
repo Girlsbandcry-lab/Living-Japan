@@ -1,5 +1,5 @@
 import { userPackageId } from './baseline.js';
-import { injectionGuardKind } from './guard-diagnostics.js';
+import { injectionGuardKind, guardHasDate } from './guard-diagnostics.js';
 import { normalizeSurfacePlaceEntity } from './place-surface-names.js';
 import { projectLoadedText } from './text-resources.js';
 import { refreshPlaceReadingBody } from './place-reading.js';
@@ -47,7 +47,8 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
   const readContext = () => (typeof context === 'function' ? context() : context) || {};
   const messages = () => (readContext().chat || []).slice();
   const now = () => new Date().toISOString();
-  const notify = (type, error) => onChange({ type, error, runtime, engine, guardKind });
+  const notify = (type, error) => onChange({ type, error, runtime, engine, guardKind,
+    ...(type === 'generation-guard' ? {hasDate:guardHasDate(lastActualInjection?.diagnostics)} : {}) });
 
   function refreshCaches(rebuild = false) {
     let state = store.read();

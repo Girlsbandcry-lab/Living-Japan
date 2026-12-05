@@ -7,34 +7,63 @@ const keys = {
 };
 const kindByKey = new Map(Object.entries(keys).flatMap(([kind, names]) => names.map(name => [name.toLowerCase(), kind])));
 const keyNames = [...kindByKey.keys()].map(name => name.replace(' ', '[ \\t]+')).join('|');
+// LJ-R43-FIELD-BOUNDARIES: split only before a recognized key, outside a quoted field value.
 const heading = new RegExp(
-  String.raw`(?:^|[\r\n|｜{]|[,，](?=[ \t]*["'“‘])|<[\w:.-]+(?:[ \t][^<>]*)?>)[ \t]*(?:[-*•●]|\d+[.)、])?[ \t]*(["'“‘]?(KEY)["'”’]?[ \t]*[:：])[ \t]*`.replace('KEY', keyNames), 'giu'
+  String.raw`(?<boundary>^|[\r\n|｜{;；,，\[【(（]|<[\w:.-]+(?:[ \t][^<>]*)?>)[ \t]*(?:[-*•●]|\d+[.)、])?[ \t]*(?<label>(?:[*_]{1,2})?(?:[\[【(（][ \t]*)?(?:[*_]{1,2})?["'“‘]?(?<key>KEY)["'”’]?(?:[*_]{1,2})?(?:[ \t]*[\]】)）])?(?:[*_]{1,2})?[ \t]*[:：])[ \t]*`.replace('KEY', keyNames), 'giu'
 );
+const quotePairs = {'"':'"', "'":"'", '“':'”', '‘':'’'};
+const brackets = {'[':']', '【':'】', '(' :')', '（':'）'};
+
+function quotedEnd(text, start) {
+  const endQuote = quotePairs[text[start]];
+  if (!endQuote) return -1;
+  for (let i = start + 1; i < text.length && !/[\r\n]/u.test(text[i]); i++) {
+    if (text[i] === endQuote) return i;
+    if (text[i] === '\\') i++;
+  }
+  return -1;
+}
 
 export function structuredSceneFields(value) {
   if (!value || !/[:：]/u.test(value)) return [];
-  const text = String(value);
-  const matches = [...text.matchAll(heading)];
-  return matches.map((match, index) => {
-    const start = match.index + match[0].indexOf(match[1]);
-    let valueStart = match.index + match[0].length;
-    let end = matches[index + 1]?.index ?? text.length;
-    let raw = text.slice(valueStart, end).split(/[\r\n]|<\//u, 1)[0].trimEnd();
-    const quoteEnd = {'"':'"', "'":"'", '“':'”', '‘':'’'}[raw[0]];
-    if (quoteEnd) {
-      let close = 1;
-      while (close < raw.length && raw[close] !== quoteEnd) {
-        close += raw[close] === '\\' && close + 1 < raw.length ? 2 : 1;
-      }
+  const text = String(value), matches = [];
+  let quotedThrough = -1;
+  for (const match of text.matchAll(heading)) {
+    if (match.index <= quotedThrough) continue;
+    const valueStart = match.index + match[0].length;
+    quotedThrough = quotedEnd(text, valueStart);
+    matches.push({match, valueStart, quotedThrough});
+  }
+  const outerBrackets = [];
+  return matches.map(({match, valueStart, quotedThrough}, index) => {
+    const {boundary, label, key} = match.groups;
+    const start = match.index + match[0].lastIndexOf(label);
+    if (boundary.startsWith('<')) outerBrackets.length = 0;
+    if (brackets[boundary]) outerBrackets.push(boundary);
+    for (const ch of label) {
+      if (brackets[ch]) outerBrackets.push(ch);
+      else if (ch === brackets[outerBrackets.at(-1)]) outerBrackets.pop();
+    }
+    const next = matches[index + 1]?.match.index ?? text.length;
+    let raw = text.slice(valueStart, next).split(/[\r\n]|<\//u, 1)[0].trimEnd();
+    if (quotedThrough >= valueStart) {
+      raw = text.slice(valueStart + 1, quotedThrough);
       valueStart++;
-      raw = raw.slice(1, close);
     } else {
       raw = raw.replace(/[ \t]*\}[ \t]*$/u, '');
+      while (outerBrackets.length) {
+        const open = outerBrackets.at(-1), close = brackets[open];
+        if (!raw.endsWith(close)) break;
+        let balance = 0;
+        for (const ch of raw) balance += Number(ch === open) - Number(ch === close);
+        if (balance >= 0) break;
+        outerBrackets.pop();
+        raw = raw.slice(0, -1).trimEnd();
+      }
     }
     const value = raw.trim();
     valueStart += raw.length - raw.trimStart().length;
-    end = valueStart + value.length;
-    return { kind: kindByKey.get(match[2].toLowerCase().replace(/[ \t]+/gu, ' ')), value, start, valueStart, end };
+    return {kind:kindByKey.get(key.toLowerCase().replace(/[ \t]+/gu, ' ')), value, start, valueStart, end:valueStart + value.length};
   });
 }
 

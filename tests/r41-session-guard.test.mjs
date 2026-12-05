@@ -16,7 +16,7 @@ test('巡检按本轮实际展开快照判定六种提醒、普通地点、通�
   assert.equal(classify({restoredStoryState:{date}}), 'missing-place');
   assert.equal(classify(full), 'none');
   for (const reason of ['administrative_context_missing','administrative_context_ambiguous','administrative_context_mismatch','ambiguous_named_place']) {
-    assert.equal(classify({placeMatch:{stopReason:reason}}), 'ambiguous-place');
+    assert.equal(classify({placeMatch:{stopReason:reason}}), reason === 'administrative_context_missing' ? 'missing-both' : 'ambiguous-place');
     assert.equal(classify({placeMatch:{administrativeRejections:[{reason}]},restoredStoryState:{date}}), 'ambiguous-place');
   }
   const generic = { selected:[{genericFallback:true}] };

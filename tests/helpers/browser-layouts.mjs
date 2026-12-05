@@ -14,7 +14,8 @@ const browser = [
   ...[process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
     .filter(Boolean).flatMap(dir => ['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe'].map(name => join(dir,name))),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ...(process.env.PATH || '').split(delimiter).flatMap(dir => ['chromium', 'chromium-browser', 'google-chrome'].map(name => join(dir,name))),
+  ...['chrome-headless-shell', 'chromium', 'chromium-browser', 'google-chrome']
+    .flatMap(name => (process.env.PATH || '').split(delimiter).map(dir => join(dir, name))),
 ].find(path => path && existsSync(path));
 
 export const systemBrowser = {skip: browser ? false : '需要 Chrome / Chromium / Edge，可设置 CHROME_BIN'};

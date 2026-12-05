@@ -51,7 +51,7 @@ test('07–08 同一栋楼的专属、挂点、同类、名单依次进入当前
   ];
   const selected=['g','h','w','b','z'].map(id=>({packageId:id,entityId:id==='b'?small.id:mall.id,attached:id!=='z',keyword:id==='w'||id==='z',typeReference:['g','h'].includes(id)}));
   const output=renderLivingAreaExpansion(data,plan,items,{diagnostics:{selected}});
-  assert.match(output.directText,/首层临街。\n- \[冬季抽选 · 12月15日—12月26日\]：抽选资料。\n- 藤棚花开。\n- \[同类参考 · 综合商厦\]：通用一。\n通用二。\n通用三。\n- 下辖地点：\n  - 书店：书肆/u);
+  assert.match(output.directText,/首层临街。\n- \[冬季抽选\]：抽选资料。\n- 藤棚花开。\n- \[同类参考 · 综合商厦\]：通用一。\n通用二。\n通用三。\n- 下辖地点：\n  - 书店：书肆/u);
   assert.match(output.nearbyText,/### 【站前街】（所属片区）\n毗邻车站。\n- \[市集\]：街区现场。/u);
   const full=engine.assemblePrompt(items,'background',[],{},output,{selected},[],['### 【12月24日 · 日期关联参考】\n- [活动]：预览']);
   assert.equal(full.split('藤棚花开。').length,2);

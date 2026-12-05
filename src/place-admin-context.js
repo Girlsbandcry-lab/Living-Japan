@@ -7,6 +7,11 @@ const idsOf = entity => [entity?.placeId, entity?.id, entity?.legacyPlaceId, ...
 const rowsOf = value => Array.isArray(value) ? value : Object.values(value || {});
 const displayName = node => node?.name || node?.label || node?.nameJa || '';
 const administrativeKinds = new Set(['prefecture', 'city', 'ward', 'special_ward', 'town', 'village']);
+// LJ-R43-GREETING: these standalone salutations need evidence that the writer means a venue.
+const greetingWords = new Set(['你好','您好','再见','再見','谢谢','謝謝','早安','晚安']);
+export const isGreetingPlaceName = word => greetingWords.has(word);
+const visitPrefix = /(?:去了?|到了?|前往|在|拜访|拜訪|路过|路過|走进|走進|店名(?:叫|是))\s*$/u;
+const visitTail = /^\s*(?:买|買|吃|喝|用餐|消费|消費|购物|購物|的?门口|的?門口|店里|店裡)/u;
 const localKinds = new Set(['city', 'ward', 'special_ward', 'town', 'village']);
 const directoryKinds = new Set([...administrativeKinds, 'district', 'administrative', 'navigation-region', 'country', 'county']);
 
@@ -317,6 +322,22 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
           return { matched: false, reason: 'newer_administrative_context', administrativeId: identity.id, evidence: latest.evidence };
         }
         if (latest.ids[0] === identity.id) selected = latest;
+      }
+      if (isGreetingPlaceName(text.slice(position,end))) {
+        const inLocation = entry.locationBoundary != null;
+        const visit = visitPrefix.test(text.slice(0,position)) && visitTail.test(text.slice(end));
+        const district = selected?.ids.length === 1 && pathIds.has(selected.ids[0]);
+        if (!inLocation && !visit && !district && !match.matchedSpatialParent) {
+          return {matched:false, ignored:true};
+        }
+        // A province, a venue field or a visit can identify a unique complete name, never overrule a different district.
+        if ((!selected || district) && selected?.ids[0] !== identity.id) {
+          const same = fullNameSpans.filter(span => span.entry === entry && span.position === position && span.end === end &&
+            (!selected || pathFor(span.item.adminNodeId).includes(selected.ids[0])));
+          if (same.length && same.every(span => span.item.id === entity.id)) {
+            return {matched:true,reason:'greeting_place_context',administrativeId:identity.id,administrativeLabel:identity.label,evidence:selected?.evidence};
+          }
+        }
       }
       if (!selected && entry.itineraryDestination && match.triggerTier === 'full' &&
           !entity.chainBrand && !entity.surfaceNeedsContext &&
