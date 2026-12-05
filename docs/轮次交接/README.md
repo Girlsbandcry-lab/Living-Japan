@@ -2,7 +2,9 @@
 
 资料基准为 2026-11-29 的公开安装版 `v20261126.8`，日本地区资料为 `SDQ20261126.3`。本目录交接给继续开发、复核和收稿的 AI。历史里的「Round 2 交接包」指已经交给 Gemini 的那批附件；演进设计里的 `WP-R2-*` 是新工单。编号相近，时间和验收范围各自独立。
 
-[最新正式版 v20261205.2](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261205.2) 清理旧存档零字词条、保留个人稿并恢复内置节庆。[验收记录](./44_Round44_废弃零字词条空壳热修清除.md)。
+[最新正式版 v20261205.3](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261205.3) 支持地点与专属词条原地保存、复制、翻页及编辑防误触。[验收记录](./45_Round45_编辑防误触与原地保存闭环.md)。
+
+[上一版 v20261205.2](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261205.2) 清理旧存档零字词条、保留个人稿并恢复内置节庆。[验收记录](./44_Round44_废弃零字词条空壳热修清除.md)。
 
 [上一版 v20261205.1](https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261205.1) 精简提示词与场馆名录，修复日常问候误跳店铺。[验收记录](./43_Round43_提示词名录与场景识别.md)。
 

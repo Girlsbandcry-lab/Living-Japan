@@ -1165,5 +1165,79 @@
       "sha256": "cc8cc62509dceb4a9009a9efdb84376956fd4efd66c222003610609d11d967d8",
       "files": 19
     }
+  },
+  "expandedMobilePlace": {
+    "host": "8964",
+    "viewport": [
+      360,
+      844
+    ],
+    "variant": "mobile",
+    "theme": "day",
+    "initial": {
+      "width": 360,
+      "innerWidth": 358,
+      "layout": "portrait",
+      "title": "Karaoke Pasela新宿本店\n连锁卡拉OK包厢店\n新宿区役所旁的巴厘岛风",
+      "expanded": true,
+      "entryCount": 0
+    },
+    "saved": {
+      "expanded": true,
+      "badge": "专1",
+      "editorAttached": true,
+      "editorWidth": 358,
+      "entryCount": 1,
+      "sourceDraftSame": true,
+      "dirty": true,
+      "selection": [
+        4,
+        7
+      ],
+      "body": "这是尚未保存的地点正文。键入测试。",
+      "summary": "这句地点简介仍未保存。",
+      "visibleCardText": "专属词条在三百六十像素窗口下显示完整。第二行\n继续内容。",
+      "dialogOpen": true,
+      "focusInDialog": true,
+      "focusInEditor": false,
+      "hasEditorKeyFocus": false
+    },
+    "closed": {
+      "expanded": true,
+      "badge": "专1",
+      "editorAttached": true,
+      "editorWidth": 358,
+      "entryCount": 1,
+      "sourceDraftSame": true,
+      "dirty": true,
+      "selection": [
+        4,
+        7
+      ],
+      "body": "这是尚未保存的地点正文。键入测试。",
+      "summary": "这句地点简介仍未保存。",
+      "visibleCardText": "专属词条在三百六十像素窗口下显示完整。第二行\n继续内容。",
+      "dialogOpen": false,
+      "focusInDialog": false,
+      "focusInEditor": true,
+      "hasEditorKeyFocus": false
+    },
+    "afterTyping": "这是尚未保存的地点正文。键入测试。X"
+  },
+  "publicRelease": {
+    "release": "https://github.com/Girlsbandcry-lab/Living-Japan/releases/tag/v20261205.3",
+    "latest": "v20261205.3",
+    "assets": {
+      "Living-Japan-v20261205.3-update-from-v20261205.2.zip": {
+        "bytes": 267817,
+        "sha256": "cc8cc62509dceb4a9009a9efdb84376956fd4efd66c222003610609d11d967d8",
+        "public": "https://github.com/Girlsbandcry-lab/Living-Japan/releases/download/v20261205.3/Living-Japan-v20261205.3-update-from-v20261205.2.zip"
+      },
+      "Living-Japan-v20261205.3.zip": {
+        "bytes": 68139118,
+        "sha256": "467335f235d44815bc95eeebf2aed4edc81445a153fd0a8122ae1fc6d038c6d2",
+        "public": "https://github.com/Girlsbandcry-lab/Living-Japan/releases/download/v20261205.3/Living-Japan-v20261205.3.zip"
+      }
+    }
   }
 }
