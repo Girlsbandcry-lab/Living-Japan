@@ -100,6 +100,74 @@ function traceMarkPoly(ctx, cx, cy, scale, pts) {
   ctx.closePath();
 }
 
+const markHaloWidth = b => b.micro ? Math.min(1.55,b.radius*.40) : 2;
+const markSeparatorWidth = (b,pal) => b.micro ? Math.min(b.radius*.35,pal.markHalo ? 1.35 : 1.1) : (pal.markHalo ? 1.85 : 1.5);
+const markEdgeWidth=(b,layer,pal)=>Math.max(b.stroke,pal.markHalo?markHaloWidth(b):0,layer.sep&&pal.markSep?markSeparatorWidth(b,pal):0);
+function segmentDistance(x,y,[ax,ay],[bx,by]) {
+  const dx=bx-ax,dy=by-ay,length=dx*dx+dy*dy;
+  const t=length?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/length)):0;
+  return Math.hypot(x-ax-t*dx,y-ay-t*dy);
+}
+function circleHitsMark(x,y,r,b,pal) {
+  if(x+r<b.left-1 || x-r>b.right+1 || y+r<b.top-1 || y-r>b.bottom+1)return false;
+  const px=(x-b.x)/b.radius,py=(y-b.y)/b.radius;
+  return placeMarkLayers(b.favorite,b.content,b.micro).some(layer=>{
+    const polygon=layer.pts;
+    if (pointInSegments(px,py,[polygon])) return true;
+    const reach=(r+markEdgeWidth(b,layer,pal)/2)/b.radius;
+    return polygon.some((a,i)=>segmentDistance(px,py,a,polygon[(i+1)%polygon.length])<reach);
+  });
+}
+function circleHitsCount(x,y,r,b) {
+  const corner=Math.min(6,(b.right-b.left)/2,(b.bottom-b.top)/2);
+  const dx=Math.max(b.left+corner-x,x-b.right+corner),dy=Math.max(b.top+corner-y,y-b.bottom+corner);
+  const reach=r+.5; // One-pixel outline around the filled number badge.
+  if (dx<=0 || dy<=0) return Math.max(dx,dy)<corner+reach;
+  // roundedBox draws a quadratic from (0,corner) to (corner,0) via (corner,corner).
+  const u=dx/corner,v=dy/corner;
+  if (u<=1 && v<=1 && v<=1-(1-Math.sqrt(1-u))**2) return true;
+  let lo=0,hi=1;
+  for(let i=0;i<24;i++) {
+    const t=(lo+hi)/2;
+    if ((2*t-t*t-u)*(1-t)-(1-t*t-v)*t<0) lo=t;
+    else hi=t;
+  }
+  const t=(lo+hi)/2;
+  return Math.hypot(2*t-t*t-u,1-t*t-v)*corner<reach;
+}
+function inkPolygons(icon,pal) {
+  const b=icon.badge,n=icon.number;
+  const parts=b?placeMarkLayers(b.favorite,b.content,b.micro).map(layer=>({
+    points:layer.pts.map(([x,y])=>[b.x+x*b.radius,b.y+y*b.radius]),edge:markEdgeWidth(b,layer,pal)/2
+  })):[];
+  if (n) {
+    const radius=Math.min(6,(n.right-n.left)/2,(n.bottom-n.top)/2);
+    const points=[];
+    for(const [x,y,sx,sy] of [[n.right-radius,n.top+radius,1,-1],[n.right-radius,n.bottom-radius,1,1],
+      [n.left+radius,n.bottom-radius,-1,1],[n.left+radius,n.top+radius,-1,-1]]) {
+      // Subdivide the same quadratic used by roundedBox to within 0.01 CSS pixels.
+      for(let i=0;i<=16;i++) {
+        const t=sx===sy?1-i/16:i/16;
+        points.push([x+sx*radius*(2*t-t*t),y+sy*radius*(1-t*t)]);
+      }
+    }
+    parts.push({points,edge:.5});
+  }
+  return parts;
+}
+function polygonsTouch(a,b) {
+  if(pointInSegments(...a.points[0],[b.points]) || pointInSegments(...b.points[0],[a.points])) return true;
+  const side=([x,y],[u,v],[p,q])=>(u-x)*(q-y)-(v-y)*(p-x);
+  const reach=a.edge+b.edge;
+  return a.points.some((p,i)=>{
+    const q=a.points[(i+1)%a.points.length];
+    return b.points.some((s,j)=>{
+      const t=b.points[(j+1)%b.points.length];
+      return side(p,q,s)*side(p,q,t)<0 && side(s,t,p)*side(s,t,q)<0 ||
+        Math.min(segmentDistance(...p,s,t),segmentDistance(...q,s,t),segmentDistance(...s,p,q),segmentDistance(...t,p,q))<reach;
+    });
+  });
+}
 function drawPlaceMark(ctx, b, pal) {
   if (!b) return;
   const layers = placeMarkLayers(b.favorite, b.content, b.micro);
@@ -111,7 +179,7 @@ function drawPlaceMark(ctx, b, pal) {
     for (const layer of layers) {
       traceMarkPoly(ctx, b.x, b.y, b.radius, layer.pts);
       ctx.strokeStyle = pal.markHalo;
-      ctx.lineWidth = b.micro ? Math.min(1.55,b.radius*.40) : 2.0;
+      ctx.lineWidth = markHaloWidth(b);
       ctx.stroke();
     }
   }
@@ -119,7 +187,7 @@ function drawPlaceMark(ctx, b, pal) {
     if (layer.sep && pal.markSep) {
       traceMarkPoly(ctx, b.x, b.y, b.radius, layer.pts);
       ctx.strokeStyle = pal.markSep;
-      ctx.lineWidth = b.micro ? Math.min(b.radius*.35,pal.markHalo ? 1.35 : 1.1) : (pal.markHalo ? 1.85 : 1.5);
+      ctx.lineWidth = markSeparatorWidth(b,pal);
       ctx.stroke();
     }
     traceMarkPoly(ctx, b.x, b.y, b.radius, layer.pts);
@@ -324,10 +392,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
   const starOf = entity => favoriteOf(entity) || facilityStars.has(entity?.id) || isNamedVenue(entity) && entity.capitalFavoriteContainer;
   const contentMarkOf=entity=>bodyOf(entity) || facilityContents.has(entity?.id) || isNamedVenue(entity) && entity.capitalContentContainer;
   const rimBadge = (entity, x, y, rim) => placeMarkGeometry(starOf(entity), contentMarkOf(entity), x, y, rim);
-  const iconBadge = (entity, x, y, radius, selected) => {
-    const outerEdge = selected ? 3 : radius >= 11 ? 0.825 : 0.725;
-    return rimBadge(entity, x, y, radius + outerEdge);
-  };
+  const iconPaintRadius = (radius, selected) => radius + (selected ? 3 : radius >= 11 ? 0.825 : 0.725);
+  const iconBadge = (entity, x, y, radius, selected) => rimBadge(entity,x,y,iconPaintRadius(radius,selected));
   const searchBadge = (entity, x, y, radius) => rimBadge(entity, x, y, radius + 1);
   const leadingOf = entity => starOf(entity) || contentMarkOf(entity);
   // LJ-STATION-MEMBER-STAR-20261124: a station can represent a saved member without becoming a saved place itself.
@@ -393,6 +459,11 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     }
     return {
       add(rect){all.push(rect);visit(rect,key=>{if(!cells.has(key))cells.set(key,[]);cells.get(key).push(rect);});},
+      remove(rect){
+        const index=all.indexOf(rect);if(index<0)return;
+        all.splice(index,1);
+        visit(rect,key=>{const rows=cells.get(key);rows.splice(rows.indexOf(rect),1);});
+      },
       hits(rect,accept){return visit(rect,key=>cells.get(key)?.some(other=>(!accept||accept(other))&&overlaps(rect,other)));},
       forEachOverlap(rect,fn){
         const seen=new Set();
@@ -743,7 +814,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const baseLabels = [], baseIcons = [], baseDots = [], baseRings = [], baseMarkers = [], activeLabels = [], activeIcons = [], activeRings = [];
     const activeLabelRequests = [];
     let solid = rectangleIndex(), placed = rectangleIndex();
-    const activeIds = new Set();
+    const activeIds = new Set(),coveredStationDots=new Set();
     const controlText = rectangleIndex();
     const controlRects=[...controls];
     for (const obstacle of controlRects) {
@@ -754,7 +825,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const layoutMargin=labelMargin();
     const breadcrumbRect = capitalBreadcrumbRect(view, visible, band);
     if (breadcrumbRect) {
-      (layoutMargin ? controlText : solid).add(breadcrumbRect);
+      controlText.add(breadcrumbRect);
+      if (!layoutMargin) solid.add(breadcrumbRect);
       controlRects.push(breadcrumbRect);
     }
     // LJ-R27-CONTROL-CULL: layout and picking share the uncovered part of the actual viewport.
@@ -823,30 +895,69 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     const ringBadge = (entity, x, y, radius, selected) => rimBadge(entity, x, y, radius + (selected ? 1 : 0.75));
     const dotBadge = (entity, x, y, radius) => placeMarkGeometry(starOf(entity), contentMarkOf(entity), x, y, radius, { centered:true });
     const paintBadge=b=>drawPlaceMark(ctx,b,pal);
+    const circleHitsRect=(x,y,r,rect)=>Math.hypot(Math.max(rect.left-x,0,x-rect.right),Math.max(rect.top-y,0,y-rect.bottom))<r;
     const circleFits=(x,y,r)=>x-r>=0 && y-r>=0 && x+r<=width && y+r<=viewportHeight &&
-      !controlRects.some(o=>Math.hypot(x-Math.max(o.left,Math.min(o.right,x)),y-Math.max(o.top,Math.min(o.bottom,y)))<r);
+      !controlRects.some(rect=>circleHitsRect(x,y,r,rect));
     const labelFits=r=>r.left>=0 && r.top>=0 && r.right<=width && r.bottom<=viewportHeight && !controlText.hits(r,obstacle=>intersects(r,obstacle));
+    const quotaRadius=(entity,profile)=>profile.layer===3 && scale<5.2 ? 7 :
+      (entity.anchorRole || entity.mapPriority)==='landmark' ? (profile.rank>=500 ? 11 : 10) : 9;
+    function iconGeometry(entity,x,y,radius,selected=false,group) {
+      const paintRadius=iconPaintRadius(radius,selected),badge=iconBadge(entity,x,y,radius,selected);
+      const number=countBadge(x,y,radius,group?.length),rect=badgeBounds(x,y,radius+(selected?3:0),badge);
+      if(number){rect.right=Math.max(rect.right,number.right);rect.top=Math.min(rect.top,number.top);}
+      return {x,y,paintRadius,badge,number,rect};
+    }
+    function iconFits(x,y,{paintRadius,badge,number}) {
+      return circleFits(x,y,paintRadius) && (!badge || labelFits(badge)) && (!number || labelFits(expand(number,.5)));
+    }
+    function stationHitsRect(station,rect) {
+      return circleHitsRect(station.x,station.y,station.radius,rect) || Boolean(station.badge && intersects(station.badge,rect));
+    }
+    function stationHitsIcon(station,icon) {
+      return Math.hypot(station.x-icon.x,station.y-icon.y)<station.radius+icon.paintRadius ||
+        Boolean(station.badge && circleHitsMark(icon.x,icon.y,icon.paintRadius,station.badge,pal)) ||
+        Boolean(icon.badge && circleHitsMark(station.x,station.y,station.radius,icon.badge,pal)) ||
+        Boolean(icon.number && circleHitsCount(station.x,station.y,station.radius,icon.number)) ||
+        Boolean(station.badge && (icon.badge && intersects(station.badge,icon.badge) || icon.number && intersects(station.badge,expand(icon.number,.5))));
+    }
+    function iconsTouch(a,b) {
+      if (!intersects(expand(a.rect,1),expand(b.rect,1)))return false;
+      if (Math.hypot(a.x-b.x,a.y-b.y)<a.paintRadius+b.paintRadius ||
+        a.badge && circleHitsMark(b.x,b.y,b.paintRadius,a.badge,pal) || b.badge && circleHitsMark(a.x,a.y,a.paintRadius,b.badge,pal) ||
+        a.number && circleHitsCount(b.x,b.y,b.paintRadius,a.number) || b.number && circleHitsCount(a.x,a.y,a.paintRadius,b.number)) return true;
+      if (![a.badge,a.number].some(x=>x&&[b.badge,b.number].some(y=>y&&intersects(expand(x,1),expand(y,1))))) return false;
+      const other=inkPolygons(b,pal);
+      return inkPolygons(a,pal).some(part=>other.some(next=>polygonsTouch(part,next)));
+    }
+    function iconTouchesLabel(icon,rect) {
+      if(circleHitsRect(icon.x,icon.y,icon.paintRadius,rect)) return true;
+      if(!(icon.badge && intersects(icon.badge,rect) || icon.number && intersects(expand(icon.number,.5),rect))) return false;
+      const label={points:[[rect.left,rect.top],[rect.right,rect.top],[rect.right,rect.bottom],[rect.left,rect.bottom]],edge:0};
+      return inkPolygons(icon,pal).some(part=>polygonsTouch(part,label));
+    }
     const readableLabel=(entity,text)=>Boolean(capitalMapBaseName({name:text}) && (!entity || capitalMapBaseName(entity)));
-    function attachedLeft(x,top,w,h,id,relaxStation) {
-      // Above and below, the icon centre must still meet the text box. Find its one free interval.
-      let left=Math.max(2,x-w),right=Math.min(width-2,x+w);
-      const strip={left,right,top,bottom:top+h};
+    function attachedStart(center,cross,length,thickness,vertical,id,ignore,relaxStation,labelGap) {
+      // Slide along the tangent while the text box still meets the icon's centre line.
+      const [lo,hi,crossLo,crossHi]=vertical?['top','bottom','left','right']:['left','right','top','bottom'];
+      let start=Math.max(2,center-length),end=Math.min((vertical?viewportHeight:width)-2,center+length);
+      const strip={[lo]:start,[hi]:end,[crossLo]:cross,[crossHi]:cross+thickness};
       function exclude(rect,padding) {
-        if (rect.id===id || strip.top>=rect.bottom+padding || strip.bottom<=rect.top-padding) return;
-        if (rect.right+padding<=x) left=Math.max(left,rect.right+padding);
-        else if (rect.left-padding>=x) right=Math.min(right,rect.left-padding);
-        else right=left;
+        if (rect.id===id || strip[crossLo]>=rect[crossHi]+padding || strip[crossHi]<=rect[crossLo]-padding) return;
+        if (rect[hi]+padding<=center) start=Math.max(start,rect[hi]+padding);
+        else if (rect[lo]-padding>=center) end=Math.min(end,rect[lo]-padding);
+        else end=start;
       }
       solid.forEachOverlap(expand(strip,2),r=>{
+        if (ignore?.(r,strip)) return;
         if (relaxStation && r.secondary) {
           exclude(r.body,0);
         } else exclude(r,2);
       });
-      placed.forEachOverlap(expand(strip,gap),r=>exclude(r,gap));
+      placed.forEachOverlap(expand(strip,labelGap),r=>exclude(r,labelGap));
       controlText.forEachOverlap(strip,r=>exclude(r,0));
-      return right-left<w ? null : Math.max(left,Math.min(right-w,x-w/2));
+      return end-start<length ? null : Math.max(start,Math.min(end-length,center-length/2));
     }
-    const previousIcons = rectangleIndex(), previousNames=rectangleIndex(), settledNames=new Set();
+    const previousIcons = rectangleIndex(), previousNames=rectangleIndex(), settledNames=new Set(),previousGeometry=new Map();
     const hasPreviousIcons = priority?.size > 0;
     if (hasPreviousIcons) {
       const seen = new Set();
@@ -855,8 +966,10 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         seen.add(entity.id);
         const profile = quotaProfile(entity), point = screenPoint(entity);
         if (!profile || profile.rank < 300 || !point || !pointFits(...point)) continue;
-        const radius = profile.layer===3 && scale<5.2 ? 7 : (entity.anchorRole || entity.mapPriority)==='landmark' ? (profile.rank>=500 ? 11 : 10) : 9;
-        previousIcons.add({...badgeBounds(...point,radius,iconBadge(entity,...point,radius,false)),id:entity.id,rank:profile.rank});
+        const geometry=iconGeometry(entity,...point,quotaRadius(entity,profile),false,markedGroups.get(entity.id)||neutralActive.get(entity.id));
+        if (!iconFits(...point,geometry)) continue;
+        previousGeometry.set(entity.id,geometry);
+        previousIcons.add({...geometry.rect,id:entity.id,rank:profile.rank});
         const before=priority.get(entity.id);
         const name={left:point[0]+before.left,right:point[0]+before.right,top:point[1]+before.top,bottom:point[1]+before.bottom,id:entity.id,rank:profile.rank};
         if (labelFits(name)) previousNames.add(name);
@@ -875,6 +988,7 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         ? ['right','left','bottom','top','right-above','right-below','left-above','left-below','top-start','top-end','bottom-start','bottom-end']
         : ['right','left','bottom','top']);
       const margin=entity && !options.selected && !(scale<2 && (entity.anchorRole || entity.mapPriority)==='landmark') ? layoutMargin : 0;
+      const labelGap=options.allowReserved ? 2 : gap;
       let fallback, fallbackCost=Infinity, overPrevious;
       const choices=options.previous && !lines ? ['prior',...positions] : positions;
       for (const position of choices) {
@@ -891,26 +1005,36 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         const number=options.countBadge;
         if(number && position==='right')left=Math.max(left,number.right+3);
         if(number && position==='top')top=Math.min(top,number.top-3-h);
-        const badge=options.selected && options.markerBadge;
-        if (badge && position==='left') left=Math.min(left,badge.left-4-w);
-        if (badge && position==='top') top=Math.min(top,badge.top-4-h);
+        const badge=options.markerBadge,badgeGap=options.selected ? 4 : 2;
+        if (badge && position.startsWith('left') && top<badge.bottom+badgeGap && top+h>badge.top-badgeGap)
+          left=Math.min(left,badge.left-badgeGap-w);
+        if (badge && position.startsWith('top') && left<badge.right+badgeGap && left+w>badge.left-badgeGap)
+          top=Math.min(top,badge.top-badgeGap-h);
         if (options.attachWidth && (position==='top' || position==='bottom')) {
-          left=attachedLeft(x,top,w,h,entity.id,options.relaxStation);
+          left=attachedStart(x,top,w,h,false,entity.id,options.ignore,options.relaxStation,labelGap);
           if (left===null) continue;
         }
+        if (options.allowReserved && (position==='right' || position==='left')) {
+          top=attachedStart(y,left,h,w,true,entity.id,options.ignore,options.relaxStation,labelGap);
+          if (top===null) continue;
+        }
         const rect = { left, top, right: left + w, bottom: top + h, id: entity?.id || options.id, kind: 'label' };
-        if (position==='prior' && intersects(rect,square(x,y,radius+1))) continue;
+        if (position==='prior') {
+          const dx=Math.max(left-x,0,x-rect.right),dy=Math.max(top-y,0,y-rect.bottom);
+          if (intersects(rect,square(x,y,radius+1)) || (dx>0 && dy>0) || Math.max(dx,dy)>radius+offset+2) continue;
+        }
         if (!margin && (rect.left<2 || rect.top<2 || rect.right>width-2 || rect.bottom>height-2)) continue;
-        if (options.markerBadge && intersects(expand(rect, options.selected ? 4 : 2), options.markerBadge)) continue;
+        if (badge && intersects(expand(rect,badgeGap),badge)) continue;
         if(number && intersects(expand(rect,2),number))continue;
         const bounds = options.selected ? { ...rect, left:left-4, top:top-2, right:rect.right+4, bottom:rect.bottom+2 } : rect;
         if (!labelFits(bounds)) continue;
         const cost=Number(options.avoid?.(bounds) || 0);
-        const blocked = cost || placed.hits(expand(bounds, gap - 2)) || solid.hits(bounds, other => other.id !== entity?.id && !options.ignore?.(other, bounds));
+        const blocked = cost || placed.hits(expand(bounds,labelGap-2)) || solid.hits(bounds, other => other.id !== entity?.id && !options.ignore?.(other, bounds));
         if (blocked) {
           if (options.force && cost<fallbackCost) {fallback=rect;fallbackCost=cost;}
           continue;
         }
+        if (options.reservedLabel?.(bounds))continue;
         if (hasPreviousIcons && (previousIcons.hits(bounds,r=>r.id!==entity?.id) || reservedName(bounds,entity?.id,options.rank))) {
           overPrevious ||= rect;
           continue;
@@ -919,64 +1043,42 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
       const protectsStronger = overPrevious && !options.selected && !options.allowReserved && roleOf(entity)!=='station' &&
         (previousIcons.hits(overPrevious,r=>r.id!==entity?.id && r.rank>=(options.rank || 0)) || reservedName(overPrevious,entity?.id,options.rank));
-      if (overPrevious && !protectsStronger) return place(overPrevious);
-      if (options.nearby) {
-        // Look for the nearest complete text box around this circle. Its short leader must fit as well.
-        const reach=radius+18, sites=[];
-        for (let left=x-w-reach;left<=x+reach;left+=4) for(let top=y-h-reach;top<=y+reach;top+=4) {
-          const end=[Math.max(left,Math.min(x,left+w)),Math.max(top,Math.min(y,top+h))];
-          const distance=Math.hypot(end[0]-x,end[1]-y);
-          if (distance>=radius+3 && distance<=reach) sites.push({left,top,end,distance});
-        }
-        sites.sort((a,b)=>a.distance-b.distance);
-        for(const {left,top,end,distance} of sites) {
-          const rect={left,top,right:left+w,bottom:top+h,id:entity.id,kind:'label'};
-          if (!labelFits(rect) || placed.hits(expand(rect,gap-2)) || solid.hits(rect,o=>o.id!==entity.id && !options.ignore?.(o,rect)) ||
-              options.markerBadge && intersects(expand(rect,2),options.markerBadge) || options.countBadge && intersects(expand(rect,2),options.countBadge)) continue;
-          const start=[x+(end[0]-x)*radius/distance,y+(end[1]-y)*radius/distance];
-          const strip={left:Math.min(start[0],end[0]),right:Math.max(start[0],end[0]),top:Math.min(start[1],end[1]),bottom:Math.max(start[1],end[1])};
-          if (!labelFits(strip) || placed.hits(strip) || solid.hits(strip,o=>o.id!==entity.id))continue;
-          return place(rect,[start,end]);
-        }
-      }
+      if (overPrevious && !options.deferPrevious && !protectsStronger) return place(overPrevious);
       return fallback ? place(fallback) : false;
-      function place(rect,leader=null) {
+      function place(rect) {
         const {left,top} = rect;
-        const command = { entity, text, lines, leader, x: left, y: top + h / 2 + fs * 0.35, rect, fontSize: fs, weight, spacing, serif:options.serif, outlineWidth:options.outlineWidth, color: options.color || pal.ink, selected: !!options.selected, watermark: !!options.watermark, alpha: options.alpha ?? 1, badge: options.badge };
+        const command = { entity, text, lines, x: left, y: top + h / 2 + fs * 0.35, rect, fontSize: fs, weight, spacing, serif:options.serif, outlineWidth:options.outlineWidth, color: options.color || pal.ink, selected: !!options.selected, watermark: !!options.watermark, alpha: options.alpha ?? 1, badge: options.badge };
         target.push(command); placed.add(options.selected ? expand(rect,4) : rect); return true;
       }
     }
     function decorationRadius(entity, radius, selected) { return radius + (selected ? 3 : 0); }
     function addNamedIcon(entity, x, y, options, icons, labels, marker) {
-      if (!capitalMapBaseName(entity)) {
-        if (options.selected) icons.push({entity,x,y,radius:options.radius,selected:true});
-        return false;
-      }
       const radius = options.radius, hitRadius = decorationRadius(entity, radius, options.selected);
-      const paintRadius=options.selected ? radius+2 : radius;
-      if (!circleFits(x,y,paintRadius)) {
+      const group=options.group || markedGroups.get(entity.id) || neutralActive.get(entity.id);
+      const geometry=iconGeometry(entity,x,y,radius,options.selected,group);
+      if (!iconFits(x,y,geometry)) return false;
+      if (!capitalMapBaseName(entity)) {
         if (options.selected) icons.push({entity,x,y,radius,selected:true});
         return false;
       }
-      const badge = iconBadge(entity, x, y, radius, options.selected);
-      const group=options.group || markedGroups.get(entity.id) || neutralActive.get(entity.id);
-      const number=countBadge(x,y,radius,group?.length);
-      const rect = { ...badgeBounds(x, y, hitRadius, badge), id: entity.id, kind: 'icon' };
-      if(number){rect.right=Math.max(rect.right,number.right);rect.top=Math.min(rect.top,number.top);}
-      if ((badge || number) && !options.selected && !labelFits(rect)) return false;
+      const {badge,number}=geometry;
+      const rect={...geometry.rect,id:entity.id,kind:'icon',geometry};
       const retain = options.selected;
       if (!retain) {
         const building=entity.kind==='facility' && (isNamedVenue(entity) || (countedAnchors[entity.id] ?? entity.childCount)>1);
-        const blocks=other=>other.id!==entity.id && !options.ignore?.(other,rect) &&
+        const precise=Boolean(options.previous && options.rank>=300);
+        const blocks=other=>other.id!==entity.id && !options.ignore?.(other,rect,geometry) &&
+          !(precise && other.geometry && !iconsTouch(geometry,other.geometry)) &&
           !(building && other.kind==='icon' && activeIds.has(other.id) && !intersects(rect,other));
-        if(options.avoid?.(rect) || solid.hits(rect,blocks) || placed.hits(rect))return false;
+        if(options.avoid?.(rect) || solid.hits(rect,blocks) || placed.hits(rect,precise ? label=>iconTouchesLabel(geometry,label) : undefined))return false;
+        if(options.reservedIcon?.(geometry))return false;
       }
       const name = options.text || cutMapName(entity.name || entity.n);
       const full = options.groupParts?.join(' / ') || name;
       const compact = group ? full : full.replace(/·下辖\d+处$/u, '');
       const everyday = mode === 'ultra' && options.survey && !options.selected &&
         entity.kind !== 'facility' && roleOf(entity) === 'ordinary' && capitalShopTier(entity,bodyOf(entity),favoriteOf(entity)) === 1;
-      const placement = {fontSize: everyday ? 11 : options.fontSize, weight: everyday ? 400 : options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, countBadge:number, color: options.selected ? pal.accent : everyday ? pal.surveyInk : pal.ink, avoid: options.labelAvoid || options.avoid, attachWidth:options.attachWidth, ignore:options.labelIgnore, relaxStation:options.relaxStation, rank:options.rank,previous:options.previous,allowReserved:options.allowReserved,nearby:options.allowReserved};
+      const placement = {fontSize: everyday ? 11 : options.fontSize, weight: everyday ? 400 : options.weight, radius: hitRadius, force: options.force, selected: options.selected, markerBadge: badge, countBadge:number, color: options.selected ? pal.accent : everyday ? pal.surveyInk : pal.ink, avoid: options.labelAvoid || options.avoid, attachWidth:options.attachWidth, ignore:options.labelIgnore, relaxStation:options.relaxStation, rank:options.rank,previous:options.previous,allowReserved:options.allowReserved,deferPrevious:options.deferPrevious,reservedLabel:options.reservedLabel};
       const placeLabel = () => {
         if (options.groupParts) ctx.font=labelFont(placement.weight || 400,placement.fontSize || 11);
         if ((!(options.groupParts?.length>1) || textWidth(full)<=activeLabelWidth) && addLabel(entity,full,x,y,placement,labels)) return true;
@@ -995,6 +1097,13 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       };
       if (options.selected) activeLabelRequests.push(placeLabel);
       else if (!placeLabel()) { if (marker) marker.nameBlocked=true; return false; }
+      if (options.coverStationDots) {
+        const covered=[];
+        solid.forEachOverlap(expand(rect,1),other=>{
+          if (other.canYield && stationHitsIcon(other.body,geometry)) covered.push(other);
+        });
+        for(const station of covered){coveredStationDots.add(station.id);solid.remove(station);}
+      }
       solid.add(rect); icons.push({ entity, x, y, radius, badge, number, selected: options.selected, color: options.color });
       if (marker) { marker.radius = hitRadius; marker.badge = badge; if(group){marker.group=group;marker.number=number;placedGroups.set(entity.id,group);} }
       return true;
@@ -1110,13 +1219,16 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const { entity, x, y } = point, radius = stationRadius(entity), emphasized = emphasizedStation(entity);
       const badge = ringBadge(entity, x, y, radius, false);
       stationBadges.set(entity.id, badge);
-      const secondary = deferredStationNames && !isTrunkStation(entity);
-      const fullRing = secondary && stationNameVisible(entity);
+      const trunk=isTrunkStation(entity),expectsName=stationNameVisible(entity);
+      const secondary = deferredStationNames && !trunk;
+      const fullRing = secondary && expectsName;
+      const canYield=mode!=='schem' && !trunk && !expectsName && !emphasized && !badge && !entity.capitalWritten && !entity.capitalFavorite && !entity.capitalPersonalFavorite;
       (secondary ? lateStations : earlyStations).push(point);
       baseRings.push({ entity, x, y, radius, badge, secondary, fullRing, selected: false });
-      baseMarkers.push({ entity, x, y, radius: radius + 2, badge });
-      const body = secondary ? {...badgeBounds(x,y,fullRing ? radius+.75 : 1.9,fullRing ? badge : null),id:entity.id} : null;
-      solid.add({ ...badgeBounds(x, y, radius + 2, badge), id: entity.id, kind: 'station', lines: capitalStationLineCount(entity), emphasized, secondary, body });
+      baseMarkers.push({entity,x,y,radius:radius+2,badge,stationDot:canYield});
+      const bodyRadius=fullRing ? radius+.75 : 1.9,bodyBadge=fullRing ? badge : null;
+      const body = secondary || canYield ? {...badgeBounds(x,y,bodyRadius,bodyBadge),x,y,radius:bodyRadius,badge:bodyBadge,id:entity.id} : null;
+      solid.add({ ...badgeBounds(x, y, radius + 2, badge), id: entity.id, kind: 'station', lines: capitalStationLineCount(entity), emphasized, secondary, body,canYield });
     }
     // The catalog hands back saved, written and favorite-holding places in every band and mode; their two-band head start is applied here.
     function placeTransitLabels(batch = earlyStations) {
@@ -1223,15 +1335,13 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     if (mode !== 'schem' && scale >= 0.28 && !usesQuota()) {
       const landmarks = [...candidateAnchors.values()].filter(isCapitalCompassLandmark)
         .sort((a,b)=>Number(capitalPrincipalStage(b))-Number(capitalPrincipalStage(a)) || a.id.localeCompare(b.id));
-      const namedStations = new Set(baseLabels.map(label=>label.entity?.id));
-      const secondaryRings = new Set(stations.filter(point=>!capitalBroadHub(point.entity) && !namedStations.has(point.entity.id)).map(point=>point.entity.id));
       for (const entity of landmarks) {
         const [x,y] = screenPoint(entity);
         const marker={entity,x,y,radius:10};
         const text = entity.name || entity.n;
         const core = scale < 2.9 && capitalPrincipalStage(entity);
-        const ignore = core ? other=>other.kind === 'station' && secondaryRings.has(other.id) : undefined;
-        if (addNamedIcon(entity,x,y,{radius:10,fontSize:12.5,weight:650,text,ignore},baseIcons,baseLabels,marker)) {
+        const ignore = core ? other=>other.canYield : undefined;
+        if (addNamedIcon(entity,x,y,{radius:10,fontSize:12.5,weight:650,text,ignore,labelIgnore:ignore},baseIcons,baseLabels,marker)) {
           baseMarkers.push(marker); anchorMarkers.set(entity.id,marker);
         }
       }
@@ -1295,8 +1405,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       // visible source records for the stronger neighbours in every layer so the stage cannot move.
       const markedNeighbours=new Map((visible.entities || []).map(entity=>[entity.id,entity]));
       for (const entity of rankedAnchors) if (!markedNeighbours.has(entity.id)) markedNeighbours.set(entity.id,entity);
-      const quotaRadius=(entity,profile)=>profile.layer===3 && scale<5.2 ? 7 :
-        (entity.anchorRole || entity.mapPriority)==='landmark' ? (profile.rank>=500 ? 11 : 10) : 9;
       for (const entity of markedNeighbours.values()) {
         const point=screenPoint(entity);
         if (!point || !pointFits(...point)) continue;
@@ -1324,7 +1432,8 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         pool.push(candidate);
       }
       const namedCenters = new Set();
-      const place=(candidate,layer)=>{
+      const parentPitch=2*capitalQuotaPitch(scale);
+      const place=(candidate,layer,pendingRetention)=>{
         const {entity,point,radius,rank,footprint}=candidate;
         const centerKey=candidate.x+','+candidate.y;
         // A second named circle on the identical map coordinate has a guaranteed icon collision.
@@ -1332,6 +1441,25 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         if (layer===2 && nextMarks.hits(footprint,other=>other.rank>rank)) return 'reserved';
         const marker={entity,x:point[0],y:point[1],radius,quotaLayer:layer,quotaRank:rank};
         const style={radius,fontSize:radius>=10 ? 12.5 : 11.5,weight:radius>=10 ? 600 : 500};
+        let waitingForRetention=false;
+        if(pendingRetention?.size) {
+          const reserved=[];
+          for(const old of pendingRetention) {
+            if(old.id===entity.id || old.rank<rank || (old.rank===rank && candidate.retainedLayer))continue;
+            if(Math.floor(old.x/parentPitch)!==Math.floor(candidate.x/parentPitch) ||
+              Math.floor(old.y/parentPitch)!==Math.floor(candidate.y/parentPitch))continue;
+            const shape=previousGeometry.get(old.id);
+            if(shape)reserved.push(shape);
+          }
+          if(reserved.length) {
+            const waitIfBlocked=blocked=>{
+              if(blocked)waitingForRetention=true;
+              return blocked;
+            };
+            style.reservedIcon=icon=>waitIfBlocked(reserved.some(old=>iconsTouch(old,icon)));
+            style.reservedLabel=rect=>waitIfBlocked(reserved.some(old=>iconTouchesLabel(old,rect)));
+          }
+        }
         if (miniOnly.rectangles().length) {
           const nearby=[];
           miniOnly.forEachOverlap(square(...point,radius),other=>{
@@ -1341,57 +1469,28 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
         }
         const text=cutMapName(candidate.name,radius>=10 ? 16 : 14)+facilityLabelSuffix(entity,true);
         const labelAvoid=layer===2 ? rect=>nextMarks.hits(rect,other=>other.rank>rank) : undefined;
-        const relaxStation=deferredStationNames && (candidate.layer===2 || rank>=500);
-        const ignore=layer===2 && scale<2.9 ? other=>other.kind==='station' && !namedStationIds.has(other.id) :
-          relaxStation ? (other,rect)=>other.secondary && !intersects(rect,other.body) : undefined;
-        const labelIgnore=relaxStation ? (other,rect)=>other.secondary && !intersects(rect,other.body) : undefined;
-        Object.assign(style,{text,rank,previous:priority?.get(entity.id),wrap:Boolean(candidate.retainedLayer),ignore,labelIgnore,relaxStation,labelAvoid,survey:layer===4,attachWidth:layer>=3 && scale<5.2});
+        const priorityPlace=candidate.layer===2 || rank>=500;
+        const relaxStation=deferredStationNames && priorityPlace;
+        const coverStationDots=rank>=500 || (candidate.layer===2 && Boolean(candidate.retainedLayer));
+        const ignore=priorityPlace && scale<2.9 ? (other,rect,icon)=>other.canYield &&
+          (!icon || coverStationDots || !stationHitsIcon(other.body,icon)) :
+          relaxStation ? (other,rect,icon)=>other.secondary && (icon && coverStationDots && other.canYield ||
+            !(icon ? stationHitsIcon(other.body,icon) : stationHitsRect(other.body,rect))) : undefined;
+        const deferPrevious=hasPreviousIcons && rank>=300;
+        Object.assign(style,{text,rank,previous:priority?.get(entity.id),wrap:Boolean(candidate.retainedLayer),ignore,labelIgnore:ignore,relaxStation,coverStationDots,labelAvoid,survey:layer===4,attachWidth:layer>=3 && scale<5.2,deferPrevious});
         let named=addNamedIcon(entity,...point,style,baseIcons,baseLabels,marker);
         if (!named && style.group) {
           delete style.group; delete marker.nameBlocked;
           named=addNamedIcon(entity,...point,style,baseIcons,baseLabels,marker);
         }
-        if (!named && candidate.retainedLayer) {
-          const directions=[[1,0],[-1,0],[0,1],[0,-1],[.707,.707],[-.707,.707],[.707,-.707],[-.707,-.707]];
-          const mark=badgeBounds(0,0,radius,iconBadge(entity,0,0,radius,false));
-          const fit=(x,y)=>[Math.max(2-mark.left,Math.min(width-2-mark.right,x)),Math.max(2-mark.top,Math.min(viewportHeight-2-mark.bottom,y))];
-          const candidates=[fit(...point)];
-          for (const r of controlRects) {
-            if (Math.hypot(point[0]-Math.max(r.left,Math.min(r.right,point[0])),point[1]-Math.max(r.top,Math.min(r.bottom,point[1])))>40)continue;
-            candidates.push(fit(r.left-mark.right-3,point[1]),fit(r.right-mark.left+3,point[1]),
-              fit(point[0],r.top-mark.bottom-3),fit(point[0],r.bottom-mark.top+3));
-          }
-          for (const distance of [4,8,12,16,20,24,28]) for (const [dx,dy] of directions) candidates.push(fit(point[0]+dx*distance,point[1]+dy*distance));
-          const distance=([x,y])=>Math.hypot(x-point[0],y-point[1]);
-          const tried=new Set();
-          const tryPosition=(candidate,edgeCallout)=>{
-            const [x,y]=candidate,key=x+','+y;
-            if (tried.has(key) || x===point[0] && y===point[1]) return false;
-            tried.add(key);
-            if (!addNamedIcon(entity,x,y,style,baseIcons,baseLabels,marker)) return false;
-            marker.x=x;marker.y=y;
-            if (edgeCallout) marker.edgeAnchor=point;
-            Object.assign(baseIcons.at(-1),{anchor:point,edgeCallout});
-            return true;
-          };
-          named=candidates.filter(p=>distance(p)<=36).sort((a,b)=>distance(a)-distance(b)).some(p=>tryPosition(p,false));
-          if (!named) {
-            style.allowReserved=true;
-            tried.clear();
-            named=addNamedIcon(entity,...point,style,baseIcons,baseLabels,marker) ||
-              candidates.filter(p=>distance(p)<=36).some(p=>tryPosition(p,false));
-          }
-          if (!named && !circleFits(...point,radius+2)) {
-            const xs=[point[0]],ys=[point[1]];
-            for (const r of controlRects) {
-              xs.push(r.left-mark.right-4,r.right-mark.left+4);
-              ys.push(r.top-mark.bottom-4,r.bottom-mark.top+4);
-            }
-            const shores=xs.flatMap(x=>ys.map(y=>fit(x,y))).sort((a,b)=>distance(a)-distance(b));
-            named=shores.some(p=>controlRects.some(r=>clipSegment(point,p,r.left,r.top,r.right,r.bottom)) && tryPosition(p,true));
-          }
+        if (!named && deferPrevious && marker.nameBlocked) {
+          // LJ-R47-GEOGRAPHIC-ICON: only the text may try additional attached positions.
+          Object.assign(style,{allowReserved:true,attachWidth:true,wrap:true});
+          named=addNamedIcon(entity,...point,style,baseIcons,baseLabels,marker);
+          if (!named) named=addNamedIcon(entity,...point,{...style,deferPrevious:false,allowReserved:Boolean(candidate.retainedLayer)},baseIcons,baseLabels,marker);
         }
         if (!named) {
+          if (waitingForRetention) return 'retention';
           if (scale>=18) {
             const key=Math.floor(candidate.x/dotPitch)+':'+Math.floor(candidate.y/dotPitch);
             if (!nearMisses.has(key)) nearMisses.set(key,candidate);
@@ -1428,6 +1527,9 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       }
     }
     if (lateStations.length) placeTransitLabels(lateStations);
+    if (coveredStationDots.size) for (const rows of [baseRings,baseMarkers]) {
+      for(let i=rows.length-1;i>=0;i--) if(coveredStationDots.has(rows[i].entity?.id)) rows.splice(i,1);
+    }
     const fixedMarkers = baseMarkers.slice();
     let ordinaryLabels = [], ordinaryIcons = [], ordinaryDots = [], ordinaryClusters = [], ordinaryMarkers = [];
     const holdsFavorite = point => point.role === 'ordinary' && holdsMarkedMember(point.entity) && !leadingOf(point.entity) && !anchorMarkers.has(point.entity.id);
@@ -1614,32 +1716,6 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
     capitalClusters = ordinaryClusters;
     const visibleLabels=new Map([...baseLabels,...ordinaryLabels].filter(showLabel).map(label=>[label.entity?.id,label]));
     const visibleNames = new Set(visibleLabels.keys());
-    for (const label of baseLabels) if (label.leader && showLabel(label)) {
-      const [from,to]=label.leader;
-      ctx.save();ctx.strokeStyle=pal.secondaryInk;ctx.lineWidth=1;ctx.beginPath();
-      ctx.moveTo(...from);ctx.lineTo(...to);ctx.stroke();ctx.restore();
-    }
-    const movedIcons=baseIcons.filter(icon=>icon.anchor && visibleNames.has(icon.entity.id));
-    if (movedIcons.length) {
-      ctx.save();
-      for (const r of controlRects) {
-        ctx.beginPath();ctx.rect(0,0,width,viewportHeight);ctx.rect(r.left,r.top,r.right-r.left,r.bottom-r.top);ctx.clip('evenodd');
-      }
-      ctx.strokeStyle=pal.secondaryInk;ctx.fillStyle=pal.ink;ctx.lineWidth=1;
-      for (const icon of movedIcons) {
-        const [x,y]=icon.anchor,dx=icon.x-x,dy=icon.y-y,dist=Math.hypot(dx,dy);
-        if (dist<=icon.radius+1) continue;
-        const ux=dx/dist,uy=dy/dist,reach=dist-icon.radius;
-        ctx.beginPath();ctx.moveTo(x,y);
-        if (icon.edgeCallout) {
-          ctx.lineTo(x+ux*4,y+uy*4);
-          ctx.moveTo(x+ux*(reach-4),y+uy*(reach-4));
-        }
-        ctx.lineTo(x+ux*reach,y+uy*reach);ctx.stroke();
-        if (icon.edgeCallout) {ctx.beginPath();ctx.arc(x,y,1.75,0,Math.PI*2);ctx.fill();}
-      }
-      ctx.restore();
-    }
     const dottedCells = new Set(), dottedIds = new Set(), stationSpots = new Set();
     const dotPitch=capitalOrdinaryWorldPitch(scale);
     const paintMicroDot = (dot,secondaryRing) => {
@@ -3256,11 +3332,12 @@ export function createNationalMap(container, { catalog, interactionViewport, vie
       const hitsMarker = (marker, minimum) => {
         const { x, y, radius, badge } = marker;
         return Math.hypot(x - point[0], y - point[1]) <= Math.max(minimum, radius) ||
-          marker.edgeAnchor && Math.hypot(marker.edgeAnchor[0]-point[0],marker.edgeAnchor[1]-point[1])<=2.5 ||
           badge && Math.hypot(badge.x - point[0], badge.y - point[1]) <= badge.reach ||
           marker.number && point[0]>=marker.number.left && point[0]<=marker.number.right && point[1]>=marker.number.top && point[1]<=marker.number.bottom;
       };
       const directLabel=labelHits.findLast(label=>point[0]>=label.left && point[0]<=label.right && point[1]>=label.top && point[1]<=label.bottom);
+      const dot=capitalMarkers.find(m=>m.stationDot && !m.named && Math.hypot(m.x-point[0],m.y-point[1])<=1.9);
+      if(dot)return dot.entity;
       if(directLabel?.group) return {capitalPickList:directLabel.group,capitalPickPoint:tap};
       if(directLabel?.entity.kind==='facility') return directLabel.entity;
       const direct=capitalMarkers.filter(marker=>(marker.named || marker.standalone) && hitsMarker(marker,0)).sort((a,b)=>
