@@ -306,7 +306,8 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
         eligible.push(row);
       }
       const key=info.layer+':'+entity.id+':'+scope+':'+owners.map(row=>row.id).sort().join('|');
-      const choices = venueFor ? policy.contained(eligible,venueFor,listNames) : eligible;
+      const displayNames = venueFor ? new Map() : null;
+      const choices = venueFor ? policy.contained(eligible,venueFor,displayNames) : eligible;
       info.alreadyListed += eligible.length - choices.length;
       const selected=selectPeerPlaces(choices,{settings,totalLimit:limit,internalLimit,usedByCategory:categoryUse,
         boostedCategories:options.boostedPeerCategories,
@@ -317,6 +318,7 @@ export function createLivingAreaExpansion(data, directPlaceIds, settings, option
       info.eligibleCount+=selected.candidateIds.length-selected.unintroducedIds.length;
       for (const row of selected.rows) {
         info.selectedIds.push(row.id);reserved.add(row.id);
+        if (displayNames) listNames.set(row.id,displayNames.get(row.id));
         if(categoryUse){const category=peerPlaceCategoryId(row);categoryUse.set(category,(categoryUse.get(category) || 0)+1);}
       }
       info.sourcePools.push({kind:scope,ownerIds:owners.map(row=>row.id),candidateCount:rows.length,selectedCount:selected.rows.length});
