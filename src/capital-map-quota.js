@@ -59,11 +59,12 @@ export function fillCapitalMapQuota(candidates, scale, maxLayer, place, occupied
       if (layer===3) selectedParents.add(parent);
     } else if (!railCells.has(key)) {
       railCells.add(key);
-      occupy(counts,key,2);
+      // LJ-R47-QUOTA: rail still occupies the finer layers, with one stage slot left for a place.
+      occupy(counts,key,quotas[2] > 1 ? 2 : 3);
       const hubs = railParents.get(parent) || 0;
       if (hubs<2) {
         railParents.set(parent,hubs+1);
-        occupy(parentCounts,parent,2);
+        occupy(parentCounts,parent,hubs < 2*quotas[2]-1 ? 2 : 3);
       }
     }
     inherited.add(row.id);
@@ -77,36 +78,39 @@ export function fillCapitalMapQuota(candidates, scale, maxLayer, place, occupied
     if (!strongestInCell.has(key)) strongestInCell.set(key,row.rank);
   }
   const waiting = new Set();
+  const hasRetained = ranked.some(row => row.retainedLayer);
   for (let layer = 2; layer <= lastLayer; layer++) {
     // LJ-R27-CELL-SATURATION: an empty but physically blocked cell also has a finite trial budget.
     const misses = new Map();
-    let offers = ranked.filter(row=>row.layer===layer || layer===4 && waiting.has(row.id));
-    if (layer===3 && broad) {
-      // Give manuscripts, favorites and one-line shops their normal turn before a local substitute.
-      offers = [...offers.filter(row=>!row.detailReserve), ...ranked.filter(row=>row.layer===2 && waiting.has(row.id)), ...offers.filter(row=>row.detailReserve)];
+    let offers = ranked.filter(row => row.layer===layer || waiting.has(row.id));
+    if (hasRetained) {
+      offers.sort((a,b) => b.rank-a.rank || Number(b.retainedLayer===layer)-Number(a.retainedLayer===layer) || comparePlaces(a,b));
     }
-    if (layer===3) offers.push(...emptyDetail);
+    if (layer===3) {
+      offers = [...offers.filter(row=>!row.detailReserve && !row.emptyDetail), ...offers.filter(row=>row.detailReserve), ...emptyDetail];
+    }
     for (const row of offers) {
       if (inherited.has(row.id) || placed.has(row.id)) continue;
       const key = keyOf(row, pitch), parent = keyOf(row, 2 * pitch);
       if (layer===3 && row.emptyDetail && (counts.has(key) || strongestInCell.get(key)>row.rank)) continue;
-      if (misses.get(key) >= 3) {
-        if (broad && layer<4) waiting.add(row.id);
+      const retainedHere = row.rank >= 300 && row.retainedLayer === layer;
+      if (row.rank < 500 && !retainedHere && misses.get(key) >= 3) {
+        if (layer < lastLayer) waiting.add(row.id);
         continue;
       }
-      if (layer===3 && broad && (row.layer===2 || row.detailReserve) && selectedParents.has(parent)) {
+      if (layer===3 && broad && row.detailReserve && selectedParents.has(parent)) {
         waiting.add(row.id);
         continue;
       }
       if (!hasRoom(counts,key,layer,1) || !hasRoom(parentCounts,parent,layer,2)) {
-        if (broad && layer < 4) waiting.add(row.id);
+        if (layer < lastLayer) waiting.add(row.id);
         continue;
       }
       const result=place(row,layer);
       if (result!==true) {
         misses.set(key,(misses.get(key) || 0)+1);
         // An occupied icon footprint never clears as more marks arrive. Text reservations can.
-        if (broad && layer<4 && result==='reserved') waiting.add(row.id);
+        if (layer < lastLayer && result==='reserved') waiting.add(row.id);
         else waiting.delete(row.id);
         continue;
       }
