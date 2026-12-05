@@ -22,7 +22,7 @@ import { normalizePeerPlaceQuotas } from '../peer-place-selection.js';
 import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from '../place-favorites.js';
 import { matchPlaceExclusiveEntry, mergePlaceExclusiveMaps, normalizePlaceExclusiveEntry, normalizePlaceExclusiveMap, PLACE_EXCLUSIVE_STORAGE_KEY } from '../place-exclusive-entries.js';
 import { normalizeHiddenPlaceIds, isHiddenPlace } from '../place-hidden.js';
-import { createAdministrativePlaceMatcher, isSpatialPlace, isGreetingPlaceName } from '../place-admin-context.js';
+import { createAdministrativePlaceMatcher, isSpatialPlace, isGreetingPlaceName, spokenPlaceGreeting } from '../place-admin-context.js';
 import { completePlaceNames, directSpaceParentIds, guardPersonalActivationNames, surfaceActivationNames, surfaceContextActivationNames, usesSurfaceNames } from '../place-surface-names.js';
 
 // LJ-R30-MAP-APPEND: adjacent map picks keep a readable boundary in the composer.
@@ -1953,10 +1953,14 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         if (spatialQualifier(conditional) && (!fullFound || conditional.end > fullFound.end || conditional.end === fullFound.end && conditional.index < fullFound.index))
           fullFound = conditional;
       }
+      function isSpoken(found) {
+        return entry.locationBoundary == null && isGreetingPlaceName(found.trigger) &&
+          spokenPlaceGreeting(normalizeText(entry.text),found.index,found.end);
+      }
       if (fullNameSpans && fullFound) {
         var earlierFull = fullFound, fullSearch = normalizeText(entry.text);
         while (earlierFull) {
-          fullNameSpans.push({ entry, item, position: earlierFull.index, end: earlierFull.end });
+          if (!isSpoken(earlierFull)) fullNameSpans.push({entry, item, position:earlierFull.index, end:earlierFull.end});
           fullSearch = fullSearch.slice(0, earlierFull.index);
           earlierFull = findNamedDirectTriggerDetailed(fullSearch, directNames, exclusions, item, entry.text);
         }
@@ -1979,6 +1983,7 @@ export function createEngine(DATA, TRANSIT_MAP, TRANSIT_TIME, TEXT_SCRIPT) {
         reason = 'date_conditional_direct';
       }
       function addPlaceMatch(found, reason, isFull = found === fullFound) {
+        if (isSpoken(found)) return;
         result.push({
           item: item,
           trigger: found.trigger,

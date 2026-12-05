@@ -10,8 +10,30 @@ const administrativeKinds = new Set(['prefecture', 'city', 'ward', 'special_ward
 // LJ-R43-GREETING: these standalone salutations need evidence that the writer means a venue.
 const greetingWords = new Set(['你好','您好','再见','再見','谢谢','謝謝','早安','晚安']);
 export const isGreetingPlaceName = word => greetingWords.has(word);
-const visitPrefix = /(?:去了?|到了?|前往|在|拜访|拜訪|路过|路過|走进|走進|店名(?:叫|是))\s*$/u;
-const visitTail = /^\s*(?:买|買|吃|喝|用餐|消费|消費|购物|購物|的?门口|的?門口|店里|店裡)/u;
+const visitPrefix = /(?:去[了往]?|到(?:了|达|達)?|前往|抵[达達]|逛[了逛]?|[进進](?:了|入)?|拜[访訪]|路[过過]|[这這那]家|店名(?:叫|是))\s*$/u;
+const visitTail = /^\s*的?\s*(?:[买買吃喝]|用餐|[点點]餐|消[费費]|[购購]物|[门門]口|店[里裡内內]|招牌|排[队隊]|生煎|[饺餃]子)/u;
+const addressWord = '(?:老师|老師|同学|同學|先生|女士|小姐|老板|老闆|警官|摊主|攤主|朋友|大家|各位)';
+const speechBefore = new RegExp(String.raw`(?:(?:说|說|讲|講|喊|道|问|問|回|招呼)(?:了|道|着|著)?(?:一?[句声聲])?|` + addressWord + String.raw`)[\s，,、：:“‘"'「『]*$`, 'u');
+const addressAfter = new RegExp(String.raw`^[\s”’"'」』]*(?:[，,、]\s*)?(?:` + addressWord + String.raw`|[请請][问問])`, 'u');
+const greetingParticle = /^\s*[呀啊哟喲啦嘛嗎吗]/u;
+function visitsGreetingPlace(before, after) {
+  const openQuote = /[“‘"'「『]\s*$/u.exec(before), closeQuote = /^\s*[”’"'」』]/u.exec(after);
+  const lead = openQuote ? before.slice(0,openQuote.index) : before;
+  const tail = closeQuote ? after.slice(closeQuote[0].length) : after;
+  if (/在\s*$/u.test(lead)) return visitTail.test(tail);
+  if (!visitPrefix.test(lead)) return false;
+  if (openQuote && closeQuote) return true;
+  return !greetingParticle.test(tail) && !/^好/u.test(tail);
+}
+
+export function spokenPlaceGreeting(text, start, end) {
+  const before = text.slice(0,start), after = text.slice(end);
+  return !visitsGreetingPlace(before, after) &&
+    (speechBefore.test(before) || greetingParticle.test(after) || /^\s*[！!？?]/u.test(after) || addressAfter.test(after));
+}
+
+const addressJoin = /^[\t ・·/／｜|的]*$/u;
+
 const localKinds = new Set(['city', 'ward', 'special_ward', 'town', 'village']);
 const directoryKinds = new Set([...administrativeKinds, 'district', 'administrative', 'navigation-region', 'country', 'county']);
 
@@ -325,13 +347,20 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
       }
       if (isGreetingPlaceName(text.slice(position,end))) {
         const inLocation = entry.locationBoundary != null;
-        const visit = visitPrefix.test(text.slice(0,position)) && visitTail.test(text.slice(end));
-        const district = selected?.ids.length === 1 && pathIds.has(selected.ids[0]);
-        if (!inLocation && !visit && !district && !match.matchedSpatialParent) {
-          return {matched:false, ignored:true};
-        }
-        // A province, a venue field or a visit can identify a unique complete name, never overrule a different district.
-        if ((!selected || district) && selected?.ids[0] !== identity.id) {
+        const before = text.slice(0,position), after = text.slice(end);
+        const visit = visitsGreetingPlace(before,after);
+        const local = selected?.ids.length === 1 && selected.ids[0] === identity.id;
+        const area = selected?.evidence;
+        const localAddress = local && area?.entry === entry && (area.end <= position && addressJoin.test(text.slice(area.end,position)) ||
+          area.position >= end && addressJoin.test(text.slice(end,area.position)));
+        const parentAddress = match.matchedSpatialParent && entity.inputParentNames?.some(name => {
+          const left = before.lastIndexOf(name), right = after.indexOf(name);
+          return left >= 0 && addressJoin.test(before.slice(left + name.length)) || right >= 0 && addressJoin.test(after.slice(0,right));
+        });
+        if (!inLocation && !visit && !localAddress && !parentAddress) return {matched:false, ignored:true};
+        // Only the current address or an explicit venue visit can resolve this name. Incompatible cities still reject it.
+        const compatible = selected?.ids.length === 1 && pathIds.has(selected.ids[0]);
+        if ((!selected || compatible) && !local) {
           const same = fullNameSpans.filter(span => span.entry === entry && span.position === position && span.end === end &&
             (!selected || pathFor(span.item.adminNodeId).includes(selected.ids[0])));
           if (same.length && same.every(span => span.item.id === entity.id)) {

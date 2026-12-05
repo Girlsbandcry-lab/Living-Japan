@@ -91,7 +91,7 @@ test('普通问候无拒收记录，明确店面、相容行政或有效历史�
   const visited=match(mixed).placeMatch;
   assert.deepEqual(visited.directPlaceIds,[shop.id]);
   assert.equal(visited.matches[0].position,mixed.indexOf('你好'));
-  assert.deepEqual(match('你好','我们留在横滨市中区。').placeMatch.directPlaceIds,[shop.id]);
+  assert.ok(!match('你好','我们留在横滨市中区。').placeMatch.directPlaceIds.includes(shop.id));
   assert.ok(!match('2021-11-20 18:00 东京都大田区蒲田 你好').placeMatch.directPlaceIds.includes(shop.id));
   for(const branch of [mainBranch,annex]) {
     assert.deepEqual(match('东京都大田区蒲田 '+branch.name).placeMatch.directPlaceIds,[branch.id]);
@@ -100,6 +100,37 @@ test('普通问候无拒收记录，明确店面、相容行政或有效历史�
   assert.deepEqual(match('世田谷区 去你好买饺子').placeMatch.directPlaceIds,[]);
   assert.deepEqual(match('你好',null,[shop,{...shop,id:'00014',adminNodeId:'00012'}]).placeMatch.directPlaceIds,[]);
   assert.deepEqual(match('Location: 你好',null,[shop,{...shop,id:'00014',adminNodeId:'00012'}]).placeMatch.directPlaceIds,[]);
+});
+
+test('横滨已有真实地点时，招呼和转场按每一次出现的语境区分',()=>{
+  const park=site('0CFYY','山下公园','0CB71');
+  const places=[park,shop,area];
+  const address='神奈川县横滨市中区 山下公园';
+  for(const words of ['对老师说你好','向老师说了声“你好”','老师，你好！','到了，你好呀','一到你好呀','你好先生','你好，请问邮局在哪？','你好呀，请问往海边怎么走？','你好呀','你好，老师！','他问：“你好吗？”']) {
+    const same=match(address+'。'+words,null,places).placeMatch;
+    const next=match(words,address,places).placeMatch;
+    for(const r of [same,next]) {
+      assert.deepEqual(r.directPlaceIds,[park.id],words);
+      assert.ok(![...r.displacedPlaces,...r.administrativeRejections,...r.suppressedMatches].some(hit=>hit.id===shop.id),words);
+    }
+    assert.ok(!match('在神奈川县。'+words,null,places).placeMatch.directPlaceIds.includes(shop.id),words);
+  }
+  for(const words of ['在神奈川县 你好','在横滨市 你好','横滨中华街 你好先生','横滨中华街 你好，请问…','横滨市，问路：“你好，请问往海边怎么走？”','横滨中华街，向摊主说你好','在你好，想问路']) {
+    assert.ok(!match(words,null,places).placeMatch.directPlaceIds.includes(shop.id),words);
+  }
+  const formal=site('00024','您好','0CB71',{activationParentIds:[area.id]});
+  assert.ok(!match('横滨中华街 您好警官',null,[park,formal,area]).placeMatch.directPlaceIds.includes(formal.id));
+  assert.deepEqual(match('你好',address,places).placeMatch.directPlaceIds,[park.id]);
+  const before='神奈川县横滨市中区，老师你好！我们随后到了山下公园。';
+  assert.deepEqual(match(before,null,places).placeMatch.displacedPlaces,[]);
+  for(const input of [address+'，随后前往你好买饺子。',address+'；随后改去「你好」买饺子。','神奈川县横滨市中区 横滨中华街 你好','逛「你好」','我们走进“你好”。','在“你好”门口等你','这家「你好」','这家「你好」好吃','我去「你好」呀','进了「你好」','到「你好」排队','在「你好」店内','在「你好」的招牌旁','在「你好」生煎出锅时','在「你好」饺子已经卖完了',
+    'Location: 山下公园\nNext Location: 你好','<time_loc>Location: 横滨中华街 你好</time_loc>']) {
+    assert.deepEqual(match(input,null,places).placeMatch.directPlaceIds,[shop.id],input);
+  }
+  const mixed=address+'，后来去你好买饺子，进门对老板说了声“你好”。';
+  const hit=match(mixed,null,places).placeMatch;
+  assert.deepEqual(hit.directPlaceIds,[shop.id]);
+  assert.equal(hit.matches[0].position,mixed.indexOf('你好'));
 });
 
 test('缺区的裸词与真正重名区别提醒，有同轮日期时继续指引选择地图',()=>{
