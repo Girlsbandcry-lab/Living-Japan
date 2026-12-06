@@ -54,6 +54,7 @@ export async function captureWorkAnchors(file, source, { requireAvailable = fals
   const previous = new Map((file.reserveAnchors || []).flatMap(anchor =>
     [anchor.id,...(anchor.referenceIds || [])].map(id=>[id,anchor])));
   const needed = workReferenceIds(file.places), queue = [...needed], anchors = new Map();
+  const required = workReferenceIds(file.places.map(row => row.name ? {...row,parentId:null} : row));
   const aliases = await source?.resolvePlaceAliases?.(queue) || {};
   for (let start=0; start<queue.length;) {
     const batch = queue.slice(start,start+48);
@@ -65,7 +66,7 @@ export async function captureWorkAnchors(file, source, { requireAvailable = fals
         const official = await source.basePlace(id);
         if (official) anchor = anchorOf(official.id,official);
       }
-      if (!anchor && requireAvailable && (status === 'uninstalled' || status === 'installed'))
+      if (!anchor && requireAvailable && required.has(id) && (status === 'uninstalled' || status === 'installed'))
         throw new Error('地点 ' + id + ' 缺少可随作品导出的资料，请先安装并启用对应地区「街角储备」');
       return anchor && {id,anchor};
     }));
@@ -77,9 +78,12 @@ export async function captureWorkAnchors(file, source, { requireAvailable = fals
         anchors.set(anchor.id,saved);
       }
       if (id!==saved.id) (saved.referenceIds ||= []).push(id);
-      for (const parent of anchor.parentIds) if (!needed.has(parent)) {
-        needed.add(parent);
-        queue.push(parent);
+      for (const parent of anchor.parentIds) {
+        required.add(parent);
+        if (!needed.has(parent)) {
+          needed.add(parent);
+          queue.push(parent);
+        }
       }
     }
   }

@@ -522,6 +522,12 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
     };
   }
 
+  // Round 50: a newly written national place can exist without a spatial parent or a map point.
+  const independentPlacement = place => !engine.data.isolatedBoardRuntime
+    && !place.parentId && !place.coordinates && !place.boundaryGeometry;
+  const changesPlacement = (model, fields) => model.isNew || ['parentId','coordinates'].some(key =>
+    Object.hasOwn(fields,key) && JSON.stringify(fields[key]) !== JSON.stringify(model.values[key]));
+
   async function workNode(file, id, seen = new Set()) {
     if (!id) return null;
     const row = draftPlace(file, id), inherited = await publicPlace(id);
@@ -622,7 +628,8 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
         if (!model.hasBuiltin || JSON.stringify(value) !== JSON.stringify(model.builtin[key])) patch[key] = clone(value);
         else delete patch[key];
       }
-      if (Object.hasOwn(input,'parentId') || (options.restoreFields || []).includes('parentId')) {
+      if (Object.hasOwn(input,'parentId') && (model.isNew || input.parentId !== model.values.parentId)
+          || (options.restoreFields || []).includes('parentId')) {
         const parent = await validateParent(id, patch.parentId, key => workNode(file, key));
         delete patch.livingAreaSourceAdminId;
         if (parent) patch.regionCode = parentFields(parent).regionCode;
@@ -633,7 +640,9 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
           station.mapStationId || station.officialRail?.mapStationId && station.officialRail.mapStationId !== station.id)
           throw new Error('请选择一个有效的地图车站');
       }
-      if (model.isNew && !patch.coordinates) throw new Error('请先在地图上选择地点落点');
+      if (!model.hasBuiltin && changesPlacement(model,input) && independentPlacement({...model.builtin,...patch})) {
+        Object.assign(patch, {parentId:null,coordinates:null,regionCode:'00'});
+      } else if (model.isNew && !patch.coordinates) throw new Error('请先在地图上选择地点落点');
       if (patch.boundaryGeometry && !Object.hasOwn(patch,'coordinates') && model.values.coordinates)
         Object.assign(patch,draftPlaceFields({coordinates:model.values.coordinates}));
       if ((Object.hasOwn(patch,'name') || !model.hasBuiltin) && !String(patch.name || '').trim()) throw new Error('请填写地点表面名');
@@ -749,12 +758,21 @@ export function createSession({ engine: initialEngine, store, context = {}, onCh
       const target = await prepareUserData?.resolve?.(input.mapStationId);
       if (!target || (target.kind !== 'station' && !isEditableRailStationType(target.typeId)) || target.mapStationId || target.officialRail?.mapStationId && target.officialRail.mapStationId !== target.id) throw new Error('请选择一个有效的地图车站');
     }
-    if (Object.hasOwn(input, 'parentId') && permitsPlaceField(model.permissions,'parentId') && !restoreFields.has('parentId')) {
+    if (Object.hasOwn(input, 'parentId') && permitsPlaceField(model.permissions,'parentId')
+        && !restoreFields.has('parentId') && (model.isNew || input.parentId !== model.values.parentId)) {
       const parent = await validateParent(model.id, input.parentId, key => prepareUserData?.browseNode?.(key));
       Object.assign(patch,parentFields(parent));
       delete patch.livingAreaSourceAdminId;
     }
-    if (created && !patch.coordinates) throw new Error('请先在地图上选择地点落点');
+    if (created && !patch.coordinates) {
+      const changed = changesPlacement(model,input);
+      if (changed && independentPlacement({...model.values,...patch})) {
+        Object.assign(patch, parentFields(null), {parentId:null,coordinates:null,regionCode:'00'});
+        delete patch.livingAreaSourceAdminId;
+      } else if (changed || engine.data.isolatedBoardRuntime) {
+        throw new Error('请先在地图上选择地点落点');
+      }
+    }
     if (!created && restoreFields.size) for (const other of model.identityIds) {
       if (other === owner || !Object.hasOwn(table, other)) continue;
       for (const key of restoreFields) delete table[other][key];

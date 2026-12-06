@@ -310,6 +310,20 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
     pair(entity, entry, position, end, match = {}) {
       if (!identities.has(entity)) identities.set(entity, placeAdministrativeIdentity(entity, data));
       const identity = identities.get(entity), index = entries.indexOf(entry);
+      if (entity.unassigned && match.reason === 'direct' && match.triggerTier === 'full' &&
+          !ends[index] && !entries.slice(0,index).some((newer,i) => ends[i] || hardBoundaries.has(newer))) {
+        const text = normalize(entry.text), term = text.slice(position,end);
+        const exactNames = [entity.name, ...(entity.searchAliases || []), ...(entity.fullNames || []), ...(entity.personalActivationAliases || [])];
+        const matchesName = exactNames.filter(Boolean).some(name => [name,converter.toSimplified(name),converter.toTraditional(name)]
+          .some(value => normalize(value) === term));
+        if (matchesName && (!isGreetingPlaceName(term) || entry.locationBoundary != null ||
+            visitsGreetingPlace(text.slice(0,position),text.slice(end)))) {
+          const competingAddress = fullNameSpans.some(span => span.entry === entry && span.position === position &&
+            span.end === end && span.item.id !== entity.id && !span.item.unassigned);
+          if (competingAddress) return {matched:false,reason:'administrative_context_ambiguous',administrativeId:null};
+          return {matched:true,reason:'unassigned_place_name',administrativeId:null};
+        }
+      }
       if (!identity) return { matched: false, reason: 'place_administration_missing', administrativeId: null };
       if (position < travelBoundaries[index] && movedToIncompatiblePlace(index,entity) ||
         travelBoundaries.slice(0,index).some((start,i) => start && movedToIncompatiblePlace(i,entity))) {

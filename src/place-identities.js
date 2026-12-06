@@ -473,7 +473,11 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
     if (timeNode && currentEntry) currentEntry.itineraryDestination = true;
     const recallEntries = sharedEntry ? [...entries, sharedEntry] : entries;
     const recalled = await catalog.activationCandidates(recallEntries.map(entry => placeScanText(entry.text)));
-    const candidates = await completePersonalMatchParents(guardPersonalActivationNames(recalled,contextBrands),catalog);
+    const guarded = await completePersonalMatchParents(guardPersonalActivationNames(recalled,contextBrands),catalog);
+    const candidates = catalog.unassignedFor ? await Promise.all(guarded.map(async row => {
+      const unassigned = row.unassigned || await catalog.unassignedFor(row);
+      return unassigned ? {...row,unassigned,adminNodeId:row.adminNodeId || unassigned.adminNodeId} : row;
+    })) : guarded;
     let storyState = null, timeEntries;
     if (candidates.some(row => row.dateConditionalTriggers?.length)) {
       timeEntries = engine.collectChannelEntries(messages, 'TN', settings.historyDepth, requestType, settings)

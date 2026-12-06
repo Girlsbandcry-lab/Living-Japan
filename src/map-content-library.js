@@ -265,6 +265,19 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     lastPlacement = { key, value:copy(value) };
     return value;
   }
+  async function validatePublication(file,index,context) {
+    await validatePair(file,index,context);
+    if (!context.work) return;
+    const local = new Set(file.places.map(row=>row.id));
+    const external = new Set(file.places.map(row=>row.parentId).filter(id=>isWorkPlaceId(id) && !local.has(id)));
+    if (!external.size) return;
+    const map = index.maps.find(item=>item.mapId===file.mapId);
+    const others = effectiveEntries(map).filter(entry=>lineageOf(entry)!==lineageOf(file));
+    if (!others.some(entry=>entry.workPlaceIds?.some(id=>external.has(id)) || !entry.workPlaceIds && !entry.bundled)) return;
+    const active = await Promise.all(others.map(entry=>readRelease(entry,{runtime:true})));
+    if (active.some(work=>work.places.some(row=>external.has(row.id))))
+      await validatePair(file,index,{...context,works:[...active,context.work],ephemeral:true});
+  }
   async function active(mapId, index, options) {
     const map = (index || await list()).maps.find(item => item.mapId === mapId);
     return readRelease(effectiveEntries(map).at(-1),options);
@@ -414,7 +427,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
         else map.works.push(entry);
         normalizeEnabled(map);
       }
-      await validatePair(file,index,context);
+      await validatePublication(file,index,context);
       const applies = isMap ? geometryOf(map)?.release?.hash === hash : effectiveEntries(map).some(entry=>entry.hash === hash);
       const resolved = applies ? (await prepareSelection(file.mapId,index,{runtime:true,replacement:{hash,file:context.work || file}})).resolved : undefined;
       await releases.save(file, hash, plan);
@@ -559,7 +572,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     const geometry = map && (ownedGeometry(map,file.authorId) || existing?.mapSnapshot || geometryOf(map));
     const mapFile = await readRelease(geometry?.release);
     const work = releases.runtimeWork((await releases.planAuthor(file)).manifest);
-    await validatePair(file,index,{ mapFile,work,works:[work], geometry:snapshot(geometry),ephemeral:true,
+    await validatePublication(file,index,{ mapFile,work,works:[work], geometry:snapshot(geometry),ephemeral:true,
       baseBoardId:geometry?.baseBoardId || map?.baseBoardId || file.mapId,withdrawnIds:[...(geometry?.withdrawnIds || [])] });
     return file;
   }

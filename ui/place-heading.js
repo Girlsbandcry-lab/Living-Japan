@@ -57,6 +57,12 @@ export function focusMetadata(entity, trails, links) {
   return links ? chip+'<span aria-hidden="true"> · </span>'+links : chip;
 }
 
+export function unassignedPlaceLabel(status) {
+  if (!status) return '';
+  const name = status.parentId ? '原上级 #' + status.parentId.replace(/^#/, '') + ' 暂未载入' : '独立空间 · 未设上级';
+  return status.adminName ? name + ' · 位于' + status.adminName : name;
+}
+
 export function searchMetadata(type, location) {
   const chip=type ? `<i class="lj-place-chip">${esc(type)}</i>` : '';
   const area=location && location!==type ? `<i class="lj-search-location">${esc(location)}</i>` : '';

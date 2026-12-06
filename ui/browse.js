@@ -1,5 +1,5 @@
 import { administrativePlaceGroupId } from '../src/living-area-expansion.js';
-import {focusFavoriteIcon, focusFavoriteState} from './place-heading.js';
+import {focusFavoriteIcon, focusFavoriteState, unassignedPlaceLabel} from './place-heading.js';
 import {renderCategoryStrip, updateCategoryOverflow} from './search-category-strip.js';
 import {drillButtonInnerHTML, renderDrillButton} from './drill-button.js';
 import { $, $$, esc, button, flashActionFeedback } from './dom.js';
@@ -197,12 +197,13 @@ export function mountBrowser(ui) {
     const meta = e.displayType || e.type || '地区';
     const subject = query ? e.entity || e : e, preview = !isAdmin ? summarize(subject) : null;
     const stats = !e.browseOnly ? ui.reader.proseStats(subject) : null;
-    const coordNote = !isAdmin && !e.coordinates && !navigationCoordinates(subject) ? '坐标待收录' : '';
+    const placement = unassignedPlaceLabel(subject.unassigned);
+    const coordNote = !isAdmin && !subject.coordinates && !navigationCoordinates(subject) ? (placement ? '无地图落点' : '坐标待收录') : '';
     const subParts = query
-      ? [searchLocation(subject), summarize(subject, { selected: true }).text, coordNote].filter(Boolean)
+      ? [placement ? '未分区 · ' + placement : searchLocation(subject), summarize(subject, { selected: true }).text, coordNote].filter(Boolean)
       : isAdmin
-        ? [e.kind === 'navigation-region' ? '地理分区' : e.kind === 'browse-unassigned' ? '归属待确认点位' : '行政区划']
-        : [cleanSummaryText(subject, preview?.text), coordNote].filter(Boolean);
+        ? [e.kind === 'navigation-region' ? '地理分区' : e.kind === 'browse-unassigned' ? '独立地点和暂缺上级的地点' : '行政区划']
+        : [placement, cleanSummaryText(subject, preview?.text), coordNote].filter(Boolean);
     const subtitle = subParts.join(' · ');
     const bulkSummary = [meta, stats?.chars ? `正文 ${stats.chars}字` : stats?.hasProse ? '有正文' : '', stats?.boundCount ? `词条×${stats.boundCount}` : '', preview?.text || ''].filter(Boolean).join(' · ');
     const selection = bulk.selection(subject, bulkSummary);
@@ -558,14 +559,15 @@ export function mountBrowser(ui) {
 
     if (e.browseOnly) {
       setDesktopLedger('');
-      return `<article class="lj-detail" data-browse-detail>${heading()}${location}<p class="lj-meta">${e.kind === 'browse-unassigned' ? '来源尚不能确认行政归属，点位和正文按原身份保留。' : '按地理分区与行政归属逐层浏览。'}</p><div class="lj-inline lj-detail-actions">${drillBtn}${favoriteButton(e)}</div>${relatedCard}${closeBottom}</article>`;
+      return `<article class="lj-detail" data-browse-detail>${heading()}${location}<p class="lj-meta">${e.kind === 'browse-unassigned' ? '独立地点和原上级暂未载入的地点。' : '按地理分区与行政归属逐层浏览。'}</p><div class="lj-inline lj-detail-actions">${drillBtn}${favoriteButton(e)}</div>${relatedCard}${closeBottom}</article>`;
     }
 
     const areaPart = isLivingArea(e) && catalog.hasLivingAreaBoundaryPart?.(e);
     const canMap = board ? Boolean(e.coordinates) : areaPart || navigationCoordinates(e) || catalog.district?.(e.id) || e.type === '行政区';
     const simple = interfaceMode(ui) === 'simple';
     const editLabel = isAdminNode ? '✎ 区情备注' : '✎ 编辑资料';
-    const editBtn = !simple ? button(editLabel, 'browse-edit', `data-id="${esc(e.id)}"`) : '';
+    const editBtn = (!simple || e.unassigned) ? button(editLabel, 'browse-edit',
+      `data-id="${esc(e.id)}"${e.unassigned ? ' data-unassigned-edit' : ''}`) : '';
     const deleteBtn = !simple && deletable ? button('删除点位', 'browse-delete', `data-id="${esc(e.id)}" class="is-danger" title="永久删除此自建点位"`) : '';
     const mapJumpBtn = `<button type="button" class="lj-button lj-cross-jump-btn" data-action="browse-map" data-id="${esc(e.id)}" ${canMap ? '' : 'disabled'} title="跳转到「地图」页定位此处">去地图定位 <span aria-hidden="true">↗</span></button>`;
 
@@ -578,7 +580,7 @@ export function mountBrowser(ui) {
     const boundCount = materialLinks.filter(link => link.categoryId !== autoId).length;
     const autoPaused = autoId && (materialLinks.some(link => link.categoryId === autoId && link.enabled === false) ||
       !categoryBranchState(ui.engine.data.materialLibrary, ui.engine.data.materialLibrary.categories[autoId], '', ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings)).effective);
-    const coordinate = !board && e.type === '行政区' ? '支持行政边界定位' : areaPart ? '支持片区轮廓定位' : e.coordinates ? '已收录坐标' : navigationCoordinates(e) ? '可定位至片区附近' : '坐标待收录';
+    const coordinate = !board && e.type === '行政区' ? '支持行政边界定位' : areaPart ? '支持片区轮廓定位' : e.coordinates ? '已收录坐标' : navigationCoordinates(e) ? '可定位至片区附近' : e.unassigned ? '无地图落点' : '坐标待收录';
     const ledger = [
       `<span>${coordinate}</span>`,
       reading.proseCount ? `<button type="button" data-ledger-target="lj-inline-prose-card" title="${proseTitle(reading)}" class="${prose.overrideRec ? 'is-draft' : 'is-prose'}">${prose.overrideRec ? '已改 · ' : ''}常驻 ${reading.proseCount > 1 ? reading.proseCount+'篇 · ' : ''}${reading.proseLengthKnown ? reading.proseChars+'字' : '字数待读取'}</button>` : '',
@@ -587,6 +589,7 @@ export function mountBrowser(ui) {
     ].join('');
     setDesktopLedger(ledger);
 
+    const placement = e.unassigned ? '<p class="lj-meta">' + esc(unassignedPlaceLabel(e.unassigned)) + '</p>' : '';
     const summaryText = cleanSummaryText(e, summarize(e).text);
     const summaryHtml = summaryText
       ? `<p class="lj-detail-summary">${esc(summaryText)}</p>`
@@ -607,7 +610,7 @@ export function mountBrowser(ui) {
       bindingsCard && jump('lj-detail-bindings-card','公共词条','关联公共词条'),
     ].join('');
 
-    return `<article class="lj-detail lj-solid-washi-detail" data-browse-detail>${heading(jumps,coordinate)}${location}${detailIdentity(e)}${actionsBar}${adminSwitch}${summaryHtml}${relatedCard}${bindingsCard}${proseCard}${exclusiveCard}${closeBottom}</article>`;
+    return `<article class="lj-detail lj-solid-washi-detail" data-browse-detail>${heading(jumps,coordinate)}${location}${detailIdentity(e)}${placement}${actionsBar}${adminSwitch}${summaryHtml}${relatedCard}${bindingsCard}${proseCard}${exclusiveCard}${closeBottom}</article>`;
   }
 
   async function showSelectedDetail(ticket = request, context = pathIds) {
@@ -872,7 +875,8 @@ export function mountBrowser(ui) {
         if (action === 'browse-sync-map' && ui.state.selected) { await locate(ui.state.selected); return; }
         if (action === 'browse-clear-modified' && modified) { modified.checked = false; offset = 0; restoreScroll = 0; treeOffsets.clear(); await render(); return; }
         if (action === 'browse-area-draw' && e) { await ui.beginLivingAreaDraw({district:e}); return; }
-        if (action === 'browse-add') await ui.placeEditor.open(null, { isNew: true, parentId: current === top ? null : current });
+        if (action === 'browse-add') await ui.placeEditor.open(null, { isNew: true,
+          parentId: current === top || current === catalog.unassignedId ? null : current });
         if (action === 'browse-edit') await ui.placeEditor.open(e, { tab: (e?.isAdministrative || e?.type === '行政区') ? 'text' : 'data' });
         if (action === 'browse-delete' && e) {
           if (!await confirmPersonalPlaceDeletion(ui, e.id)) return;

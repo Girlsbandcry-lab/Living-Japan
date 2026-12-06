@@ -5,6 +5,7 @@ import { materialPackageId, singleEntryCategoryTarget, materialFragmentHasConten
 import { readingData } from '../src/reading-data.js';
 import { canonicalPlaceContext, placeParentContexts } from '../src/place-identities.js';
 import { normalizeSearchText, tokenizeSearchQuery, prepareSearchFields, matchesPreparedSearchFields } from '../src/search-text.js';
+import { unassignedPlaceLabel } from './place-heading.js';
 import { fragmentConditionText } from './material-editor.js';
 import { materialReceiptDialog } from './material-receipts.js';
 import { renderDrillButton } from './drill-button.js';
@@ -273,12 +274,14 @@ export function mountMaterials(ui) {
   }
   const state = ui.state.materials ||= { currentId: 'layer:TN', query: '', offset: 0, multi: false, selected: [], modified: false, drill: false, source: null, searchBase: null, highlighted: null };
   let model, modelData, readingOnly, busy = false, composing = false, paintTimer = null, focusRequest = 0;
+  let independentSearch = null;
+  const independentScope = 'materials-unassigned';
   function cancelPendingPaint() { clearTimeout(paintTimer); paintTimer = null; }
   window.addEventListener('pagehide', cancelPendingPaint, { once: true });
   const pageSize = desktop ? 48 : 24;
   if (!select('ljMaterialsStyle')) { const style = doc.createElement('link'); style.id = 'ljMaterialsStyle'; style.rel = 'stylesheet'; style.href = new URL('./materials.css', import.meta.url).href; doc.head.append(style); }
   const searchBar = doc.createElement('div'); searchBar.className = desktop ? 'pkg10-searchfield lj-material-search' : 'mv-search lj-material-search';
-  searchBar.innerHTML = '<span aria-hidden="true">⌕</span><input type="search" aria-label="搜索词条名称或类型" placeholder="搜索词条名称或分类"><button type="button" data-material-action="clear" aria-label="退出词条搜索">×</button>';
+  searchBar.innerHTML = '<span aria-hidden="true">⌕</span><input type="search" aria-label="搜索词条名称或类型" placeholder="搜索词条或未分区地点"><button type="button" data-material-action="clear" aria-label="退出词条搜索">×</button>';
   const head = desktop ? root.querySelector('.loc10-pagehead') : roots;
   if (desktop) head?.insertBefore(searchBar, head.lastElementChild);
   else {
@@ -322,10 +325,47 @@ export function mountMaterials(ui) {
   function snapshot() { return { currentId: state.currentId, offset: state.offset, modified: state.modified, highlighted: state.highlighted, drill: state.drill, source: state.source, scrollTop: list.scrollTop }; }
   function overrideMap() { return ui.engine.normalizeTextOverrides(ui.bridge.store.read().livingJapanTextOverrides).records || {}; }
   function savedPackages() { return new Set(Object.values(overrideMap()).map(record => record.packageId)); }
+  function updateIndependentSearch() {
+    const catalog = ui.bridge.catalog;
+    const query = mode() === 'search' && !state.multi && catalog?.unassignedId ? state.query : '';
+    const revision = catalog?.rankingRevision?.();
+    if (independentSearch?.query === query && independentSearch.revision === revision) return;
+    if (!query) {
+      if (independentSearch) void catalog.cancelSearch?.(independentScope);
+      independentSearch = null;
+      return;
+    }
+    const request = independentSearch = {query, revision, rows:[]};
+    const isCurrent = () => independentSearch === request && state.query === query && mode() === 'search' && !state.multi;
+    const reportError = error => {
+      if (isCurrent() && ui.state.page === 'package') ui.notify(error.message, 'error');
+    };
+    const receive = async result => {
+      const take = page => page.items.flatMap(({entity}) => entity?.unassigned
+        ? [{id:entity.id, kind:'unassigned-place', entity}] : []);
+      const rows = take(result);
+      for (let page = 1; isCurrent() && page < result.pages; page++) {
+        rows.push(...take(await catalog.textSearchPage(result.queryId,{page, pageSize})));
+      }
+      if (!isCurrent()) return;
+      request.rows = rows;
+      if (ui.state.page === 'package') render();
+    };
+    void catalog.loadIndex().then(() => isCurrent() && catalog.startTextSearch(query, {
+      directoryId:catalog.unassignedId, requestScope:independentScope, pageSize,
+      onUpdate(event) {
+        if (!isCurrent()) return;
+        if (event.type === 'complete') void receive(event.result).catch(reportError);
+        if (event.type === 'error') reportError(new Error(event.result.message));
+      },
+    })).catch(reportError);
+  }
+
   function rows(saved, personalFragments) {
     const currentMode = mode();
     if (currentMode === 'search') {
-      return [...model.search(state.query)];
+      const places = !state.multi && independentSearch?.query === state.query ? independentSearch.rows : [];
+      return [...places, ...model.search(state.query)];
     }
     if (currentMode === 'modified') {
       saved ??= savedPackages();
@@ -512,6 +552,17 @@ export function mountMaterials(ui) {
     return `<article class="lj-row lj-material-row ${stateCls} ${selected || state.highlighted === node.id ? 'selected' : ''}" data-material-node="${esc(node.id)}">${pickHTML}<div class="lj-material-name"><button type="button" class="lj-namebutton" ${action}="${esc(node.id)}">${titleInner}</button></div>${actionsHTML}</article>`;
   }
 
+  function independentPlaceRow(entity) {
+    const placement = unassignedPlaceLabel(entity.unassigned);
+    const name = '<span class="lj-material-title-line"><span class="' + (desktop ? 'pkg10-name' : 'lj-name')
+      + '">' + esc(entity.name) + '</span><span class="lj-material-region-pill">未分区</span></span>';
+    const info = '<span class="lj-meta"><span class="lj-meta-text">' + esc(placement) + '</span></span>';
+    const open = '<button type="button" class="' + (desktop ? 'pkg10-open' : 'lj-namebutton')
+      + '" data-material-unassigned="' + esc(entity.id) + '">' + name + info + '</button>';
+    return desktop ? '<article class="pkg10-row lj-material-row"><div class="pkg10-namecell">' + open + '</div></article>'
+      : '<article class="lj-row lj-material-row"><div class="lj-material-name">' + open + '</div></article>';
+  }
+
   function patchSwitchStates(settings) {
     getModel();
     const current = model.nodes.get(state.currentId), currentMode = mode();
@@ -584,6 +635,7 @@ export function mountMaterials(ui) {
     placeReturn.hidden = !ui.canReturnToPlace?.();
     const previousScroll = list.scrollTop;
     getModel();
+    updateIndependentSearch();
     syncStickyKey();
     const settings = ui.engine.normalizeSettings(ui.bridge.store.read().livingJapanSettings), current = model.nodes.get(state.currentId), path = model.path(current.id), currentMode = mode();
     const tnChoices = tnLeafChoices(ui.engine.data.materialLibrary);
@@ -646,6 +698,7 @@ export function mountMaterials(ui) {
     const regionGroups = currentMode === 'normal' && allRows.some(node => node.kind === 'material-region');
     let previousGroup;
     list.innerHTML = page.rows.map(node => {
+      if (node.kind === 'unassigned-place') return independentPlaceRow(node.entity);
       let heading = '';
       if (regionGroups) {
         const group = node.kind === 'material-region' ? '下级适用地域' : '当前地域通用分类';
@@ -777,7 +830,10 @@ export function mountMaterials(ui) {
     }
     const target = event.target.closest('button,input[data-material-pick]'); if (!target || target.disabled) return;
     try {
-      if (target.dataset.materialPick) {
+      if (target.dataset.materialUnassigned) {
+        const place = independentSearch?.rows.find(row => row.id === target.dataset.materialUnassigned)?.entity;
+        if (place) await ui.locateRegion(place);
+      } else if (target.dataset.materialPick) {
         const id = target.dataset.materialPick;
         state.selected = state.selected.includes(id) ? state.selected.filter(value => value !== id) : [...state.selected, id];
         patchSelectionInPlace();
