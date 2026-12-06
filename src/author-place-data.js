@@ -6,8 +6,8 @@ import { normalizePlaceExclusiveEntry } from './place-exclusive-entries.js';
 import { mergePlaceTopology } from './place-topology.js';
 
 // One composed author record per place. Batch composition leaves deferred author bodies as references.
-export function applyAuthorPlaces(source, { places = [], defaultSettings, withdrawnIds = [] } = {}) {
-  let data = structuredClone(source);
+export function applyAuthorPlaces(source, { places = [], defaultSettings, withdrawnIds = [], copyData = true } = {}) {
+  let data = copyData ? structuredClone(source) : source;
   const withdrawn = new Set([...withdrawnIds].filter(isPlaceEntityId));
   places = places.filter((row) => !withdrawn.has(row.id));
   const merge = (a, b) => {

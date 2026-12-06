@@ -7,7 +7,7 @@ import { capitalMapPalette } from '../src/map-palette.js';
 import { paintCapitalStreets } from '../src/capital-road-paint.js';
 import { deferred } from './helpers/deferred.mjs';
 
-const directory = new URL('../data/capital-local-streets/', import.meta.url);
+const directory = new URL('./fixtures/round47-capital/capital-local-streets/', import.meta.url);
 const ginza = [598.59, 448.38, 628.48, 466.02];
 const asakusa = [673.24, 306.03, 703.12, 323.68];
 const niiza = [-2.61, -43.59, 12.55, -29.00];
@@ -18,6 +18,7 @@ function installed(reads, before) {
   const baseUrl = 'https://example.test/extensions/living/';
   return createRegionService({
     baseUrl, index: { regions: [{code:'13',mapPath:'map.json'}], metroRoadsPath:'major.json' },
+    mapAssets:{streets:{folder:'data/capital-local-streets/',index:'data/capital-local-streets/index.json',bundled:true}},
     fetcher: async url => {
       const key = new URL(url).pathname.split('/').at(-1);
       const files = {

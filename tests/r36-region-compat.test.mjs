@@ -6,6 +6,7 @@ import { runLayoutCheck, systemBrowser } from './helpers/browser-layouts.mjs';
 
 const old = { metro: 'SDQ20261102.1', common: 'GG20261102.1' };
 const current = { metro: 'SDQ20261130.1', common: 'GG20261118.1' };
+const legacyVersions = new Set([...Object.values(old), 'GG20261118.0']);
 const registryPath = '/user/files/living-japan-region-packs.json';
 const catalogUrl = 'https://example.invalid/catalog.json';
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -13,7 +14,7 @@ const chunkPath = hash => '/user/files/living-japan-pack-' + hash + '.json.gz';
 
 function record(id, version, labels = [], dependencies = id === 'metro' ? ['common'] : []) {
   const chunks = labels.map(label => ({ id: label, url: label, sha256: sha(label), bytes: label.length }));
-  return { version, manifestUrl: new URL(id, catalogUrl).href, manifest: { schemaVersion: 1, id, version, dependencies, chunks, files: {} } };
+  return { version, manifestUrl: new URL(id, catalogUrl).href, manifest: { schemaVersion: legacyVersions.has(version) ? 1 : 2, id, version, dependencies, chunks, files: {} } };
 }
 function state(packages, extraBlocks = []) {
   const chunks = {};
@@ -131,7 +132,7 @@ test('兼容首都圈配旧公共依赖时保留首都圈；给其他包保留�
     assert.equal(Boolean(host.saved().packages.common?.installed), keepCommon);
     assert.ok(!manager.getRuntimeSnapshot().activePackIds.includes('metro'));
     const remote = [record('common', current.common), record('metro', current.metro)];
-    host.remote.set(catalogUrl, { schemaVersion: 1, packages: remote.map(r => ({ ...r.manifest, manifestUrl: r.manifestUrl })) });
+    host.remote.set(catalogUrl, { schemaVersion: 2, packages: remote.map(r => ({ ...r.manifest, manifestUrl: r.manifestUrl })) });
     remote.forEach(r => host.remote.set(r.manifestUrl, r.manifest));
     await manager.install('metro');
     assert.equal(manager.getState().ready, true);
@@ -208,7 +209,7 @@ test('地区包窗口在旧资料迁移、清理失败、已就绪和全新安�
       if (showRetry !== (!error.hidden && error.textContent.includes('刷新酒馆页面重试'))) throw Error(error.textContent);
       if (!state.ready && dialog.querySelector('[data-pack-action="install:metro"]').disabled) throw Error('下载按钮应可用');
     };
-    await check('使用日本板块需下载首都圈资料', '下载当前已审收的首都圈资料', false);
+    await check('选择起始地区', '下载并启用任一地区', false);
     state.legacyMetroMigration = state.legacyMetroDownloadRequired = true;
     await check('请重新下载首都圈资料', '旧测试版地图资料已清理', false);
     state.legacyMetroCleanupError = '模拟断线';
@@ -216,9 +217,9 @@ test('地区包窗口在旧资料迁移、清理失败、已就绪和全新安�
     state.ready = true;
     state.legacyMetroDownloadRequired = false;
     state.legacyMetroCleanupError = '';
-    await check('首都圈资料已准备好', '现在可以进入 Living Japan', false);
+    await check('地区资料已准备好', '现在可以进入 Living Japan', false);
     state.ready = false;
-    await check('使用日本板块需下载首都圈资料', '下载当前已审收的首都圈资料', false);
+    await check('选择起始地区', '下载并启用任一地区', false);
     panel.destroy();
   });
   assert.deepEqual(results, ['ok', 'ok', 'ok']);

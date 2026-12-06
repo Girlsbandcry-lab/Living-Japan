@@ -1,4 +1,5 @@
 import { authorFileSchema } from './content-file.js';
+import { captureWorkAnchors } from './work-reserve-anchors.js';
 import { withFileWriteLock } from './file-write-lock.js';
 import { reserveWorkPlaceId, reserveWorkExclusiveId, reservePlaceNumber, isWorkPlaceId, legacyOfficialExclusiveId, parseLegacyOfficialExclusiveId } from './place-numbers.js';
 import { personalPlaceSnapshots, prunePersonalPlaces } from './personal-place-data.js';
@@ -38,7 +39,7 @@ function draftHeader(mapId, input) {
     throw new Error('作者标识和作品标识须以小写字母或数字开头，最多 32 字，只用小写字母、数字和连字符。');
   if (!title) throw new Error('请填写作品标题。');
   if (!Number.isSafeInteger(version) || version < 1) throw new Error('作品版本号须为正整数。');
-  return { format:'living-japan-author-places', schemaVersion:1, mapId, authorId, workId, title, version };
+  return { format:'living-japan-author-places', schemaVersion:2, mapId, authorId, workId, title, version };
 }
 
 export function draftPlace(file, id) {
@@ -265,7 +266,7 @@ export function inspectDraftContent(file) {
 
 // LJ-R48-AUTHOR-WORKSHOP: independent draft files and a confirmed per-map preview list.
 export function createAuthorWorkshop({ transportFor, library, mapId, store, onPreview = async () => {},
-  onChange = () => {}, onPreviewError = () => {}, resolvePlace } = {}) {
+  onChange = () => {}, onPreviewError = () => {}, resolvePlace, anchorSource } = {}) {
   const catalogName = `living-japan-author-drafts-${mapId}.json`;
   const catalogStorage = transportFor(catalogName);
   const blank = () => ({ format:'living-japan-author-drafts', schemaVersion:1, drafts:[], previewKeys:[] });
@@ -280,8 +281,9 @@ export function createAuthorWorkshop({ transportFor, library, mapId, store, onPr
     catalog = next;
   }
   async function persistDraft(file) {
-    await library.saveDraft(file);
-    if (JSON.stringify(await readFile(file)) !== JSON.stringify(file)) throw new Error('作品草稿未确认保存，请重试。');
+    const draft = await captureWorkAnchors(file,anchorSource);
+    await library.saveDraft(draft);
+    if (JSON.stringify(await readFile(draft)) !== JSON.stringify(draft)) throw new Error('作品草稿未确认保存，请重试。');
   }
   function serialized(action) {
     const result = queue.then(() => withFileWriteLock(catalogName, async () => {
@@ -428,7 +430,7 @@ export function createAuthorWorkshop({ transportFor, library, mapId, store, onPr
       const file = publicFile(await readRaw(key));
       const issues = inspectDraftContent(file);
       if (issues.length) throw new Error(issues.join('\n'));
-      const checked = library.preflightDraftExport ? await library.preflightDraftExport(file) : JSON.parse(library.exportFile(file));
+      const checked = library.preflightDraftExport ? await library.preflightDraftExport(file,anchorSource) : JSON.parse(library.exportFile(file));
       return { filename:`${checked.authorId}__${checked.workId}_v${checked.version}.json`, json:JSON.stringify(checked, null, 2) };
     },
     async removeAsset(key, id, {mode} = {}) {

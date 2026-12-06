@@ -1,5 +1,23 @@
 # 首都圈地区包构建
 
+## 地区包 v2
+
+首次迁移取地区提交 `4998e41213b3d57f7b376a10ed764dc31ed35147` 的 `region-packs`，地图资产取工程提交 `b4e39d1f`。生成目录和原资料目录分开。两次读回分别核对物理块，以及地点、父子关系、坐标、简介、许可、旧编号与激活模式。
+
+```text
+node scripts/metro-release/build-region-v2.mjs <原地图工程> <旧region-packs> <新region-packs-v2>
+node scripts/metro-release/verify-region-v2.mjs <原地图工程> <旧region-packs> <新region-packs-v2>
+```
+
+后续维护直接读取已生成的 v2。选择文件形如 `{"ids":["000QA","00RXF"]}`。抽出的文件按行政区保存原编号和完整地点字段，供正式地点编辑、储备转正使用。需要撤下的正式编号放进 `removed`；特殊触发词可以在 `activationRows` 提供完整登记模式。修改后填写 `version` 与 `notice` 即可指定新版本及公告。
+
+```text
+node scripts/metro-release/region-v2-maintain.mjs extract <现行region-packs-v2> <选择文件> <新编辑文件>
+node scripts/metro-release/region-v2-maintain.mjs apply <现行region-packs-v2> <编辑文件> <新的空发布目录>
+```
+
+单区优先换数据块。多区合计差异达到相应块成本或 1.5 MB 时归并，其余情况下只保留一份当前热修。对现有热修执行 `apply`，使用 `{"districts":{},"removed":[]}` 并追加 `--compact`，可主动归并。发布目录最后写入，先在新位置核对有效行与激活模式。用过的不可变内容块可由新目录直接复用。
+
 ## SDQ20261206.1 的 42 册一句话、译名与分类
 
 从地区分支 `802ff6af1214efbd84c577acf1a71d5b4bc243a0` 的独立工作副本开始，提供交接单指定的原始 v4.2 ZIP，以及一个空临时目录。使用 Python 3 与 Node.js，工程 Git 历史需包含 v20261205.3。构建程序校验原包和三份 JSON，再在地区副本中替换首都圈清单、目录和内容块。第二条命令使用同一组路径，从成品中逐条复读，再重新计算搜索索引。

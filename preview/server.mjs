@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -9,54 +10,86 @@ import { fileURLToPath } from 'node:url';
 const preview = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(preview, '..');
 const extension = root;
-const source = process.env.LIVING_JAPAN_REGION_PACKS ? path.resolve(process.env.LIVING_JAPAN_REGION_PACKS) : path.join(root, 'region-packs');
+const source = path.resolve(process.env.LIVING_JAPAN_REGION_PACKS || path.join(root, 'region-packs-v2'));
 const detector = path.join(root, 'detector');
-const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
-const catalog = await readJson(path.join(source, 'catalog.json'));
-const registry = { schemaVersion: 1, setupComplete: true, packages: {}, chunks: {} };
-const assets = new Map();
+const check = process.argv.includes('--check');
+const withReserve = process.env.LIVING_JAPAN_PREVIEW_RESERVE === '1';
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const catalog = JSON.parse(await readFile(path.join(source, 'catalog.json'), 'utf8'));
+const registry = { schemaVersion: 2, setupComplete: true, packages: {}, chunks: {} };
+const assets = new Map(), allBlocks = new Map();
 const packageIds = new Set(catalog.packages.map(entry => entry.id));
-if (packageIds.size !== catalog.packages.length || !packageIds.has('metro') || !packageIds.has('common'))
-  throw Error('预览目录缺少首都圈、共通包或含有重复的地区包。');
+if (catalog.schemaVersion !== 2 || packageIds.size !== catalog.packages.length || !packageIds.has('metro') || !packageIds.has('common'))
+  throw Error('需要完整的新版地区目录，含首都圈与公共包。');
+let rows = 0, reserveRows = 0;
 for (const entry of catalog.packages) {
-  const manifest = await readJson(path.join(source, entry.manifestUrl));
-  if (manifest.version !== entry.version || manifest.id !== entry.id || manifest.contentSha256 !== entry.contentSha256)
+  const raw = await readFile(path.join(source, entry.manifestUrl));
+  const manifest = JSON.parse(raw);
+  if (manifest.schemaVersion !== 2 || digest(raw) !== entry.manifestSha256 || manifest.version !== entry.version ||
+      manifest.id !== entry.id || manifest.contentSha256 !== entry.contentSha256 || manifest.optionalFor !== entry.optionalFor)
     throw Error('地区目录和清单不一致：' + entry.id);
-  if (manifest.dependencies.some(id => !packageIds.has(id)))
+  if (manifest.dependencies.some(id => !packageIds.has(id)) || (manifest.optionalFor && !manifest.dependencies.includes(manifest.optionalFor)))
     throw Error('预览目录缺少地区包的依赖：' + entry.id);
-  registry.packages[entry.id] = {
+  const mount = !entry.optionalFor || withReserve;
+  if (mount) registry.packages[entry.id] = {
     enabled: entry.id !== 'common',
-    installed: { version: entry.version, manifestUrl: '/region-packs/' + entry.manifestUrl, manifest }
+    installed: { version: entry.version, manifestUrl: '/region-packs/' + entry.manifestUrl, manifestSha256: entry.manifestSha256, manifest },
   };
+  const byId = new Map();
   for (const chunk of manifest.chunks) {
     const url = '/user/files/living-japan-pack-' + chunk.sha256 + '.json.gz';
+    const file = path.resolve(source, path.dirname(entry.manifestUrl), chunk.url);
     if (!/^[a-f0-9]{64}$/.test(chunk.sha256) || !Number.isSafeInteger(chunk.bytes) || chunk.bytes <= 0 ||
-        (registry.chunks[chunk.sha256] && registry.chunks[chunk.sha256].bytes !== chunk.bytes))
+        (allBlocks.has(chunk.sha256) && allBlocks.get(chunk.sha256).bytes !== chunk.bytes))
       throw Error('地区清单中的内容块校验值或字节数不符：' + entry.id);
-    registry.chunks[chunk.sha256] = { sha256: chunk.sha256, bytes: chunk.bytes, url, verified: true };
-    assets.set(url, path.resolve(source, path.dirname(entry.manifestUrl), chunk.url));
+    if (!allBlocks.has(chunk.sha256)) allBlocks.set(chunk.sha256, { ...chunk, file, refs: [] });
+    byId.set(chunk.id, allBlocks.get(chunk.sha256));
+    if (mount) {
+      registry.chunks[chunk.sha256] = { sha256: chunk.sha256, bytes: chunk.bytes, url, verified: true };
+      assets.set(url, file);
+    }
+  }
+  const canonical = manifest.nationalManifestFragment?.canonicalPlaces;
+  const counts = new Map();
+  for (const table of canonical?.placeTables || []) {
+    const logical = 'data/national/' + table.path;
+    if (!Number.isSafeInteger(table.count) || table.count < 0 || !manifest.files[logical]) throw Error('地区地点表登记不符：' + logical);
+    counts.set(logical, table.count);
+  }
+  const count = [...counts.values()].reduce((sum, n) => sum + n, 0);
+  if (count !== (canonical?.counts?.canonicalPlaces || 0)) throw Error('地区地点表总数不符：' + entry.id);
+  if (mount && entry.optionalFor) reserveRows += count;
+  else if (mount) rows += count;
+  for (const [logical, ref] of Object.entries(manifest.files)) {
+    const block = byId.get(ref.chunkId);
+    if (!block || (Object.hasOwn(ref, 'member') && typeof ref.member !== 'string')) throw Error('地区文件的块引用不符：' + logical);
+    if (check) block.refs.push({ logical, member: ref.member, count: counts.get(logical) });
   }
 }
 
-// LJ-PREVIEW-PACK-INVENTORY: the catalog and package manifests describe the mounted edition and shared blocks.
 const metro = registry.packages.metro.installed.manifest;
-const places = metro.nationalManifestFragment.canonicalPlaces;
-const rows = places.parts.reduce((n, part) => n + part.count, 0);
-if (!rows || rows !== places.counts.canonicalPlaces || places.parts.some(part => {
-  const file = metro.files['data/national/' + part.path];
-  return !Number.isSafeInteger(part.count) || part.count < 0 || file?.sha256 !== part.sha256 || file?.bytes !== part.bytes;
-})) throw Error('首都圈地点数量或分片与正式清单不符。');
+if (!metro.nationalManifestFragment?.canonicalPlaces?.placeTables?.some(table => table.count > 0)) throw Error('首都圈缺少正式地点表。');
 const inventory = Buffer.from(JSON.stringify({
-  packages: catalog.packages.map(({id, version}) => ({id, version})),
+  packages: catalog.packages.filter(entry => registry.packages[entry.id]).map(({id, version}) => ({id, version})),
   chunks: Object.fromEntries(Object.values(registry.chunks).map(({sha256, bytes}) => [sha256, bytes])),
-  places: rows
+  places: rows, reservePlaces: reserveRows,
 }));
 
-if (process.argv.includes('--check')) {
-  for (const chunk of Object.values(registry.chunks)) {
-    const bytes = await readFile(assets.get(chunk.url));
-    if (bytes.length !== chunk.bytes || createHash('sha256').update(bytes).digest('hex') !== chunk.sha256)
-      throw Error('内容块损坏：' + chunk.sha256);
+if (check) {
+  for (const block of allBlocks.values()) {
+    const bytes = await readFile(block.file);
+    if (bytes.length !== block.bytes || digest(bytes) !== block.sha256) throw Error('内容块损坏：' + block.sha256);
+    const raw = gunzipSync(bytes);
+    if (raw[0] === 0x1f && raw[1] === 0x8b) throw Error('内容块带重复压缩层：' + block.sha256);
+    let parsed;
+    for (const ref of block.refs) {
+      if (ref.member === undefined && !/\.json(?:\.gz)?$/i.test(ref.logical)) continue;
+      if (parsed === undefined) parsed = JSON.parse(raw);
+      if (ref.member !== undefined && (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.hasOwn(parsed, ref.member)))
+        throw Error('内容块缺少分组成员：' + ref.logical);
+      const value = ref.member === undefined ? parsed : parsed[ref.member];
+      if (ref.count !== undefined && value?.rows?.length !== ref.count) throw Error('地点行数与清单不符：' + ref.logical);
+    }
   }
   const boardScript = await readFile(path.join(extension, 'src', 'boards.js'));
   const { BOARD_DEFINITIONS } = await import('data:text/javascript;base64,' + boardScript.toString('base64'));
@@ -68,7 +101,7 @@ if (process.argv.includes('--check')) {
     const file = await stat(path.join(extension, required));
     if (!file.isFile() || !file.size) throw Error('缺少扩展文件：' + required);
   }
-  console.log(JSON.stringify({ version: metro.version, installedPackages: catalog.packages.length, verifiedBlocks: assets.size, places: rows, boards: boards.length, maps: maps.length, layouts: ['desktop','portrait','mobile'] }));
+  console.log(JSON.stringify({ version: metro.version, installedPackages: Object.keys(registry.packages).length, installedBlocks: assets.size, verifiedBlocks: allBlocks.size, places: rows, reservePlaces: reserveRows, boards: boards.length, maps: maps.length, layouts: ['desktop','portrait','mobile'] }));
   process.exit(0);
 }
 
@@ -116,7 +149,8 @@ const server = http.createServer(async (request, response) => {
     if (!file) { response.writeHead(404).end(); return; }
     const info = await stat(file);
     if (!info.isFile()) { response.writeHead(404).end(); return; }
-    response.writeHead(200, { 'Content-Type':types[path.extname(file)] || 'application/octet-stream', 'Content-Length':info.size });
+    response.writeHead(200, { 'Content-Type':types[path.extname(file)] || 'application/octet-stream', 'Content-Length':info.size,
+      ...(/(?:^|[/-])[a-f0-9]{64}\.(?:json(?:\.gz)?|gz)$/.test(url) ? { 'Cache-Control':'private, max-age=31536000, immutable' } : {}) });
     if (request.method === 'HEAD') response.end();
     else createReadStream(file).on('error', () => response.destroy()).pipe(response);
   } catch {

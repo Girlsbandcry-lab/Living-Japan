@@ -1703,6 +1703,7 @@ export function mountMap(ui, initialState = ui.state) {
   async function cancelLivingAreaDraw({returnToSource=true} = {}) {
     const ticket=areaDrawing;
     if (!ticket) return;
+    const returnFocus=focusRequest, leavingPage=state.page;
     areaDrawing=null;
     ticket.control?.destroy();
     delete local.areaDrawingActive;
@@ -1716,7 +1717,9 @@ export function mountMap(ui, initialState = ui.state) {
       state.mapView=map.getView(); local.mode=state.mapView.mode;
       state.regionCode=local.regionCode=state.mapView.regionCode;
     }
-    if (returnToSource) await ui.showPage(ticket.returnPage,{keepPlaceDraft:Boolean(ticket.draft)});
+    // Restoring the view can still be loading when the next location is selected.
+    if (returnToSource && focusCurrent(returnFocus) && state.page===leavingPage)
+      await ui.showPage(ticket.returnPage,{keepPlaceDraft:Boolean(ticket.draft)});
   }
   ui.beginLivingAreaDraw=beginLivingAreaDraw;
 

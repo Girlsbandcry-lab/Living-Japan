@@ -34,7 +34,7 @@ export function placeDistanceMeters(left, right) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
 }
 
-export function createCanonicalPlaces({ index, read, chunkFor, project, present = entity => entity, searchPresentation, mediumMap }) {
+export function createCanonicalPlaces({ index, read, chunkFor, project, present = entity => entity, searchPresentation, mediumMap, districtStore }) {
   const overture = index.runtimeSource?.kind === 'overture';
   const unassignedId = index.identityScheme?.unassignedId || 'browse:unassigned';
   const legacyOverrides = overture ? [] : identityOverrides;
@@ -86,6 +86,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     };
   };
   async function block(path,onFileRead) {
+    if (districtStore?.has(path)) return districtStore.readTable(path,onFileRead);
     const target = lightPaths.has(path) ? lightCache : spatialPaths.has(path) ? spatialCache : stationPaths.has(path) ? stationCache : areaPaths.has(path) ? areaCache : cache;
     if (target.has(path)) { const entry = target.get(path); target.delete(path); target.set(path, entry); return entry.value; }
     if (!pending.has(path)) onFileRead?.('spatial');
@@ -102,7 +103,11 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     }).finally(() => pending.delete(path)));
     return pending.get(path);
   }
+  let hydratedRows = new WeakMap();
   function hydrate(row, indexOnly = false) {
+    const saved = districtStore && hydratedRows.get(row);
+    if (saved?.[Number(indexOnly)]) return saved[Number(indexOnly)];
+    const original = row;
     row = reconcileCanonicalPlaceTaxonomy(row);
     row = displayPlaceName(sanitizeIdentity(augmentDisplayRepresentative(row)));
     if (usesSurfaceNames(row)) {
@@ -110,9 +115,15 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       if (category?.name) row = { ...row, displayType: category.name };
     }
     const node = admin.get(row.adminNodeId), path = row.adminPath?.length ? row.adminPath : node ? [...(node.adminPath || []), node.id] : [];
-    return present({ ...row, ...(indexOnly ? { canonicalIndexOnly: true } : {}), aliases: row.aliases || [], allSourceIds: sources(row), canonicalPlace: true,
+    const result = present({ ...row, ...(indexOnly ? { canonicalIndexOnly: true } : {}), aliases: row.aliases || [], allSourceIds: sources(row), canonicalPlace: true,
       adminPath: path, adminNodes: path.map(id => admin.get(id)).filter(Boolean).map(node => ({ ...node, label: node.label || node.name })),
       packageIds: row.packageIds || [], bodyStatus: row.bodyStatus || 'empty' });
+    if (districtStore) {
+      const values = saved || [];
+      values[Number(indexOnly)] = result;
+      hydratedRows.set(original,values);
+    }
+    return result;
   }
   function partsFor({ regionCode, adminNodeId, bounds, directoryPaths } = {}, parts = spec.parts) {
     const directoryFiles = directoryPaths && parts === lightParts ? new Set(directoryPaths) : null;
@@ -129,6 +140,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     return (code === '00' || (view?.regionCodes || [code]).includes(row.regionCode)) && (!options.adminNodeId || options.adminNodeId === row.adminNodeId) && (!options.bounds || intersects(options.bounds, [...project(row.coordinates), ...project(row.coordinates)]));
   }
   async function aliasRef(id) {
+    if (districtStore) return districtStore.reference(id);
     for (const part of aliasParts.get(canonicalAliasBucket(id)) || []) { const ref=(await block(part.path)).aliases?.[id]; if(ref) return ref; }
     return null;
   }
@@ -142,6 +154,15 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     return groups.values();
   }
   async function allowedRefs(ids, signal, byInput = false) {
+    if (districtStore) {
+      const found = new Map();
+      for (const id of ids) {
+        check(signal);
+        const ref = await districtStore.reference(id);
+        if (ref) found.set(byInput ? id : ref.id,ref);
+      }
+      return found;
+    }
     const buckets = new Map(), found = new Map();
     for (const originalId of ids) { const id = displayId(originalId), override = overrideFor(id); if (override) { found.set(override.id, { id: override.id, path: '@override' }); continue; } const bucket = canonicalAliasBucket(id); if (!buckets.has(bucket)) buckets.set(bucket, []); buckets.get(bucket).push(id); }
     const tasks = [];
@@ -171,9 +192,13 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       if (allowedParts && !allowedParts.has(part.detailPath)) continue;
       const positions = candidates?.get(part.path);
       if (positions?.size === 0) continue;
-      const records = (await block(part.path)).rows || [];
+      const payload = await block(part.path), records = payload.rows || [];
+      // A v2 search projection keeps IDs so it does not open any district table until this scan.
+      const indices = positions && payload.byId
+        ? [...positions].map(id=>payload.byId.get(id)).filter(index=>index!==undefined).sort((a,b)=>a-b)
+        : positions;
       let scanned = 0;
-      for (const position of positions || records.keys()) {
+      for (const position of indices || records.keys()) {
         check(options.signal);
         if (++scanned % 512 === 0) await yieldScan();
         const original = records[position];
@@ -220,12 +245,16 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     if (admin.has(id) || isRetiredLivingArea(id) || isHiddenAggregateDisplayPoint(id)) return null;
     id = displayId(id);
     const override = overrideFor(id); if (override) return overrideMatches(override) ? hydrate(override) : null;
+    if (districtStore) {
+      const row = await districtStore.resolve(id);
+      return row && !excludePlaceRow(row) ? hydrate(row) : null;
+    }
     const ref = await aliasRef(id); if (!ref || isRetiredLivingArea(ref.id)) return null;
     const row = (await block(ref.path)).rows?.find(row => row.id === ref.id);
     return row && !excludePlaceRow(row) ? hydrate(row) : null;
   }
   let foldedActivationPrefixes = null;
-  function getFoldedActivationPrefixes() {
+  function getFoldedActivationPrefixes(parts) {
     if (foldedActivationPrefixes) return foldedActivationPrefixes;
     foldedActivationPrefixes = new Map();
     const addPref = (fkey, rawKey) => {
@@ -234,7 +263,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       if (!list) { list = []; foldedActivationPrefixes.set(fkey, list); }
       if (!list.includes(rawKey)) list.push(rawKey);
     };
-    for (const rawKey of activationParts.keys()) {
+    for (const rawKey of parts.keys()) {
       const fk = foldSmartKey(rawKey, { stripHanKanaConnector: false, compactSpaces: true });
       if (fk) addPref(Array.from(fk).slice(0, 2).join(''), rawKey);
       const fkNoKe = foldSmartKey(rawKey, { stripHanKanaConnector: true, compactSpaces: true });
@@ -247,12 +276,14 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     const scanner = createSmartTextScanner(texts || []);
     const text = scanner.normalizedInputs;
     const wanted = new Set(), found = new Map();
-    const foldedPrefMap = getFoldedActivationPrefixes();
+    const vocabulary = await districtStore?.activationVocabulary();
+    const activePrefixes = vocabulary || activationParts;
+    const foldedPrefMap = getFoldedActivationPrefixes(activePrefixes);
     for (const value of text) {
       const chars = [...value];
       for (let i = 0; i < chars.length; i++) {
-        if (activationParts.has(chars[i])) wanted.add(chars[i]);
-        if (i + 1 < chars.length && activationParts.has(chars[i] + chars[i + 1])) wanted.add(chars[i] + chars[i + 1]);
+        if (activePrefixes.has(chars[i])) wanted.add(chars[i]);
+        if (i + 1 < chars.length && activePrefixes.has(chars[i] + chars[i + 1])) wanted.add(chars[i] + chars[i + 1]);
       }
       for (const foldedForm of [
         foldSmartKey(value, { stripHanKanaConnector: false, compactSpaces: true }),
@@ -295,6 +326,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     const loadedPayloads = [];
     for (let start = 0; start < prefixes.length; start += 8) {
       const batch = await Promise.all(prefixes.slice(start, start + 8).map(async prefix => {
+        if (vocabulary) return {rows:vocabulary.get(prefix) || []};
         const part = activationParts.get(prefix);
         if (!activationCache.has(prefix)) activationCache.set(prefix, read(part.path).catch(error => {
           activationCache.delete(prefix);
@@ -515,6 +547,10 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
   async function parentNameFields(node) {
     if (!parentNames.has(node.id)) parentNames.set(node.id, (async () => {
       const fields = isLivingAreaSearchParent(node) ? nameFields(node) : [];
+      if (districtStore) {
+        const shown = fields.length ? present(augmentDisplayRepresentative(sanitizeIdentity(node))) : null;
+        return prepareSearchFields(shown ? [...fields,...nameFields(shown)] : fields);
+      }
       if (!lightPaths.has(node.ref?.path) || !Number.isInteger(node.ref?.index)) return prepareSearchFields(fields);
       const row = (await block(node.ref.path)).rows?.[node.ref.index];
       if (!row || row.id !== node.id || !isLivingAreaSearchParent(row)) return prepareSearchFields(fields);
@@ -522,14 +558,16 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     })().catch(error => { parentNames.delete(node.id); throw error; }));
     return parentNames.get(node.id);
   }
+  const directAncestorNames = new Map();
   async function facilityContext(row, options) {
-    const source = await loadGeographicContext(row.regionCode || options.regionCode, row.adminNodeId);
+    const source = districtStore ? null : await loadGeographicContext(row.regionCode || options.regionCode, row.adminNodeId);
     check(options.signal);
-    const entry = source.nodes.get(row.id);
+    const entry = districtStore ? row : source.nodes.get(row.id);
     if (!entry?.parents?.length) return [];
     // The compiled district graph is acyclic. Siblings with the same parents share the same set of ancestor names.
-    const cacheKey = districtIndex ? JSON.stringify(entry.parents) : row.id;
-    if (source.ancestors.has(cacheKey)) return source.ancestors.get(cacheKey);
+    const cacheKey = districtIndex || districtStore ? JSON.stringify(entry.parents) : row.id;
+    const ancestors = source?.ancestors || directAncestorNames;
+    if (ancestors.has(cacheKey)) return ancestors.get(cacheKey);
     const fields = [], pending = [], seen = new Set([row.id]);
     function enqueue(child, context) {
       for (const raw of child.parents || []) pending.push({ ref: typeof raw === 'string' ? {id: raw} : raw, child, context });
@@ -540,15 +578,15 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       if (seen.has(ref.id)) continue;
       seen.add(ref.id);
       if (admin.has(ref.id)) { fields.push(...administrativeContext({ adminNodeId: ref.id })); continue; }
-      let owner = context, parent = owner.nodes.get(ref.id);
-      if (!parent) {
+      let owner = context, parent = districtStore ? await districtStore.resolve(ref.id) : owner.nodes.get(ref.id);
+      if (!parent && !districtStore) {
         owner = await loadGeographicContext(districtIndex ? child.regionCode : ref.regionCode || child.regionCode || options.regionCode, child.adminNodeId);
         check(options.signal); parent = owner.nodes.get(ref.id);
       }
       if (!parent) continue;
       fields.push(...await parentNameFields(parent)); check(options.signal); enqueue(parent, owner);
     }
-    const result = [...new Set(fields)]; source.ancestors.set(cacheKey, result);
+    const result = [...new Set(fields)]; ancestors.set(cacheKey, result);
     return result;
   }
 
@@ -647,10 +685,11 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     const raw = String(query).normalize('NFKC').trim().toLowerCase(), key = normalized(query);
     const prefix = Array.from(raw).slice(0, 2).join('');
     const part = activationParts.get(prefix);
-    if (!part) return [];
+    const vocabulary = await districtStore?.activationVocabulary();
+    if (!vocabulary && !part) return [];
     const allowed = options.entityIds && (options.directoryPaths ? new Set(options.entityIds) : await allowedRefs(options.entityIds, options.signal));
     const candidates = new Set(), scope = { regionCode: options.regionCode, adminNodeId: options.adminNodeId };
-    for (const hint of (await block(part.path)).rows || []) {
+    for (const hint of (vocabulary ? vocabulary.get(prefix) : (await block(part.path)).rows) || []) {
       if (excludePlaceRow(hint) || allowed && !allowed.has(hint.id) || options.excludedIds?.includes(hint.id) || !overrideMatches(hint, scope)) continue;
       const names = usesSurfaceNames(hint) || spec.nameSurfaceVersion === 1 ? [surfaceNameOf(hint), ...registeredAliasesOf(hint)] : [hint.name,...(hint.lookupTerms || [])];
       if (!names.some(term => typeof term === 'string' && normalized(term) === key)) continue;
@@ -808,6 +847,23 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
   }
   const directIdSearch = options => options.entityIds?.length <= 40;
   async function searchCandidates(tokens, options, scopedParts) {
+    if (districtStore && spec.placeSearchPaths?.length && tokens.length && !directIdSearch(options)) {
+      const couldMatch = canMatchOwn(tokens), ownContext = new Map(), byType = new Map();
+      function typeMatches(type) {
+        if (!byType.has(type)) {
+          const path = String(type || '').split('.'), names = [];
+          for (let length=1;length<=path.length;length++) names.push(categories.get(path.slice(0,length).join('.'))?.name);
+          byType.set(type,couldMatch(prepareSearchFields(names)));
+        }
+        return byType.get(type);
+      }
+      return districtStore.searchIdsByTable(scopedParts.map(part=>part.path),row=>{
+        if (couldMatch(row.fields) || typeMatches(row.type)) return true;
+        if (row.livingAreaRole !== 'large') return false;
+        if (!ownContext.has(row.adminNodeId)) ownContext.set(row.adminNodeId,administrativeContext(row));
+        return tokens.every(token=>ownContext.get(row.adminNodeId).some(parent=>parent.includes(token)));
+      },options.signal);
+    }
     // A small explicit selection already has a direct ID-to-catalog lookup.
     if (!lookupCandidates || !tokens.length || directIdSearch(options)) return new Map();
     try {
@@ -907,6 +963,10 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     id = displayId(id);
     const override = overrideFor(id);
     if (override) return overrideMatches(override) ? hydrate(override) : null;
+    if (districtStore) {
+      const row = await districtStore.resolve(id);
+      return row && !excludePlaceRow(row) ? hydrate(row,true) : null;
+    }
     const ref = await aliasRef(id);
     if (!ref) return null;
     const part = byDetailPath.get(ref.path), path = part === undefined ? ref.path : lightParts[part].path;
@@ -982,7 +1042,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     if (!requested.length) return [];
     if (!districtIndex || !owner.adminNodeId) return resolveLights(requested);
     const [{nodes}, positions] = await Promise.all([loadGeographicContext(owner.regionCode, owner.adminNodeId),
-      owner.mapPositions ? mediumMap?.overviewMemberPositions() : null]);
+      owner.mapPositions ? mediumMap?.overviewMemberPositions(owner.regionCode) : null]);
     const chosen = new Map(), lightRefs = new Map(), remaining = [];
     for (const id of requested) {
       const node = nodes.get(id), peer = node?.peer;
@@ -1012,6 +1072,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
   // its parents. A member filed under another district is missing there, so the list stands only when it is as long
   // as the count kept on the building's node; otherwise the caller reads the building's complete row.
   async function facilityMemberIds(id, owner) {
+    if (districtStore) return districtStore.memberIds(id,owner);
     if (!districtIndex || !owner?.adminNodeId) return null;
     const context = await loadGeographicContext(owner.regionCode, owner.adminNodeId);
     const count = context.nodes.get(id)?.childCount;
@@ -1119,7 +1180,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       check(signal);
       const batch = ready.slice(start,start+4);
       const blocks = await Promise.all(batch.map(async ({part,data}) => {
-        const sample = medium && await mediumMap?.block(part,onFileRead);
+        const sample = medium && await mediumMap?.block?.(part,onFileRead);
         if (sample || data) return sample || data;
         return block(part.path,onFileRead);
       }));
@@ -1136,7 +1197,7 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
       // Omitting an off-screen duplicate or redirected source could change a later winner.
       // The package generator verifies both properties before enabling this shortcut.
       const narrow = !medium && (bounds[2]-bounds[0])*(bounds[3]-bounds[1])<=8192;
-      const indexed = narrow && await mediumMap?.independentPointStream?.();
+      const indexed = narrow && (districtStore || await mediumMap?.independentPointStream?.());
       for (const stationsOnly of [true,false]) {
         const passed = new Set();
         const parts = orderedSpatialParts(options,stationsOnly);
@@ -1199,5 +1260,5 @@ export function createCanonicalPlaces({ index, read, chunkFor, project, present 
     }
     return found.sort((a, b) => a.distanceMeters - b.distanceMeters || a.id.localeCompare(b.id)).slice(0, limit);
   }
-return { resolve, resolveLight, resolveLights, peerDetails, peerRows, facilityMemberIds, peerAreaRows, resolveReference, geographicNodes, activationCandidates, livingAreas, search, scanSearch, searchResultItem, searchSpatialContext, adminMemberBounds, searchIndexFields, summary, children, position, viewport, viewportSources, nearby, clear() { mediumMap?.clear(); projectedBlocks = new WeakMap(); cache.clear(); lightCache.clear(); spatialCache.clear(); stationCache.clear(); areaCache.clear(); activationCache.clear(); summaries.clear(); geographicLoads.clear(); parentNames.clear(); geographicContexts.clear(); districtContainers.clear(); administrativeNames.clear(); lookupCandidates?.clear?.(); searchDocuments = new WeakMap(); } };
+return { resolve, resolveLight, resolveLights, peerDetails, peerRows, facilityMemberIds, peerAreaRows, resolveReference, geographicNodes, activationCandidates, livingAreas, search, scanSearch, searchResultItem, searchSpatialContext, adminMemberBounds, searchIndexFields, summary, children, position, viewport, viewportSources, nearby, clear() { mediumMap?.clear(); districtStore?.clear(); foldedActivationPrefixes = null; hydratedRows = new WeakMap(); projectedBlocks = new WeakMap(); cache.clear(); lightCache.clear(); spatialCache.clear(); stationCache.clear(); areaCache.clear(); activationCache.clear(); summaries.clear(); geographicLoads.clear(); parentNames.clear(); directAncestorNames.clear(); geographicContexts.clear(); districtContainers.clear(); administrativeNames.clear(); lookupCandidates?.clear?.(); searchDocuments = new WeakMap(); } };
 }

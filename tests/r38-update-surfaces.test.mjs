@@ -6,14 +6,14 @@ import { runLayoutCheck, systemBrowser } from './helpers/browser-layouts.mjs';
 
 function makeFixture() {
   const names = {common:'公共底图',metro:'首都圈',hokkaido:'北海道',kinki:'近畿'};
-  const registry = {schemaVersion:1, setupComplete:true, packages:{}, chunks:{}};
-  const catalog = {schemaVersion:1, changelog:[{summary:'新增车站入口'}], packages:[]};
+  const registry = {schemaVersion:2, setupComplete:true, packages:{}, chunks:{}};
+  const catalog = {schemaVersion:2, changelog:[{summary:'新增车站入口'}], packages:[]};
   const blocks = {};
   for (const [id,name] of Object.entries(names)) {
     const dependencies = id === 'common' ? [] : ['common'];
-    const old = {schemaVersion:1, id, name, version:'old', dependencies, files:{}, chunks:[]};
+    const old = {schemaVersion:2, id, name, version:'old', dependencies, files:{}, chunks:[]};
     if (id !== 'kinki') registry.packages[id] = {enabled:id === 'metro', installed:{version:'old', manifest:old}};
-    const data = gzipSync(JSON.stringify({schemaVersion:1, files:{}, id}));
+    const data = gzipSync(JSON.stringify({id}));
     const chunk = {id, bytes:data.byteLength, url:id+'.gz', sha256:createHash('sha256').update(data).digest('hex')};
     blocks[chunk.url] = data.toString('base64');
     catalog.packages.push({...old, version:'new', manifestUrl:id+'.json', chunks:[chunk]});

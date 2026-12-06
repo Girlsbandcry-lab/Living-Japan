@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import curated from '../data/capital-map-curated.js';
+import curated from './fixtures/round47-capital/capital-map-curated.js';
 import {capitalCandidateProfile, capitalModeAllows} from '../src/map-levels.js';
 import {capitalQuotaPitch, fillCapitalMapQuota} from '../src/capital-map-quota.js';
 import {createRegionService} from '../src/catalog.js';
@@ -241,7 +241,7 @@ test('八个已核实业态在广域精选和近中景分片选材都不出现�
 });
 
 test('四个小型商户以普通精选出场，公共体育馆保留舞台资格，整表仍覆盖 251 个市区町村',()=>{
-  const table=JSON.parse(gunzipSync(readFileSync(new URL('../data/capital-map-medium/place-directory.json.gz',import.meta.url))));
+  const table=JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/round47-capital/capital-map-medium/place-directory.json.gz',import.meta.url))));
   const districts=new Set();
   for (const [id] of curated) {
     const admin=table.places[id]?.[5];

@@ -1,4 +1,5 @@
 import { cleanAuthorFile } from './author-prose.js';
+import { captureWorkAnchors } from './work-reserve-anchors.js';
 import { withFileWriteLock } from './file-write-lock.js';
 import { createContentReleases, canonicalContent } from './content-releases.js';
 import { packSha256 } from './region-pack-resources.js';
@@ -148,8 +149,9 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     summarize(map);
     return index;
   }
+  const isBundledPlaceLineage = work => Boolean(work && bundledWork && work.mapId===bundledWork.mapId && lineageOf(work)===lineageOf(bundledWork.entry));
   function bundledFavoriteIds(work) {
-    if (!work || !bundledWork || work.mapId !== bundledWork.mapId || lineageOf(work) !== lineageOf(bundledWork.entry)) return [];
+    if (!isBundledPlaceLineage(work)) return [];
     const ids = new Set(work.places.map(row => row.id));
     return bundledWork.favoriteIds.filter(id => ids.has(id));
   }
@@ -514,7 +516,8 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     const changed = plan.works.find(work=>keyOf(work)===key);
     const others = plan.works.filter(work=>lineageOf(work)!==lineageOf(entry) && lineageOf(work)!==bundledWork?.entry.lineageId);
     return { resolved:plan.resolved,
-      receipt:{ changed:true,replaced,overlaps:enabled && changed ? overlapWarnings(plan,changed,others) : [] } };
+      receipt:{ changed:true,replaced,overlaps:enabled && changed ? overlapWarnings(plan,changed,others) : [],
+        ...(plan.resolved?.content?.missingReserveIds?.length ? {missingReserve:true} : {}) } };
   }
   function setWorkEnabled(mapId,authorId,workId,enabled) {
     return transaction(mapId,index=>changeWorkEnabled(mapId,index,workMap(index,mapId),authorId,workId,Boolean(enabled)));
@@ -545,9 +548,11 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
     }
   }
   const upgradeDraftOfficialEntries = file => upgradeLegacyWorkExclusiveIds(file,bundledWork?.officialLegacyEntries ?? null);
-  async function preflightDraftExport(input) {
+  async function preflightDraftExport(input, anchorSource) {
     await prepareBundle();
-    const file = installableFile(upgradeDraftOfficialEntries(parseContent(input)),{strictWorkRelease:true});
+    const upgraded = upgradeDraftOfficialEntries(parseContent(input));
+    const portable = await captureWorkAnchors(upgraded,anchorSource,{requireAvailable:true});
+    const file = installableFile(portable,{strictWorkRelease:true});
     checkDraftText(file);
     const index = await list(), map = index.maps.find(item=>item.mapId===file.mapId);
     const existing = installedRelease(map,file);
@@ -616,7 +621,7 @@ export function createMapContentLibrary({ transportFor, knownBoards, onActiveCha
   }
   return { list, active, mapFile, resolveSelection, prepareSelection, readVersion, verifyVersion, install, inspectInstall, preflightCollection,
     select, setMapGeometry, useBundledWork, setWorkEnabled, moveEnabledWork, prepareDraftPreview, preflightDraftExport, upgradeDraftOfficialEntries, saveDraft, reservePlaceIds,
-    readAuthorBody: releases.readBody, bundledFavoriteIds,
+    readAuthorBody: releases.readBody, bundledFavoriteIds,isBundledPlaceLineage,
     readDraft: async (mapId, authorId, workId) => (await draftFile(mapId, authorId, workId)).read(),
     validate:file=>validateContentFile(file,{knownBoards,officialLegacyEntries:bundledWork?.officialLegacyEntries ?? null}),
     exportFile(input) {

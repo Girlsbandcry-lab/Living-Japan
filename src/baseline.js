@@ -43,7 +43,7 @@ export function addUserDataToData(data, container = {}) {
   const materialLibrary = boardMaterialRegistrations(data, container.materialLibrary);
   const registration = placeEditMaterialLibrary(data, { ...container, materialLibrary });
   const placeData = applyPersonalPlaceContexts(clone(data), container);
-  const withPlaceSlots = addUserSlotsToData(placeData, personalPrimarySlots(data, container, placeEditUserSlots(container, placeData)));
+  const withPlaceSlots = addUserSlotsToData(placeData, personalPrimarySlots(data, container, placeEditUserSlots(container, placeData)), {copyData:false});
   const compiled = applyPlaceEditsToData(addMaterialLibraryToData(withPlaceSlots, registration, container), container);
   if (compiled.canonicalPlaceContexts) for (const item of compiled.packages) {
     if (!item.placeId || !['EX', 'IN'].includes(item.layer) || item.matchMode === 'link_only') continue;
@@ -81,7 +81,7 @@ export async function loadBaseline(baseUrl, { fetcher = globalThis.fetch.bind(gl
   let data = await response.json();
   if (board && board.id !== 'japan') data = createBoardRuntime(data, board);
   const workFile = await resolveWorkFile?.(data);
-  if (workFile || board?.mapWithdrawals?.length || board?.mapWithdrawals?.size) data = applyAuthorPlaces(data, {...workFile,withdrawnIds:workFile?.withdrawnIds || board?.mapWithdrawals || []});
+  if (workFile || board?.mapWithdrawals?.length || board?.mapWithdrawals?.size) data = applyAuthorPlaces(data, {...workFile,withdrawnIds:workFile?.withdrawnIds || board?.mapWithdrawals || [],copyData:false});
   installMetroNames(data.isolatedBoardRuntime ? {} : metroNames || {});
   if (!lazyTexts && !data.isolatedBoardRuntime) {
     const metadata = await fetcher(new URL('data/place-metadata.json', root));

@@ -40,19 +40,19 @@ test('冷启延迟 2500 毫秒；返回可见满十五分钟才查，两路并�
 
 const chunk = id => ({id,url:id,sha256:createHash('sha256').update(id).digest('hex'),bytes:id.length});
 const pack = (id,version,items,dependencies=[]) => ({
-  schemaVersion:1,id,name:id,version,manifestUrl:id+'-manifest',files:{},chunks:items,dependencies,
+  schemaVersion:2,id,name:id,version,manifestUrl:id+'-manifest',files:{},chunks:items,dependencies,
 });
 const record = manifest => ({enabled:true, installed:{manifest,version:manifest.version}});
 function fixture() {
   const keep=chunk('kept'), shared=chunk('shared'), metro=chunk('new-metro'), second=chunk('new-second'), skipped=chunk('never-installed');
   const before=[pack('common','GG20261118.1',[keep]),pack('metro','SDQ20261130.1',[keep],['common']),pack('second','v1',[keep],['common'])];
-  const registry={schemaVersion:1,packages:Object.fromEntries(before.map(m=>[m.id,record(m)])),chunks:{
+  const registry={schemaVersion:2,packages:Object.fromEntries(before.map(m=>[m.id,record(m)])),chunks:{
     [keep.sha256]:{...keep,verified:true,url:'/user/files/living-japan-pack-'+keep.sha256+'.json.gz'},
   }};
   // This interrupted local chunk would be verified by a manual download check, never by a silent reminder.
   const unfinished = chunk('unconfirmed-local-block');
   registry.chunks[unfinished.sha256] = {...unfinished,verified:false,url:'/user/files/living-japan-pack-'+unfinished.sha256+'.json.gz'};
-  const catalog={schemaVersion:1,packages:[pack('common','GG20261205.2',[shared]),pack('metro','SDQ20261205.2',[keep,metro],['common']),
+  const catalog={schemaVersion:2,packages:[pack('common','GG20261205.2',[shared]),pack('metro','SDQ20261205.2',[keep,metro],['common']),
     pack('second','v2',[keep,second],['common']),pack('third','v1',[skipped])]};
   return {registry,catalog,total:metro.bytes+second.bytes+shared.bytes};
 }

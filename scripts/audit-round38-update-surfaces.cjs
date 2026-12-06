@@ -15,17 +15,19 @@ const layouts={desktop:[1360,850],portrait:[760,1000],mobile:[390,844]};
 const wait = (page,fn,arg) => page.waitForFunction(fn,arg,{timeout:60000});
 function prepare(base) {
   const registry=structuredClone(base), chunks=new Map(), manifests=new Map();
-  const packages=Object.values(base.packages).filter(p=>p.installed).map(p=>({...p.installed.manifest,manifestUrl:p.installed.manifestUrl}));
-  for(const [id,name] of [['r38-shared','共用底图'],['hokkaido','北海道'],['kinki','近畿'],['shikoku','四国']]) {
-    const old={id,name,version:'v1',schemaVersion:1,dependencies:id==='r38-shared'?[]:['r38-shared'],files:{},chunks:[]};
+  const examples=new Map([['r38-shared','共用底图'],['hokkaido','北海道'],['kinki','近畿'],['shikoku','四国']]);
+  const packages=Object.entries(base.packages).filter(([id,p])=>p.installed&&!examples.has(id)).map(([,p])=>({...p.installed.manifest,manifestUrl:p.installed.manifestUrl}));
+  for(const [id,name] of examples) {
+    const old={id,name,version:'v1',schemaVersion:2,dependencies:id==='r38-shared'?[]:['r38-shared'],files:{},chunks:[]};
+    delete registry.packages[id];
     if (id!=='shikoku') registry.packages[id]={enabled:false,installed:{manifest:old,version:old.version}};
-    const gz=gzipSync(JSON.stringify({schemaVersion:1,id,files:{}}));
+    const gz=gzipSync(JSON.stringify({id}));
     const sha256=createHash('sha256').update(gz).digest('hex');
     const chunk={id,bytes:gz.length,sha256,url:id+'.gz'};
     const row={...old,version:'v2',internal:id==='r38-shared',chunks:[chunk],contentSha256:sha256,manifestUrl:id+'.json'};
     packages.push(row);manifests.set(row.manifestUrl,row);chunks.set(chunk.url,gz);
   }
-  return {registry,chunks,manifests,catalog:{schemaVersion:1,packages,changelog:[{summary:'补全地区车站入口。'}]}};
+  return {registry,chunks,manifests,catalog:{schemaVersion:2,packages,changelog:[{summary:'补全地区车站入口。'}]}};
 }
 async function check(browser,base,layout,theme,writeScreenshot) {
   const [width,height]=layouts[layout];

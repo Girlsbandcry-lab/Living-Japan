@@ -111,7 +111,7 @@ test('a busy parent cell leaves lower-ranked neighbours for its finer zoom witho
 });
 
 test('every real one-line shop enters selection at the broadest detail threshold without a star or personal manuscript', async () => {
-  const {default:stores}=await import('../data/capital-map-curated.js');
+  const {default:stores}=await import('./fixtures/round47-capital/capital-map-curated.js');
   const {capitalCandidateProfile}=await import('../src/map-levels.js');
   assert.equal(stores.length,7666);
   for(const [id,name,longitude,latitude,type,classificationId,kind] of stores) {

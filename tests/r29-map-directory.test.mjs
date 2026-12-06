@@ -62,7 +62,7 @@ test('大型商场按真实规模归入场馆，目录跨楼层传递且多父�
 
 test('正式作品全部显式分类写入派生目录，四个真实母馆与东京巨蛋城跨楼层门店一致',()=>{
   const get=relative=>readFileSync(new URL('../data/'+relative,import.meta.url));
-  const directory=JSON.parse(gunzipSync(get('capital-map-medium/place-directory.json.gz')));
+  const directory=JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/round47-capital/capital-map-medium/place-directory.json.gz',import.meta.url))));
   const work=JSON.parse(get('materials/japan-metro-places-SDQ20261130-v4.json')).places.filter(p=>p.typeId);
   assert.equal(work.length,150);
   for(const {id,typeId,type} of work) {

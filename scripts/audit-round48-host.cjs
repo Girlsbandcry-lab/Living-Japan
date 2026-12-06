@@ -41,12 +41,44 @@ function officialPackFixture(root) {
   return {registry:JSON.stringify(registry),entries};
 }
 
+function candidatePackFixture(root, ids) {
+  if (!root) return null;
+  const catalog = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8'));
+  assert.equal(catalog.schemaVersion, 2);
+  const registry = { schemaVersion: 2, setupComplete: true, packages: {}, chunks: {} };
+  const entries = new Map();
+  for (const id of ids) {
+    const entry = catalog.packages.find(pack => pack.id === id);
+    assert(entry, '候选目录缺少 ' + id);
+    const raw = fs.readFileSync(path.join(root, entry.manifestUrl));
+    assert.equal(sha(raw), entry.manifestSha256);
+    const manifest = JSON.parse(raw);
+    assert.equal(manifest.id, id);
+    assert.equal(manifest.version, entry.version);
+    assert.equal(manifest.schemaVersion, 2);
+    assert(manifest.dependencies.every(dependency => ids.includes(dependency)));
+    registry.packages[id] = { enabled: true, installed: {
+      version: manifest.version, manifestUrl: new URL(entry.manifestUrl, 'https://example.invalid/region-packs-v2/').href,
+      manifestSha256: entry.manifestSha256, manifest,
+    } };
+    for (const chunk of manifest.chunks) {
+      assert.match(chunk.sha256, /^[a-f0-9]{64}$/);
+      const name = 'living-japan-pack-' + chunk.sha256 + '.json.gz';
+      const file = path.resolve(root, path.dirname(entry.manifestUrl), chunk.url);
+      assert.equal(fs.statSync(file).size, chunk.bytes);
+      registry.chunks[chunk.sha256] = { url: '/user/files/' + name, bytes: chunk.bytes, sha256: chunk.sha256, verified: true };
+      entries.set(name, file);
+    }
+  }
+  return { registry: JSON.stringify(registry), entries, expected: ids.map(id => ({id,version:registry.packages[id].installed.version})) };
+}
+
 function manifestPath(id) {
   return 'https://raw.githubusercontent.com/Girlsbandcry-lab/Living-Japan/region-data/region-packs/manifests/'+id+'.json';
 }
 
 async function isolateContext(context, root, report, fixture) {
-  const scope = 'test-r48-' + randomUUID() + '-';
+  const scope = 'test-' + (fixture?.expected ? 'r49-' : 'r48-') + randomUUID() + '-';
   const files = new Map();
   const writes = report.nativeWrites = [], reads = report.nativeReads = [];
   let headers;
@@ -135,11 +167,13 @@ async function openCandidate(page, layout) {
   return workFrame(page,layout);
 }
 
-async function run({layout,theme,kind,runCases,expectedVersion='20261206.3'}) {
+async function run({layout,theme,kind,runCases,expectedVersion='20261206.3',packIds=['common','metro']}) {
   assert(viewports[layout]);
   assert(['day','night'].includes(theme));
-  const root=path.resolve(process.env.LJ_R48_CANDIDATE || path.join(__dirname,'..'));
-  const out=path.resolve(process.env.LJ_R48_OUTPUT || path.join(root,'docs/轮次交接/assets/round48'));
+  const regionV2=process.env.LJ_R49_REGION_PACKS;
+  const round=regionV2 ? 'round49' : 'round48';
+  const root=path.resolve(process.env.LJ_R49_CANDIDATE || process.env.LJ_R48_CANDIDATE || path.join(__dirname,'..'));
+  const out=path.resolve(process.env.LJ_R49_OUTPUT || process.env.LJ_R48_OUTPUT || path.join(root,'docs/轮次交接/assets',round));
   fs.mkdirSync(out,{recursive:true});
   const file=path.join(out,`${layout}-${theme}-${kind}.json`);
   const report={host:origin,extension:'候选原始文件在隔离浏览器加载',layout,theme,kind,viewport:viewports[layout],
@@ -151,9 +185,16 @@ async function run({layout,theme,kind,runCases,expectedVersion='20261206.3'}) {
     const {chromium}=require(process.env.PLAYWRIGHT_MODULE || path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
     browser=await chromium.launch({args:gate.chromeArgs,executablePath:path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),headless:true});
     context=await browser.newContext({viewport:viewports[layout],hasTouch:layout==='mobile',isMobile:layout==='mobile',serviceWorkers:'block',acceptDownloads:true});
-    const fixture=officialPackFixture(process.env.LJ_R48_REGION_PACKS);
+    const fixture=regionV2 ? candidatePackFixture(regionV2,packIds) : officialPackFixture(process.env.LJ_R48_REGION_PACKS);
     cleanup=await isolateContext(context,root,report,fixture);
     const page=await context.newPage();
+    const failedRequests=[];
+    context.on('requestfailed',request=>{
+      if (failedRequests.length >= 40 || request.failure()?.errorText === 'net::ERR_ABORTED') return;
+      const url=new URL(request.url());
+      failedRequests.push({path:url.pathname,error:request.failure()?.errorText});
+    });
+    report.failedRequests=failedRequests;
     page.setDefaultTimeout(14000);
     page.on('pageerror',error=>report.pageErrors.push(String(error.message)));
     const frame=await openCandidate(page,layout);
@@ -164,7 +205,12 @@ async function run({layout,theme,kind,runCases,expectedVersion='20261206.3'}) {
       const snapshot=LivingJapanView.ui.bridge.packages?.manager?.getRuntimeSnapshot();
       return (snapshot?.manifests || []).map(({id,version})=>({id,version}));
     });
-    assert.equal(report.regionPacks.find(pack=>pack.id==='metro')?.version,'SDQ20261206.1','须使用施工单的正式地区包');
+    if (fixture?.expected) {
+      assert.deepEqual(report.regionPacks.toSorted((a,b)=>a.id.localeCompare(b.id)),fixture.expected.toSorted((a,b)=>a.id.localeCompare(b.id)));
+      if (packIds.includes('metro')) assert.equal(report.regionPacks.find(pack=>pack.id==='metro').version,'SDQ20261206.3','须使用新版首都圈提交');
+    } else {
+      assert.equal(report.regionPacks.find(pack=>pack.id==='metro')?.version,'SDQ20261206.1','须使用施工单的正式地区包');
+    }
     const themeButton=frame.locator('#themeButton:visible,button[title^="切换明暗"]:visible').first();
     if (await frame.locator('body').getAttribute('data-theme')!==theme) {
       await (layout==='mobile' ? themeButton.tap() : themeButton.click());
@@ -205,4 +251,4 @@ async function run({layout,theme,kind,runCases,expectedVersion='20261206.3'}) {
   }
 }
 
-module.exports={run,workFrame};
+module.exports={run,workFrame,candidatePackFixture};

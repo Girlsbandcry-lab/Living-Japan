@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCatalog, createRegionService } from '../src/catalog.js';
 import { createCanonicalPlaces } from '../src/canonical-places.js';
-import { createCapitalMediumMap } from '../src/capital-medium-map.js';
+import { createCapitalMediumMap } from './fixtures/round47-capital/capital-medium-map.js';
 import { createNationalMap } from '../src/national-map.js';
-import curatedPlaces from '../data/capital-map-curated.js';
+import curatedPlaces from './fixtures/round47-capital/capital-map-curated.js';
 
 const baseUrl = 'https://example.test/';
 const index = { regions: [{ code: '13', mapPath: 'map.json' }] };
@@ -99,7 +99,7 @@ test('精选目录只按当前资料包坐标系投影一次，换镜头复用�
     canonicalPlaces:{parts:[],spatialIndex:{parts:[],stationParts:[]}},
     projection:{get xScale(){reads++;return 1;},xOffset:0,yOffset:0,yScale:1}};
   const data={mapAnchors:[],transport:{capitalRailVersion:1,railStations:[],railways:[]}};
-  const worker=createRegionService({baseUrl,index,fetcher:async()=>Response.json(data)});
+  const worker=createRegionService({baseUrl,index,fetcher:async()=>Response.json(data),mapAssets:{curatedRows:curatedPlaces}});
   const take=x=>worker.viewport('metro',[x,35,x+1,36],{mode:'ultra',scale:9.5});
   await take(139);
   const first=reads;

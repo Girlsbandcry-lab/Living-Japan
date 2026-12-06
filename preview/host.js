@@ -82,28 +82,30 @@ try {
     const expected = await response.json();
     const snapshot = bridge.packManager.getRuntimeSnapshot();
     const manifest = snapshot.manifests.find(item => item.id === 'metro');
-    const parts = manifest?.nationalManifestFragment.canonicalPlaces.parts;
-    const count = parts?.reduce((total, part) => total + part.count, 0);
+    const tables = snapshot.manifests.flatMap(item => item.nationalManifestFragment?.canonicalPlaces?.placeTables || []);
+    const count = tables.reduce((total, table) => total + (table.reserve ? 0 : table.count), 0);
+    const reserveCount = tables.reduce((total, table) => total + (table.reserve ? table.count : 0), 0);
     const activePacks = snapshot.activePackIds;
     const blockCount = Object.keys(snapshot.chunks).length;
     const versions = new Map(snapshot.manifests.map(item => [item.id, item.version]));
     const enabled = new Set(activePacks);
-    if (count !== expected.places || enabled.size !== expected.packages.length ||
+    if (count !== expected.places || reserveCount !== expected.reservePlaces || enabled.size !== expected.packages.length ||
         expected.packages.some(({id, version}) => !enabled.has(id) || versions.get(id) !== version) ||
         blockCount !== Object.keys(expected.chunks).length ||
         Object.entries(expected.chunks).some(([hash, bytes]) => snapshot.chunks[hash]?.bytes !== bytes))
       throw Error('扩展载入的地区、版本、地点或内容块与本次预览资料不符');
-    const part = parts.find(item => item.count > 0);
+    const part = tables.find(item => !item.reserve && item.count > 0);
     const data = await bridge.packManager.readResource('data/national/' + part.path);
     if (!data.ok) throw Error('扩展未能读取正式地点分片');
-    const { rows } = await new Response(data.body.pipeThrough(new DecompressionStream('gzip'))).json();
+    const { rows } = await data.json();
     if (rows.length !== part.count) throw Error('读取到的地点数量与分片清单不符');
-    return { version: manifest.version, places:count, installedBlocks:blockCount, activePacks,
+    return { version: manifest.version, places:count, reservePlaces:reserveCount, installedBlocks:blockCount, activePacks,
       probe:{ path:part.path, rows:rows.length, firstPlace:{ id:rows[0].id, name:rows[0].name } } };
   }
   window.LivingJapanPreview = { checkData };
   const result = await checkData();
-  status.textContent = '已载入 ' + result.activePacks.length + ' 个地区包，共 ' + result.places.toLocaleString('zh-CN') + ' 个正式地点和结构对象。浏览器已读出一组正式地点，共 ' + result.probe.rows + ' 条。';
+  const reserve = result.reservePlaces ? '，另有 ' + result.reservePlaces.toLocaleString('zh-CN') + ' 个选装街角地点' : '';
+  status.textContent = '已载入 ' + result.activePacks.length + ' 个资料包，共 ' + result.places.toLocaleString('zh-CN') + ' 个正式地点和结构对象' + reserve + '。浏览器已读出一组正式地点，共 ' + result.probe.rows + ' 条。';
   simulate.disabled = false;
   simulate.onclick = async () => {
     if (!box.value.trim()) return;

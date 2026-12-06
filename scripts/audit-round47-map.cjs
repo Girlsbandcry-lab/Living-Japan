@@ -7,6 +7,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const {startHostGate} = require('./host-readonly-gate.cjs');
+const {candidatePackFixture} = require('./audit-round48-host.cjs');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || path.join(process.env.USERPROFILE,
   '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const [packDir, out, layout, theme, scenario = 'tokyo', surface = 'full'] = process.argv.slice(2);
@@ -220,8 +221,10 @@ async function main() {
     const c=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:layout==='mobile',
       hasTouch:layout==='mobile',locale:'zh-CN',serviceWorkers:'block'});
     const writes=new Map([['living-japan-board-selection.json',Buffer.from(JSON.stringify({boardId:'japan'}))]]);
-    const installed=JSON.parse(fs.readFileSync(path.join(packDir,'living-japan-region-packs.json')));
-    assert.equal(installed.packages.metro.installed.version,'SDQ20261206.1');
+    const candidate=process.env.LJ_R49_CANDIDATE;
+    const fixture=candidate && candidatePackFixture(packDir,['common','metro','metro-reserve']);
+    const installed=JSON.parse(fixture ? fixture.registry : fs.readFileSync(path.join(packDir,'living-japan-region-packs.json')));
+    assert.equal(installed.packages.metro.installed.version,fixture?'SDQ20261206.3':'SDQ20261206.1');
     await c.route('**/api/files/upload',r=>{
       const {name,data}=r.request().postDataJSON(); writes.set(name,Buffer.from(data,'base64'));
       return r.fulfill({json:{path:'/user/files/'+name}});
@@ -230,23 +233,43 @@ async function main() {
     await c.route('**/user/files/**',r=>{
       const name=path.basename(new URL(r.request().url()).pathname);
       if(writes.has(name)) return r.fulfill({body:writes.get(name)});
+      if(fixture && name==='living-japan-region-packs.json') return r.fulfill({body:fixture.registry,contentType:'application/json'});
       if(name==='living-japan-region-packs.json' || /^living-japan-pack-[0-9a-f]+\.json\.gz$/.test(name)) {
-        const file=path.join(packDir,name);
-        if(fs.existsSync(file)) return r.fulfill({path:file});
+        const file=fixture ? fixture.entries.get(name) : path.join(packDir,name);
+        if(file && fs.existsSync(file)) return r.fulfill({path:file});
       }
       if(/^living-japan-/.test(name)) return r.fulfill({status:404,body:''});
       return r.continue();
     });
-    await c.route('**/Living-Japan/src/national-map.js*',async r=>{
-      const reply=await r.fetch({headers:{'cache-control':'no-cache'}});assert.equal(reply.status(),200);
-      const source=await reply.text();mapRuntimeSha256=createHash('sha256').update(source).digest('hex');
-      await r.fulfill({response:reply,body:observe(source)});
-    });
-    await c.route('**/Living-Japan/src/capital-map-quota.js*',async r=>{
-      const reply=await r.fetch({headers:{'cache-control':'no-cache'}});assert.equal(reply.status(),200);
-      const source=await reply.text();quotaRuntimeSha256=createHash('sha256').update(source).digest('hex');
-      await r.fulfill({response:reply,body:observeQuota(source)});
-    });
+    if (fixture) {
+      const extension='/scripts/extensions/third-party/Living-Japan/';
+      const allowed=new Set(['README.md','assets','data','index.js','manifest.json','src','style.css','ui']);
+      await c.route(origin+extension+'**',async route=>{
+        const relative=decodeURIComponent(new URL(route.request().url()).pathname).slice(extension.length);
+        const parts=relative.split('/');
+        if (!allowed.has(parts[0]) || parts.some(part=>!part || part==='.' || part==='..' || part.includes('\\') || part.includes(':'))) return route.abort();
+        const file=path.join(candidate,...parts);
+        return fs.existsSync(file) && fs.statSync(file).isFile() ? route.fulfill({path:file}) : route.fulfill({status:404,body:''});
+      });
+    }
+    async function probe(route,file,transform) {
+      if (fixture) {
+        const source=fs.readFileSync(path.join(candidate,'src',file),'utf8');
+        await route.fulfill({body:transform(source),contentType:'text/javascript; charset=utf-8'});
+      } else {
+        const reply=await route.fetch({headers:{'cache-control':'no-cache'}});
+        assert.equal(reply.status(),200);
+        await route.fulfill({response:reply,body:transform(await reply.text())});
+      }
+    }
+    await c.route('**/Living-Japan/src/national-map.js*',r=>probe(r,'national-map.js',source=>{
+      mapRuntimeSha256=createHash('sha256').update(source).digest('hex');
+      return observe(source);
+    }));
+    await c.route('**/Living-Japan/src/capital-map-quota.js*',r=>probe(r,'capital-map-quota.js',source=>{
+      quotaRuntimeSha256=createHash('sha256').update(source).digest('hex');
+      return observeQuota(source);
+    }));
     const page=await c.newPage();
     page.on('pageerror',e=>errs.push(e.message));
     page.setDefaultTimeout(20000);
@@ -339,7 +362,7 @@ async function main() {
       }
       report.frames.push(snap);save();
       if(layout==='desktop' && theme==='day' && scenario==='tokyo' && surface==='split') {
-        await page.screenshot({path:path.join(out,'东京选材-'+scale+'x.png')});
+        if (!fixture) await page.screenshot({path:path.join(out,'东京选材-'+scale+'x.png')});
       }
     }
     async function chooseMode(mode,scale) {
@@ -387,7 +410,7 @@ async function main() {
         missing:afterInk.filter(m=>!m.fullHigherParent).map(m=>({id:m.id,name:m.name}))};
     });
     save();console.log(JSON.stringify({viewport:pref,marks:report.frames.map(s=>s.named.length),lost:report.lost.map(x=>x.items.length),inheritance:report.inheritance.map(x=>x.length),illegal:report.illegal.length,errors:errs}));
-    if(version==='20261206.2') {
+    if(version==='20261206.2' || fixture) {
       assert.ok([...report.frames,...(report.modeProjection||[])].every(r=>Number.isFinite(r.maxErrorPx)&&r.maxErrorPx<=.01),'圆标绘制位置偏离真实投影超过0.01像素');
       assert.deepEqual(report.illegal,[],'禁入行业出现在选材地图');
       assert.deepEqual(report.inheritance,[[],[]],'同一视野从舞台到选材再到全览应保留已画地点');

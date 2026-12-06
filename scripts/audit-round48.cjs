@@ -637,4 +637,8 @@ async function tour({page,scene,out}) {
   });
 }
 
-if (require.main===module) run({layout,theme,kind,runCases:({tour,map:mapOnly,draft:draftOnly,works:worksOnly})[kind] || features}).catch(error=>{console.error(error.stack);process.exitCode=1;});
+if (require.main===module) {
+  const packIds=process.env.LJ_R49_REGION_PACKS ? ['common','metro','metro-reserve'] : undefined;
+  run({layout,theme,kind,packIds,runCases:({tour,map:mapOnly,draft:draftOnly,works:worksOnly})[kind] || features})
+    .catch(error=>{console.error(error.stack);process.exitCode=1;});
+}

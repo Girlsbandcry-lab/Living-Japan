@@ -1,6 +1,6 @@
-import { overviewSourceDigest } from '../data/capital-map-medium/overview-source.js';
-import { mediumSourceDigest, mediumTiles, independentPositions } from '../data/capital-map-medium/index.js';
-import { packSha256 } from './region-pack-resources.js';
+import { overviewSourceDigest } from './capital-map-medium/overview-source.js';
+import { mediumSourceDigest, mediumTiles, independentPositions } from './capital-map-medium/index.js';
+import { packSha256 } from '../../../src/region-pack-resources.js';
 
 // LJ-R27-OVERVIEW-DIRECTORY: the index only represents the exact sources used by canonical membership.
 export function overviewSourceIdentity(index) {

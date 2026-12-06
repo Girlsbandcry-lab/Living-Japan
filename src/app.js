@@ -2,6 +2,7 @@ import { downloadCompanionWorldbook } from './companion-worldbook.js';
 import { createFloatingEntry } from './floating-entry.js';
 import { createFloatingAmbient } from './floating-ambient.js';
 import { loadBaseline, addUserDataToData, createBaselineEngine } from './baseline.js';
+import { rememberReserveAppend } from './reserve-chat.js';
 import { createSession } from './session.js';
 import { createUserStore, createSillyTavernTransport } from './storage.js';
 import { createUpdateManager } from './updates.js';
@@ -62,6 +63,18 @@ export function hasOpenFrameModal(frame) {
   return Boolean(frame?.contentDocument?.querySelector?.('dialog[open], [data-lj-exclusive-modal], .lj-type-sheet-backdrop'));
 }
 
+const bundledMaterials = new WeakMap();
+function readBundledMaterial(fetcher, url, name) {
+  if (!bundledMaterials.has(fetcher)) bundledMaterials.set(fetcher,new Map());
+  const files = bundledMaterials.get(fetcher), key = url.href;
+  if (!files.has(key)) files.set(key,(async()=>{
+    const response = await fetcher(url);
+    if (!response.ok) throw new Error('日本板块内置' + name + '资料读取失败：' + response.status);
+    return response.json();
+  })().catch(error=>{ files.delete(key); throw error; }));
+  return files.get(key);
+}
+
 // LJ-EXT-COMPOSITION: assemble independent data, storage, session and approved UI modules.
 export async function startLivingJapan({ baseUrl, context: suppliedContext, store: suppliedStore, fetcher = fetch, packSnapshot, startupThread, placeCacheFormat, packages, board, readAuthorBody, sharedMaterialTransportFor, interfacePreferences, localWorks, entry: suppliedEntry, metroNames, updates: suppliedUpdates, updateNotices, workflowDemo = false, usesOfficialJapanEvents = false, usesOfficialJapanVenues = false, bundledMaterialFetcher = fetch, resolvedContent } = {}) {
   const context = suppliedContext || globalThis.SillyTavern?.getContext?.();
@@ -90,25 +103,16 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     const settings = baseline.data.defaultSettings;
     settings.builtinFavoritePlaceIds = [...new Set([...(settings.builtinFavoritePlaceIds || []), ...board.bundledFavoriteIds])];
   }
-  let bundledRelease;
   const officialJapan = !workflowDemo && board?.id === 'japan' && board.mapId === 'japan' && sharedMaterialTransportFor;
-  if (usesOfficialJapanEvents && officialJapan) {
-    const response = await bundledMaterialFetcher(new URL('data/materials/japan-ev-SDQ20261126.4.json', baseUrl));
-    if (!response.ok) throw new Error('日本板块内置节庆资料读取失败：' + response.status);
-    bundledRelease = await response.json();
-    baseline.data.usesOfficialJapanEvents = true;
-  }
-  const otherBundledReleases = [];
-  if (usesOfficialJapanVenues && officialJapan) {
-    const [venuesRes, outdoorRes] = await Promise.all([
-      bundledMaterialFetcher(new URL('data/materials/japan-venues-gemini-v2.json', baseUrl)),
-      bundledMaterialFetcher(new URL('data/materials/japan-outdoor-gemini-v2.json', baseUrl)),
-    ]);
-    if (!venuesRes.ok) throw new Error('日本板块内置场馆资料读取失败：' + venuesRes.status);
-    if (!outdoorRes.ok) throw new Error('日本板块内置街区与户外资料读取失败：' + outdoorRes.status);
-    otherBundledReleases.push(await venuesRes.json(), await outdoorRes.json());
-    baseline.data.usesOfficialJapanVenues = true;
-  }
+  const readOfficial = (file,name) => readBundledMaterial(bundledMaterialFetcher,new URL('data/materials/' + file,baseUrl),name);
+  const [bundledRelease,venues,outdoors] = await Promise.all([
+    officialJapan && usesOfficialJapanEvents ? readOfficial('japan-ev-SDQ20261126.4.json','节庆') : null,
+    officialJapan && usesOfficialJapanVenues ? readOfficial('japan-venues-gemini-v2.json','场馆') : null,
+    officialJapan && usesOfficialJapanVenues ? readOfficial('japan-outdoor-gemini-v2.json','街区与户外') : null,
+  ]);
+  const otherBundledReleases = [venues,outdoors].filter(Boolean);
+  if (bundledRelease) baseline.data.usesOfficialJapanEvents = true;
+  if (otherBundledReleases.length) baseline.data.usesOfficialJapanVenues = true;
   const terms = sharedMaterialTransportFor && createSharedMaterials({
     mapId: board?.mapId || board?.id || 'japan', transportFor: sharedMaterialTransportFor,
     bundledRelease, otherBundledReleases,
@@ -126,11 +130,12 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   entry.setWrapperChoices?.(baseline.data.wrappers, baseline.data.defaultSettings?.wrapperMode);
   const button = entry.button;
   const catalog = externalBoard ? createBoardCatalog(board, {data:baseline.data}) : createCatalog({ baseData: baseline.data, baseUrl, fetcher, packSnapshot, startupThread, placeCacheFormat, onChunkError:packages?.manager?.reportChunkError });
-  if (composed && !externalBoard) catalog.setAuthorPlaces(composed.places,composed.withdrawnIds);
+  if (composed && !externalBoard) catalog.setAuthorPlaces(composed.places,composed.withdrawnIds,composed.placeAliases);
   const publicPlaces = new Map((externalBoard ? [...board.groups, ...board.places] : composed?.places || []).map(row => [row.id,row]));
   const mapId = board?.mapId || board?.id || 'japan';
   const workshop = localWorks?.prepareDraftPreview && sharedMaterialTransportFor && !packages?.required
     ? createAuthorWorkshop({transportFor:sharedMaterialTransportFor,library:localWorks,mapId,store,
+      anchorSource:externalBoard ? null : {reserveStatus:catalog.reserveStatus,basePlace:catalog.resolveTerrain,resolvePlaceAliases:catalog.resolvePlaceAliases},
       onPreview:activateDraftPreviews,onChange:() => emit(),resolvePlace:id => catalog.resolve(id)}) : null;
   if (workshop) await workshop.load();
   async function prepareForData(data) {
@@ -199,7 +204,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     staged.data.regionPackageMode = baseline.data.regionPackageMode;
     staged.data.sharedMaterials = baseline.data.sharedMaterials;
     const previousData = baseline.data, previousTexts = baseline.textResources;
-    const apply = content => catalog.setAuthorPlaces(content?.places || [],content?.withdrawnIds || []);
+    const apply = content => catalog.setAuthorPlaces(content?.places || [],content?.withdrawnIds || [],content?.placeAliases);
     try {
       apply(nextComposition);
       const prepare = await prepareForData(staged.data);
@@ -271,7 +276,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   };
   const isPinned=data=>(data.extensionUi?.pinned??data.livingJapanUIPreferences?.panelPinned)!==false;
   let pinned=isPinned(initialPreferences);
-  const state = { regionCode: externalBoard ? board.id : 'metro', selectedId: null, routeOrigin: null, routeDestination: null, travelMode: 'public_transit', page: 'map', history: [] };
+  const state = { regionCode: externalBoard ? board.id : catalog.initialRegionCode(), selectedId: null, routeOrigin: null, routeDestination: null, travelMode: 'public_transit', page: 'map', history: [] };
   // LJ-PREVIEW-WINDOW-01: explicit layouts and one in-frame close control share a bounded shell.
   function layout() {
     if (isPhone() && !previewLayoutOverride) return 'mobile';
@@ -567,6 +572,7 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
   const workflowTour = workflowDemo ? null : createWorkflowTourHost({ baseUrl, store, layout, onOpen:prepareFirstMap });
   const bridge = {
     baseline, session, store, catalog, board, updates, updateNotices, context, baseUrl, state, fetcher, packages, interfacePreferences, localWorks, workshop,
+    get missingWorkReserve() { return Boolean(shownComposition?.missingReserveIds?.length); },
     get viewRevision() { return viewRevision; },
     async saveMapSplitHeight(layout, height) {
       try {
@@ -634,7 +640,9 @@ export async function startLivingJapan({ baseUrl, context: suppliedContext, stor
     },
     append(name,entity) {
       const settings=session.engine.normalizeSettings(store.read().livingJapanSettings);
-      return session.engine.appendPlaceNameToChatInput(document,usesSurfaceNames(entity) ? name : session.engine.outputTextForScript(name,settings));
+      const result = session.engine.appendPlaceNameToChatInput(document,usesSurfaceNames(entity) ? name : session.engine.outputTextForScript(name,settings));
+      if (result.ok && entity?.id) rememberReserveAppend(catalog,entity,name,readContext);
+      return result;
     },
     appendTraffic(comment) {
       const settings=session.engine.normalizeSettings(store.read().livingJapanSettings);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import curated from '../data/capital-map-curated.js';
+import curated from './fixtures/round47-capital/capital-map-curated.js';
 import { effectiveFavoritePlaceIds, toggleFavoriteInSettings } from '../src/place-favorites.js';
 
 const publicJSON = async filename => JSON.parse(await readFile(new URL('../data/' + filename, import.meta.url), 'utf8'));

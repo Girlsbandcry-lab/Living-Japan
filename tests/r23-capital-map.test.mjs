@@ -125,7 +125,7 @@ test('四档每一比例先排地标和特色店，日常餐饮零售文娱均�
 });
 
 test('广域三档用真实首都圈一句话地点，四档再补大学和区域医院', async () => {
-  const {default:rows}=await import('../data/capital-map-curated.js');
+  const {default:rows}=await import('./fixtures/round47-capital/capital-map-curated.js');
   assert.equal(rows.length,7666);
   assert.equal(new Set(rows.map(row=>row[0])).size,rows.length);
   assert.ok(rows.every(([,name,lon,lat])=>name && Number.isFinite(lon) && Number.isFinite(lat)));

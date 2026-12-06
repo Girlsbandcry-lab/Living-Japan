@@ -1,4 +1,4 @@
-import { packJsonBytes, packSha256, packBase64, checkPackBytes, decodePackBundle, unpackBase64, createPackResourceFetcher } from './region-pack-resources.js';
+import { packJsonBytes, packSha256, packBase64, checkPackBytes, createPackResourceFetcher } from './region-pack-resources.js';
 import { withFileWriteLock } from './file-write-lock.js';
 export { createPackResourceFetcher } from './region-pack-resources.js';
 
@@ -6,11 +6,11 @@ export { createPackResourceFetcher } from './region-pack-resources.js';
 const REGISTRY_NAME = 'living-japan-region-packs.json';
 const REGISTRY_URL = '/user/files/' + REGISTRY_NAME;
 const clone = value => structuredClone(value);
-const emptyRegistry = () => ({ schemaVersion: 1, setupComplete: false, packages: {}, chunks: {} });
+const emptyRegistry = () => ({ schemaVersion: 2, setupComplete: false, packages: {}, chunks: {} });
 const abort = signal => { if (signal?.aborted) throw new DOMException('Aborted', 'AbortError'); };
 const chunkName = hash => `living-japan-pack-${hash}.json.gz`;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const contentChanged = (before, after) => !before || (before.contentSha256 && after.contentSha256 ? before.contentSha256 !== after.contentSha256 : before.version !== after.version);
+const contentChanged = (before, after) => !before || before.schemaVersion !== 2 || (before.contentSha256 && after.contentSha256 ? before.contentSha256 !== after.contentSha256 : before.version !== after.version);
 const publicPack = entry => entry.id !== 'common' && !entry.internal && !entry.hidden;
 // LJ-R36-METRO-DATA: these are data releases, independent of the extension version.
 const firstOfficialPack = { metro: ['SDQ', 20261130, 1], common: ['GG', 20261118, 1] };
@@ -23,11 +23,16 @@ function isLegacyPack(id, version) {
 const hasLegacyInstallation = source => Object.keys(firstOfficialPack).some(id => isLegacyPack(id, source.packages[id]?.installed?.version));
 const packRecords = item => [item?.installed, item?.pending].filter(Boolean);
 const hasLegacyRecord = source => Object.keys(firstOfficialPack).some(id => packRecords(source.packages[id]).some(row => isLegacyPack(id, row.version)));
-function validateManifest(value, id, version) {
-  if (value?.schemaVersion !== 1 || value.id !== id || value.version !== version || !Array.isArray(value.chunks) || !Array.isArray(value.dependencies) || !object(value.files)) throw new Error('地区包清单无效：' + id);
+function validateManifest(value, id, version, stored = false) {
+  const legacy = stored && value?.schemaVersion === 1;
+  if ((!legacy && value?.schemaVersion !== 2) || value.id !== id || value.version !== version || !Array.isArray(value.chunks) || !Array.isArray(value.dependencies) || !object(value.files)) throw new Error('地区包清单无效：' + id);
   const chunks = new Map(value.chunks.map(chunk => [chunk.id, chunk]));
-  if (chunks.size !== value.chunks.length || value.chunks.some(c => !Number.isSafeInteger(c.bytes) || c.bytes < 0 || !/^[a-f0-9]{64}$/.test(c.sha256) || typeof c.url !== 'string')) throw new Error('地区内容块清单无效：' + id);
-  for (const file of Object.values(value.files)) if (!chunks.has(file.chunkId) || !Number.isSafeInteger(file.bytes) || file.bytes < 0 || !/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error('地区文件清单无效：' + id);
+  if (chunks.size !== value.chunks.length || value.chunks.some(c => typeof c.id !== 'string' || !c.id || !Number.isSafeInteger(c.bytes) || c.bytes < 0 || !/^[a-f0-9]{64}$/.test(c.sha256) || typeof c.url !== 'string')) throw new Error('地区内容块清单无效：' + id);
+  // Older manifests are reference lists for retirement; their file encodings are never mounted.
+  if (!legacy) for (const file of Object.values(value.files)) {
+    if (!object(file) || !chunks.has(file.chunkId) || (Object.hasOwn(file, 'member') && typeof file.member !== 'string')) throw new Error('地区文件清单无效：' + id);
+  }
+  if (value.optionalFor !== undefined && (typeof value.optionalFor !== 'string' || !value.dependencies.includes(value.optionalFor))) throw new Error('选装地区包依赖无效：' + id);
   return value;
 }
 
@@ -46,7 +51,7 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
     let totalDownloadBytes = 0;
     const missingBytes = chunk => {
       const saved = registry.chunks[chunk.sha256];
-      return saved?.bytes === chunk.bytes && (saved.verified !== false || verifiedLocalChunks.has(chunk.sha256)) ? 0 : chunk.bytes;
+      return saved?.bytes === chunk.bytes && !saved.problem && !unreadable.has(chunk.sha256) && (saved.verified !== false || verifiedLocalChunks.has(chunk.sha256)) ? 0 : chunk.bytes;
     };
     for (const entry of entries.values()) {
       if (!publicPack(entry)) continue;
@@ -70,7 +75,8 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
       }
       visit(entry.id);
       downloads[entry.id] = knownSize ? [...blocks.values()].reduce((sum, chunk) => sum + missingBytes(chunk), 0) : null;
-      if (registry.packages[entry.id]?.installed && changes.size) {
+      const missingBase = entry.optionalFor && !registry.packages[entry.optionalFor]?.installed;
+      if (registry.packages[entry.id]?.installed && !missingBase && changes.size) {
         items.push({ id: entry.id, name: entry.name || entry.id, version: entry.version, changes: [...changes], downloadBytes: downloads[entry.id], revisions });
         if (!knownSize) totalDownloadBytes = null;
         for (const [hash, chunk] of blocks) pendingBlocks.set(hash, chunk);
@@ -87,7 +93,7 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
       if (valid.has(id)) return valid.get(id);
       if (visiting.has(id)) return false;
       const manifest = source.packages[id]?.installed?.manifest;
-      if (!manifest) return false;
+      if (manifest?.schemaVersion !== 2) return false;
       if (id === 'metro' && hasLegacyInstallation(source)) return false;
       visiting.add(id);
       const okay = manifest.chunks.every(c => !unreadable.has(c.sha256) && source.chunks[c.sha256]?.bytes === c.bytes && source.chunks[c.sha256].verified !== false) && manifest.dependencies.every(usable);
@@ -110,14 +116,26 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
     }
     return null;
   }
-  function activePackageIds(source = registry) {
-    const active = new Set(), usable = packageAvailability(source);
+  function activePackageIds(source = registry, usable = packageAvailability(source)) {
+    const active = new Set();
     function include(id) { if (active.has(id)) return; source.packages[id].installed.manifest.dependencies.forEach(include); active.add(id); }
-    for (const [id, value] of Object.entries(source.packages)) if (publicPack(catalog?.packages.find(p => p.id === id) || {id}) && value.enabled && usable(id)) include(id);
+    for (const [id, item] of Object.entries(source.packages)) {
+      const manifest = item.installed?.manifest;
+      if (item.enabled && manifest && publicPack(manifest) && !manifest.optionalFor && usable(id)) include(id);
+    }
+    for (const [id, item] of Object.entries(source.packages)) {
+      if (item.enabled && active.has(item.installed?.manifest.optionalFor) && usable(id)) include(id);
+    }
     return active;
   }
+  function readyForJapan(source = registry, active = activePackageIds(source)) {
+    return active.has('common') && [...active].some(id => {
+      const manifest = source.packages[id].installed.manifest;
+      return publicPack(manifest) && !manifest.optionalFor && source.packages[id].enabled;
+    });
+  }
   const getState = () => {
-    const usable = packageAvailability(), ready = Boolean(loaded && registry.packages.metro?.enabled && usable('metro'));
+    const usable = packageAvailability(), active = activePackageIds(registry, usable), ready = loaded && readyForJapan(registry, active);
     return clone({
     loaded, sourceUrl: sourceUrl || null, catalog, ready, setupComplete: ready,
     legacyMetroMigration: Boolean(registry.legacyMetroMigration || hasLegacyRecord(registry)), legacyMetroCleanupError,
@@ -125,8 +143,8 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
     legacyMetroDownloadRequired: Boolean(registry.legacyMetroDownloadRequired ||
       (!registry.legacyMetroMigration && hasLegacyRecord(registry) && !usable('metro'))),
     packages: Object.fromEntries(Object.entries(registry.packages).map(([id, item]) => [id, {
-      enabled: item.enabled, usable: usable(id), problem: packageProblem(id),
-      ...Object.fromEntries(['installed', 'pending'].filter(key => item[key]).map(key => [key, { version: item[key].version, manifestUrl: item[key].manifestUrl, bytes: item[key].manifest.chunks.reduce((sum, chunk) => sum + chunk.bytes, 0) }])),
+      enabled: item.enabled, active: active.has(id), optionalFor: item.installed?.manifest.optionalFor || item.pending?.manifest.optionalFor, usable: usable(id), problem: packageProblem(id),
+      ...Object.fromEntries(['installed', 'pending'].filter(key => item[key]).map(key => [key, { version: item[key].version, schemaVersion: item[key].manifest.schemaVersion, manifestUrl: item[key].manifestUrl, bytes: item[key].manifest.chunks.reduce((sum, chunk) => sum + chunk.bytes, 0) }])),
     }])), operation, updates: getUpdateSummary(),
     });
   };
@@ -190,12 +208,13 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
     if (typeof result.path !== 'string' || '/' + result.path.replace(/^\//, '') !== expected) throw new Error('服务器未确认地区文件保存地址');
     return expected;
   }
-  async function readBytes(url) {
-    const response = await fetcher(url, { cache: 'no-store', credentials: 'same-origin' });
+  async function readBytes(url, cache = 'no-store') {
+    const response = await fetcher(url, { cache, credentials: 'same-origin' });
     if (!response.ok) throw new Error(`地区文件读回失败（${response.status}）`);
     return new Uint8Array(await response.arrayBuffer());
   }
   async function persist(next) {
+    next.schemaVersion = 2;
     const bytes = packJsonBytes(next);
     if (controller) progress({ phase: 'saving' });
     if (mountingChange) registryWriteAttempted = true;
@@ -219,9 +238,9 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
       try {
         const bytes = new Uint8Array(await response.arrayBuffer());
         const value = JSON.parse(new TextDecoder().decode(bytes));
-        if (value.schemaVersion !== 1 || !object(value.packages) || !object(value.chunks)) throw new Error('格式无效');
+        if (![1, 2].includes(value.schemaVersion) || !object(value.packages) || !object(value.chunks)) throw new Error('格式无效');
         for (const [hash, chunk] of Object.entries(value.chunks)) if (!/^[a-f0-9]{64}$/.test(hash) || chunk.sha256 !== hash || chunk.url !== '/user/files/' + chunkName(hash) || !Number.isSafeInteger(chunk.bytes) || chunk.bytes < 0) throw new Error('内容块保存记录无效');
-        for (const [id, item] of Object.entries(value.packages)) for (const record of [item.installed, item.pending].filter(Boolean)) validateManifest(record.manifest, id, record.version);
+        for (const [id, item] of Object.entries(value.packages)) for (const record of [item.installed, item.pending].filter(Boolean)) validateManifest(record.manifest, id, record.version, true);
         value.setupComplete = Boolean(value.setupComplete || value.packages.metro?.installed);
         registry = value;
         registryHash = await packSha256(bytes); registryTag = response.headers.get('etag');
@@ -261,11 +280,12 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
       loaded = false;
       await readRegistry();
       legacyMetroCleanupError = '';
-      if ((!registry.legacyMetroMigration && hasLegacyRecord(registry)) || registry.legacyMetroCleanup?.length) {
+      if ((!registry.legacyMetroMigration && hasLegacyRecord(registry)) || registry.legacyMetroCleanup?.length || registry.cleanup?.length) {
         try {
           await withFileWriteLock(REGISTRY_NAME, async () => {
             await readRegistry();
             await migrateLegacyMetro();
+            if (registry.cleanup?.length) await collectUnused();
           });
         } catch (error) { legacyMetroCleanupError = error.message; }
       }
@@ -285,7 +305,7 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
         const response = await fetcher(sourceUrl, { cache: 'no-store' });
         if (!response.ok) throw new Error(`地区下载目录读取失败（${response.status}）`);
         const value = await response.json();
-        if (value.schemaVersion !== 1 || !Array.isArray(value.packages) || value.packages.some(p => !p.id || !p.version || !p.manifestUrl || !Array.isArray(p.dependencies) || (p.chunks !== undefined && (!Array.isArray(p.chunks) || p.chunks.some(c => !/^[a-f0-9]{64}$/.test(c.sha256) || !Number.isSafeInteger(c.bytes) || c.bytes < 0))))) throw new Error('地区下载目录格式无效');
+        if (value.schemaVersion !== 2 || !Array.isArray(value.packages) || value.packages.some(p => !p.id || !p.version || !p.manifestUrl || !Array.isArray(p.dependencies) || (p.chunks !== undefined && (!Array.isArray(p.chunks) || p.chunks.some(c => !/^[a-f0-9]{64}$/.test(c.sha256) || !Number.isSafeInteger(c.bytes) || c.bytes < 0))))) throw new Error('地区下载目录格式无效');
         catalog = value;
         if (explicitCatalogCheck) for (const [hash, chunk] of Object.entries(registry.chunks)) if (chunk.verified === false && !chunk.problem && !verifiedLocalChunks.has(hash)) {
           try { await checkPackBytes(await readBytes(chunk.url), chunk); verifiedLocalChunks.add(hash); } catch { /* An unfinished block still needs downloading. */ }
@@ -303,20 +323,24 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
     for (const id of active) {
       const manifest = source.packages[id].installed.manifest;
       if (runtimeOnly) {
-        manifests.push({ id, version: manifest.version, regionCodes: manifest.regionCodes, nationalManifestFragment: manifest.nationalManifestFragment });
+        manifests.push({ id, version: manifest.version, contentSha256: manifest.contentSha256, optionalFor: manifest.optionalFor,
+          regionCodes: manifest.regionCodes, nationalManifestFragment: manifest.nationalManifestFragment });
       } else manifests.push(clone(manifest));
       const byId = new Map(manifest.chunks.map(c => [c.id, c]));
       for (const chunk of manifest.chunks) chunks[chunk.sha256] = clone(source.chunks[chunk.sha256]);
       for (const [path, file] of Object.entries(manifest.files)) {
         const chunk = byId.get(file.chunkId), stored = source.chunks[chunk.sha256];
-        if (files[path] && files[path].sha256 !== file.sha256) throw new Error('已启用地区包包含不同的同路径资源：' + path);
+        if (files[path] && (files[path].chunkId !== chunk.sha256 || files[path].member !== file.member)) throw new Error('已启用地区包包含不同的同路径资源：' + path);
         files[path] = { ...file, chunkId: chunk.sha256, url: stored.url };
       }
     }
-    return { schemaVersion: 1, manifests, files, chunks, activePackIds: [...active] };
+    return { schemaVersion: 2, manifests, files, chunks, activePackIds: [...active] };
+  }
+  function restoresEnabledComponent(packId) {
+    return !registry.packages[packId]?.installed && Object.values(registry.packages).some(item => item.enabled && item.installed?.manifest.optionalFor === packId);
   }
   function installChangesActive(packId) {
-    if (packId === 'metro' || registry.packages[packId]?.enabled) return true;
+    if (!readyForJapan() || registry.packages[packId]?.enabled || restoresEnabledComponent(packId)) return true;
     const entries = new Map((catalog?.packages || []).map(entry => [entry.id, entry])), active = activePackageIds(), seen = new Set();
     function changes(id) {
       if (seen.has(id)) return false; seen.add(id);
@@ -351,21 +375,43 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
       catch (error) { if (operation) progress({cleanupError:error.message}); }
     }
   }
+  function references(item) {
+    return [...(item?.retainedPending || []), ...packRecords(item).flatMap(row => row.manifest.chunks.map(chunk => chunk.sha256))];
+  }
+  function queueCleanup(next, retiring) {
+    const retained = new Set(Object.values(next.packages).flatMap(references));
+    const retired = [...new Set([...(next.cleanup || []), ...retiring])].filter(hash => !retained.has(hash) && next.chunks[hash]);
+    if (retired.length) next.cleanup = retired;
+    else delete next.cleanup;
+  }
   async function collectUnused(only) {
     if (mountingChange) { cleanupRequested = true; return; }
-    const used = new Set(Object.values(registry.packages).flatMap(p => packRecords(p).flatMap(r => r.manifest.chunks.map(c => c.sha256))));
+    const used = new Set(Object.values(registry.packages).flatMap(references));
+    const selected = only || new Set(registry.cleanup || []);
     const next = copyRegistry(); let changed = false;
-    for (const [hash, chunk] of Object.entries(registry.chunks)) if ((!only || only.has(hash)) && !used.has(hash)) {
-      const response = await fetcher('/api/files/delete', { method: 'POST', credentials: 'same-origin', headers: headers(), body: JSON.stringify({ path: chunk.url.replace(/^\//, '') }) });
-      if (!response.ok && response.status !== 404) throw new Error(`地区文件移除失败（${response.status}）`);
-      delete next.chunks[hash]; changed = true;
+    try {
+      for (const hash of selected) {
+        const chunk = next.chunks[hash];
+        if (!chunk || used.has(hash)) continue;
+        const response = await fetcher('/api/files/delete', { method: 'POST', credentials: 'same-origin', headers: headers(), body: JSON.stringify({ path: chunk.url.slice(1) }) });
+        if (!response.ok && response.status !== 404) throw new Error(`地区文件移除失败（${response.status}）`);
+        delete next.chunks[hash]; changed = true;
+      }
+    } catch (error) {
+      if (changed) {
+        next[only ? 'legacyMetroCleanup' : 'cleanup'] = [...selected].filter(hash => next.chunks[hash] && !used.has(hash));
+        await persist(next);
+      }
+      throw error;
     }
     if (only) delete next.legacyMetroCleanup;
-    if (changed || only) await persist(next);
+    else delete next.cleanup;
+    if (changed || only || registry.cleanup?.length) await persist(next);
   }
-  async function download(chunk, manifestUrl, signal) {
+  async function download(chunk, manifestUrl, signal, repair) {
     abort(signal);
-    const response = await fetcher(new URL(chunk.url, manifestUrl).href, { signal, cache: 'no-store' });
+    const url = new URL(chunk.url, manifestUrl);
+    const response = await fetcher(url.href, { signal, cache: repair ? 'reload' : url.pathname.includes(chunk.sha256) ? 'force-cache' : 'no-store' });
     if (!response.ok) throw new Error(`地区内容块下载失败（${response.status}）`);
     const reader = response.body?.getReader(), pieces = []; let size = 0;
     const before = operation.receivedBytes, downloadedBefore = operation.downloadedBytes;
@@ -383,73 +429,109 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
       finally { reader.releaseLock(); }
     } else { const bytes = new Uint8Array(await response.arrayBuffer()); pieces.push(bytes); size = bytes.byteLength; progress({ phase: 'downloading', receivedBytes: before + size, downloadedBytes: downloadedBefore + size }); }
     const bytes = new Uint8Array(size); let at = 0; for (const piece of pieces) { bytes.set(piece, at); at += piece.byteLength; }
-    abort(signal); await checkPackBytes(bytes, chunk); return bytes;
+    abort(signal);
+    if (bytes.byteLength !== chunk.bytes) throw new Error('地区资源字节校验失败');
+    return bytes;
   }
   async function install(packId, apply = commit => commit(), token) {
     requireLoaded(); if (busy) throw new Error('已有地区包操作进行中');
     busy = true; controller = new AbortController(); const signal = controller.signal;
+    let owner = null, blockHash = null;
     operation = { packId, phase: 'preparing', receivedBytes: 0, downloadedBytes: 0, reusedBytes: 0, downloadTotalBytes: 0, totalBytes: 0, completedBlocks: 0, totalBlocks: 0, error: null }; emit();
     try {
       if (!catalog) await refreshCatalog();
       const prepared = new Map(), visiting = new Set();
       async function prepare(id) {
-        abort(signal); if (prepared.has(id)) return; if (visiting.has(id)) throw new Error('地区包依赖形成循环：' + id);
+        abort(signal); if (prepared.has(id)) return;
+        owner = id;
+        if (visiting.has(id)) throw new Error('地区包依赖形成循环：' + id);
         const entry = catalog.packages.find(p => p.id === id); if (!entry) throw new Error('地区下载目录中没有：' + id);
         visiting.add(id);
         const manifestUrl = new URL(entry.manifestUrl, sourceUrl).href;
-        const response = await fetcher(manifestUrl, { cache: 'no-store', signal });
-        if (!response.ok) throw new Error(`地区包清单读取失败（${response.status}）`);
-        const manifest = validateManifest(await response.json(), id, entry.version);
-        if (isLegacyPack(id, manifest.version)) throw new Error('下载源仍为旧测试资料，请更新地区目录后重试');
-        for (const dependency of manifest.dependencies) await prepare(dependency);
-        visiting.delete(id); prepared.set(id, { version: manifest.version, manifestUrl, manifest });
+        let record = entry.manifestSha256 && packRecords(registry.packages[id]).find(row => row.manifest.schemaVersion === 2 &&
+          row.manifestUrl === manifestUrl && row.version === entry.version && row.manifestSha256 === entry.manifestSha256);
+        if (!record) {
+          const immutable = entry.manifestSha256 && new URL(manifestUrl).pathname.includes(entry.manifestSha256);
+          const response = await fetcher(manifestUrl, { cache: immutable ? 'force-cache' : 'no-store', signal });
+          if (!response.ok) throw new Error(`地区包清单读取失败（${response.status}）`);
+          const raw = new Uint8Array(await response.arrayBuffer());
+          if (entry.manifestSha256 && await packSha256(raw) !== entry.manifestSha256) throw new Error('地区包清单摘要校验失败：' + id);
+          const manifest = validateManifest(JSON.parse(new TextDecoder().decode(raw)), id, entry.version);
+          if (isLegacyPack(id, manifest.version)) throw new Error('下载源仍为旧测试资料，请更新地区目录后重试');
+          record = { version: manifest.version, manifestUrl, manifestSha256: entry.manifestSha256, manifest };
+        }
+        for (const dependency of record.manifest.dependencies) await prepare(dependency);
+        visiting.delete(id); prepared.set(id, record);
       }
       await prepare(packId);
+      owner = null;
       const blocks = new Map();
       for (const record of prepared.values()) {
-        const byId = new Map(record.manifest.chunks.map(chunk => [chunk.id, chunk]));
-        for (const chunk of byId.values()) if (!blocks.has(chunk.sha256)) blocks.set(chunk.sha256, { chunk, record, files: [] });
-        for (const [path, file] of Object.entries(record.manifest.files)) blocks.get(byId.get(file.chunkId).sha256).files.push([path, file]);
+        for (const chunk of record.manifest.chunks) if (!blocks.has(chunk.sha256)) blocks.set(chunk.sha256, { chunk, record });
       }
-      const needsDownload = new Set([...blocks.values()].filter(({chunk}) => registry.chunks[chunk.sha256]?.bytes !== chunk.bytes || (registry.chunks[chunk.sha256].verified === false && !verifiedLocalChunks.has(chunk.sha256))).map(({chunk}) => chunk.sha256));
+      const reusable = chunk => {
+        const stored = registry.chunks[chunk.sha256];
+        return stored?.bytes === chunk.bytes && !unreadable.has(chunk.sha256) && !stored.problem &&
+          (stored.verified !== false || verifiedLocalChunks.has(chunk.sha256));
+      };
+      const needsDownload = new Set([...blocks.values()].filter(({chunk}) => !reusable(chunk)).map(({chunk}) => chunk.sha256));
       progress({ totalBytes: [...blocks.values()].reduce((n, b) => n + b.chunk.bytes, 0), downloadTotalBytes: [...blocks.values()].reduce((n, b) => n + (needsDownload.has(b.chunk.sha256) ? b.chunk.bytes : 0), 0), totalBlocks: blocks.size });
       const previousChunks = new Set(Object.keys(registry.chunks));
-      const next = copyRegistry();
-      for (const [id, record] of prepared) next.packages[id] = { ...next.packages[id], enabled: next.packages[id]?.enabled ?? false, pending: record };
+      const next = copyRegistry(), retirement = new Set(), staged = new Map();
+      for (const [id, record] of prepared) {
+        const previous = next.packages[id];
+        if (previous?.installed === record && (id !== packId || !previous.pending)) continue;
+        staged.set(id, record);
+        for (const hash of references(previous)) retirement.add(hash);
+        const covered = new Set(record.manifest.chunks.map(chunk => chunk.sha256));
+        const retainedPending = new Set(previous?.retainedPending || []);
+        for (const chunk of previous?.pending?.manifest.chunks || []) retainedPending.add(chunk.sha256);
+        for (const hash of covered) retainedPending.delete(hash);
+        next.packages[id] = { ...previous, enabled: previous?.enabled ?? false, pending: record };
+        if (retainedPending.size) next.packages[id].retainedPending = [...retainedPending];
+        else delete next.packages[id].retainedPending;
+      }
       for (const { chunk } of blocks.values()) next.chunks[chunk.sha256] ||= { url: '/user/files/' + chunkName(chunk.sha256), bytes: chunk.bytes, sha256: chunk.sha256, verified: false };
-      await persist(next);
-      for (const { chunk, record, files } of blocks.values()) {
-        abort(signal); let bytes = null;
-        const existing = registry.chunks[chunk.sha256];
-        if (existing && previousChunks.has(chunk.sha256)) {
+      if (staged.size || [...blocks.keys()].some(hash => !previousChunks.has(hash))) await persist(next);
+      for (const { chunk, record } of blocks.values()) {
+        abort(signal);
+        owner = record.manifest.id; blockHash = chunk.sha256;
+        let reuse = reusable(chunk);
+        const stored = registry.chunks[chunk.sha256];
+        if (!reuse && previousChunks.has(chunk.sha256)) {
           progress({ phase: 'verifying' });
-          try { const saved = await readBytes(existing.url); await checkPackBytes(saved, chunk); bytes = saved; }
-          catch { bytes = null; }
+          try {
+            await checkPackBytes(await readBytes(stored.url, 'reload'), chunk);
+            reuse = (unreadable.get(chunk.sha256) || stored.problem) !== 'corrupted';
+          } catch { /* Resume missing or damaged content from its immutable source. */ }
         }
-        const reused = Boolean(bytes);
-        if (reused) progress({ receivedBytes: operation.receivedBytes + bytes.byteLength, reusedBytes: operation.reusedBytes + bytes.byteLength, downloadTotalBytes: operation.downloadTotalBytes - (needsDownload.has(chunk.sha256) ? chunk.bytes : 0) });
+        if (reuse) progress({ receivedBytes: operation.receivedBytes + chunk.bytes, reusedBytes: operation.reusedBytes + chunk.bytes, downloadTotalBytes: operation.downloadTotalBytes - (needsDownload.has(chunk.sha256) ? chunk.bytes : 0) });
         else {
-          progress({ phase: 'downloading', downloadTotalBytes: operation.downloadTotalBytes + (needsDownload.has(chunk.sha256) ? 0 : chunk.bytes) }); bytes = await download(chunk, record.manifestUrl, signal);
-        }
-        const { bundle } = await decodePackBundle(bytes);
-        for (const [path, file] of files) {
-          if (!Object.hasOwn(bundle.files, path)) throw new Error('内容块缺少声明的地区资源：' + path);
-          await checkPackBytes(unpackBase64(bundle.files[path]), file);
-        }
-        if (!reused) {
+          progress({ phase: 'downloading', downloadTotalBytes: operation.downloadTotalBytes + (needsDownload.has(chunk.sha256) ? 0 : chunk.bytes) });
+          const bytes = await download(chunk, record.manifestUrl, signal, previousChunks.has(chunk.sha256));
           abort(signal); progress({ phase: 'saving' });
           const url = await upload(chunkName(chunk.sha256), bytes);
-          progress({ phase: 'verifying' }); await checkPackBytes(await readBytes(url), chunk);
+          progress({ phase: 'verifying' });
+          await checkPackBytes(await readBytes(url, 'reload'), chunk);
         }
-        registry.chunks[chunk.sha256] = { url: '/user/files/' + chunkName(chunk.sha256), bytes: chunk.bytes, sha256: chunk.sha256, verified: true };
+        registry.chunks[chunk.sha256] = { url: stored.url, bytes: chunk.bytes, sha256: chunk.sha256, verified: true };
         unreadable.delete(chunk.sha256);
         verifiedLocalChunks.add(chunk.sha256);
         progress({ completedBlocks: operation.completedBlocks + 1 });
       }
+      owner = null; blockHash = null;
       abort(signal);
       const complete = copyRegistry();
-      for (const [id, record] of prepared) { complete.packages[id].installed = record; if (id === 'metro') complete.packages[id].enabled = true; delete complete.packages[id].pending; }
-      if (complete.packages.metro?.installed) complete.setupComplete = true;
+      const target = prepared.get(packId).manifest;
+      if (publicPack(target) && !target.optionalFor && !registry.packages[packId]?.installed &&
+          (!readyForJapan() || restoresEnabledComponent(packId))) complete.packages[packId].enabled = true;
+      for (const [id, record] of staged) {
+        complete.packages[id].installed = record;
+        delete complete.packages[id].pending;
+        delete complete.packages[id].retainedPending;
+      }
+      complete.setupComplete = readyForJapan(complete);
+      queueCleanup(complete, retirement);
       if (complete.legacyMetroDownloadRequired && packageAvailability(complete)('metro')) delete complete.legacyMetroDownloadRequired;
       getActiveSnapshot(complete, true);
       let committed = false, cleanupError = null;
@@ -465,25 +547,28 @@ export function createRegionPackManager({ sourceUrl, fetcher = globalThis.fetch,
         progress({ phase: 'awaitingApply' });
         return;
       }
-      progress({ phase: 'ready', cleanupError }); return getActiveSnapshot();
-    } catch (error) { progress({ phase: error.name === 'AbortError' ? 'paused' : 'error', error: error.message }); throw error; }
+      progress({ phase: 'ready', cleanupError: cleanupError || operation.cleanupError || null }); return getActiveSnapshot();
+    } catch (error) {
+      const paused = error.name === 'AbortError';
+      progress({ phase: paused ? 'paused' : 'error', error: error.message, failedPackId: paused ? null : owner, failedChunkId: paused ? null : blockHash });
+      throw error;
+    }
     finally { busy = false; controller = null; }
   }
   function cancel(packId) { if (operation?.packId === packId && controller && !operation.applying) controller.abort(); }
   async function setEnabled(packId, enabled) {
     requireLoaded(); if (busy) throw new Error('地区包操作进行中');
-    if (packId === 'metro' && !enabled) throw new Error('首都圈是必需资料，不能停用');
     if (!registry.packages[packId]?.installed || (enabled && !packageAvailability()(packId))) throw new Error('该地区包尚未完整安装，请重新下载');
     busy = true;
-    try { const next = copyRegistry(); next.packages[packId].enabled = Boolean(enabled); getActiveSnapshot(next, true); await persist(next); return getActiveSnapshot(); }
+    try { const next = copyRegistry(); next.packages[packId].enabled = Boolean(enabled); next.setupComplete = readyForJapan(next); getActiveSnapshot(next, true); await persist(next); return getActiveSnapshot(); }
     finally { busy = false; }
   }
   async function remove(packId) {
     requireLoaded(); if (busy) throw new Error('地区包操作进行中');
-    if (packId === 'metro') throw new Error('首都圈是必需资料，不能移除');
     busy = true;
     try {
-      const next = copyRegistry(); delete next.packages[packId]; await persist(next);
+      const next = copyRegistry(), retiring = references(next.packages[packId]);
+      delete next.packages[packId]; next.setupComplete = readyForJapan(next); queueCleanup(next, retiring); await persist(next);
       let cleanupError = null;
       try { await collectUnused(); } catch (error) { cleanupError = error.message; }
       operation = { packId, phase: 'ready', receivedBytes: 0, downloadedBytes: 0, reusedBytes: 0, totalBytes: 0, completedBlocks: 0, totalBlocks: 0, error: null, cleanupError };

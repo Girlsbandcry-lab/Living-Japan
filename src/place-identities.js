@@ -16,6 +16,8 @@ import { effectiveFavoritePlaceIds, normalizeFavoritePlaceIds } from './place-fa
 import { isHiddenPlace, normalizeHiddenPlaceIds } from './place-hidden.js';
 import { channelVenueIntents, boostedCategorySetFromIntents } from './generic-venue-intents.js';
 import { placeScanText } from './structured-scene-fields.js';
+import { resolveScopedReserveMatch } from './reserve-chat.js';
+import { savedNumberReferences, projectSavedNumbers } from './personal-place-aliases.js';
 import { mergePlaceExclusiveMaps } from './place-exclusive-entries.js';
 import { compactBrandKey, completePersonalMatchParents, guardPersonalActivationNames, surfaceNameOf } from './place-surface-names.js';
 const unique = values => [...new Set(values.filter(value => typeof value === 'string' && value))];
@@ -388,7 +390,16 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       peerPlaceSelectionCache, listPolicy, topAreasByAdmin, boostedPeerCategories, explicitAdministrativePlaceIds: explicitAdministrativePlace ? [explicitAdministrativePlace.id] : [],
     });
   }
+  let savedAliases={}, numbersKey;
   const prepare = async container => {
+    if (catalog.resolvePlaceAliases) {
+      const ids=savedNumberReferences(container), key=JSON.stringify(ids);
+      if (key!==numbersKey) {
+        savedAliases=ids.length ? await catalog.resolvePlaceAliases(ids) : {};
+        numbersKey=key;
+      }
+      container=projectSavedNumbers(container,savedAliases);
+    }
     personalContainer = container;
     catalog.setPersonalPlaces?.(container);
     for(const [id,row]of Object.entries(contexts.rows))if(row.personalPlace&&!hasPersonalPlaceWork(container,id)){delete contexts.rows[id];resolved.delete(id);expanded.delete(id);revision++;}
@@ -420,6 +431,8 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
     return revision !== before;
   };
   prepare.resolve = id => catalog.resolve(id);
+  prepare.runtimeState = state=>projectSavedNumbers(state,savedAliases);
+  prepare.storedPlaceIds = id=>[id,...Object.keys(savedAliases).filter(old=>old!==id && savedAliases[old]===id)];
   prepare.resolveBuiltin = id => catalog.resolveBuiltin?.(id);
   prepare.officialPlaceHighWater = index.identityScheme?.highWater;
   prepare.nameSurfaceVersion = index.canonicalPlaces?.nameSurfaceVersion;
@@ -488,15 +501,21 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
       if (row?.id && row.bodyStatus && row.bodyStatus !== 'empty') authoredBodyPlaceIds.add(row.id);
     }
     const matchOptions = { favoritePlaceIds, authoredBodyPlaceIds: [...authoredBodyPlaceIds], adminNodes: contexts.adminNodes };
-    const resolveEntries = list => engine.resolveCanonicalPlaceMatchDetailed
-      ? engine.resolveCanonicalPlaceMatchDetailed(list, candidates, storyState, matchOptions)
-      : { directPlaceIds: engine.resolveCanonicalPlaceMatches(list, candidates), matches: [] };
-    let matchDiagnostics = resolveEntries(entries);
+    const match = (list, extra = []) => {
+      const rows = extra.length ? [...candidates,...extra.filter(row=>!candidates.some(candidate=>candidate.id===row.id))] : candidates;
+      return engine.resolveCanonicalPlaceMatchDetailed
+        ? engine.resolveCanonicalPlaceMatchDetailed(list, rows, storyState, matchOptions)
+        : { directPlaceIds: engine.resolveCanonicalPlaceMatches(list, rows), matches: [] };
+    };
+    const resolveEntries = list => resolveScopedReserveMatch({entries:list,candidates,catalog,nodes:contexts.adminNodes,
+      match,ordinary:match(list)});
+    let scoped = await resolveEntries(entries), matchDiagnostics = scoped.diagnostics;
     if (sharedEntry && matchDiagnostics.selectedEntry?.source !== 'current_user' &&
         matchDiagnostics.activeAdministrativeContext?.evidence?.source !== 'current_user' &&
         !matchDiagnostics.administrativeRejections?.some(row=>row.source?.source==='current_user') &&
         !matchDiagnostics.ambiguousPlaceIds?.length) {
-      matchDiagnostics = resolveEntries([currentEntry,sharedEntry,...entries.slice(1)]);
+      scoped = await resolveEntries([currentEntry,sharedEntry,...entries.slice(1)]);
+      matchDiagnostics = scoped.diagnostics;
     }
     const placeMatchDiagnostics = await applyStreetRange(matchDiagnostics, engine);
     const admin = placeMatchDiagnostics.activeAdministrativeContext;
@@ -509,7 +528,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
     const directPlaceIds = unique([focusPlaceId, ...placeMatchDiagnostics.directPlaceIds]);
     if (focusPlaceId) placeMatchDiagnostics.directPlaceIds = directPlaceIds;
     if (matchOnly) return {directPlaceIds, placeMatchDiagnostics, changed:revision!==before,
-      focusPlace:candidates.find(row=>row.id===directPlaceIds[0]) || admin};
+      focusPlace:scoped.rows?.find(row=>row.id===directPlaceIds[0]) || candidates.find(row=>row.id===directPlaceIds[0]) || admin};
     // LJ-030: use the same canonical resolver on each relevant older floor, with the context available at that point.
     if (directPlaceIds.some(id => mergedExclusive[id]?.some(entry => entry.enabled !== false && entry.activationKeywords?.length))) {
       const stayDirectLocations = [];
@@ -517,7 +536,7 @@ export async function createCanonicalContextPreparer({ data, catalog, index, bas
         const entry = entries[index];
         if (!entry.text.trim()) continue;
         const floor = index === 0 ? placeMatchDiagnostics : await applyStreetRange(
-          engine.resolveCanonicalPlaceMatchDetailed(entries.slice(index), candidates, storyState, matchOptions), engine);
+          (await resolveEntries(entries.slice(index))).diagnostics, engine);
         if (floor.selectedEntry?.messageIndex !== entry.messageIndex || !floor.directPlaceIds.length) continue;
         stayDirectLocations.push({ messageIndex: entry.messageIndex, placeIds: floor.directPlaceIds });
       }

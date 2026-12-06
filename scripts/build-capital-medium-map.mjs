@@ -8,10 +8,10 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { createCanonicalPlaces } from '../src/canonical-places.js';
-import { createCapitalMediumMap, overviewSourceIdentity } from '../src/capital-medium-map.js';
+import { createCapitalMediumMap, overviewSourceIdentity } from '../tests/fixtures/round47-capital/capital-medium-map.js';
 import { capitalShopTier } from '../src/map-levels.js';
 import { buildCapitalPlaceDirectory } from '../src/capital-map-directory.js';
-import capitalCuratedPlaces from '../data/capital-map-curated.js';
+import capitalCuratedPlaces from '../tests/fixtures/round47-capital/capital-map-curated.js';
 import { isRetiredLivingArea } from '../src/living-area-retirement.js';
 import { isSecondaryDisplayPoint, isHiddenAggregateDisplayPoint } from '../src/place-display-representatives.js';
 
@@ -20,7 +20,7 @@ const officialWork = JSON.parse(fs.readFileSync(path.join(repo, 'data/materials/
 const capitalWorkTypes = Object.fromEntries(officialWork.places.filter(place => place.typeId)
   .map(place => [place.id, place.parentId ? [place.typeId,place.type,place.name,place.parentId] : [place.typeId,place.type]]));
 const statePath = process.argv[2];
-const outputDir = process.argv.slice(3).find(arg => !arg.startsWith('--')) || path.join(repo, 'data/capital-map-medium');
+const outputDir = process.argv.slice(3).find(arg => !arg.startsWith('--')) || path.join(repo, 'tests/fixtures/round47-capital/capital-map-medium');
 const manifest = JSON.parse(fs.readFileSync(statePath)).packages.metro.installed.manifest;
 const index = manifest.nationalManifestFragment;
 const spatial = index.canonicalPlaces.spatialIndex;

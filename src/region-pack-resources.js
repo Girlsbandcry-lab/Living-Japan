@@ -46,74 +46,99 @@ export function packBase64(bytes) {
   for (let at = 0; at < bytes.length; at += 32768) binary += String.fromCharCode(...bytes.subarray(at, at + 32768));
   return btoa(binary);
 }
-export function unpackBase64(text) {
-  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text);
-  const binary = atob(text), bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
 export async function checkPackBytes(bytes, expected) {
   if (bytes.byteLength !== expected.bytes || await packSha256(bytes) !== expected.sha256) throw new Error('地区资源字节或摘要校验失败');
 }
-export async function decodePackBundle(bytes) {
-  const raw = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-  const bundle = JSON.parse(new TextDecoder().decode(raw));
-  if (bundle.schemaVersion !== 1 || !bundle.files || typeof bundle.files !== 'object') throw new Error('地区内容块格式无效');
-  return { bundle, bytes: raw.byteLength };
-}
 
+// LJ-R49-PACK-TRANSPORT: one gzip per physical chunk, shared immutable decoded JSON per reader.
 export function createPackResourceFetcher({ snapshot, baseUrl, fetcher = globalThis.fetch, onChunkError } = {}) {
   const base = new URL('./', baseUrl), cache = new Map(), pending = new Map();
-  async function bundleAt(url, chunkId) {
-    if (cache.has(url)) { const value = cache.get(url); cache.delete(url); cache.set(url, value); return value.bundle; }
-    if (!pending.has(url)) pending.set(url, (async () => {
-      const response = await fetcher(url, { cache: 'no-store', credentials: 'same-origin' });
+  const limit = 16 * 1024 * 1024;
+  let generation = 0;
+  const weight = () => [...cache.values()].reduce((sum, block) => sum + block.size, 0);
+  function trim() {
+    while (cache.size > 3 || weight() > limit) cache.delete(cache.keys().next().value);
+  }
+  async function loadBlock(file) {
+    if (snapshot.schemaVersion === 1) throw new Error('旧版地区资源需要更新');
+    const key = file.chunkId, url = file.url || snapshot.chunks[key].url;
+    if (cache.has(key)) {
+      const block = cache.get(key);
+      cache.delete(key); cache.set(key, block);
+      return block;
+    }
+    if (pending.has(key)) return pending.get(key);
+    const current = generation;
+    const request = (async () => {
+      let response;
+      try {
+        response = await fetcher(url, { cache: 'force-cache', credentials: 'same-origin' });
+      } catch (error) {
+        throw new Error('无法连接地区内容文件：' + key, { cause: error });
+      }
       if (!response.ok) {
-        if (response.status === 404) onChunkError?.(chunkId, 'missing_blocks');
+        if (response.status === 404) onChunkError?.(key, 'missing_blocks');
         throw new Error(`地区内容块读取失败（${response.status}）`);
       }
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      const chunk = snapshot.chunks?.[chunkId];
-      let decoded;
+      let bytes;
       try {
-        if (chunk) await checkPackBytes(bytes, chunk);
-        decoded = await decodePackBundle(bytes);
+        bytes = new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       } catch (error) {
-        onChunkError?.(chunkId, 'corrupted');
+        onChunkError?.(key, 'corrupted');
         throw error;
       }
-      if (decoded.bytes <= 16 * 1024 * 1024) {
-        cache.set(url, decoded);
-        while (cache.size > 3 || [...cache.values()].reduce((sum, value) => sum + value.bytes, 0) > 16 * 1024 * 1024) cache.delete(cache.keys().next().value);
+      const block = { bytes, size: bytes.byteLength };
+      if (current === generation && block.size <= limit) { cache.set(key, block); trim(); }
+      return block;
+    })().finally(() => { if (current === generation) pending.delete(key); });
+    pending.set(key, request);
+    return request;
+  }
+  async function read(file, path, asJson, options = {}) {
+    const checkAbort = () => { if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError'); };
+    checkAbort();
+    const block = await loadBlock(file);
+    checkAbort();
+    const member = Object.hasOwn(file, 'member'), jsonPath = /\.json(?:\.gz)?$/i.test(path);
+    if (member || jsonPath || asJson) {
+      try {
+        if (!Object.hasOwn(block, 'json')) {
+          block.json = JSON.parse(new TextDecoder().decode(block.bytes));
+          block.size += block.bytes.byteLength;
+          trim();
+        }
+        let value = block.json;
+        if (member) {
+          if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, file.member)) throw new Error('地区内容块缺少清单资源：' + path);
+          value = value[file.member];
+        }
+        if (asJson) return value;
+        if (member) return Response.json(value);
+      } catch (error) {
+        cache.delete(file.chunkId);
+        onChunkError?.(file.chunkId, 'corrupted');
+        throw error;
       }
-      return decoded.bundle;
-    })().finally(() => pending.delete(url)));
-    return pending.get(url);
+    }
+    const type = jsonPath ? 'application/json' : path.endsWith('.js') ? 'text/javascript' : 'application/octet-stream';
+    return new Response(block.bytes, { headers: { 'Content-Type': type, 'Content-Length': String(block.bytes.byteLength) } });
   }
   const resourceFetch = async (input, options = {}) => {
     const url = new URL(typeof input === 'object' && 'url' in input ? input.url : String(input), base);
     if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return fetcher(input, options);
     const path = decodeURIComponent(url.pathname.slice(base.pathname.length));
-    const owned = path.startsWith('data/') || path === 'src/legacy/transit-data.json' || path === 'src/metro-name-catalog.js';
-    if (!owned) return fetcher(input, options);
+    if (!path.startsWith('data/') && path !== 'src/legacy/transit-data.json' && path !== 'src/metro-name-catalog.js') return fetcher(input, options);
     const file = snapshot.files?.[path];
     if (!file) return new Response('此地区资源尚未安装或未启用', { status: 404 });
-    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const bundle = await bundleAt(file.url, file.chunkId);
-    let bytes;
-    try {
-      if (!Object.hasOwn(bundle.files, path)) throw new Error('地区内容块缺少清单资源：' + path);
-      bytes = unpackBase64(bundle.files[path]);
-      await checkPackBytes(bytes, file);
-    } catch (error) {
-      onChunkError?.(file.chunkId, 'corrupted');
-      throw error;
-    }
-    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    return new Response(bytes, { headers: { 'Content-Type': path.endsWith('.gz') ? 'application/gzip' : path.endsWith('.js') ? 'text/javascript' : 'application/json', 'Content-Length': String(bytes.byteLength) } });
+    return read(file, path, false, options);
+  };
+  resourceFetch.readJson = async (path, options) => {
+    const file = snapshot.files?.[path];
+    if (!file) throw new Error(`地区资料读取失败：${path} (404)`);
+    return read(file, path, true, options);
   };
   resourceFetch.chunkFor = path => snapshot.files?.[path]?.chunkId;
-  resourceFetch.clear = () => cache.clear();
-  resourceFetch.stats = () => ({ blocks: cache.size, decodedBytes: [...cache.values()].reduce((sum, value) => sum + value.bytes, 0) });
+  resourceFetch.clear = () => { generation++; cache.clear(); pending.clear(); };
+  resourceFetch.stats = () => ({ blocks: cache.size, decodedBytes: weight() });
   return resourceFetch;
 }
