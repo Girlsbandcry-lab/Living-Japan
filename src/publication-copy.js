@@ -1,6 +1,7 @@
 import { mapFileSchema, validateContentFile, validateMapCoordinates } from './content-file.js';
 import { createCatalog } from './catalog.js';
 import { spatialParentIds } from './map-document-composition.js';
+import { captureWorkAnchors } from './work-reserve-anchors.js';
 import { normalizeSurfacePlaceEntity, registeredAliasesOf, surfaceNameOf } from './place-surface-names.js';
 
 const mapFormat = 'living-japan-map';
@@ -55,7 +56,7 @@ function mapParents(ground, writing, needed) {
 
 // LJ-PUBLICATION-COPY-20261119: copy from fixed public files, without a link to the source or a personal overlay.
 export async function copyPublications({
-  sourceMap, sourceWork, sourceBaseBoardId, sourceBasePlace, placeIds, target = {}, withdrawnIds = [], knownBoards,
+  sourceMap, sourceWork, sourceBaseBoardId, sourceBasePlace, reserveStatus, placeIds, target = {}, withdrawnIds = [], knownBoards,
 }) {
   if (!sourceMap && !sourceWork) throw new Error('请提供要复制的地图或地点作者稿');
   for (const [source, format] of [[sourceMap, mapFormat], [sourceWork, workFormat]]) {
@@ -72,6 +73,8 @@ export async function copyPublications({
   const available = (file) => new Map((file?.places || []).filter(row => !withdrawn.has(row.id)).map(row => [row.id, row]));
   const ground = available(sourceMap);
   const writing = available(sourceWork);
+  const suppliedAnchors = new Map((sourceWork?.reserveAnchors || []).flatMap(anchor=>
+    [anchor.id,...(anchor.referenceIds || [])].map(id=>[id,anchor])));
   const partial = placeIds !== undefined;
   const selection = new Set(partial ? placeIds : [...ground.keys(), ...writing.keys()]);
   const needed = new Set(selection);
@@ -82,9 +85,11 @@ export async function copyPublications({
     if (base?.personalEdited || base?.personalPlace || base?.userCreated)
       throw new Error('地点 ' + id + ' 的来源包含个人覆盖，请使用未叠加个人资料的公开底图');
     const name = base?.name || base?.label || base?.originalName;
-    if (!mapRow && !workRow?.name && !workRow?.originalName && !name)
+    const portable = sourceWork && (workRow || !selection.has(id)) &&
+      (suppliedAnchors.has(id) || await reserveStatus?.(id) === 'installed');
+    if (!mapRow && !workRow?.name && !workRow?.originalName && !name && !suppliedAnchors.has(id))
       throw new Error('找不到地点 ' + id + ' 的公开底图定义，请提供对应地图或底图版本');
-    if (name && !base.isAdministrative && base.type !== '行政区') {
+    if (!portable && name && !base.isAdministrative && base.type !== '行政区') {
       ground.set(id, { ...publicMapRow(base, id, withdrawn), ...mapRow });
     }
     for (const row of [ground.get(id), writing.get(id)]) {
@@ -95,7 +100,7 @@ export async function copyPublications({
     }
   }
 
-  const mapHeader = sourceMap || (ground.size ? {
+  const mapHeader = sourceMap || (ground.size || mapId !== sourceMapId && !knownBoards?.includes(mapId) ? {
     format: mapFormat, schemaVersion: 1, mapName: sourceWork.title,
     baseBoardId: sourceBaseBoardId ?? sourceMapId,
   } : null);
@@ -111,10 +116,10 @@ export async function copyPublications({
       if (Object.keys(spatial).length > 1) workRows.push(spatial);
     }
   }
-  const workFile = sourceWork ? structuredClone({
+  const workFile = sourceWork ? await captureWorkAnchors(structuredClone({
     ...sourceWork, mapId, authorId, workId: target.workId ?? sourceWork.workId,
     title: target.title ?? sourceWork.title, version: target.workVersion ?? 1, places: workRows,
-  }) : null;
+  }),{reserveStatus,basePlace:sourceBasePlace},{requireAvailable:true}) : null;
   if (mapFile) {
     delete mapFile.withdrawnIds;
     if (!partial && withdrawn.size) mapFile.withdrawnIds = [...withdrawn].sort();
@@ -138,6 +143,7 @@ export async function copyPublicationsFromRuntime(args, { board, baseData, baseU
     try {
       return await copyPublications({
         ...args, knownBoards, sourceBaseBoardId: board.id, sourceBasePlace: id => publicCatalog.resolveBuiltin(id),
+        reserveStatus:publicCatalog.reserveStatus,
       });
     } finally {
       publicCatalog.destroy();

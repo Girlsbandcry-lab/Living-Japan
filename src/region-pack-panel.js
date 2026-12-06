@@ -83,16 +83,21 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
     dialog.setAttribute('data-theme', theme === 'night' || (theme === 'auto' && media?.matches) ? 'night' : 'day');
   }
   function entryList() {
+    // LJ-R49-REGION-COMPONENT: optional data is displayed inside its base region.
     const entries = new Map(DEFAULT_PACKS.map(([id, name, description]) => [id, { id, name, description }]));
     const hidden = new Set(['common', ...(state.catalog?.packages || []).filter(entry => entry.internal || entry.hidden).map(entry => entry.id)]);
     for (const entry of state.catalog?.packages || []) if (!hidden.has(entry.id)) entries.set(entry.id, { ...entries.get(entry.id), ...entry });
-    for (const [id, value] of Object.entries(state.packages || {})) if (!hidden.has(id) && !entries.has(id)) entries.set(id, { id, name: value.installed?.manifest?.name || '地区资料' });
+    for (const [id, value] of Object.entries(state.packages || {})) if (!hidden.has(id) && !entries.has(id)) entries.set(id, {
+      id, optionalFor: value.optionalFor, name: id === 'metro-reserve' ? '街角储备' : value.installed?.manifest?.name || '地区资料',
+    });
     for (const id of hidden) entries.delete(id);
-    return [...entries.values()];
+    const all = [...entries.values()];
+    return all.filter(entry => !entry.optionalFor).flatMap(parent => [parent, ...all.filter(entry => entry.optionalFor === parent.id)]);
   }
   function createCard(entry) {
-    const id = entry.id, root = make('section', 'lj-pack-card'); root.setAttribute('data-pack-id', id); root.setAttribute('tabindex', '-1');
-    const top = make('div', 'lj-pack-card-top'), names = make('div'), name = make('h3'), description = make('p', 'lj-pack-description'), badge = make('span', 'lj-pack-badge');
+    const id = entry.id, root = make('section', entry.optionalFor ? 'lj-pack-component' : 'lj-pack-card'); root.setAttribute('data-pack-id', id); root.setAttribute('tabindex', '-1');
+    const top = make('div', 'lj-pack-card-top'), names = make('div'), name = make(entry.optionalFor ? 'h4' : 'h3'), description = make('p', 'lj-pack-description'), badge = make('span', 'lj-pack-badge');
+    name.id = 'lj-pack-name-' + id; root.setAttribute('aria-labelledby', name.id);
     names.append(name, description); top.append(names, badge);
     const details = make('p', 'lj-pack-details');
     const progressBox = make('div', 'lj-pack-progress-box'), phase = make('div', 'lj-pack-phase'), progress = make('progress'), count = make('div', 'lj-pack-count');
@@ -118,7 +123,8 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
       void mutate(token => manager.remove(id, token), isJapanBoard() && manager.removalChangesActive(id));
     }, 'lj-pack-danger');
     confirm.append(confirmText, confirmRemove, button('保留', `keep:${id}`, () => { pendingRemoval = null; render(); }, 'lj-pack-secondary'));
-    root.append(top, details, progressBox, actions, confirm); list.append(root);
+    root.append(top, details, progressBox, actions, confirm);
+    (entry.optionalFor ? cards.get(entry.optionalFor).root : list).append(root);
     const card = { root, name, description, badge, details, progressBox, phase, progress, count, install, selectLabel, select, enable, remove, cancel, confirm, confirmRemove };
     cards.set(id, card); return card;
   }
@@ -126,7 +132,7 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
     if (destroyed) return;
     updateTheme();
     const operation = state.operation, locked = busy || Boolean(currentId) || activeOperation(operation);
-    const metro = state.packages?.metro, ready = state.ready ?? Boolean(metro?.installed && metro.enabled && metro.usable !== false);
+    const entries = entryList(), ready = Boolean(state.ready);
     const japan = isJapanBoard();
     const showPacks = japan || viewingPackUpdates;
     dialog.dataset.localBoard = String(!showPacks);
@@ -147,10 +153,13 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
     }
     footerText.hidden = !showPacks;
     intro.hidden = !japan || !required;
-    const recoverMetro = metro?.installed && metro.usable !== false && !metro.enabled;
-    introTitle.textContent = ready ? '首都圈资料已准备好' : recoverMetro ? '启用首都圈资料' : '使用日本板块需下载首都圈资料';
-    introText.textContent = ready ? '现在可以进入 Living Japan，查找地点并使用已下载资料。' : recoverMetro ? '资料已保存在本地，点击启用后即可开始使用。' : (state.catalog?.packages?.find(entry => entry.id === 'metro')?.coverage?.description || '下载当前已审收的首都圈资料，这里会显示实际进度。');
-    if (state.legacyMetroDownloadRequired && !ready && !recoverMetro) {
+    const canEnable = entries.some(entry => {
+      const saved = state.packages?.[entry.id];
+      return !entry.optionalFor && saved?.installed && saved.usable && !saved.enabled;
+    });
+    introTitle.textContent = ready ? '地区资料已准备好' : canEnable ? '启用已下载的地区' : '选择起始地区';
+    introText.textContent = ready ? '现在可以进入 Living Japan，查找地点并使用已下载资料。' : canEnable ? '启用任一已下载的地区，即可开始使用。' : '下载并启用任一地区即可开始，默认推荐首都圈。';
+    if (state.legacyMetroDownloadRequired && !ready && !canEnable) {
       introTitle.textContent = '请重新下载首都圈资料';
       introText.textContent = state.legacyMetroCleanupError
         ? '首都圈地图需要更新为正式版资料。'
@@ -158,16 +167,16 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
     }
     notice.textContent = !state.sourceUrl ? '地区下载源尚未配置，当前不能下载。已有公共下载与个人资料不会改变。' : refreshing ? '正在读取可下载版本…' : !state.loaded ? '地区安装记录尚未成功读取。' : !state.catalog ? '点击「检查可下载版本」查看地区资料。' : '';
     if(busy && changingActive && operation?.phase === 'ready') notice.textContent = '资料已保存，正在载入地区资料…';
-    if(operation?.cleanupError) notice.textContent = '资料状态已更新；部分旧下载文件暂未清理，下次下载或移除时会重试。';
+    if(operation?.cleanupError) notice.textContent = '资料已更新。下次打开或管理地区包时会继续清理旧文件。';
     notice.hidden = !showPacks || !notice.textContent;
-    const cleanupHint = japan && state.legacyMetroCleanupError ? '旧测试版资料未清理完，请刷新酒馆页面重试。' : '';
+    const cleanupHint = japan && state.legacyMetroCleanupError ? '旧地区资料未清理完，请刷新酒馆页面重试。' : '';
     error.textContent = [publicError(ownError), cleanupHint].filter(Boolean).join(' ');
     error.hidden = !error.textContent;
     refresh.disabled = refreshing || locked || !state.sourceUrl;
     continueButton.hidden = !required && japan;
     continueButton.textContent = japan ? '开始使用' : '进入此板块';
     continueButton.disabled = (japan && !ready) || switchingBoard || busy || changingActive;
-    const entries = entryList(), visibleIds = new Set(entries.map(entry => entry.id));
+    const visibleIds = new Set(entries.map(entry => entry.id)), parents = new Set(entries.map(entry => entry.optionalFor).filter(Boolean));
     for (const [id, card] of cards) if (!visibleIds.has(id)) { card.root.remove(); cards.delete(id); }
     for (const entry of entries) {
       const card = cards.get(entry.id) || createCard(entry), saved = state.packages?.[entry.id], installed = saved?.installed;
@@ -177,27 +186,37 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
       const retry = Boolean(saved?.pending || (installed && saved.usable === false) || ['paused', 'error'].includes(current?.phase));
       card.root.setAttribute('data-focus', String(entry.id === focusId));
       card.root.setAttribute('data-has-update', String(update));
+      card.root.setAttribute('data-has-components', String(parents.has(entry.id)));
       card.root.setAttribute('data-featured', String(required && entry.id === 'metro'));
-      card.name.textContent = entry.name; card.description.textContent = entry.coverage?.description || entry.description || ''; card.description.hidden = !card.description.textContent;
+      card.name.textContent = entry.id === 'metro-reserve' ? '街角储备（选装）' : entry.name;
+      card.description.textContent = entry.id === 'metro-reserve' ? '用于地图、目录、中段搜索和作品抽提。' : entry.coverage?.description || entry.description || '';
+      card.description.hidden = !card.description.textContent;
       const problem = saved?.problem;
       const problemLabel = problem === 'missing_blocks' ? '本地分块缺失' : '本地分块损坏';
-      card.badge.textContent = queued ? '等待下载' : downloading || current?.phase === 'awaitingApply' ? PHASES[current.phase] : installed ? problem ? problemLabel : saved.usable === false ? '需要重新下载' : update ? '有新版本 · 本次 ' + formatDownloadBytes(updates?.downloads?.[entry.id]) : saved.enabled ? entry.id === 'metro' ? '必需 · 已启用' : '已启用' : '已下载 · 未启用' : retry ? '下载未完成' : '未下载';
-      card.badge.setAttribute('data-status', downloading ? 'working' : installed && saved.enabled && saved.usable ? 'ready' : 'idle');
+      const missingParent = installed && entry.optionalFor && !state.packages?.[entry.optionalFor]?.installed;
+      const parentName = entry.optionalFor && (cards.get(entry.optionalFor)?.name.textContent || '基础地区');
+      const waitingForParent = entry.optionalFor && saved?.enabled && saved.active === false && !state.packages?.[entry.optionalFor]?.active;
+      const enabledLabel = missingParent ? '等待安装' + parentName : waitingForParent ? '等待启用' + parentName : saved?.enabled ? '已启用' : '已下载 · 未启用';
+      card.badge.textContent = queued ? '等待下载' : downloading || current?.phase === 'awaitingApply' ? PHASES[current.phase] : installed ? problem ? problemLabel : saved.usable === false && !waitingForParent && !missingParent ? '需要重新下载' : update ? '有新版本 · 本次 ' + formatDownloadBytes(updates?.downloads?.[entry.id]) : enabledLabel : retry ? '下载未完成' : '未下载';
+      card.badge.setAttribute('data-status', downloading ? 'working' : installed && saved.enabled && saved.usable && !waitingForParent ? 'ready' : 'idle');
       const version = publicVersion(update || !installed ? entry.version : installed.version);
       const detail = version ? [`版本 ${version}`] : [];
+      const ownBytes = entry.ownDownloadBytes ?? installed?.bytes;
+      if (entry.optionalFor && Number.isFinite(ownBytes)) detail.push('选装资料 ' + formatDownloadBytes(ownBytes));
       if (problem) detail.push('可从本地离线源重装，或重新运行安装工具修复');
-      if (!installed || (retry && !update)) detail.push(`本次下载 ${formatDownloadBytes(state.updates?.downloads?.[entry.id])}`);
+      const downloadBytes = state.updates?.downloads?.[entry.id];
+      if (!missingParent && (!installed || (retry && !update)) && (!entry.optionalFor || ownBytes !== downloadBytes)) detail.push(`本次下载 ${formatDownloadBytes(downloadBytes)}`);
       card.details.textContent = detail.join(' · ');
-      card.install.hidden = Boolean((entry.id === 'metro' && recoverMetro) || (installed && !update && !retry));
-      card.install.textContent = problem ? '重新安装资料' : current?.phase === 'error' ? '重试下载' : retry ? '继续下载' : update ? '下载更新' : entry.id === 'metro' && required ? '下载首都圈资料' : '下载';
+      card.install.hidden = Boolean(missingParent || (installed && !update && !retry));
+      card.install.textContent = problem ? '重新安装资料' : current?.phase === 'error' ? '重试下载' : installed?.schemaVersion === 1 && !saved.pending ? '更新地区资料' : retry ? '继续下载' : update ? '下载更新' : entry.id === 'metro' && required ? '下载首都圈资料' : '下载';
       if (current?.phase === 'awaitingApply') card.install.textContent = '应用已下载资料';
       card.install.disabled = busy || processing || queued || !state.loaded || !available;
       card.selectLabel.hidden = card.install.hidden || card.install.disabled;
       card.select.setAttribute('aria-label', '选入批量下载：' + entry.name);
       if (card.selectLabel.hidden) selected.delete(entry.id);
       card.select.checked = selected.has(entry.id);
-      card.enable.hidden = !installed || (entry.id === 'metro' && !recoverMetro); card.enable.disabled = locked || saved?.usable === false; card.enable.textContent = entry.id === 'metro' ? '启用首都圈' : saved?.enabled ? '停用资料' : '启用资料';
-      card.remove.hidden = entry.id === 'metro' || (!installed && !saved?.pending); card.remove.disabled = locked;
+      card.enable.hidden = !installed; card.enable.disabled = locked || (!saved?.enabled && saved?.usable === false); card.enable.textContent = saved?.enabled ? '停用资料' : '启用资料';
+      card.remove.hidden = !installed && !saved?.pending; card.remove.disabled = locked;
       card.cancel.hidden = !queued && (!downloading || current.applying); card.cancel.disabled = false;
       card.cancel.textContent = queued ? '移出队列' : '取消下载';
       card.confirm.hidden = pendingRemoval !== entry.id; card.confirmRemove.disabled = locked;
@@ -205,7 +224,10 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
       if (current) {
         const total = Number(current.downloadTotalBytes) || 0, received = Number(current.downloadedBytes) || 0;
         card.phase.textContent = PHASES[current.phase] || '正在处理';
-        if (current.phase === 'error' && current.error) card.phase.textContent += `：${publicError(current.error)}`;
+        if (current.phase === 'error' && current.error) {
+          const failedName = current.failedPackId === 'common' ? '公共资料包' : entries.find(item=>item.id===current.failedPackId)?.name;
+          card.phase.textContent = [failedName, card.phase.textContent, publicError(current.error)].filter(Boolean).join(' · ');
+        }
         if (total > 0) { card.progress.max = total; card.progress.value = Math.min(total, Math.max(0, received)); }
         else { card.progress.max = 1; if(current.phase === 'ready') card.progress.value = 1; else card.progress.removeAttribute('value'); }
         const percentage = total > 0 ? `${Math.min(100, received / total * 100).toFixed(0)}% · ` : current.phase === 'ready' ? '100% · ' : '';
@@ -352,7 +374,8 @@ export function createRegionPackPanel({ manager, store, onChangePackages = (oper
       if (typeof dialog.showModal === 'function') { if (!dialog.open) dialog.showModal(); } else dialog.setAttribute('open', '');
       const card = cards.get(focusId);
       if (viewingPackUpdates && !banner.hidden) { banner.scrollIntoView?.({block:'nearest'}); updateAll.focus?.({preventScroll:true}); }
-      else if (boards.length && (!options.focusId || required || !isJapanBoard())) focusBoardControl();
+      else if (required && isJapanBoard() && !options.focusId) card?.root.focus?.({preventScroll:true});
+      else if (boards.length && (!options.focusId || !isJapanBoard())) focusBoardControl();
       else { card?.root.scrollIntoView?.({ block: 'nearest' }); card?.root.focus(); }
       // LJ-R7-FIRST-INSTALL: the required download dialog also needs a current catalog.
       if ((isJapanBoard() || viewingPackUpdates) && (state.updates?.checking || !state.catalog)) await refreshCatalog();

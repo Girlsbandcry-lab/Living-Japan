@@ -1,6 +1,7 @@
 import { validatePlaceReferences } from './content-file.js';
 import { normalizeSurfacePlaceEntity, registeredAliasesOf, searchableFullPlaceNames } from './place-surface-names.js';
-import { isWorkPlaceId, legacyOfficialExclusiveId } from './place-numbers.js';
+import { isOfficialPlaceNumber, isWorkPlaceId, legacyOfficialExclusiveId } from './place-numbers.js';
+import { workReferenceIds, placeFromWorkAnchor, effectiveWorkLayers } from './work-reserve-anchors.js';
 
 // LJ-R48-WORK-PLACE-LAYERS: sparse authored fields compose low to high, with union semantics for exclusive entries.
 function mergeWorkRows(layers, mapWithdrawals) {
@@ -50,29 +51,53 @@ export async function composeMapPlaces({
   work,
   works = work ? [work] : [],
   basePlace,
+  reserveStatus,
+  resolvePlaceAliases,
   withdrawnIds = [],
   knownWorkPlaceIds = [],
   protectAdministrative = false,
   regionScope,
 }) {
-  const geography = new Map((mapFile?.places || []).map((row) => [row.id, row]));
+  const effectiveLayers=await effectiveWorkLayers(works,mapFile,withdrawnIds,resolvePlaceAliases);
+  ({works,mapFile,withdrawnIds}=effectiveLayers);
+  const geography = new Map();
+  for (const row of mapFile?.places || []) geography.set(row.id,geography.has(row.id) ? {...geography.get(row.id),...row} : row);
   const { rows:author, withdrawn } = mergeWorkRows(works,new Set(withdrawnIds));
   const inactive = new Set(knownWorkPlaceIds);
   const authoredParent = new Set();
-  const places = [],
-    ids = [...new Set([...geography.keys(), ...author.keys()])].filter((id) => !withdrawn.has(id));
+  const skipped = new Set();
+  let places = [];
+  const selected = new Set([...geography.keys(), ...author.keys()].filter(id=>!withdrawn.has(id)));
+  const anchors = new Map(works.flatMap(layer=>(layer.reserveAnchors || []).map(anchor=>[anchor.id,anchor])));
   const references = new Map();
-  const resolve = (id) => {
+  const official = (id) => {
     if (withdrawn.has(id) || isWorkPlaceId(id)) return null;
     if (!references.has(id)) references.set(id, Promise.resolve(basePlace(id)));
     return references.get(id);
   };
+  const fallback = new Map();
+  if (anchors.size) {
+    const referenced = workReferenceIds([...author.values()]);
+    for (const id of referenced) {
+      const anchor = anchors.get(id);
+      if (!anchor || withdrawn.has(id) || await official(id)) continue;
+      fallback.set(id,placeFromWorkAnchor(anchor));
+      selected.add(id);
+      for (const parent of anchor.parentIds) referenced.add(parent);
+    }
+  }
+  const resolve = async id => await official(id) || fallback.get(id);
+  const ids = [...selected];
   for (let start = 0; start < ids.length; start += 48) {
     const page = await Promise.all(
       ids.slice(start, start + 48).map(async (id) => {
         const ground = geography.get(id),
           writing = author.get(id),
           base = await resolve(id);
+        if (!base && !ground && writing && isOfficialPlaceNumber(id) && await reserveStatus?.(id) === 'uninstalled') {
+          skipped.add(id);
+          return null;
+        }
         if (!base && !ground?.name && !writing?.name)
           throw new Error('地点 ' + id + ' 在地图中不存在，新增地点须填写名称');
         const administrative = protectAdministrative && (base?.isAdministrative || base?.type === '行政区');
@@ -102,11 +127,27 @@ export async function composeMapPlaces({
           ];
           row.parents = row.parentId ? [{ id: row.parentId }] : [];
         }
-        if (base) row.authorSearchMatchesBase = searchIdentity(row) === searchIdentity(normalizeSurfacePlaceEntity(base));
+        if (base && !fallback.has(id)) row.authorSearchMatchesBase = searchIdentity(row) === searchIdentity(normalizeSurfacePlaceEntity(base));
         return row;
       }),
     );
-    places.push(...page);
+    places.push(...page.filter(Boolean));
+  }
+  // A legacy row may also depend on an uninstalled reserve through an explicit parent or station.
+  if (reserveStatus) {
+    const waiting = new Map(), unattached = new Set(skipped);
+    for (const row of places) {
+      for (const ref of [row.parentId,row.mapStationId].filter(Boolean)) {
+        if (!waiting.has(ref)) waiting.set(ref,[]);
+        waiting.get(ref).push(row.id);
+        if (isOfficialPlaceNumber(ref) && !selected.has(ref) && !await resolve(ref) && await reserveStatus(ref) === 'uninstalled') {
+          skipped.add(ref);
+          unattached.add(ref);
+        }
+      }
+    }
+    for (const id of unattached) for (const child of waiting.get(id) || []) unattached.add(child);
+    if (unattached.size) places = places.filter(row=>!unattached.has(row.id));
   }
   const referencesResult = await validatePlaceReferences({ places }, resolve);
   if (!referencesResult.valid)
@@ -128,13 +169,15 @@ export async function composeMapPlaces({
       for (const parent of spatialParentIds(place)) stack.push({ id: parent, leaving: false });
     }
   }
-  if (regionScope?.japan) await assignJapaneseRegions(places, geography, author, resolve, regionScope.japan);
+  if (regionScope?.japan) await assignJapaneseRegions(places, geography, author, resolve, regionScope.japan, fallback);
   else if (regionScope?.boardId) for (const row of places) row.regionCode = regionScope.boardId;
-  return { places, withdrawnIds:[...withdrawn], defaultSettings: workSettings(works) };
+  return { places, withdrawnIds:[...withdrawn], defaultSettings: workSettings(works),
+    ...(skipped.size ? {missingReserveIds:[...skipped].sort()} : {}),
+    ...(Object.keys(effectiveLayers.aliases).length ? {placeAliases:effectiveLayers.aliases} : {}) };
 }
 
 
-async function assignJapaneseRegions(places, geography, author, resolve, index) {
+async function assignJapaneseRegions(places, geography, author, resolve, index, fallback) {
   const byId = new Map(places.map(row => [row.id, row]));
   const regions = new Set((index.regions || []).map(region => region.code));
   const admin = new Map((index.adminNodes || []).map(node => [node.id, node]));
@@ -170,11 +213,12 @@ async function assignJapaneseRegions(places, geography, author, resolve, index) 
     if (declared && validRegion(established.regionCode) && declared !== established.regionCode)
       throw new Error('地点 ' + row.id + ' 的地区代码 ' + declared + ' 与上级或正式地区 ' + established.regionCode + ' 不一致');
     const regionCode = validRegion(established.regionCode) ? established.regionCode : declared || '00';
-    const node = established.node || (row.isAdministrative ? admin.get(row.id) : prefectures.get(regionCode));
-    const adminPath = node ? [...(node.adminPath || []).map(idOf), ...(row.isAdministrative ? [] : [node.id])] : [];
+    const carriedDistrict = !parentId && fallback.get(row.id)?.adminNodeId;
+    const node = established.node || (!carriedDistrict && (row.isAdministrative ? admin.get(row.id) : prefectures.get(regionCode)));
+    const adminPath = node ? [...(node.adminPath || []).map(idOf), ...(row.isAdministrative ? [] : [node.id])] : carriedDistrict ? [carriedDistrict] : [];
     Object.assign(row, {
       regionCode,
-      adminNodeId: row.isAdministrative ? original?.adminNodeId : node?.id,
+      adminNodeId: row.isAdministrative ? original?.adminNodeId : node?.id || carriedDistrict || undefined,
       adminPath,
       adminNodes: adminPath.map(id => admin.get(id)).filter(Boolean),
     });

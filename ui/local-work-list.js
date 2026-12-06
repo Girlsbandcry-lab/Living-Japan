@@ -1,4 +1,5 @@
 import { esc } from './dom.js';
+import { missingReserveNote } from '../src/work-reserve-anchors.js';
 
 const workKey = work => JSON.stringify([work.authorId, work.workId]);
 const lineageOf = work => work.lineageId || work.authorId + '/' + work.workId;
@@ -28,6 +29,7 @@ export function describeInstalledWorks(map) {
 
 export function workChangeNotices(result) {
   return [
+    ...(result?.missingReserve ? [missingReserveNote] : []),
     ...(result?.replaced || []).map(work => `同源改版 · 已自动替代《${work.title || work.workId}》`),
     ...(result?.overlaps || []).map(work => `检测到与已启用的《${work.title || work.workId}》在「${work.adminName || work.adminNodeId}」点位重合较多，同时开启可能出现重复场所，建议择一启用`),
   ];
@@ -86,7 +88,10 @@ export async function openLocalWorkPanel(ui) {
       return `<li><span>${title}</span><button type="button" class="lj-button" data-installed-order="${key}" data-direction="1" aria-label="提高《${title}》优先级" ${!position || state.busy ? 'disabled' : ''}>↑</button><button type="button" class="lj-button" data-installed-order="${key}" data-direction="-1" aria-label="降低《${title}》优先级" ${position === stack.length - 1 || state.busy ? 'disabled' : ''}>↓</button></li>`;
     }).join('')}</ol></section>` : '';
     dialog.setAttribute('aria-busy', String(state.busy));
-    const notes = state.notice.map(message => `<div>${esc(message)}</div>`).join('');
+    const messages = state.notice.filter(message=>message!==missingReserveNote);
+    const missingReserve = map?.mapId === current ? ui.bridge.missingWorkReserve : state.notice.includes(missingReserveNote);
+    if (missingReserve) messages.push(missingReserveNote);
+    const notes = messages.map(message => `<div>${esc(message)}</div>`).join('');
     body.innerHTML = `${controls}<div class="lj-work-notice" role="status" ${notes ? '' : 'hidden'}>${notes}</div><div class="lj-work-choices">${list}</div>${order}`;
   }
 

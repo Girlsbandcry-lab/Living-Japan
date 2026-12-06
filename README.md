@@ -10,13 +10,13 @@ Living Japan 为 SillyTavern 小说写作提供地点、天气、四季和节庆
 https://github.com/Girlsbandcry-lab/Living-Japan
 ```
 
-② 打开 Living Japan，按页面提示下载首都圈的必装资料。看到「开始使用」后进入日本地图。其他地区按需下载。
+② 打开 Living Japan，在「地区资料」里下载你要用的大区。首都圈是默认选项。想找更多街边小店时，可在首都圈卡片下选装「街角储备」。已有旧版地区资料时，完成新版下载后，程序会自动清理被替换的旧资料。
 
 ③ 打开「词条 → 节庆与活动」可以阅读正式收稿。比如在江东区有明写「五月的周六去文学跳蚤书展」，打开「诊断 → 提示词全文」，可查看东京文学跳蚤书展的会期参考。在「设置 → 备份与说明」下载配套世界书，导入酒馆并勾选为全局世界书。预设中的「World Info (↑Char)／角色定义之前」应开启。
 
 ## 这一版有什么
 
-- 扩展 v20261206.3 增加作品草稿箱。同源作品择一启用，不同源作品可以一起使用。在地区目录用「地图框选分流」把本区直辖地点收进生活带。已安装的首都圈资料可继续使用。
+- 扩展 v20261206.3 增加作品草稿箱。同源作品择一启用，不同源作品可以一起使用。在地区目录用「地图框选分流」把本区直辖地点收进生活带。各大区改用新版地区资料。首都圈正式包保留精修地点和地图骨架，街角储备可按需下载，旧个人存档与作者作品仍可读取。
 
 - 扩展 v20261206.2 调整首都圈地图的显示顺序。有独立正文或已收藏的地标在广域优先显示，连续放大时优先保留已经看到的地标。大型场馆统一收拢楼内租户。已安装的 v20261206.1 首都圈资料可以继续使用。
 
@@ -68,4 +68,4 @@ https://github.com/Girlsbandcry-lab/Living-Japan
 
 工程源码、开发测试、路线图及施工验收表在 [source 分支](https://github.com/Girlsbandcry-lab/Living-Japan/tree/source)。[数据来源与许可](https://github.com/Girlsbandcry-lab/Living-Japan/tree/region-data/licenses)和[板块地图署名](data/boards/来源与读图.md)随对应资料保存。
 
-首都圈近景支路使用 Overture Maps Foundation 2026-10-21.0 交通数据。© OpenStreetMap contributors、Overture Maps Foundation，含 TomTom 数据，按 ODbL 1.0 提供。[支路数据署名与许可](data/capital-local-streets/index.json)
+首都圈近景支路使用 Overture Maps Foundation 2026-10-21.0 交通数据。© OpenStreetMap contributors、Overture Maps Foundation，含 TomTom 数据，按 ODbL 1.0 提供。[支路数据署名与许可](https://github.com/Girlsbandcry-lab/Living-Japan/tree/region-data/licenses)

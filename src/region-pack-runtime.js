@@ -31,7 +31,7 @@ export function composeRegionIndex(core, snapshot = {}) {
   if (!index.views.some(row=>row.code==='metro')) index.views.unshift({code:'metro',name:'首都圈',regionCodes:['11','12','13','14'],packageId:'metro',available:false});
   for (const fragment of fragments) for (const [key,value] of Object.entries(fragment)) if (!['regions','views','canonicalPlaces'].includes(key)) index[key]=clone(value);
   const sources = fragments.map(item => item.canonicalPlaces).filter(source => source &&
-    (source.parts?.length || source.aliasParts?.length || Object.entries(sections).some(([key, arrays]) => arrays.some(array => source[key]?.[array]?.length))));
+    (source.placeTables?.length || source.parts?.length || source.aliasParts?.length || Object.entries(sections).some(([key, arrays]) => arrays.some(array => source[key]?.[array]?.length))));
   const canonical = index.canonicalPlaces = mergeIndex(sources, ['parts', 'aliasParts'], {}, sections);
   const surfaceSources=sources.filter(source => source.nameSurfaceVersion === 1);
   if (surfaceSources.length) {
@@ -53,6 +53,28 @@ export function composeRegionIndex(core, snapshot = {}) {
       source.version !== 1 || source.presentationKey !== enabled[0].presentationKey ||
       source.vocabularyKey !== enabled[0].vocabularyKey))) continue;
     canonical[key] = mergeIndex(enabled, arrays, key === 'geographicIndex' ? { version: 1 } : {});
+  }
+  const placeTables = unique(sources.flatMap(source=>source.placeTables || []));
+  if (placeTables.length) {
+    canonical.schemaVersion = 2;
+    canonical.placeTables = placeTables.map(table=>({...table,detailPath:table.path}));
+    canonical.placeLocatorPaths = [...new Set(sources.map(source=>source.placeLocatorPath).filter(Boolean))];
+    canonical.placeActivationPaths = [...new Set(sources.map(source=>source.placeActivationPath).filter(Boolean))];
+    canonical.placeDeltaPaths = [...new Set(sources.map(source=>source.placeDeltaPath).filter(Boolean))];
+    const searchable = sources.filter(source=>source.placeTables?.length);
+    canonical.placeSearchPaths = searchable.every(source=>source.placeSearchPath) ? searchable.map(source=>source.placeSearchPath) : [];
+    canonical.parts = canonical.placeTables;
+    canonical.aliasParts = [];
+    canonical.catalogIndex = {parts:canonical.placeTables};
+    const base = canonical.placeTables.filter(table=>!table.reserve);
+    canonical.spatialIndex = {parts:canonical.placeTables,stationParts:base.filter(table=>table.hasStations!==false)};
+    canonical.geographicIndex = {version:2,parts:canonical.placeTables};
+    canonical.livingAreaIndex = {parts:base.filter(table=>table.hasLivingAreas!==false)};
+  }
+  if (!index.views.some(view=>view.code===index.defaultView && view.available) &&
+      !index.regions.some(region=>region.code===index.defaultView && region.available)) {
+    const initial = index.views.find(view=>view.available) || index.regions.find(region=>region.available && region.code!=='00');
+    if (initial) index.defaultView = initial.code;
   }
   const runtimeSources = fragments.map(item => item.runtimeSource || item.canonicalPlaces?.runtimeSource).filter(Boolean);
   if (runtimeSources.length || frameworkSource) {
@@ -77,6 +99,7 @@ export function createRuntimeFetcher({baseUrl,index,emptyRuntime,resourceFetcher
     if (!response.ok) return response;
     const runtime = await response.json();
     runtime.defaultSettings ??= {};
+    runtime.textConversion ??= emptyRuntime?.textConversion;
     if (Array.isArray(favoriteIds)) runtime.defaultSettings.builtinFavoritePlaceIds ??= favoriteIds;
     for (const [layer, tags] of Object.entries(emptyRuntime?.defaultSettings?.channelTags || {})) {
       const defaults = (runtime.defaultSettings.channelTags ||= {});
@@ -86,6 +109,7 @@ export function createRuntimeFetcher({baseUrl,index,emptyRuntime,resourceFetcher
     return Response.json(runtime);
   };
   fetchRuntime.chunkFor = resourceFetcher.chunkFor;
+  fetchRuntime.readJson = resourceFetcher.readJson;
   return fetchRuntime;
 }
 export function preserveUnavailableSettings(previous={},normalized={},activePackageIds) {

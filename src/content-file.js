@@ -28,6 +28,12 @@ const spatialFields = {
   coordinates: { ...coordinate, type: ['object', 'null'] },
 };
 const mapPlace = record(spatialFields, ['id', 'name']);
+const anchorCoordinates = record({latitude:coordinate.properties.latitude, longitude:coordinate.properties.longitude},
+  ['latitude','longitude']);
+const reserveAnchor = record({ id:spatialFields.id, name:label, type:label, typeId:{...label,type:['string','null']},
+  anchorRole:label, regionCode:label, adminNodeId:{...shortId,type:['string','null']},
+  coordinates:{...anchorCoordinates,type:['object','null']}, parentIds:list(spatialFields.id), referenceIds:list(spatialFields.id) },
+  ['id','name','type','typeId','anchorRole','regionCode','adminNodeId','coordinates','parentIds']);
 const authorExclusiveCondition = record({
   months: list({ type: 'integer', minimum: 1, maximum: 12 }),
   monthParts: list({ type: 'integer', minimum: 0, maximum: 2 }),
@@ -118,13 +124,14 @@ export const authorFileSchema = {
     {
       $schema: text,
       format: { const: 'living-japan-author-places' },
-      schemaVersion: { const: 1 },
+      schemaVersion: { enum: [1,2] },
       mapId: identifier,
       authorId: identifier,
       workId: identifier,
       title: label,
       version: { type: 'integer', minimum: 1 },
       places: list(authorPlace),
+      reserveAnchors: list(reserveAnchor),
       lineageId: { type: 'string', pattern: '^' + workNamespace + '$' },
       basedOn: record({ authorId: identifier, workId: identifier, version: { type: 'integer', minimum: 1 }, title: label },
         ['authorId', 'workId', 'version', 'title']),
@@ -227,6 +234,16 @@ export function validateContentFile(value, { knownBoards, strictWorkRelease = fa
   if (isMap && knownBoards?.includes(value.mapId) && value.mapId !== value.baseBoardId)
     errors.push({ path: '$.mapId', message: '这个地图标识已属于另一张内置底图' });
   const places = new Map(), checked = new Set(), workEntries = new Set();
+  if (!isMap && value.reserveAnchors) {
+    if (value.schemaVersion !== 2) errors.push({path:'$.schemaVersion',message:'随稿地点资料须使用第二版作品格式'});
+    const ids = new Set();
+    for (const [i,anchor] of value.reserveAnchors.entries()) {
+      for (const id of [anchor.id,...(anchor.referenceIds || [])]) {
+        if (ids.has(id)) errors.push({path:'$.reserveAnchors[' + i + '].id',message:'随稿地点编号重复或旧号对应多个有效地点'});
+        ids.add(id);
+      }
+    }
+  }
   const modern = !isMap && (strictWorkRelease || Boolean(value.lineageId || value.basedOn) ||
     ['nextPlaceSeq','nextExclusiveSeq','withdrawnPlaceIds'].some(key => Object.hasOwn(value, key)) ||
     value.places.some(row => isWorkPlaceId(row.id) || row.withdrawnLegacyOfficialEntries || row.exclusiveEntries?.some(entry=>isWorkExclusiveId(entry.id))));

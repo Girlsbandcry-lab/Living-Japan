@@ -1,5 +1,6 @@
 const independentPackage = pkg => Boolean(pkg && !pkg.materialFragmentId && !pkg.materialAnchor && (pkg.hasBody || String(pkg.body || '').trim()));
 import { createSmartTextScanner, foldSmartKey } from './smart-name-folding.js';
+import { createRegionalPlaceStore } from './regional-place-store.js';
 import { suggestPlaceCategories, placeCategoryPath } from './place-category-search.js';
 import { isPlaceEntityId, isWorkPlaceId } from './place-numbers.js';
 import {requestCache} from './request-cache.js';
@@ -10,10 +11,7 @@ import { extractLivingAreaStems } from './living-area-stems.js';
 import { createLivingAreaBoundaryReader, isLivingArea, livingAreaGeometryParts } from './living-area-map.js';
 import { isLivingAreaDistrict, withLivingAreaParentFallback } from './living-area-draw.js';
 import { currentMetroNames } from './metro-names.js';
-import capitalCuratedPlaces from '../data/capital-map-curated.js';
-import { buildCapitalPlaceDirectory, applyCapitalPlaceDirectory, capitalTenantOwners, changedFacilityParents } from './capital-map-directory.js';
-import { capitalWorkTypes } from '../data/capital-map-medium/index.js';
-import { capitalMapLandmarkRoles } from '../data/capital-map-landmark-roles.js';
+import { applyCapitalPlaceDirectory, capitalTenantOwners, changedFacilityParents } from './capital-map-directory.js';
 import { getIdentityOverride, identityOverrides, sanitizeIdentity } from './place-identity-overrides.js';
 import { displayRepresentativeId, isSecondaryDisplayPoint, augmentDisplayRepresentative, isHiddenAggregateDisplayPoint } from './place-display-representatives.js';
 import { normalizeMapPointVisibility, isMapPointVisible } from './map-point-categories.js';
@@ -27,7 +25,7 @@ import { createCanonicalPlaces, placeDistanceMeters } from './canonical-places.j
 import { searchPresentationKey } from './search-candidate-index.js';
 import { buildStationNameRules, createStationPresenter } from './station-presentation.js';
 import { normalizeCapitalZoom } from './map-levels.js';
-import { createCapitalMediumMap } from './capital-medium-map.js';
+import { createRegionalMapResources } from './regional-map-resources.js';
 import { chooseRelatedPlaces, chooseRelatedIntroductions } from './related-place-selection.js';
 import { mapLevelPolicy, presentationForRegion, capitalStationAnchors, capitalAnchorVisible, capitalShopTier, cutMapName, capitalOrdinaryWorldPitch, compareCapitalStreetPoints, capitalOrdinaryVisible, capitalPointPriority, capitalStreetSelection, capitalBuildingKind, capitalRailIdentity, capitalRailStationLines, capitalAreaLabels, capitalPeripheral, markMunicipalStations, formalPlaceType, isNonCuratedSummaryType } from './map-levels.js';
 import { isRetiredLivingArea } from './living-area-retirement.js';
@@ -43,7 +41,6 @@ import { createWorkerReadMemory } from './worker-read-memory.js';
 import { packJsonBytes, packSha256 } from './region-pack-resources.js';
 
 // LJ-NATIONAL-01: source identities, official administration and sparse text slots.
-const capitalIntroductionIds = new Set(capitalCuratedPlaces.map(row=>row[0]));
 
 export function mapPointId(point) {
   const ns = point[10] || 'unknown';
@@ -143,7 +140,7 @@ export function findPreparedWorkCandidates(entries,{tokens,seen,requiredOwn=[],e
   return candidates;
 }
 
-export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch, staticFetcher = globalThis.fetch, maxRegions = 2, maxDecodedBytes = 128 * 1024 * 1024, stationNames = {}, placeMetadata, onSearchUpdate = () => {} }) {
+export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch, staticFetcher = globalThis.fetch, mapAssets = null, maxRegions = 2, maxDecodedBytes = 128 * 1024 * 1024, stationNames = {}, placeMetadata, onSearchUpdate = () => {} }) {
   const unassignedId = index.identityScheme?.unassignedId || oldUnassignedId;
   const admin = administration(index), cache = new Map(), pending = new Map();
   const pointCache = new Map(), pointPending = new Map();
@@ -157,12 +154,13 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
   let loadQueue = Promise.resolve();
   const specs = new Map([...(index.views || []), ...(index.regions || [])].map(r => [regionKey(r.code), r]));
   const projection = index.projection || {};
-  let curatedPositions;
+  let curatedPositions = new WeakMap();
   const overture = index.runtimeSource?.kind === 'overture';
   const presentStation = createStationPresenter(stationNames);
   const metadataContext = { placeMetadata };
   const presentPoint = row => { const entity = presentStation(row); return entity?.displayType === '铁路车站' ? entity : presentCatalogEntity(entity, metadataContext); };
-  async function read(path, bundled = false) {
+  async function readFile(path, bundled = false) {
+    if (!bundled && fetcher.readJson) return fetcher.readJson('data/national/' + path);
     const response = bundled ? await staticFetcher(new URL(path, baseUrl || new URL('../', import.meta.url))) : await fetcher(nationalUrl(baseUrl, path));
     if (!response.ok) throw new Error(`地区资料读取失败：${path} (${response.status})`);
     if (!path.endsWith('.gz')) return response.json();
@@ -175,10 +173,16 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     if (!globalThis.DecompressionStream) throw new Error('此浏览器缺少压缩资料读取能力，请升级浏览器后重试。');
     return new Response(stream.pipeThrough(new DecompressionStream('gzip'))).json();
   }
-  const mediumMap = createCapitalMediumMap(index,placeMetadata,read);
+  const districtStore = index.canonicalPlaces?.placeTables?.length ? createRegionalPlaceStore({
+    spec:index.canonicalPlaces,read:readFile,project:point=>projectCoordinates(point,projection),
+  }) : null;
+  const read = (path,bundled=false) => !bundled && districtStore?.has(path)
+    ? districtStore.readTable(path) : readFile(path,bundled);
+  const regionalMap = createRegionalMapResources({index,read,filterIds:districtStore?.filterAvailableIds});
+  const mediumMap = regionalMap;
   const canonical = index.canonicalPlaces ? createCanonicalPlaces({
     index, read, project: point => projectCoordinates(point, projection), present: presentPoint,
-    mediumMap,
+    mediumMap, districtStore,
     chunkFor: fetcher.chunkFor && (path => fetcher.chunkFor('data/national/' + path)),
     searchPresentation: () => searchPresentationKey({ stationNames, placeMetadata, metroNames: currentMetroNames() })
   }) : null;
@@ -332,13 +336,15 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     presentationPromise ||= read(index.mapPresentationPath).catch(error => { presentationPromise = null; throw error; });
     return presentationForRegion(await presentationPromise, code, specs.get(code)?.regionCodes);
   }
-  async function localRoads(bounds, signal, withStreets = false) {
+  async function localRoads(bounds, signal, withStreets = false, region) {
     roadsIndexPromise ||= read(index.metroRoadsPath).catch(error => { roadsIndexPromise = null; throw error; });
     const intersects = b => b && b[2] >= bounds[0] && b[0] <= bounds[2] && b[3] >= bounds[1] && b[1] <= bounds[3];
     const parts = (await roadsIndexPromise).parts.filter(part => intersects(part.bounds)), rows = new Map();
-    if (withStreets) {
-      const directory = 'data/capital-local-streets/';
-      localStreetIndexPromise ||= read(directory+'index.json',true).catch(error => { localStreetIndexPromise = null; throw error; });
+    const streets = region?.renderAssets?.streets;
+    if (withStreets && streets) {
+      const directory = streets.folder;
+      const bundled = streets.bundled;
+      localStreetIndexPromise ||= read(streets.index,bundled).catch(error => { localStreetIndexPromise = null; throw error; });
       const {cellSize,parts: blocks} = await localStreetIndexPromise;
       checkViewport(signal);
       for (const [gx,gy,mask,jsonBytes] of blocks) {
@@ -346,7 +352,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
           if (!(mask & (1 << i))) continue;
           const x=(2*gx+i%2)*cellSize, y=(2*gy+Math.floor(i/2))*cellSize;
           if (!intersects([x,y,x+cellSize,y+cellSize])) continue;
-          parts.push({path:directory+gx+'_'+gy+'.json.gz',jsonBytes,bundled:true});
+          parts.push({path:directory+gx+'_'+gy+'.json.gz',jsonBytes,bundled});
           break;
         }
       }
@@ -434,7 +440,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     if (!specs.has(code)) throw new Error(`没有地区分包：${code}`);
     const request = loadQueue.then(async () => {
       const start = at(), spec = specs.get(code);
-      const [raw, storeData, schematic, presentation] = await Promise.all([spec.available === false ? {region:{defaultBounds:spec.bounds || [0,0,1600,1000]}} : read(spec.mapPath), !canonical && spec.storesPath ? read(spec.storesPath) : { stores: [] }, !overture && code === 'metro' && index.schematicMetroPath ? read(index.schematicMetroPath) : null, mapPresentation(code)]);
+      const [raw, storeData, schematic, presentation, renderAssets] = await Promise.all([spec.available === false ? {region:{defaultBounds:spec.bounds || [0,0,1600,1000]}} : read(spec.mapPath), !canonical && spec.storesPath ? read(spec.storesPath) : { stores: [] }, !overture && code === 'metro' && index.schematicMetroPath ? read(index.schematicMetroPath) : null, mapPresentation(code), regionalMap.has(code) ? regionalMap.config(code) : mapAssets]);
       const fetchedAt = at();
       const stores = (storeData.stores || []).map(s => storeEntity(s, code));
       const stations = (raw.transport?.stations || []).map(s => stationEntity(s, code));
@@ -443,16 +449,13 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
         ...station, type:'车站', mapRole:'station', nameSurfaceVersion:1, canonicalPlace:true, canonicalIndexOnly:true,
         coordinates:{x:station.x,y:station.y,longitude:station.longitude,latitude:station.latitude},
       })) : [];
-      const directoryParts = index.canonicalPlaces?.geographicIndex?.parts;
-      const directory = capitalRail && directoryParts?.length && raw.mapAnchors?.length
-        ? await mediumMap?.placeDirectory() || await buildCapitalPlaceDirectory(directoryParts,read,
-          [...raw.mapAnchors.map(row=>row.id),...capitalCuratedPlaces.map(row=>row[0])],id=>canonical.resolveLight(id),capitalWorkTypes)
-        : null;
+      const curated = renderAssets?.curatedRows || (renderAssets?.curated && await regionalMap.curated(code)) || [];
+      const directory = renderAssets?.medium?.directory ? await regionalMap.placeDirectory(code) : null;
       const nativeIds = new Set(raw.mapAnchors?.map(row=>row.id));
       const mapAnchors = raw.mapAnchors?.flatMap(rawAnchor => {
         const anchor = applyCapitalPlaceDirectory(rawAnchor,directory);
         if (!anchor || anchor.id!==rawAnchor.id && nativeIds.has(anchor.id)) return [];
-        const mapPriority = (capitalRail && capitalMapLandmarkRoles[anchor.id]) || anchor.mapPriority;
+        const mapPriority = (capitalRail && renderAssets?.roles?.[anchor.id]) || anchor.mapPriority;
         const area = ['largeArea','smallArea'].includes(mapPriority);
         const point = {...coordinatesAt(anchor.x,anchor.y,projection)};
         return {...anchor,canonicalPlace:true,canonicalIndexOnly:true,nameSurfaceVersion:1,
@@ -487,7 +490,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
         station.railLines = capitalRailStationLines(station, map.railways);
         station.railLineCount = station.railLines.length;
       }
-      const region = { code, raw, stores, stations, map, directory, indoorOwners:directory ? capitalTenantOwners(directory) : null,
+      const region = { code, raw, stores, stations, map, directory, renderAssets,curated,indoorOwners:directory ? capitalTenantOwners(directory) : null,
         metrics: { fetchDecodeMs: +(fetchedAt - start).toFixed(1), prepareMs: +(at() - fetchedAt).toFixed(1), rawBytes: spec.jsonBytes || 0 } };
       if (capitalRail) {
         markMunicipalStations(railStations,raw.geo?.land);
@@ -786,14 +789,16 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     if (memo) Object.assign(memo, { cell, sources, curatedOnly, samples: truncated ? null : samples });
     if (canonical && capitalPool && region.code === 'metro') {
       const existing = new Set([...anchors,...result].map(row=>row.id));
-      curatedPositions ||= capitalCuratedPlaces.map(([, ,longitude,latitude])=>projectCoordinates({longitude,latitude},projection));
-      for (let i=0;i<capitalCuratedPlaces.length;i++) {
-        const [id,name,longitude,latitude,type,classificationId,kind] = capitalCuratedPlaces[i];
+      const curated = region.curated;
+      if (!curatedPositions.has(curated)) curatedPositions.set(curated,curated.map(([, ,longitude,latitude])=>projectCoordinates({longitude,latitude},projection)));
+      const positions = curatedPositions.get(curated);
+      for (let i=0;i<curated.length;i++) {
+        const [id,name,longitude,latitude,type,classificationId,kind] = curated[i];
         if (existing.has(id)) {
           sourceLayers[id] = Math.min(sourceLayers[id] || 3,3);
           continue;
         }
-        const position = curatedPositions[i];
+        const position = positions[i];
         if (!position || position[0] < minX || position[0] > maxX || position[1] < minY || position[1] > maxY) continue;
         const coordinates = {longitude,latitude};
         const row = applyCapitalPlaceDirectory({id,name,type,classificationId,materialTypeId:classificationId,kind,coordinates,hasSummary:true,canonicalPlace:true,canonicalIndexOnly:true},region.directory);
@@ -806,7 +811,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     const streetView = region.railStations && mode !== 'schem';
     let capitalLocalRoads=false;
     if (index.metroRoadsPath && ['metro', '11', '12', '13', '14'].includes(region.code) && (policy.ordinary || streetView) && (maxX - minX < 250 || streetView && scale >= 5.2)) {
-      roads = await localRoads(bounds, signal, streetView && scale >= 18);
+      roads = await localRoads(bounds, signal, streetView && scale >= 18,region);
       capitalLocalRoads=Boolean(streetView);
       if (mode === 'map') roads = roads.filter(road => ['mw','tr','pr'].includes(road.k) || road.id?.startsWith('local:'));
     }
@@ -867,7 +872,7 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
       }
       if (region.railStations && scale < 5.2 && owners.size) {
         // The overview uses the same registered members as a detailed view. Read their small shared index once.
-        const indexed = await mediumMap?.overviewFacilities();
+        const indexed = await mediumMap?.overviewFacilities(region.code);
         checkViewport(signal);
         if (indexed) for (const id of owners.keys()) {
           if (!facilityMembers.has(id) && indexed.has(id)) facilityMembers.set(id,indexed.get(id));
@@ -1047,8 +1052,14 @@ export function createRegionService({ index, baseUrl, fetcher = globalThis.fetch
     },
     canonicalPeerDetails: (ids, owners) => canonical?.peerDetails(ids, owners) || [],
     canonicalPeerAreaRows: owner => canonical?.peerAreaRows(owner) || [],
+    reserveStatus: id => districtStore?.reserveStatus(id) || null,
+    resolvePlaceAliases: (ids,carried) => districtStore?.resolvePlaceAliases(ids,carried) || {},
+    async resolveReserveInScope(value,scope) {
+      const row = await districtStore?.resolveReserveInScope(value,scope);
+      return row ? presentPoint(row) : null;
+    },
     activationCandidates: texts => canonical?.activationCandidates(texts) || [], nearby: (entity, options) => canonical?.nearby(entity, options) || [], cancelViewport,
-    clear() { for (const scope of searchJobs.keys()) cancelSearch(scope); for (const scope of viewportJobs.keys()) cancelViewport(scope); mapSearch?.clear(); textSearch?.clear(); recentViews.length = 0; curatedPositions = null; viewportStats = newViewportStats(); facilityMembers = new Map(); facilityReads = new Map(); canonical?.clear(); areaBoundaries.clear(); cache.clear(); pointCache.clear(); roadCache.clear(); roadsIndexPromise = null; localStreetIndexPromise = null; facilityFiles.clear(); landOverviewPromise = null; overlayCache.clear(); overviewSummary = null; }, stats() { return { ...viewportStats, viewportCacheEntries: recentViews.length, cachedRegions: [...cache.keys()], pendingRegions: [...pending.keys()], cachedPointBlocks: pointCache.size, cachedOverlayBlocks: overlayCache.size, cachedOverlayBytes: overlayBytes(), cachedOverlayViewBytes: overviewSummary?.bytes || 0, cachedOverviewBytes: overviewSummary?.value.level === 'overview' ? overviewSummary.bytes : 0 }; } };
+    clear() { for (const scope of searchJobs.keys()) cancelSearch(scope); for (const scope of viewportJobs.keys()) cancelViewport(scope); mapSearch?.clear(); textSearch?.clear(); recentViews.length = 0; regionalMap.clear(); curatedPositions = new WeakMap(); viewportStats = newViewportStats(); facilityMembers = new Map(); facilityReads = new Map(); canonical?.clear(); areaBoundaries.clear(); cache.clear(); pointCache.clear(); roadCache.clear(); roadsIndexPromise = null; localStreetIndexPromise = null; facilityFiles.clear(); landOverviewPromise = null; overlayCache.clear(); overviewSummary = null; }, stats() { return { ...viewportStats, viewportCacheEntries: recentViews.length, cachedRegions: [...cache.keys()], pendingRegions: [...pending.keys()], cachedPointBlocks: pointCache.size, cachedOverlayBlocks: overlayCache.size, cachedOverlayBytes: overlayBytes(), cachedOverlayViewBytes: overviewSummary?.bytes || 0, cachedOverviewBytes: overviewSummary?.value.level === 'overview' ? overviewSummary.bytes : 0 }; } };
 }
 
 function workerClient(index, baseUrl, names, packSnapshot, onSearchUpdate, onChunkError, startupThread) {
@@ -1240,6 +1251,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     return found;
   }
   const canonicalIds = new Map(), resolvedOldIds = new Set(), searchVersions = new Map();
+  let activeWorkAliases = {};
   const nextSearchVersion = scope => { const version = (searchVersions.get(scope) || 0) + 1; searchVersions.set(scope, version); return version; };
   const searchListeners = new Map();
   function presentSearchPage(snapshot) {
@@ -1633,9 +1645,11 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
         const names = { stationNames, placeMetadata: baseData.placeMetadata, metroNames: currentMetroNames() };
         remote = workerClient(index, String(baseUrl || new URL('../', import.meta.url).href), names, packSnapshot, publishSearchUpdate, onChunkError, startupThread);
         await remote.ready;
-        if (packSnapshot && placeCacheFormat) readMemory = createWorkerReadMemory(() =>
-          packSha256(packJsonBytes([placeCacheFormat, packSnapshot.activePackIds, packSnapshot.manifests?.map(pack => [pack.id, pack.version]),
-            Object.keys(packSnapshot.chunks || {}).sort(), names])));
+        if (packSnapshot && placeCacheFormat) {
+          const identity = packSha256(packJsonBytes([placeCacheFormat,packSnapshot.schemaVersion,
+            packSnapshot.manifests?.map(pack=>[pack.id,pack.contentSha256 || pack.version]),names]));
+          readMemory = createWorkerReadMemory(()=>identity);
+        }
       } else local = createRegionService({ index, baseUrl, fetcher, stationNames, placeMetadata: baseData.placeMetadata, onSearchUpdate: publishSearchUpdate });
       return index;
     })();
@@ -1732,7 +1746,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
   }
   async function resolveEntity(id, options = {}) {
     if (!id || isRetiredLivingArea(id) || isHiddenAggregateDisplayPoint(id)) return null;
-    id = displayRepresentativeId(id);
+    id = activeWorkAliases[id] || displayRepresentativeId(id);
     await loadIndex();
     if (authorRows.has(id)) return projectPersonal(await completeAuthorPlace(id));
     const known = localEntity(id);
@@ -1773,6 +1787,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     return personalPlaces.get(id) || null;
   }
   async function resolveLight(id) {
+    id = activeWorkAliases[id] || id;
     await loadIndex();
     if (withdrawnPlaces.has(id) || authorRows.has(id) || admin.nodes.has(id) || navigation.has(id) || id === navigationRoot || id === unassignedId ||
         Object.hasOwn(personalState.placeEdits.created, id)) return resolveEntity(id);
@@ -1792,6 +1807,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
 
   const readCanonical = id => runRemembered('canonicalResolve', id);
   async function resolveRequestPlace(id, readRaw = readCanonical) {
+    id = activeWorkAliases[id] || id;
     await loadIndex();
     if (admin.nodes.has(id) || navigation.has(id)) return null;
     if (withdrawnPlaces.has(id)) return withdrawnFallback(id);
@@ -1865,7 +1881,11 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     const listed = directory ? await directoryFacilityMembers(id, owner, read) : null;
     const parent = markContainer(listed ? options.owner : await resolveRequestPlace(id));
     if (parent?.kind !== 'facility' && !(stationOwner && parent?.kind === 'station')) return { parent, members: [], memberIds: [] };
-    const ids = listed || [...new Set((parent.related || []).filter(edge => edge.kind === 'contains' && edge.membershipKind === 'facility_member' && edge.id).map(edge => edge.id))];
+    // A complete v2 parent carries only its official children. An installed reserve supplies its own memberships.
+    const memberships = !listed && index.canonicalPlaces?.schemaVersion === 2 && parent.canonicalPlace
+      ? await directoryFacilityMembers(id, parent, read) : null;
+    const contained = (parent.related || []).filter(edge => edge.kind === 'contains' && edge.membershipKind === 'facility_member' && edge.id).map(edge => edge.id);
+    const ids = listed || [...new Set([...(memberships || []), ...contained])];
     const peers = ids.length ? await requestPeerRows(ids, parent, {includeSummaries:!owner, mapPositions:Boolean(owner && options.overview)}, read) : [];
     const missing = peers.filter(row => row?.canonicalIndexOnly && !row.coordinates);
     let positioned = peers;
@@ -2263,6 +2283,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     return source?.adminNodeId ? livingAreaGeometryParts(source, geometryParts()).length > 0 : geometryParts().length > 0;
   }
   function getEntity(id) {
+    id = activeWorkAliases[id] || id;
     if (id === navigationRoot) return {id, name:'地区', type:'地理大区', kind:'navigation-region', isNavigation:true, browseOnly:true, parents:[]};
     if (isRetiredLivingArea(id) || isHiddenAggregateDisplayPoint(id)) return null;
     id = displayRepresentativeId(id);
@@ -2436,7 +2457,8 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
     cancelSearch: scope => { searchListeners.delete(scope); return run('cancelSearch', scope, nextSearchVersion(scope)); }, children, browsePage, browseChildren, browseNode, browseParent, browseLocation, browseEntryId, normalizeBrowseState, adminChildren, get navigationRoot() { return navigationRoot; }, navigationChildren, navigationPath, ancestorPaths, district,
     availability: code => { const spec=[...(index?.views || []),...(index?.regions || [])].find(row=>row.code===String(code)); return {available:spec?.available !== false,packageId:spec?.packageId || index?.regionPackageIds?.[String(code)]}; },
     get: getEntity, related, relatedDisplay, relatedPage, relatedDisplayRevision:rankingRevision, rankingRevision, setPlaceRankSource(source){rankSource=source;rankSourceVersion=null;}, setPersonalPlaces, personalIds,
-    setAuthorPlaces(rows, withdrawnIds = []) {
+    setAuthorPlaces(rows, withdrawnIds = [], aliases = {}) {
+      activeWorkAliases = aliases;
       const previousWithdrawals = new Set(withdrawnPlaces);
       for (const id of authorPlaces.keys()) {
         if (admin?.nodes.has(id)) rememberAdministration(admin.nodes.get(id));
@@ -2469,6 +2491,19 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       }
       supplementVersion++; directoryVersion = -1;
     },
+    reserveStatus: id => run('reserveStatus',id),
+    async resolvePlaceAliases(ids,carried=[]) {
+      if (!ids.length) return {};
+      const stored = Object.fromEntries(ids.filter(id=>activeWorkAliases[id]).map(id=>[id,activeWorkAliases[id]]));
+      return {...stored,...await run('resolvePlaceAliases',ids,[...new Set([...carried,...Object.keys(stored)])])};
+    },
+    async resolveReserveInScope(name,scope) {
+      const row = await run('resolveReserveInScope',name,scope);
+      if (!row || withdrawnPlaces.has(row.id) || searchHiddenIds.has(row.id)) return null;
+      if (!authorPlaces.has(row.id) && !editedParents.has(row.id) && !Object.hasOwn(personalState.placeEdits.overrides,row.id)) return row;
+      // The ordinary authored search already uses this effective identity. An old reserve alias is not a second point.
+      return null;
+    },
     async resolveTerrain(id) {
       if (isWorkPlaceId(id)) return null;
       await loadIndex();
@@ -2476,6 +2511,7 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
       return index.canonicalPlaces ? runRemembered('canonicalResolve',id) : rawBuiltinEntities.get(id) || null;
     },
     async resolveBuiltin(id) {
+      id = activeWorkAliases[id] || id;
       await loadIndex();
       if (withdrawnPlaces.has(id)) return null;
       if (admin.nodes.has(id)) return builtinEntities.get(id) || null;
@@ -2539,14 +2575,17 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
           Array.isArray(projected.personalFullTriggers);
         if (!edited || matches(projected)) found.set(projected.id,projected);
       }
-      for (const id of privateIds()) {
-        if (admin.nodes.has(id)) continue;
+      const registered = new Set(privateIds());
+      if (index.canonicalPlaces?.schemaVersion===2) for (const id of favoriteIds) if (!defaultMapStars.has(id)) registered.add(id);
+      for (const id of registered) {
+        if (admin.nodes.has(id) || searchHiddenIds.has(id) || found.has(id)) continue;
         const row = await resolveEntity(id);
         if (row && matches(row)) found.set(row.id, row);
       }
       return [...found.values()];
     }, landOverview: () => run('landOverview'), adminBoundary: id => run('adminBoundary', id),
     livingAreaBoundary, hasLivingAreaBoundaryPart, livingAreaDirectory,
+    initialRegionCode: () => index?.defaultView || 'metro',
     regions: () => [...(index?.views || []), ...(index?.regions || [])].map(region => { const group = groupByRegion.get(region.code); return group ? { ...region, groupId: group.id, groupCode: group.code, groupName: group.name } : region; }),
     schematicEntity: (id, fallback) => presentCatalogEntity(getEntity(id) || (!withdrawnPlaces.has(id) && fallback) || null, baseData) || null,
     async viewport(code, bounds, options = {}) {
@@ -2632,7 +2671,6 @@ export function createCatalog({ baseData = {}, baseUrl, fetcher = globalThis.fet
             marks.capitalFavorite = true;
             if (!defaultMapStars.has(row.id)) marks.capitalPersonalFavorite = true;
           }
-          if (capitalIntroductionIds.has(row.id)) marks.hasSummary=true;
         }
         return Object.keys(marks).length ? {...row,...marks} : row;
       }

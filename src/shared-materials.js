@@ -11,6 +11,7 @@ const clone = structuredClone;
 const empty = () => ({ version: 2, works: [] });
 const sourceKey = row => JSON.stringify([row.authorId, row.workId]);
 const workVersion = (work, version) => work.versions.find(item => item.version === version);
+const preparedBundledReleases = new WeakMap();
 const previousVersion = (work, version) => workVersion(work, version) || work.versions.filter(v => !version || v.version < version).sort((a,b) => b.version-a.version)[0];
 function mergeLeafBatch(previous, next) {
   if (!previous) return next;
@@ -88,9 +89,14 @@ export function createSharedMaterials({ mapId, transportFor, bundledRelease, oth
   function prepareBundle() {
     bundledPreparation ??= (async () => {
       for (const file of [bundledRelease, ...otherBundledReleases].filter(Boolean)) {
-        const { header, bodies } = await prepareRelease(file);
-        bundledWorks.set(sourceKey(header), { key:await workKey(header), authorId:header.authorId,
-          workId:header.workId, active:header.version, versions:[header] });
+        if (file.mapId !== mapId) throw new Error('请选择属于当前地图的词条作品');
+        if (!preparedBundledReleases.has(file)) preparedBundledReleases.set(file,
+          Promise.all([prepareRelease(file),workKey(file)]).catch(error=>{
+            preparedBundledReleases.delete(file);
+            throw error;
+          }));
+        const [{header,bodies},key] = await preparedBundledReleases.get(file);
+        bundledWorks.set(sourceKey(header), { key, authorId:header.authorId, workId:header.workId, active:header.version, versions:[header] });
         for (const [hash, body] of bodies) bundledBodies.set(hash, body);
       }
     })();

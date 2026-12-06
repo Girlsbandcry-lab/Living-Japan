@@ -345,6 +345,10 @@ export function createAdministrativePlaceMatcher(entries, candidates, data = {},
         }
         if (latest.ids[0] === identity.id) selected = latest;
       }
+      if (!selected && entry.scopedReserveEvidence?.some(proof=>proof.id===entity.id &&
+          proof.start===position && proof.end===end && proof.term===text.slice(position,end))) {
+        return {matched:true,reason:'scoped_reserve_selection',administrativeId:identity.id,administrativeLabel:identity.label};
+      }
       if (isGreetingPlaceName(text.slice(position,end))) {
         const inLocation = entry.locationBoundary != null;
         const before = text.slice(0,position), after = text.slice(end);

@@ -126,11 +126,17 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,o
       resourceFetcher:createBoardResourceFetcher(root,board.id)});
     return {fetcher,snapshot};
   }
+  function worksForMountedRegion(board,works) {
+    if (board.id!==JAPAN_BOARD_ID || !manager || manager.getRuntimeSnapshot().activePackIds.includes('metro')) return works;
+    return works?.filter(work=>!library.isBundledPlaceLineage(work));
+  }
+
   async function validatePlacement(file,index,selection){
     const pair=selection || await library.resolveSelection(file.mapId,index,{ runtime:true });
     const board=await loadBoardDefinition(pair.baseBoardId || file.mapId,root);
     if(board.id===JAPAN_BOARD_ID && manager)await loadRegionPacks();
-    const placed={...board,mapId:file.mapId,work:pair.work,works:pair.works,mapFile:pair.mapFile,
+    const works=worksForMountedRegion(board,pair.works);
+    const placed={...board,mapId:file.mapId,work:works?.at(-1) || null,works,mapFile:pair.mapFile,
       knownWorkPlaceIds:pair.knownWorkPlaceIds,mapWithdrawals:pair.withdrawnIds || []};
     const identity=!pair.ephemeral && board.id===JAPAN_BOARD_ID && manager ? await packSha256(packJsonBytes([
       PLACE_CACHE_FORMAT,core.version,file.mapId,pair.layerHashes,pair.geometry?.release?.hash,placed.mapWithdrawals,
@@ -156,20 +162,22 @@ export async function startLivingJapan({baseUrl,context:givenContext,sourceUrl,o
   function placementRuntimeKey(selection){
     if(selection.baseBoardId!==JAPAN_BOARD_ID || !manager)return selection.baseBoardId;
     const state=manager.getRuntimeSnapshot();
-    return JSON.stringify([state.activePackIds,state.manifests?.map(item=>[item.id,item.version]),Object.keys(state.chunks || {}).sort()]);
+    return JSON.stringify([state.schemaVersion,state.manifests?.map(item=>[item.id,item.contentSha256 || item.version])]);
   }
   async function buildWorkspace(resolvedContent) {
-    const waitingForMetro = packages.required;
-    const board = waitingForMetro ? {...active.board,work:null,works:[],mapFile:null,mapWithdrawals:[],bundledFavoriteIds:[]} : active.board;
-    if(!resolvedContent && !waitingForMetro && (board.work || board.mapFile))
+    const waitingForRegion = packages.required;
+    const works=worksForMountedRegion(active.board,active.board.works);
+    const board = waitingForRegion ? {...active.board,work:null,works:[],mapFile:null,mapWithdrawals:[],bundledFavoriteIds:[]}
+      : {...active.board,works,work:works?.at(-1) || null,bundledFavoriteIds:(works || []).flatMap(library.bundledFavoriteIds)};
+    if(!resolvedContent && !waitingForRegion && (board.work || board.mapFile))
       resolvedContent=(await library.prepareSelection(board.mapId,authorIndex,{runtime:true})).resolved;
     const {startLivingJapan:mount} = await import('./app.js');
     const {fetcher,snapshot} = buildFetcher();
-    const names = snapshot?.files['data/metro-names.json'] ? await (await fetcher(new URL('data/metro-names.json',root))).json() : manager ? {} : undefined;
+    const names = manager ? {} : undefined;
     const officialJapan = isJapan() && board.mapId===JAPAN_BOARD_ID;
     workspace = await mount({baseUrl:root,context,store:active.store,board,entry,fetcher,readAuthorBody:library.readAuthorBody,sharedMaterialTransportFor:transportFor,interfacePreferences:mapPreferences,localWorks:contentFiles,
       usesOfficialJapanEvents:officialJapan,usesOfficialJapanVenues:officialJapan,
-      packSnapshot:snapshot,startupThread,placeCacheFormat:waitingForMetro ? undefined : PLACE_CACHE_FORMAT,packages:manager?packages:undefined,metroNames:names,updates,updateNotices,resolvedContent:waitingForMetro?undefined:resolvedContent});
+      packSnapshot:snapshot,startupThread,placeCacheFormat:waitingForRegion ? undefined : PLACE_CACHE_FORMAT,packages:manager?packages:undefined,metroNames:names,updates,updateNotices,resolvedContent:waitingForRegion?undefined:resolvedContent});
     entry.setError?.(null);
   }
   function bind(profile) {
