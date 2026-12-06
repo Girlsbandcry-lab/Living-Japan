@@ -152,7 +152,7 @@ export function createGeographicDirectory({ index, read, lookup = async () => nu
     if (row?.regionCode && ((!row.isAdministrative && !row.isNavigation) || expand && (!row.isNavigation || row.id === unassignedId))) await loadRegion(scope(row));
     row = nodes.get(id) || row;
     if (!row && id === unassignedId && children.has(id)) {
-      additional.set(id, { id, name: '地区待确认', isAdministrative: true, parents: [{ id: rootId }] });
+      additional.set(id, { id, name: '未分区 / 独立空间', kind:'browse-unassigned', browseOnly:true, isNavigation:true, parents: [{ id: rootId }] });
       sync(id); row = nodes.get(id);
     }
     return row || null;

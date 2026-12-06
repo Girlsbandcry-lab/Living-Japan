@@ -8,8 +8,9 @@ import { LegacyPack, NATIONAL, isGzip, pack, readJson, sha, unzip } from './regi
 import { isOldProjection } from './region-v2-places.mjs';
 import { PublishedRegions } from './region-v2-maintain.mjs';
 
-export function verifyMigration(source,oldRoot,root) {
-  const view=new PublishedRegions(root),original=readJson(path.join(oldRoot,'catalog.json'));
+export function verifyMigration(source,oldRoot,root,entry) {
+  const view=new PublishedRegions(root,entry),original=readJson(path.join(oldRoot,'catalog.json'));
+  const corrections=view.catalog.version==='v20261206.4'?readJson(fileURLToPath(new URL('round50-ids.json',import.meta.url))):null;
   const oldMeta=listing=>readJson(path.join(oldRoot,listing.manifestUrl));
   const bytesFor=(id)=>fs.readFileSync(path.join(root,'chunks',id+'.gz'));
   const checked=new Set();
@@ -73,7 +74,7 @@ export function verifyMigration(source,oldRoot,root) {
     for(const lane of [0,1]) {
       const desc=view.tableByDistrict.get(district+':'+lane);
       if(!desc) continue;
-      const data=view.table(desc);assert.equal(data.length,desc.count);
+      const data=view.effectiveTable(desc);assert.equal(data.length,desc.count);
       for(const row of data) {
         assert.ok(!rows.has(row.id));rows.set(row.id,row);
         assert.deepEqual(view.location(row.id),{id:row.id,district,lane});
@@ -102,7 +103,8 @@ export function verifyMigration(source,oldRoot,root) {
       }
       if(prev.summary) { summaries++;assert.equal(lane,0); }
       if(prev.kind!=='poi'||geo.get(prev.id).childCount>0) assert.equal(lane,0);
-      for(const key of Object.keys(prev)) if(!hasIgnored.has(key)) assert.deepEqual(row[key],prev[key],prev.id+' '+key);
+      for(const key of Object.keys(prev)) if(!hasIgnored.has(key))
+        assert.deepEqual(row[key],key==='name' && corrections?.rename[prev.id]?corrections.rename[prev.id].name:prev[key],prev.id+' '+key);
       if(!prev.coordinates) assert.equal(row.coordinates,prev.coordinates);
       else {
         const point={...row.coordinates};
@@ -143,10 +145,19 @@ export function verifyMigration(source,oldRoot,root) {
     assert.equal(view.location(key)?.id,ref.id);
     if(key!==ref.id) aliases++;
   }
+  assert.equal([...official].reduce((sum,id)=>sum+actualParents.get(id).length,0),view.core.counts.activeForwardEdges);
   const verifiedActivation=new Set();
-  for(const part of legacy.ordered(old.activationIndex.parts)) for(const row of legacy.json(part).rows)
-    if(official.has(row.id)) verifiedActivation.add(JSON.stringify(row));
-  const modes=view.read('metro',view.core.placeActivationPath).rows;
+  for(const part of legacy.ordered(old.activationIndex.parts)) for(const row of legacy.json(part).rows) {
+    if(!official.has(row.id)) continue;
+    const rename=corrections?.rename[row.id];
+    if(rename) {
+      assert.deepEqual(row.fullNames,[row.name]);assert.deepEqual(row.lookupTerms,[row.name]);
+      Object.assign(row,{name:rename.name,fullNames:[rename.name],lookupTerms:[rename.name]});
+    }
+    verifiedActivation.add(JSON.stringify(row));
+  }
+  const modes=[...view.read('metro',view.core.placeActivationPath).rows.filter(r=>!view.deltas.has(r.id)),
+    ...(view.previousDelta.activationRows||[])];
   assert.equal(modes.length,verifiedActivation.size);
   for(const row of modes) { assert.ok(!Object.hasOwn(row,'originalName'));assert.ok(verifiedActivation.delete(JSON.stringify(row))); }
   assert.equal(verifiedActivation.size,0);
@@ -154,9 +165,18 @@ export function verifyMigration(source,oldRoot,root) {
   for(const [id,spec,lane] of [['metro',view.core,0],['metro-reserve',view.reserve,1]]) {
     const document=view.read(id,spec.placeSearchPath);assert.equal(document.normalized,true);
     for(const [id,names] of document.rows) {
+      if(view.deltas.has(id)) continue;
       assert.equal(view.location(id).lane,lane);assert.ok(!searched.has(id));searched.add(id);
       assert.ok(Array.isArray(names));
     }
+  }
+  for(const [id,edit] of view.deltas) if(edit) {
+    assert.equal(view.location(id).lane,edit.lane);assert.ok(!searched.has(id));searched.add(id);
+  }
+  if(corrections) {
+    for(const [ids,lane] of [[corrections.official,0],[corrections.reserve,1],[corrections.exclude,2]])
+      for(const id of ids) assert.equal(view.location(id).lane,lane,id);
+    assert.deepEqual([...exclusions.keys()].sort(),[...corrections.exclude].sort());
   }
   assert.equal(searched.size,official.size+reserve);
   assert.equal(total,536034);assert.equal(multi,17);assert.equal(cross,48);
@@ -165,6 +185,6 @@ export function verifyMigration(source,oldRoot,root) {
     official:official.size,reserve,excluded:exclusions.size,coordinates,summaries,multi,cross,aliases,activation:modes.length,searched:searched.size};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
-  const [source,oldRoot,root]=process.argv.slice(2);
-  console.log(verifyMigration(source,oldRoot,root));
+  const [source,oldRoot,root,entry]=process.argv.slice(2);
+  console.log(verifyMigration(source,oldRoot,root,entry));
 }

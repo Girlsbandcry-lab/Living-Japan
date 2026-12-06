@@ -5,7 +5,7 @@ import { workReferenceIds, placeFromWorkAnchor, effectiveWorkLayers } from './wo
 
 // LJ-R48-WORK-PLACE-LAYERS: sparse authored fields compose low to high, with union semantics for exclusive entries.
 function mergeWorkRows(layers, mapWithdrawals) {
-  const rows = new Map(), withdrawn = new Set(mapWithdrawals);
+  const rows = new Map(), parentOwners = new Map(), withdrawn = new Set(mapWithdrawals);
   for (const work of layers) {
     for (const id of work.withdrawnPlaceIds || []) {
       rows.delete(id);
@@ -16,6 +16,7 @@ function mergeWorkRows(layers, mapWithdrawals) {
       withdrawn.delete(patch.id);
       const prior = rows.get(patch.id);
       const row = { ...prior, ...patch };
+      if (Object.hasOwn(patch,'parentId')) parentOwners.set(row.id,'@work:' + work.authorId + '/' + work.workId + '/');
       if (Object.hasOwn(patch,'body')) delete row.authorBodyRef;
       if (patch.authorBodyRef) delete row.body;
       if (Object.hasOwn(patch,'parentId') && !Object.hasOwn(patch,'livingAreaSourceAdminId')) delete row.livingAreaSourceAdminId;
@@ -33,7 +34,7 @@ function mergeWorkRows(layers, mapWithdrawals) {
       rows.set(row.id,row);
     }
   }
-  return { rows, withdrawn };
+  return { rows, parentOwners, withdrawn };
 }
 function searchIdentity(row) {
   return JSON.stringify([row.name,registeredAliasesOf(row),searchableFullPlaceNames(row),row.type,row.typeId,row.subtype,
@@ -62,7 +63,7 @@ export async function composeMapPlaces({
   ({works,mapFile,withdrawnIds}=effectiveLayers);
   const geography = new Map();
   for (const row of mapFile?.places || []) geography.set(row.id,geography.has(row.id) ? {...geography.get(row.id),...row} : row);
-  const { rows:author, withdrawn } = mergeWorkRows(works,new Set(withdrawnIds));
+  const { rows:author, parentOwners, withdrawn } = mergeWorkRows(works,new Set(withdrawnIds));
   const inactive = new Set(knownWorkPlaceIds);
   const authoredParent = new Set();
   const skipped = new Set();
@@ -118,8 +119,8 @@ export async function composeMapPlaces({
         if (Object.hasOwn(ground || {}, 'parentId') || Object.hasOwn(writing || {}, 'parentId')) {
           authoredParent.add(id);
           const parent = row.parentId;
-          if (isWorkPlaceId(parent) && !author.has(parent) && (withdrawn.has(parent) || inactive.has(parent) || row.livingAreaSourceAdminId))
-            row.parentId = row.livingAreaSourceAdminId || base?.adminNodeId || spatialParentIds(base).find(id => !isWorkPlaceId(id)) || null;
+          if (isWorkPlaceId(parent) && !author.has(parent) && row.livingAreaSourceAdminId)
+            row.parentId = row.livingAreaSourceAdminId;
           row.authoredParentOverride = true;
           row.related = [
             ...(row.related || []).filter((ref) => ref.kind !== 'within'),
@@ -133,11 +134,18 @@ export async function composeMapPlaces({
     );
     places.push(...page.filter(Boolean));
   }
-  // A legacy row may also depend on an uninstalled reserve through an explicit parent or station.
+  // LJ-R50-WORK-PARENT: a named authored place can stand alone while its explicit external parent is offline.
+  const authoredChild = row => parentOwners.has(row.id) && Boolean(row.name);
+  const acceptsAbsentParent = async (row,parent) => {
+    if (!authoredChild(row)) return false;
+    if (withdrawn.has(parent) || inactive.has(parent)) return true;
+    if (isWorkPlaceId(parent)) return !parent.startsWith(parentOwners.get(row.id));
+    return ['excluded','uninstalled'].includes(await reserveStatus?.(parent));
+  };
   if (reserveStatus) {
     const waiting = new Map(), unattached = new Set(skipped);
     for (const row of places) {
-      for (const ref of [row.parentId,row.mapStationId].filter(Boolean)) {
+      for (const ref of [authoredChild(row) ? null : row.parentId,row.mapStationId].filter(Boolean)) {
         if (!waiting.has(ref)) waiting.set(ref,[]);
         waiting.get(ref).push(row.id);
         if (isOfficialPlaceNumber(ref) && !selected.has(ref) && !await resolve(ref) && await reserveStatus(ref) === 'uninstalled') {
@@ -149,7 +157,7 @@ export async function composeMapPlaces({
     for (const id of unattached) for (const child of waiting.get(id) || []) unattached.add(child);
     if (unattached.size) places = places.filter(row=>!unattached.has(row.id));
   }
-  const referencesResult = await validatePlaceReferences({ places }, resolve);
+  const referencesResult = await validatePlaceReferences({ places }, resolve, acceptsAbsentParent);
   if (!referencesResult.valid)
     throw new Error(referencesResult.errors.map((e) => e.path + ' ' + e.message).join('\n'));
   const effective = new Map(places.map(row => [row.id, row]));
@@ -201,7 +209,7 @@ async function assignJapaneseRegions(places, geography, author, resolve, index, 
     const ground = geography.get(row.id), writing = author.get(row.id);
     const replacedParent = writing?.parentId && writing.parentId !== ground?.parentId;
     const declared = writing?.regionCode ?? (replacedParent ? undefined : ground?.regionCode);
-    if (declared && !regions.has(declared))
+    if (declared && declared !== '00' && !regions.has(declared))
       throw new Error('地点 ' + row.id + ' 使用了未知的日本地区代码 ' + declared);
     const original = await resolve(row.id);
     const parentId = Object.hasOwn(ground || {}, 'parentId') || Object.hasOwn(writing || {}, 'parentId') ? row.parentId : null;
@@ -210,7 +218,7 @@ async function assignJapaneseRegions(places, geography, author, resolve, index, 
       ? scopeOf(parentRow ? await assign(parentRow) : await resolve(parentId)) : {};
     const originalScope = scopeOf(original);
     const established = validRegion(inherited.regionCode) ? inherited : originalScope;
-    if (declared && validRegion(established.regionCode) && declared !== established.regionCode)
+    if (validRegion(declared) && validRegion(established.regionCode) && declared !== established.regionCode)
       throw new Error('地点 ' + row.id + ' 的地区代码 ' + declared + ' 与上级或正式地区 ' + established.regionCode + ' 不一致');
     const regionCode = validRegion(established.regionCode) ? established.regionCode : declared || '00';
     const carriedDistrict = !parentId && fallback.get(row.id)?.adminNodeId;

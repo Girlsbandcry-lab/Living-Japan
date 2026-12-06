@@ -1186,7 +1186,7 @@ export function mountMap(ui, initialState = ui.state) {
         number.innerHTML = searchNumber(index + 1, favorite, hasContent);
         number.dataset.markKey = numberKey;
       }
-      const metadata=searchMetadata(item.type,item.metaText);
+      const metadata=searchMetadata(item.type,[item.entity.unassigned ? '未分区' : '',item.metaText].filter(Boolean).join(' · '));
       if (meta.dataset.readingMeta!==metadata) { meta.innerHTML=metadata; meta.dataset.readingMeta=metadata; }
       const pin = row.querySelector('[data-lj-map="locate"]');
       if (pin) {
@@ -1485,7 +1485,9 @@ export function mountMap(ui, initialState = ui.state) {
     if (!focusCurrent(ticket)) return;
     map.syncSelection(entity);
     map.onLivingAreaSelection?.();
-    if (options.locate === true) await locate(entity, ticket, true, options.animate === true, options.areaVisit === true);
+    if (options.locate === true && (!entity.unassigned || map.hasAnchor(entity))) {
+      await locate(entity, ticket, true, options.animate === true, options.areaVisit === true);
+    }
     if (!focusCurrent(ticket)) return;
     state.mapView = map.getView(); local.mode = state.mapView.mode; renderControls();
   }
@@ -1968,11 +1970,18 @@ export function mountMap(ui, initialState = ui.state) {
     }
     const changeTarget = ['choose','history','search-choose','search-children','locate','favorite'].includes(cmd);
     const ticket = changeTarget ? focusIntent(node.dataset.mapEntity || (cmd === 'favorite' ? null : current()?.id)) : null;
-    const entity = node.dataset.mapEntity ? local.history.find(item => item.id === node.dataset.mapEntity) || await resolve(node.dataset.mapEntity) : current();
+    const id = node.dataset.mapEntity;
+    const searchItem = id && node.closest?.('[data-map-search-row]') && searchState.result?.items?.find(row => row.id === id);
+    const historical = cmd === 'history' && local.history.find(item => item.id === id);
+    const entity = id ? searchItem?.entity || historical || await resolve(id) : current();
     if (changeTarget && !focusCurrent(ticket)) return;
     if(cmd==='pick-confirm'||cmd==='pick-cancel'){await finishPositionPick(cmd==='pick-confirm');return;}
     if(state.placeEditor?.picker){if(['read','locate-region','append','origin','destination','depart','clear-route','swap-route'].includes(cmd))return;if(['full','normal'].includes(cmd)){await finishPositionPick(false);return;}if(cmd==='mode'&&node.dataset.mapMode==='schem')return;if(['choose','history','search-choose'].includes(cmd)){await locate(entity,ticket,false);return;}}
     if (cmd === 'search-choose') {
+      if (entity?.unassigned && !map?.hasAnchor(entity)) {
+        await openEntityFocusCard(entity,true);
+        return;
+      }
       const now=Date.now(), tap=local.lastSearchTap, navEpoch=local.userNavEpoch||0;
       if(entity && tap?.id===entity.id && now-tap.at<=2500 && tap.navEpoch===navEpoch && !(local.full && target.closest('.map-search-row7'))) {
         local.lastSearchTap=null;

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {placeRevisions,revisedTableRows} from '../src/regional-place-codec.js';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -15,9 +16,11 @@ const detector = path.join(root, 'detector');
 const check = process.argv.includes('--check');
 const withReserve = process.env.LIVING_JAPAN_PREVIEW_RESERVE === '1';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const catalog = JSON.parse(await readFile(path.join(source, 'catalog.json'), 'utf8'));
+const sourceConfig=JSON.parse(await readFile(path.join(extension,'data/region-pack-source.json'),'utf8'));
+const catalogName=process.env.LIVING_JAPAN_REGION_CATALOG || path.posix.basename(new URL(sourceConfig.catalogUrl).pathname);
+const catalog = JSON.parse(await readFile(path.join(source,catalogName), 'utf8'));
 const registry = { schemaVersion: 2, setupComplete: true, packages: {}, chunks: {} };
-const assets = new Map(), allBlocks = new Map();
+const assets = new Map(), allBlocks = new Map(), deltas = [];
 const packageIds = new Set(catalog.packages.map(entry => entry.id));
 if (catalog.schemaVersion !== 2 || packageIds.size !== catalog.packages.length || !packageIds.has('metro') || !packageIds.has('common'))
   throw Error('需要完整的新版地区目录，含首都圈与公共包。');
@@ -51,10 +54,17 @@ for (const entry of catalog.packages) {
   }
   const canonical = manifest.nationalManifestFragment?.canonicalPlaces;
   const counts = new Map();
+  const tables = new Map();
+  if(check && canonical?.placeDeltaPath) {
+    const ref=manifest.files['data/national/'+canonical.placeDeltaPath];
+    const value=JSON.parse(gunzipSync(await readFile(byId.get(ref.chunkId).file)));
+    deltas.push(ref.member===undefined?value:value[ref.member]);
+  }
   for (const table of canonical?.placeTables || []) {
     const logical = 'data/national/' + table.path;
     if (!Number.isSafeInteger(table.count) || table.count < 0 || !manifest.files[logical]) throw Error('地区地点表登记不符：' + logical);
     counts.set(logical, table.count);
+    tables.set(logical,table);
   }
   const count = [...counts.values()].reduce((sum, n) => sum + n, 0);
   if (count !== (canonical?.counts?.canonicalPlaces || 0)) throw Error('地区地点表总数不符：' + entry.id);
@@ -63,7 +73,7 @@ for (const entry of catalog.packages) {
   for (const [logical, ref] of Object.entries(manifest.files)) {
     const block = byId.get(ref.chunkId);
     if (!block || (Object.hasOwn(ref, 'member') && typeof ref.member !== 'string')) throw Error('地区文件的块引用不符：' + logical);
-    if (check) block.refs.push({ logical, member: ref.member, count: counts.get(logical) });
+    if (check) block.refs.push({ logical, member: ref.member, table: tables.get(logical) });
   }
 }
 
@@ -76,6 +86,7 @@ const inventory = Buffer.from(JSON.stringify({
 }));
 
 if (check) {
+  const revisions=placeRevisions(deltas);
   for (const block of allBlocks.values()) {
     const bytes = await readFile(block.file);
     if (bytes.length !== block.bytes || digest(bytes) !== block.sha256) throw Error('内容块损坏：' + block.sha256);
@@ -88,7 +99,7 @@ if (check) {
       if (ref.member !== undefined && (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.hasOwn(parsed, ref.member)))
         throw Error('内容块缺少分组成员：' + ref.logical);
       const value = ref.member === undefined ? parsed : parsed[ref.member];
-      if (ref.count !== undefined && value?.rows?.length !== ref.count) throw Error('地点行数与清单不符：' + ref.logical);
+      if (ref.table && revisedTableRows(value,ref.table,revisions).length !== ref.table.count) throw Error('地点行数与清单不符：' + ref.logical);
     }
   }
   const boardScript = await readFile(path.join(extension, 'src', 'boards.js'));
@@ -125,7 +136,7 @@ const server = http.createServer(async (request, response) => {
     }
     if (url === '/user/files/living-japan-region-packs.json' || url === '/Living-Japan/data/region-pack-source.json') {
       const isRegistry = url.startsWith('/user/');
-      const body = isRegistry ? registryBytes : Buffer.from(JSON.stringify({ schemaVersion: 1, catalogUrl: '/region-packs/catalog.json' }));
+      const body = isRegistry ? registryBytes : Buffer.from(JSON.stringify({ ...sourceConfig, catalogUrl: '/region-packs/'+catalogName }));
       response.writeHead(200, { 'Content-Type':'application/json', 'Content-Length':body.length, 'Cache-Control':'no-cache', ...(isRegistry ? { ETag: registryTag } : {}) });
       response.end(request.method === 'HEAD' ? undefined : body);
       return;

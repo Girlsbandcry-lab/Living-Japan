@@ -4,8 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { encodeReserveRows } from './region-v2-encode.mjs';
-import { prepareSearchFields } from '../../src/search-text.js';
-import { surfaceNameOf, registeredAliasesOf } from '../../src/place-surface-names.js';
+import { placeSearchFields } from '../../src/regional-place-store.js';
 import { buildStationNameRules, createStationPresenter } from '../../src/station-presentation.js';
 import { presentCatalogEntity } from '../../src/place-metadata.js';
 import { NATIONAL, pack, readJson, save, unzip } from './region-v2-io.mjs';
@@ -90,10 +89,7 @@ async function mapAssets(source, output, protectedIds) {
 }
 
 export function searchTuple(row,shown,labels) {
-  const names=new Set([surfaceNameOf(row),...registeredAliasesOf(row),surfaceNameOf(shown),...registeredAliasesOf(shown)]);
-  for (const value of [row.displayType,shown.displayType]) if(value && value!==labels.get(row.classificationId)) names.add(value);
-  names.delete('');
-  return [row.id,prepareSearchFields([...names]),row.classificationId || row.materialTypeId || null,row.adminNodeId || null,row.livingAreaRole || null];
+  return [row.id,placeSearchFields(row,shown,labels),row.classificationId || row.materialTypeId || null,row.adminNodeId || null,row.livingAreaRole || null];
 }
 
 export function searchBytes(rows) {

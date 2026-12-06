@@ -81,15 +81,14 @@ test('新版导出从公开地理取锚点；断开储备仍保留双父与辖�
   assert.equal((await compose([lower,released])).content.places[0].name,'较低作品名');
 });
 
-test('只抄所选作品的储备资料；引用父店随稿显示，旧子稿缺该父店则暂缓', async () => {
+test('只抄所选作品的储备资料；携带的父店随稿显示，缺少父店时保留具名子点与原父号', async () => {
   const {set,library,source,compose} = setup();
   const own = '@work:writer/shops/p0001';
   const child = {...file,places:[{id:own,name:'作者场景',parentId:shop}]};
   const released = await library.preflightDraftExport(child,source);
   set(null);
   const legacy = (await compose([child])).content;
-  assert.deepEqual(legacy.places,[]);
-  assert.deepEqual(legacy.missingReserveIds,[shop]);
+  assert.deepEqual(legacy.places.map(row=>[row.id,row.parentId]),[[own,shop]]);
   const portable = (await compose([released])).content;
   assert.deepEqual(new Set(portable.places.map(row=>row.id)),new Set([shop,own]));
   assert.equal(portable.places.find(row=>row.id===own).parentId,shop);
@@ -97,7 +96,9 @@ test('只抄所选作品的储备资料；引用父店随稿显示，旧子稿�
     placeIds:[own],target:{authorId:'reader',mapId:'japan'},knownBoards:['japan']});
   assert.deepEqual(selected.workFile.reserveAnchors,released.reserveAnchors);
   assert.equal(selected.mapFile,null);
-  await assert.rejects(library.preflightDraftExport(child,source),/请先安装并启用/);
+  const detached = await library.preflightDraftExport(child,source);
+  assert.deepEqual(detached.places,child.places);
+  assert.equal(detached.reserveAnchors,undefined);
   set(local);
   const fresh = await copyPublications({sourceWork:file,sourceBasePlace:source.basePlace,reserveStatus:source.reserveStatus,
     placeIds:[shop],target:{authorId:'reader',mapId:'japan'},knownBoards:['japan']});

@@ -358,7 +358,7 @@ export function validateContentFile(value, { knownBoards, strictWorkRelease = fa
   return { valid: !errors.length, errors };
 }
 
-export async function validatePlaceReferences(file, findBasePlace) {
+export async function validatePlaceReferences(file, findBasePlace, acceptsAbsentParent) {
   const errors = [],
     ids = new Set(file.places.map((p) => p.id)),
     parents = new Map();
@@ -366,7 +366,7 @@ export async function validatePlaceReferences(file, findBasePlace) {
     const parent = place.parentId;
     if (!parent || parent === '00002' || ids.has(parent)) continue;
     if (!parents.has(parent)) parents.set(parent, await findBasePlace(parent));
-    if (!parents.get(parent))
+    if (!parents.get(parent) && !await acceptsAbsentParent?.(place, parent))
       errors.push({ path: '$.places[' + i + '].parentId', message: '目标底图中找不到上级 ' + parent });
   }
   return { valid: !errors.length, errors };

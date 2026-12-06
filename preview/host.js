@@ -97,7 +97,15 @@ try {
     const part = tables.find(item => !item.reserve && item.count > 0);
     const data = await bridge.packManager.readResource('data/national/' + part.path);
     if (!data.ok) throw Error('扩展未能读取正式地点分片');
-    const { rows } = await data.json();
+    const {placeRevisions,revisedTableRows}=await import('/Living-Japan/src/regional-place-codec.js');
+    const deltas=await Promise.all(snapshot.manifests.flatMap(item=>{
+      const path=item.nationalManifestFragment?.canonicalPlaces?.placeDeltaPath;
+      return path?[bridge.packManager.readResource('data/national/'+path).then(response=>{
+        if(!response.ok) throw Error('扩展未能读取地点更新');
+        return response.json();
+      })]:[];
+    }));
+    const rows=revisedTableRows(await data.json(),part,placeRevisions(deltas));
     if (rows.length !== part.count) throw Error('读取到的地点数量与分片清单不符');
     return { version: manifest.version, places:count, reservePlaces:reserveCount, installedBlocks:blockCount, activePacks,
       probe:{ path:part.path, rows:rows.length, firstPlace:{ id:rows[0].id, name:rows[0].name } } };

@@ -1,12 +1,26 @@
 # 首都圈地区包构建
 
+## SDQ20261206.4 地点纠偏
+
+从 `4998e412` 母库读取原始地点、地理关系和逐条激活词，从 `87fb9319` 地区包读取已安装块。第五章核准的正式、储备、剔除编号和更名收在 `round50-ids.json`。在新的空目录生成候选，再从该目录逐项读回。
+
+```text
+node scripts/metro-release/round50-places.mjs build <母库region-packs> <上一版region-packs-v2> <新region-packs-v2>
+node scripts/metro-release/verify-region-v2.mjs <工程根目录> <母库region-packs> <新region-packs-v2>
+node scripts/metro-release/verify-round50-places.mjs <上一版region-packs-v2> <新region-packs-v2>
+```
+
+旧程序的 `catalog.json` 固定为 v20261206.3。新程序、预览和维护器默认读取工程 `data/region-pack-source.json` 指定的 `catalog-reserve-delta.json`。两个目录共用同一组不可变清单和内容块。选装更新应先随地区包发布，验证两个目录后再发布指向新入口的程序。
+
+默认包的更新包含正式行、对应激活词、储备编号的地区归属。选装包的独立更新包含按区压缩的储备行。两个包各补一块。搜索字段沿用正式编译时的名称、别称与分类规则。以后做地点维护时，编辑文件的 `districts` 列正式行，`reserveDistricts` 列选装行，`removed` 列停用编号。可通过 `activationRows` 原样带回正式词。选装地点不加入正式激活词表。
+
 ## 地区包 v2
 
 首次迁移取地区提交 `4998e41213b3d57f7b376a10ed764dc31ed35147` 的 `region-packs`，地图资产取工程提交 `b4e39d1f`。生成目录和原资料目录分开。两次读回分别核对物理块，以及地点、父子关系、坐标、简介、许可、旧编号与激活模式。
 
 ```text
 node scripts/metro-release/build-region-v2.mjs <原地图工程> <旧region-packs> <新region-packs-v2>
-node scripts/metro-release/verify-region-v2.mjs <原地图工程> <旧region-packs> <新region-packs-v2>
+node scripts/metro-release/verify-region-v2.mjs <原地图工程> <旧region-packs> <新region-packs-v2> catalog.json
 ```
 
 后续维护直接读取已生成的 v2。选择文件形如 `{"ids":["000QA","00RXF"]}`。抽出的文件按行政区保存原编号和完整地点字段，供正式地点编辑、储备转正使用。需要撤下的正式编号放进 `removed`；特殊触发词可以在 `activationRows` 提供完整登记模式。修改后填写 `version` 与 `notice` 即可指定新版本及公告。
@@ -15,6 +29,8 @@ node scripts/metro-release/verify-region-v2.mjs <原地图工程> <旧region-pac
 node scripts/metro-release/region-v2-maintain.mjs extract <现行region-packs-v2> <选择文件> <新编辑文件>
 node scripts/metro-release/region-v2-maintain.mjs apply <现行region-packs-v2> <编辑文件> <新的空发布目录>
 ```
+
+后续每次热修只运行上面一条 `apply` 命令。它读取当前新版入口，将旧入口及它引用的清单、内容块原样带到新目录，最后只写新版入口。新版预览默认随工程配置，明确回放旧资料时可设 `LIVING_JAPAN_REGION_CATALOG=catalog.json`。
 
 单区优先换数据块。多区合计差异达到相应块成本或 1.5 MB 时归并，其余情况下只保留一份当前热修。对现有热修执行 `apply`，使用 `{"districts":{},"removed":[]}` 并追加 `--compact`，可主动归并。发布目录最后写入，先在新位置核对有效行与激活模式。用过的不可变内容块可由新目录直接复用。
 

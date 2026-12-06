@@ -41,9 +41,9 @@ function officialPackFixture(root) {
   return {registry:JSON.stringify(registry),entries};
 }
 
-function candidatePackFixture(root, ids) {
+function candidatePackFixture(root, ids, catalogFile = 'catalog.json') {
   if (!root) return null;
-  const catalog = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8'));
+  const catalog = JSON.parse(fs.readFileSync(path.join(root, catalogFile), 'utf8'));
   assert.equal(catalog.schemaVersion, 2);
   const registry = { schemaVersion: 2, setupComplete: true, packages: {}, chunks: {} };
   const entries = new Map();
@@ -167,7 +167,7 @@ async function openCandidate(page, layout) {
   return workFrame(page,layout);
 }
 
-async function run({layout,theme,kind,runCases,expectedVersion='20261206.3',packIds=['common','metro']}) {
+async function run({layout,theme,kind,runCases,expectedVersion='20261206.3',expectedMetroVersion='SDQ20261206.3',candidateCatalog='catalog.json',packIds=['common','metro']}) {
   assert(viewports[layout]);
   assert(['day','night'].includes(theme));
   const regionV2=process.env.LJ_R49_REGION_PACKS;
@@ -185,7 +185,7 @@ async function run({layout,theme,kind,runCases,expectedVersion='20261206.3',pack
     const {chromium}=require(process.env.PLAYWRIGHT_MODULE || path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
     browser=await chromium.launch({args:gate.chromeArgs,executablePath:path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),headless:true});
     context=await browser.newContext({viewport:viewports[layout],hasTouch:layout==='mobile',isMobile:layout==='mobile',serviceWorkers:'block',acceptDownloads:true});
-    const fixture=regionV2 ? candidatePackFixture(regionV2,packIds) : officialPackFixture(process.env.LJ_R48_REGION_PACKS);
+    const fixture=regionV2 ? candidatePackFixture(regionV2,packIds,candidateCatalog) : officialPackFixture(process.env.LJ_R48_REGION_PACKS);
     cleanup=await isolateContext(context,root,report,fixture);
     const page=await context.newPage();
     const failedRequests=[];
@@ -207,7 +207,7 @@ async function run({layout,theme,kind,runCases,expectedVersion='20261206.3',pack
     });
     if (fixture?.expected) {
       assert.deepEqual(report.regionPacks.toSorted((a,b)=>a.id.localeCompare(b.id)),fixture.expected.toSorted((a,b)=>a.id.localeCompare(b.id)));
-      if (packIds.includes('metro')) assert.equal(report.regionPacks.find(pack=>pack.id==='metro').version,'SDQ20261206.3','须使用新版首都圈提交');
+      if (packIds.includes('metro')) assert.equal(report.regionPacks.find(pack=>pack.id==='metro').version,expectedMetroVersion,'须使用匹配版本的首都圈提交');
     } else {
       assert.equal(report.regionPacks.find(pack=>pack.id==='metro')?.version,'SDQ20261206.1','须使用施工单的正式地区包');
     }

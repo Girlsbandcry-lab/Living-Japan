@@ -756,7 +756,7 @@ body[data-theme='night'] .lj-map-surface {
 /* Strict User Mode (`simple`) Hiding: hide ALL Batch 5 authoring/editing tools AND 电车线 launch buttons */
 body[data-interface-mode="simple"] :is(
   .lj-edit-rail-launch, [data-lj-map="edit-rail-lines"], .lj-route-idle-strip,
-  [data-action="browse-add"], [data-action="browse-edit"], [data-action="browse-delete"], [data-action="browse-edit-prose"], [data-action="browse-new"], [data-action="browse-properties"], [data-exclusive-action],
+  [data-action="browse-add"], [data-action="browse-edit"]:not([data-unassigned-edit]), [data-action="browse-delete"], [data-action="browse-edit-prose"], [data-action="browse-new"], [data-action="browse-properties"], [data-exclusive-action],
   [data-bulk-tools], [data-bulk-action],
   [data-material-action="add"], [data-material-action="keywords"], [data-material-action="receipts"], [data-material-action="return-place"],
   [data-material-action="rename-node"], [data-material-action="delete-node"], [data-material-action="rename-region"], [data-material-action="delete-region"],

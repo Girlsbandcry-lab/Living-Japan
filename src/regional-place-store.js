@@ -1,5 +1,5 @@
 import {requestCache} from './request-cache.js';
-import {decodePlaceRows} from './regional-place-codec.js';
+import {placeRevisions,revisedTableRows} from './regional-place-codec.js';
 import {registeredAliasesOf,surfaceNameOf} from './place-surface-names.js';
 import {normalizeSearchText,prepareSearchFields} from './search-text.js';
 
@@ -29,6 +29,12 @@ function locateNumber(id, spans) {
   return null;
 }
 
+export function placeSearchFields(row,shown,labels) {
+  const names=[surfaceNameOf(row),...registeredAliasesOf(row),surfaceNameOf(shown),...registeredAliasesOf(shown)];
+  for(const label of [row.displayType,shown.displayType]) if(label && label!==labels.get(row.classificationId)) names.push(label);
+  return prepareSearchFields(names);
+}
+
 export const placeWordPrefix = value => Array.from(String(value || '').normalize('NFKC').trim().toLowerCase()).slice(0,2).join('');
 
 export function createRegionalPlaceStore({spec,read,project}) {
@@ -46,31 +52,7 @@ export function createRegionalPlaceStore({spec,read,project}) {
     locators = undefined;
     throw error;
   });
-  const getRevisions = () => revisions ||= readPaths(spec.placeDeltaPaths).then(values=>{
-    const byId = new Map(), activated = new Map();
-    for (const value of values) {
-      for (const id of value.removed || []) activated.delete(id);
-      const current = new Map();
-      for (const row of value.activationRows || []) {
-        if (!current.has(row.id)) current.set(row.id,[]);
-        current.get(row.id).push(row);
-      }
-      for (const id of value.removed || []) byId.set(id,null);
-      for (const [district,rows] of Object.entries(value.districts || {}))
-        for (const row of rows) {
-          byId.set(row.id,{district,row});
-          if (current.has(row.id)) activated.set(row.id,current.get(row.id));
-          else activated.delete(row.id);
-        }
-    }
-    const byDistrict = new Map();
-    for (const [id,item] of byId) if (item) {
-      const added = byDistrict.get(item.district) || new Map();
-      added.set(id,item.row);
-      byDistrict.set(item.district,added);
-    }
-    return {byId,byDistrict,activated};
-  }).catch(error=>{
+  const getRevisions = () => revisions ||= readPaths(spec.placeDeltaPaths).then(placeRevisions).catch(error=>{
     revisions = undefined;
     throw error;
   });
@@ -83,7 +65,7 @@ export function createRegionalPlaceStore({spec,read,project}) {
     }
     if (updates.byId.has(canonical)) {
       const update = updates.byId.get(canonical);
-      return update ? {id:canonical,district:update.district,lane:0}
+      return update ? {id:canonical,district:update.district,lane:update.lane, ...(update.lane===1 && !update.row ? {missing:true}:{})}
         : {id:canonical,lane:2};
     }
     for (const locator of entries) {
@@ -112,7 +94,7 @@ export function createRegionalPlaceStore({spec,read,project}) {
     const entries = await getLocators(), updates = await getRevisions();
     return new Set(ids.filter(id=>{
       const found = locationIn(id,entries,updates);
-      return !found || found.lane === 0 || found.lane === 1 && districts.get(found.district)?.reserve;
+      return !found || found.lane === 0 || found.lane === 1 && !found.missing && districts.get(found.district)?.reserve;
     }));
   }
 
@@ -133,8 +115,7 @@ export function createRegionalPlaceStore({spec,read,project}) {
       onFileRead?.('spatial');
       const generation = epoch;
       const request = Promise.all([read(path),getRevisions()]).then(([value,updates])=>{
-        const effective = decodePlaceRows(value).filter(row=>!updates.byId.has(row.id));
-        if (!table.reserve) effective.push(...(updates.byDistrict.get(table.districtCode)?.values() || []));
+        const effective = revisedTableRows(value,table,updates);
         const rows = effective.map(normalRow);
         const byId = new Map(rows.map((row,index)=>[row.id,index]));
         let nodes;
@@ -160,7 +141,7 @@ export function createRegionalPlaceStore({spec,read,project}) {
 
   async function reference(id) {
     const found = await location(id);
-    if (!found || found.lane === 2) return null;
+    if (!found || found.lane === 2 || found.missing) return null;
     const scope = districts.get(found.district);
     const table = found.lane === 1 ? scope?.reserve : scope?.base;
     return table ? {id:found.id,path:table.path,regionCode:table.regionCodes?.[0]} : null;
@@ -177,7 +158,7 @@ export function createRegionalPlaceStore({spec,read,project}) {
     const found = await location(id);
     if (!found || found.lane === 0) return null;
     if (found.lane === 2) return 'excluded';
-    return districts.get(found.district)?.reserve ? 'installed' : 'uninstalled';
+    return !found.missing && districts.get(found.district)?.reserve ? 'installed' : 'uninstalled';
   }
 
   async function memberIds(id, owner = null) {
@@ -196,7 +177,7 @@ export function createRegionalPlaceStore({spec,read,project}) {
     }
     const delta = await getRevisions();
     for (const update of delta.byId.values())
-      if (update && placeParents(update.row).some(parent=>idOf(parent)===id)) ids.add(update.row.id);
+      if (update?.row && placeParents(update.row).some(parent=>idOf(parent)===id)) ids.add(update.row.id);
     return [...ids];
   }
 
@@ -232,7 +213,7 @@ export function createRegionalPlaceStore({spec,read,project}) {
         }
       };
       for (const part of parts) for (const row of part.rows) if (!updates.byId.has(row.id)) add(row);
-      for (const item of updates.byId.values()) if (item) {
+      for (const item of updates.byId.values()) if (item?.lane===0) {
         const modes = updates.activated.get(item.row.id);
         if (modes) { modes.forEach(add); continue; }
         const row = normalRow(item.row);
@@ -252,9 +233,11 @@ export function createRegionalPlaceStore({spec,read,project}) {
       const add = ([id,names,type,adminNodeId,livingAreaRole],normalized=false) =>
         rows.push({id,fields:normalized ? names : prepareSearchFields(names),type,adminNodeId,livingAreaRole});
       for (const source of parts) for (const row of source.rows) if (!updates.byId.has(row[0])) add(row,source.normalized===true);
-      for (const item of updates.byId.values()) if (item) {
+      const labels = new Map((spec.categories || []).map(category=>[category.id,category.name]));
+      for (const item of updates.byId.values()) if (item?.row) {
         const row = item.row;
-        add([row.id,[surfaceNameOf(row),...(row.searchAliases || []),row.displayType],row.classificationId,row.adminNodeId,row.livingAreaRole]);
+        const fields = updates.searchFields.get(row.id) || placeSearchFields(row,row,labels);
+        add([row.id,fields,row.classificationId || row.materialTypeId,row.adminNodeId,row.livingAreaRole],true);
       }
       return rows;
     }).catch(error=>{

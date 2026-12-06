@@ -5,6 +5,9 @@ import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 
 export const NATIONAL = 'data/national/';
+export const frozenCatalogName='catalog.json';
+const sourceConfig=JSON.parse(fs.readFileSync(new URL('../../data/region-pack-source.json',import.meta.url)));
+export const currentCatalogName=path.posix.basename(new URL(sourceConfig.catalogUrl).pathname);
 export const OLD_REVISION = '4998e41213b3d57f7b376a10ed764dc31ed35147';
 export const pack = value => Buffer.from(JSON.stringify(value));
 export const sha = bytes => createHash('sha256').update(bytes).digest('hex');

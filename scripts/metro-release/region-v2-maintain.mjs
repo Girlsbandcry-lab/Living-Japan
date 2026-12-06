@@ -4,11 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync,gunzipSync } from 'node:zlib';
-import { decodePlaceRows } from '../../src/regional-place-codec.js';
+import { decodePlaceRows,placeRevisions,revisedTableRows } from '../../src/regional-place-codec.js';
 import { buildStationNameRules,createStationPresenter } from '../../src/station-presentation.js';
 import { presentCatalogEntity } from '../../src/place-metadata.js';
 import { surfaceNameOf,registeredActivationNames,surfaceContextActivationNames } from '../../src/place-surface-names.js';
-import { NATIONAL,pack,sha,readJson,save,RegionOutput } from './region-v2-io.mjs';
+import { NATIONAL,pack,sha,readJson,save,RegionOutput,currentCatalogName,frozenCatalogName } from './region-v2-io.mjs';
+import {encodeReserveRows} from './region-v2-encode.mjs';
+import {placeSearchFields} from '../../src/regional-place-store.js';
 import { searchTuple,searchBytes,writeTable } from './region-v2-places.mjs';
 
 function local(root,name) {
@@ -17,7 +19,8 @@ function local(root,name) {
   return target;
 }
 export class PublishedRegions {
-  constructor(root,catalog=readJson(path.join(root,'catalog.json'))) {
+  constructor(root,entry=currentCatalogName) {
+    const catalog=typeof entry==='string'?readJson(local(root,entry)):entry;
     this.root=root;this.catalog=catalog;
     this.listings=new Map(catalog.packages.map(p=>[p.id,p]));
     this.manifests=new Map();this.blocks=new Map();
@@ -37,10 +40,10 @@ export class PublishedRegions {
       this.tableByDistrict.set(table.districtCode+':'+Number(!!table.reserve),table);
     }
     this.locator=this.read('metro',this.core.placeLocatorPath);
-    this.deltas=new Map();
     this.previousDelta=this.core.placeDeltaPath?this.read('metro',this.core.placeDeltaPath):{districts:{},removed:[]};
-    for(const id of this.previousDelta.removed) this.deltas.set(id,null);
-    for(const [district,rows] of Object.entries(this.previousDelta.districts)) for(const row of rows) this.deltas.set(row.id,{district,row});
+    const optional=this.reserve.placeDeltaPath?this.read('metro-reserve',this.reserve.placeDeltaPath):{};
+    this.revisions=placeRevisions([this.previousDelta,optional]);
+    this.deltas=this.revisions.byId;
     this.memo=new Map();
   }
   read(id,name) { return this.resource(id,NATIONAL+name); }
@@ -55,11 +58,14 @@ export class PublishedRegions {
   table(desc) {
     return decodePlaceRows(this.read(desc.reserve?'metro-reserve':'metro',desc.path));
   }
+  effectiveTable(desc) {
+    return revisedTableRows(this.read(desc.reserve?'metro-reserve':'metro',desc.path),desc,this.revisions);
+  }
   location(key) {
     const id=this.locator.aliases[key]||key;
     if(this.deltas.has(id)) {
       const edit=this.deltas.get(id);
-      return edit?{id,lane:0,district:edit.district}:null;
+      if(edit) return {id,lane:edit.lane,district:edit.district};
     }
     if(!/^[0-9A-T][0-9A-Z]{4}$/.test(id)) return null;
     const n=parseInt(id,36),ranges=this.locator.spans;
@@ -68,7 +74,7 @@ export class PublishedRegions {
       const mid=(low+high)>>1,span=ranges[mid];
       if(n<span[0]) high=mid-1;
       else if(n>span[1]) low=mid+1;
-      else return {id,lane:span[3],district:this.locator.districts[span[2]]};
+      else return {id,lane:this.deltas.get(id)===null?2:span[3],district:this.locator.districts[span[2]]};
     }
     return null;
   }
@@ -187,7 +193,7 @@ function applyEdits(view,patch,projection) {
     assert.ok(state.has(id)||previous.has(id),'Unknown removed ID '+id);
     assert.ok(!requested.has(id));requested.add(id);edits.set(id,null);
   }
-  for(const [district,rows] of Object.entries(patch.districts||{})) {
+  for(const [lane,groups] of [patch.districts,patch.reserveDistricts].entries()) for(const [district,rows] of Object.entries(groups||{})) {
     assert.ok(ids.has(district),'Unknown district '+district);
     const desc=view.tableByDistrict.get(district+':0');
     for(const row of rows) {
@@ -195,7 +201,14 @@ function applyEdits(view,patch,projection) {
       assert.ok(!admin.has(row.id)&&!Object.hasOwn(view.locator.aliases,row.id),'Reserved administrative or retired alias ID '+row.id);
       assert.ok(!requested.has(row.id),'Conflicting operations '+row.id);requested.add(row.id);
       assert.ok(desc.adminNodeIds.includes(row.adminNodeId)&&desc.regionCodes.includes(row.regionCode),'Administrative home mismatch '+row.id);
-      edits.set(row.id,{district,row:withXY(structuredClone(row),projection)});
+      const copy=structuredClone(row);
+      if(lane && copy.coordinates) {
+        const c=copy.coordinates;
+        if(c.x===c.longitude*projection.xScale+projection.xOffset && c.y===c.latitude*projection.yScale+projection.yOffset) {
+          delete c.x;delete c.y;
+        }
+      }
+      edits.set(row.id,{district,lane,row:lane?copy:withXY(copy,projection)});
     }
   }
   const parents=new Set(),touched=new Set();
@@ -215,7 +228,7 @@ function applyEdits(view,patch,projection) {
     }
     parents.add(id);for(const ref of relationIds(edit.row)) parents.add(ref.id);
     touched.add(edit.district);
-    state.set(id,{...edit,lane:0});
+    state.set(id,edit);
   }
   const children=new Map(), parentNodes=new Map();
   for(const [id,{row,lane}] of state) {
@@ -251,13 +264,13 @@ function applyEdits(view,patch,projection) {
     if(JSON.stringify(existing)===JSON.stringify(actual)) continue;
     const row={...original,related:[...(original.related||[]).filter(ref=>ref.kind!=='contains'),...actual],
       childCount:actual.length,hasChildren:Boolean(actual.length)};
-    state.set(id,{...item,row});edits.set(id,{district:item.district,row});touched.add(item.district);
+    state.set(id,{...item,row});edits.set(id,{...item,row});touched.add(item.district);
   }
   const changedLanes=new Set();
   for(const [id,edit] of edits) {
     const prior=base.get(id);
     if(prior) changedLanes.add(prior.district+':'+prior.lane);
-    if(edit) changedLanes.add(edit.district+':0');
+    if(edit) changedLanes.add(edit.district+':'+edit.lane);
   }
   return {state,base,edits,touched,requested,changedLanes};
 }
@@ -267,7 +280,7 @@ function effectiveModes(view,patch,result) {
   const explicit=groupById(patch.activationRows||[]),prior=groupById(view.previousDelta.activationRows||[]);
   const updated=new Map(old),delta=[];
   for(const [id,edit] of result.edits) {
-    if(!edit) { updated.delete(id);continue; }
+    if(!edit || edit.lane===1) { updated.delete(id);continue; }
     const base=result.base.get(id);
     const priorRow=view.deltas.has(id)?view.deltas.get(id)?.row:base?.lane===0?base.row:null;
     const modes=explicit.get(id)||newModes(edit.row,prior.get(id)||old.get(id)||[],priorRow);
@@ -277,11 +290,22 @@ function effectiveModes(view,patch,result) {
     }
     updated.set(id,modes);delta.push(...modes);
   }
-  for(const id of explicit.keys()) assert.ok(result.edits.get(id),'Activation row without update '+id);
+  for(const id of explicit.keys()) assert.ok(result.edits.get(id)?.lane===0,'Activation row without official update '+id);
   return {delta,all:[...updated.values()].flat().sort((a,b)=>cmp(a.id,b.id))};
 }
 
-function outputEdition(view,dest,patch,mode,result,activation,delta,projection) {
+function placePresentation(view) {
+  const labels=new Map(view.core.categories.map(c=>[c.id,c.name]));
+  const runtime=view.resource('metro','data/runtime/runtime.json');
+  const stationPresenter=createStationPresenter(buildStationNameRules(runtime));
+  const present=row=>{
+    const shown=stationPresenter(row);
+    return shown?.displayType==='铁路车站'?shown:presentCatalogEntity(shown,{placeMetadata:runtime.placeMetadata});
+  };
+  return {labels,present};
+}
+
+function outputEdition(view,dest,patch,mode,result,activation,delta,projection,presentation) {
   const catalog=structuredClone(view.catalog);
   const metro=view.manifests.get('metro'),reserve=view.manifests.get('metro-reserve');
   const now=patch.updatedAt||new Date().toISOString();
@@ -290,15 +314,11 @@ function outputEdition(view,dest,patch,mode,result,activation,delta,projection) 
   const manifests=[structuredClone(metro),structuredClone(reserve)], writers=manifests.map(m=>new RegionOutput(dest,m.id));
   const [coreSpec,reserveSpec]=manifests.map(m=>m.nationalManifestFragment.canonicalPlaces);
   const stockSearch=[view.read('metro',view.core.placeSearchPath),view.read('metro-reserve',view.reserve.placeSearchPath)];
-  const labels=new Map(coreSpec.categories.map(c=>[c.id,c.name]));
-  const runtime=view.resource('metro','data/runtime/runtime.json');
-  const stationPresenter=createStationPresenter(buildStationNameRules(runtime));
-  const present=row=>{
-    const shown=stationPresenter(row);
-    return shown?.displayType==='铁路车站'?shown:presentCatalogEntity(shown,{placeMetadata:runtime.placeMetadata});
-  };
+  const {labels,present}=presentation;
   const lanes=[new Map(),new Map()],coverage=[0,1].map(()=>({sourcePlaces:0,structurePlaces:0,poiPlaces:0,facilityPlaces:0,located:0,relatedEdges:0}));
+  let officialEdges=0;
   for(const {district,lane,row} of result.state.values()) {
+    if(!lane) officialEdges+=relationIds(row).length;
     const laneMap=lanes[lane];
     if(!laneMap.has(district)) laneMap.set(district,[]);
     laneMap.get(district).push(row);
@@ -319,7 +339,7 @@ function outputEdition(view,dest,patch,mode,result,activation,delta,projection) 
       const direct=Object.fromEntries(old.adminNodeIds.map(id=>[id,[]]));
       for(const row of list) {
         const base=result.base.get(row.id)?.row;
-        const same=base && base.adminNodeId===row.adminNodeId && JSON.stringify(relationIds(base))===JSON.stringify(relationIds(row));
+        const same=base && result.base.get(row.id).lane===lane && base.adminNodeId===row.adminNodeId && JSON.stringify(relationIds(base))===JSON.stringify(relationIds(row));
         if(same ? originalDirect.has(row.id):!relationIds(row).length||relationIds(row).some(ref=>adminSet.has(ref.id))) direct[row.adminNodeId].push(row.id);
       }
       const target={placeTables:[]}, desc={...old,adminDirectIds:direct};
@@ -331,7 +351,22 @@ function outputEdition(view,dest,patch,mode,result,activation,delta,projection) 
       // The hot edition changes effective directory counts while retaining the installed base blocks.
       if(mode==='hot') {
         const prior=byDistrict.get(district);
-        if(prior) Object.assign(prior,{count:list.length,adminDirectIds:direct,adminCounts:Object.fromEntries(Object.entries(direct).map(([k,v])=>[k,v.length]))});
+        if(!prior) {
+          desc.path='canonical/place-tables/'+(lane?'reserve/':'official/')+district+'.json.gz';
+          desc.reserve=Boolean(lane);
+          output.json(desc.path,{rows:[]});
+        }
+        const bounds=[Infinity,Infinity,-Infinity,-Infinity];
+        const extend=(x,y)=>{if(Number.isFinite(x)&&Number.isFinite(y)) {
+          bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.min(bounds[1],y);bounds[2]=Math.max(bounds[2],x);bounds[3]=Math.max(bounds[3],y);
+        }};
+        for(const row of list) {
+          const point=withXY({...row},projection).coordinates;
+          extend(point?.x,point?.y);extend(row.displayAnchorCoordinates?.x,row.displayAnchorCoordinates?.y);
+          if(row.livingAreaBounds) {const [x,y,x2,y2]=row.livingAreaBounds;extend(x,y);extend(x2,y2);}
+        }
+        byDistrict.set(district,{...(prior||desc),bounds:Number.isFinite(bounds[0])?bounds:null,count:list.length,
+          adminDirectIds:direct,adminCounts:Object.fromEntries(Object.entries(direct).map(([k,v])=>[k,v.length]))});
         continue;
       }
       const copy=list.map(row=>withXY({...row},projection));
@@ -346,19 +381,28 @@ function outputEdition(view,dest,patch,mode,result,activation,delta,projection) 
   updateDesc(coreSpec,manifests[0],writers[0],0);updateDesc(reserveSpec,manifests[1],writers[1],1);
   if(mode==='hot') {
     coreSpec.placeDeltaPath='canonical/place-tables/current-delta.json.gz';
-    writers[0].json(coreSpec.placeDeltaPath,delta);
+    writers[0].json(coreSpec.placeDeltaPath,delta[0]);
+    if(Object.keys(delta[1].reserveDistricts).length) {
+      reserveSpec.placeDeltaPath='canonical/place-tables/current-reserve-delta.json.gz';
+      writers[1].json(reserveSpec.placeDeltaPath,delta[1]);
+    } else if(reserveSpec.placeDeltaPath) {
+      delete manifests[1].files[NATIONAL+reserveSpec.placeDeltaPath];delete reserveSpec.placeDeltaPath;
+    }
   } else {
-    if(coreSpec.placeDeltaPath) delete manifests[0].files[NATIONAL+coreSpec.placeDeltaPath];
-    delete coreSpec.placeDeltaPath;
+    for(const [lane,spec] of [coreSpec,reserveSpec].entries()) {
+      if(spec.placeDeltaPath) delete manifests[lane].files[NATIONAL+spec.placeDeltaPath];
+      delete spec.placeDeltaPath;
+    }
     writers[0].json(coreSpec.placeLocatorPath,locator);
     writers[0].json(coreSpec.placeActivationPath,{rows:activation.all});
     for(let lane=0;lane<2;lane++) {
       const kept=stockSearch[lane].rows.filter(([id])=>!result.edits.has(id));
-      if(!lane) for(const edit of result.edits.values()) if(edit) kept.push(searchTuple(edit.row,present(edit.row),labels));
+      for(const edit of result.edits.values()) if(edit?.lane===lane) kept.push(searchTuple(edit.row,present(edit.row),labels));
       writers[lane].raw(NATIONAL+(lane?reserveSpec:coreSpec).placeSearchPath,searchBytes(kept));
     }
   }
   const counts=coverage.map(c=>c.sourcePlaces+c.structurePlaces);
+  coreSpec.counts.activeForwardEdges=officialEdges;
   coreSpec.counts.reservePlaces=counts[1];coreSpec.counts.excludedPlaces=locator.spans.reduce((n,[lo,hi,,lane])=>n+(lane===2?hi-lo+1:0),0);
   for(let lane=0;lane<2;lane++) {
     const writer=writers[lane],m=manifests[lane],listing=catalog.packages.find(p=>p.id===m.id);
@@ -367,14 +411,15 @@ function outputEdition(view,dest,patch,mode,result,activation,delta,projection) 
     const blocks=new Map([...m.chunks.map(c=>[c.id,c]),...writer.blocks]);
     m.chunks=[...reachable].map(id=>blocks.get(id)).sort((a,b)=>cmp(a.id,b.id));
     const {located,relatedEdges,...stats}=coverage[lane];
-    const change={version,title:'地区地点更新',details:patch.notice||'更新正式地点及其归属。'};
-    Object.assign(m,{version,updatedAt:now,notice:change.details,changelog:[change,...m.changelog],
+    const packageVersion=patch.packageVersions?.[m.id]||version;
+    const change={version:packageVersion,title:'地区地点更新',details:patch.notice||'更新正式地点及其归属。'};
+    Object.assign(m,{version:packageVersion,updatedAt:now,notice:change.details,changelog:[change,...m.changelog],
       coverage:{...m.coverage,...stats,description:(lane?'街角储备 ':'正式地点 ')+counts[lane]+' 个。',
         ...(!lane&&{officialPlaces:counts[0],reservePlaces:counts[1],excludedPlaces:coreSpec.counts.excludedPlaces})}});
     delete m.contentSha256;m.contentSha256=sha(pack(m));
     const bytes=pack(m),digest=sha(bytes),manifestUrl='manifests/'+digest+'.json';
     save(local(dest,manifestUrl),bytes);
-    Object.assign(listing,{version,updatedAt:now,notice:m.notice,changelog:m.changelog,coverage:m.coverage,contentSha256:m.contentSha256,
+    Object.assign(listing,{version:packageVersion,updatedAt:now,notice:m.notice,changelog:m.changelog,coverage:m.coverage,contentSha256:m.contentSha256,
       manifestSha256:digest,manifestUrl,chunks:m.chunks.map(({sha256,bytes})=>({sha256,bytes})),
       ownDownloadBytes:m.chunks.reduce((n,c)=>n+c.bytes,0)});
   }
@@ -397,18 +442,46 @@ function outputEdition(view,dest,patch,mode,result,activation,delta,projection) 
   return catalog;
 }
 
-export function publish(root,patch,destination,{compact=false}={}) {
+// Both feeds share content-addressed files. A new edition republishes the previous program's catalog byte for byte.
+function retainFrozenCatalog(root,dest) {
+  const raw=fs.readFileSync(local(root,frozenCatalogName));
+  assert.equal(sha(raw),'3681755938d5d3b113c51e0b550477fc795bafe0d12032fcc83022a3bf812638','The v20261206.3 catalog must remain byte-identical');
+  const frozen=JSON.parse(raw);
+  for(const pkg of frozen.packages) {
+    copyImmutable(local(root,pkg.manifestUrl),local(dest,pkg.manifestUrl));
+    for(const {sha256} of pkg.chunks) {
+      const name='chunks/'+sha256+'.gz';
+      copyImmutable(local(root,name),local(dest,name));
+    }
+  }
+  save(local(dest,frozenCatalogName),raw);
+}
+
+export function publish(root,patch,destination,{compact=false,inputCatalog=currentCatalogName}={}) {
   const dest=path.resolve(destination);
   assert.notEqual(path.resolve(root),dest);
   assert.ok(!fs.existsSync(dest)||!fs.readdirSync(dest).length,'Choose an empty release destination');
-  const view=new PublishedRegions(root);
+  const view=new PublishedRegions(root,inputCatalog);
   const projection=readJson(fileURLToPath(new URL('../../data/region-framework.json',import.meta.url))).nationalManifest.projection;
   const result=applyEdits(view,patch,projection),activation=effectiveModes(view,patch,result);
   assert.ok(result.requested.size||compact,'No updates');
-  const delta={districts:{},removed:[],activationRows:activation.delta};
+  const core={districts:{},removed:[],activationRows:activation.delta},reserve={reserveDistricts:{}},groups=new Map();
   for(const [id,edit] of result.edits) {
-    if(!edit) delta.removed.push(id);
-    else (delta.districts[edit.district]||=[]).push(edit.row);
+    if(!edit) core.removed.push(id);
+    else if(!edit.lane) (core.districts[edit.district]||=[]).push(edit.row);
+    else {
+      if(!groups.has(edit.district)) groups.set(edit.district,[]);
+      groups.get(edit.district).push(edit.row);
+      ((core.reserveIds||={})[edit.district]||=[]).push(id);
+    }
+  }
+  for(const [district,rows] of groups) reserve.reserveDistricts[district]=encodeReserveRows(rows);
+  const delta=[core,reserve];
+  const presentation=placePresentation(view);
+  for(const edit of result.edits.values()) if(edit) {
+    const fields=placeSearchFields(edit.row,presentation.present(edit.row),presentation.labels);
+    if(!isDeepStrictEqual(fields,placeSearchFields(edit.row,edit.row,presentation.labels)))
+      (delta[edit.lane].searchFields||={})[edit.row.id]=fields;
   }
   const changedBlocks=new Set();
   for(const key of result.changedLanes) {
@@ -418,9 +491,11 @@ export function publish(root,patch,destination,{compact=false}={}) {
     changedBlocks.add(view.manifests.get(id).files[NATIONAL+desc.path].chunkId);
   }
   const replacementBytes=[...changedBlocks].reduce((n,id)=>n+view.blocks.get(id).bytes,0);
-  const deltaBytes=gzipSync(pack(delta),{level:7}).length;
+  const defaultDeltaBytes=gzipSync(pack(core),{level:7}).length;
+  const reserveDeltaBytes=groups.size?gzipSync(pack(reserve),{level:7}).length:0;
+  const deltaBytes=defaultDeltaBytes+reserveDeltaBytes;
   const mode=compact||result.touched.size<=1||deltaBytes>=Math.min(1500000,replacementBytes)?'compact':'hot';
-  const catalog=outputEdition(view,dest,patch,mode,result,activation,delta,projection);
+  const catalog=outputEdition(view,dest,patch,mode,result,activation,delta,projection,presentation);
   const candidate=new PublishedRegions(dest,catalog);
   for(const [id,edit] of result.edits) {
     const actual=candidate.row(id);
@@ -432,9 +507,34 @@ export function publish(root,patch,destination,{compact=false}={}) {
   const signatures=rows=>rows.map(row=>JSON.stringify(row)).sort();
   assert.deepEqual(signatures(checkModes),signatures(activation.all));
   if(fs.existsSync(path.join(view.root,'audit'))) fs.cpSync(path.join(view.root,'audit'),path.join(dest,'audit'),{recursive:true});
-  const report={mode,districts:[...result.touched].sort(),editedIds:result.edits.size,deltaBytes,replacementBytes,version:catalog.version};
+  const report={mode,districts:[...result.touched].sort(),editedIds:result.edits.size,defaultDeltaBytes,reserveDeltaBytes,deltaBytes,replacementBytes,version:catalog.version};
+  const auditFile=path.join(dest,'audit','metro-summary.json');
+  if(fs.existsSync(auditFile)) {
+    const file=path.join(dest,'audit','metro-exclusions.json.gz');
+    const exclusions=JSON.parse(gunzipSync(fs.readFileSync(file)));
+    const rows=new Map(exclusions.rows.map(row=>[row[0],row]));
+    for(const [id,edit] of result.edits) {
+      if(edit) rows.delete(id);
+      else if(!rows.has(id)) {
+        const row=result.base.get(id)?.row || view.deltas.get(id)?.row;
+        assert.ok(row,'Missing removed place '+id);
+        rows.set(id,[id,patch.exclusionReasons?.[id]||'维护移除',row.classificationId]);
+      }
+    }
+    exclusions.rows=[...rows.values()].sort((a,b)=>cmp(a[0],b[0]));
+    const summary=readJson(auditFile),counts=candidate.core.counts;
+    Object.assign(summary,{official:counts.canonicalPlaces,reserve:counts.reservePlaces,excluded:rows.size,
+      additionalProtected:counts.canonicalPlaces-summary.sampleOfficial,officialVocabularyRows:activation.all.length});
+    assert.equal(counts.excludedPlaces,rows.size);
+    const effectiveLocator=compactLocator(view.locator,result.state,core.removed);
+    summary.spans=effectiveLocator.spans.length;
+    save(file,gzipSync(pack(exclusions)));
+    save(auditFile,pack(summary));
+  }
   save(path.join(dest,'audit','latest-update.json'),pack(report));
-  save(path.join(dest,'catalog.json'),pack(catalog));
+  assert.notEqual(currentCatalogName,frozenCatalogName);
+  retainFrozenCatalog(view.root,dest);
+  save(local(dest,currentCatalogName),pack(catalog));
   return report;
 }
 
